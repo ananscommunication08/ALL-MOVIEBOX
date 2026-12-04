@@ -23,9 +23,11 @@ void main() {
     final scaffoldContext = tester.element(find.byType(Scaffold));
     expect(Theme.of(scaffoldContext).brightness, Brightness.light);
 
-    // Header removed; floating bottom nav shows MovieBox center server switcher with circular icon
-    expect(find.text('MovieBox'), findsOneWidget);
+    // Header removed; floating bottom nav shows ONLY circular server icon in center (no text, no arrow)
     expect(find.byTooltip('Switch Server'), findsOneWidget);
+    expect(find.byType(ClayServerBadgeIcon), findsOneWidget);
+    expect(find.text('MovieBox'), findsNothing);
+    expect(find.byIcon(Icons.keyboard_arrow_up_rounded), findsNothing);
     expect(find.text('All'), findsNothing);
     expect(find.text('Movies'), findsNothing);
     expect(find.text('Series'), findsNothing);
@@ -42,7 +44,7 @@ void main() {
     final darkContext = tester.element(find.byType(Scaffold));
     expect(Theme.of(darkContext).brightness, Brightness.dark);
 
-    // Tap center Server pill to open bottom sheet without VSKit
+    // Tap center Server icon to open bottom sheet without VSKit and without active check tick
     await tester.tap(find.byTooltip('Switch Server'));
     await tester.pumpAndSettle();
     expect(find.text('Choose Server'), findsOneWidget);
@@ -51,6 +53,7 @@ void main() {
     expect(find.text('FreeReels'), findsOneWidget);
     expect(find.text('JioSaavn'), findsOneWidget);
     expect(find.text('VSKit'), findsNothing);
+    expect(find.byIcon(Icons.check_rounded), findsNothing);
 
     // Close bottom sheet cleanly
     await tester.tap(find.byTooltip('Close'));
@@ -413,6 +416,34 @@ void main() {
     await tester.pump();
     expect(find.text('Overview'), findsOneWidget);
     expect(find.byTooltip('Fullscreen'), findsOneWidget);
+  });
+
+  testWidgets('Story TV logo URL and Lookr tab normal borderRadius 10',
+      (WidgetTester tester) async {
+    expect(
+      AppServer.server4.logoUrl,
+      'https://th.bing.com/th/id/OIP.377J0ugZWaO9W5fXv5A7pAHaHa?w=108&h=108&c=1&bgcl=bde66a&r=0&o=7&dpr=2&pid=ImgRC&rm=3',
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildMovieBoxClayLightTheme(),
+        home: Scaffold(
+          body: ClayPillChip(
+            label: 'Movies',
+            selected: true,
+            borderRadius: 10,
+            onTap: () {},
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    final container = tester.widget<AnimatedContainer>(
+      find.byType(AnimatedContainer),
+    );
+    final decoration = container.decoration as BoxDecoration;
+    expect(decoration.borderRadius, BorderRadius.circular(10));
   });
 }
 

@@ -339,18 +339,13 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Widget _buildClayFloatingBottomNav(BuildContext context, ClayColors clay) {
-    final centerTint = Color.lerp(
-      clay.surface,
-      _activeServer.accentColor,
-      clay.isDark ? 0.24 : 0.12,
-    )!;
-
     return ClayContainer(
       radius: 30,
       depth: 1.05,
       color: clay.surfaceElevated,
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
       child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
         children: [
           ClayIconButton(
             icon: Icons.search_rounded,
@@ -371,56 +366,23 @@ class _HomeScreenState extends State<HomeScreen> {
               accentColor: ClayPalette.amber,
             ),
           ),
-          Expanded(
-            child: Center(
-              child: Tooltip(
-                message: 'Switch Server',
-                child: ClayTapScale(
-                  onTap: () => showClayServerBottomSheet(
-                    context,
-                    activeServer: _activeServer,
-                    onSelectServer: _switchServer,
-                  ),
-                  child: ClayContainer(
-                    radius: 999,
-                    depth: 0.92,
-                    color: centerTint,
-                    borderColor:
-                        _activeServer.accentColor.withValues(alpha: 0.50),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 11,
-                      vertical: 7,
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        ClayServerBadgeIcon(
-                          server: _activeServer,
-                          size: 32,
-                          circular: true,
-                        ),
-                        const SizedBox(width: 7),
-                        Flexible(
-                          child: Text(
-                            _activeServer.title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: clay.textPrimary,
-                              fontSize: 13.5,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: -0.2,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 2),
-                        Icon(
-                          Icons.keyboard_arrow_up_rounded,
-                          color: _activeServer.accentColor,
-                          size: 17,
-                        ),
-                      ],
-                    ),
+          Tooltip(
+            message: 'Switch Server',
+            child: ClayTapScale(
+              onTap: () => showClayServerBottomSheet(
+                context,
+                activeServer: _activeServer,
+                onSelectServer: _switchServer,
+              ),
+              pressedScale: 0.90,
+              child: SizedBox(
+                width: 50,
+                height: 48,
+                child: Center(
+                  child: ClayServerBadgeIcon(
+                    server: _activeServer,
+                    size: 46,
+                    circular: true,
                   ),
                 ),
               ),
@@ -619,6 +581,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     label: cat.tagDisplayName,
                     selected: selected,
                     accentColor: ClayPalette.cyan,
+                    borderRadius: 10,
                     onTap: () {
                       setState(() {
                         _selectedLookrCategory = cat;
@@ -650,6 +613,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       label: sub.tagDisplayName,
                       selected: selected,
                       accentColor: ClayPalette.purple,
+                      borderRadius: 10,
                       onTap: () {
                         setState(() => _selectedLookrSubTag = sub);
                         _loadLookrHome();

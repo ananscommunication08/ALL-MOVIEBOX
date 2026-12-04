@@ -173,7 +173,7 @@ class ClayPortraitMovieCard extends StatelessWidget {
                     : movie.backdropUrl,
                 memCacheWidth: 360,
                 fadeInDuration: const Duration(milliseconds: 140),
-                fit: BoxFit.cover,
+                fit: BoxFit.fill,
                 placeholder: (_, __) => Container(color: clay.canvasDeep),
                 errorWidget: (_, __, ___) => Container(
                   color: clay.surfaceElevated,
@@ -278,7 +278,7 @@ class ClayLandscapeMovieCard extends StatelessWidget {
                     : movie.coverUrl,
                 memCacheWidth: 520,
                 fadeInDuration: const Duration(milliseconds: 140),
-                fit: BoxFit.cover,
+                fit: BoxFit.fill,
                 placeholder: (_, __) => Container(color: clay.canvasDeep),
                 errorWidget: (_, __, ___) =>
                     Container(color: clay.surfaceElevated),

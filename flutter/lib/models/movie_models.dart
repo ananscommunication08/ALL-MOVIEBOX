@@ -24,7 +24,8 @@ enum AppServer {
     title: 'Story TV',
     badge: 'Shorts',
     description: 'Story TV Short Dramas',
-    logoUrl: 'https://cdn.storytv.asia/wa/prod/splash_logo.svg',
+    logoUrl:
+        'https://th.bing.com/th/id/OIP.377J0ugZWaO9W5fXv5A7pAHaHa?w=108&h=108&c=1&bgcl=bde66a&r=0&o=7&dpr=2&pid=ImgRC&rm=3',
     accentColor: ClayPalette.rose,
   ),
   server5(

@@ -512,7 +512,7 @@ class _SearchScreenState extends State<SearchScreen> {
                                 width: 54,
                                 height: 54,
                                 memCacheWidth: 160,
-                                fit: BoxFit.cover,
+                                fit: BoxFit.fill,
                                 placeholder: (_, __) => Container(
                                   width: 54,
                                   height: 54,

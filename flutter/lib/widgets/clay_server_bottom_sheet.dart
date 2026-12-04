@@ -182,30 +182,6 @@ class _ClayServerGridTile extends StatelessWidget {
                 ],
               ),
             ),
-            if (selected)
-              Positioned(
-                top: 0,
-                right: 0,
-                child: Container(
-                  width: 16,
-                  height: 16,
-                  decoration: BoxDecoration(
-                    color: server.accentColor,
-                    shape: BoxShape.circle,
-                    boxShadow: [
-                      BoxShadow(
-                        color: server.accentColor.withValues(alpha: 0.45),
-                        blurRadius: 6,
-                      ),
-                    ],
-                  ),
-                  child: const Icon(
-                    Icons.check_rounded,
-                    size: 11,
-                    color: Colors.white,
-                  ),
-                ),
-              ),
           ],
         ),
       ),

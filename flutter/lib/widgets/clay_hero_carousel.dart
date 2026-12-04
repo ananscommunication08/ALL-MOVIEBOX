@@ -91,7 +91,7 @@ class _ClayHeroCarouselState extends State<ClayHeroCarousel> {
                             : currentBanner.posterUrl,
                         memCacheWidth: 900,
                         fadeInDuration: const Duration(milliseconds: 160),
-                        fit: BoxFit.cover,
+                        fit: BoxFit.fill,
                         width: double.infinity,
                         height: double.infinity,
                         placeholder: (_, __) =>
@@ -255,7 +255,7 @@ class _HeroClayOverlayCard extends StatelessWidget {
                             : banner.backdropUrl,
                         memCacheWidth: 180,
                         fadeInDuration: const Duration(milliseconds: 140),
-                        fit: BoxFit.cover,
+                        fit: BoxFit.fill,
                         errorWidget: (_, __, ___) => Container(
                           color: clay.surface,
                         ),
@@ -430,7 +430,7 @@ class _ClayShortsHeroCarouselState extends State<ClayShortsHeroCarousel> {
                                         memCacheWidth: 520,
                                         fadeInDuration:
                                             const Duration(milliseconds: 160),
-                                        fit: BoxFit.cover,
+                                        fit: BoxFit.fill,
                                         placeholder: (_, __) =>
                                             Container(color: clay.canvasDeep),
                                         errorWidget: (_, __, ___) => Container(

@@ -160,6 +160,7 @@ class ClayPillChip extends StatelessWidget {
     required this.onTap,
     this.icon,
     this.accentColor = ClayPalette.movieBoxRed,
+    this.borderRadius = 999,
   });
 
   final String label;
@@ -167,6 +168,7 @@ class ClayPillChip extends StatelessWidget {
   final VoidCallback onTap;
   final IconData? icon;
   final Color accentColor;
+  final double borderRadius;
 
   @override
   Widget build(BuildContext context) {
@@ -179,7 +181,7 @@ class ClayPillChip extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
         decoration: selected
             ? BoxDecoration(
-                borderRadius: BorderRadius.circular(999),
+                borderRadius: BorderRadius.circular(borderRadius),
                 gradient: LinearGradient(
                   begin: Alignment.topLeft,
                   end: Alignment.bottomRight,
@@ -209,7 +211,7 @@ class ClayPillChip extends StatelessWidget {
             : ClayDecorations.puffy(
                 clay,
                 color: clay.surface,
-                radius: 999,
+                radius: borderRadius,
                 depth: 0.65,
               ),
         child: Row(
@@ -365,7 +367,7 @@ class ClayServerBadgeIcon extends StatelessWidget {
       radius: boxRadius,
       depth: 0.7,
       color: clay.surfaceElevated,
-      padding: const EdgeInsets.all(5),
+      padding: circular ? const EdgeInsets.all(2) : const EdgeInsets.all(5),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(innerRadius),
         child: server.logoUrl.endsWith('.svg')
@@ -381,7 +383,7 @@ class ClayServerBadgeIcon extends StatelessWidget {
             : CachedNetworkImage(
                 imageUrl: server.logoUrl,
                 memCacheWidth: 160,
-                fit: BoxFit.contain,
+                fit: circular ? BoxFit.cover : BoxFit.contain,
                 errorWidget: (_, __, ___) => Icon(
                   Icons.dns_rounded,
                   color: server.accentColor,

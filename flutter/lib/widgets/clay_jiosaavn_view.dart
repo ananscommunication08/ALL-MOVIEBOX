@@ -205,7 +205,7 @@ class _SaavnSectionRow extends StatelessWidget {
                                       memCacheWidth: 340,
                                       fadeInDuration:
                                           const Duration(milliseconds: 140),
-                                      fit: BoxFit.cover,
+                                      fit: BoxFit.fill,
                                       placeholder: (_, __) =>
                                           Container(color: clay.canvasDeep),
                                       errorWidget: (_, __, ___) => Container(
