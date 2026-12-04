@@ -1060,19 +1060,22 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
         child: Column(
           children: [
             // Top Clay Mini-Player Frame (Screenshot 2)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(14, 10, 14, 8),
-              child: ClayContainer(
-                radius: 26,
-                depth: 0.92,
-                color: frameBg,
-                padding: const EdgeInsets.all(10),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(20),
-                  child: AspectRatio(
-                    aspectRatio: 16 / 10,
-                    child: Container(
-                      color: const Color(0xFF194B5A),
+            Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 460),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 10, 14, 8),
+                  child: ClayContainer(
+                    radius: 26,
+                    depth: 0.92,
+                    color: frameBg,
+                    padding: const EdgeInsets.all(10),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(20),
+                      child: AspectRatio(
+                        aspectRatio: 16 / 10,
+                        child: Container(
+                          color: const Color(0xFF194B5A),
                       child: Stack(
                         fit: StackFit.expand,
                         children: [
@@ -1237,6 +1240,8 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
                     ),
                   ),
                 ),
+              ),
+            ),
               ),
             ),
             // Scrollable Detail Content Below Mini-Player

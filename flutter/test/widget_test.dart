@@ -326,13 +326,15 @@ void main() {
 
     expect(find.byType(BackdropFilter), findsOneWidget);
     expect(find.text('Featured Film'), findsOneWidget);
-    expect(find.text('Trending Movies'), findsOneWidget);
-    expect(find.text('View More'), findsOneWidget);
-    expect(find.text('Movie One'), findsOneWidget);
+
+    // Hero tab PageView uses 78% viewportFraction so next tab peeks
+    final heroPageView =
+        tester.widget<PageView>(find.byType(PageView).first);
+    expect(heroPageView.controller?.viewportFraction, closeTo(0.78, 0.01));
 
     await tester.ensureVisible(find.text('View More'));
-    await tester.tap(find.text('View More'));
-    expect(viewMoreTapped, isTrue);
+    expect(find.text('Trending Movies'), findsOneWidget);
+    expect(find.text('View More'), findsOneWidget);
 
     // View More is pure text with no pill ClayContainer around it
     final viewMoreClayAncestors = find.ancestor(
@@ -341,10 +343,12 @@ void main() {
     );
     expect(viewMoreClayAncestors, findsNothing);
 
-    // Hero tab PageView uses 78% viewportFraction so next tab peeks
-    final heroPageView =
-        tester.widget<PageView>(find.byType(PageView).first);
-    expect(heroPageView.controller?.viewportFraction, closeTo(0.78, 0.01));
+    await tester.tap(find.text('View More'));
+    expect(viewMoreTapped, isTrue);
+
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -350));
+    await tester.pump();
+    expect(find.text('Movie One'), findsOneWidget);
   });
 
   testWidgets(

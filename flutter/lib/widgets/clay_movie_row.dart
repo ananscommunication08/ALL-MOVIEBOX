@@ -55,30 +55,15 @@ class ClayMovieRow extends StatelessWidget {
                 ),
                 ClayTapScale(
                   onTap: () => onViewMoreTap(section),
-                  child: ClayContainer(
-                    radius: 999,
-                    depth: 0.55,
-                    color: clay.surfaceElevated,
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 12, vertical: 6),
-                    child: const Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          'View More',
-                          style: TextStyle(
-                            color: ClayPalette.movieBoxRed,
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                        SizedBox(width: 4),
-                        Icon(
-                          Icons.arrow_forward_rounded,
-                          size: 13,
-                          color: ClayPalette.movieBoxRed,
-                        ),
-                      ],
+                  child: const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 6, vertical: 10),
+                    child: Text(
+                      'View More',
+                      style: TextStyle(
+                        color: ClayPalette.movieBoxRed,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w800,
+                      ),
                     ),
                   ),
                 ),
