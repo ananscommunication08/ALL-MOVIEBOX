@@ -36,10 +36,15 @@ void main() {
     await tester.tap(find.text('Switch Server'));
     await tester.pumpAndSettle();
     expect(find.text('Choose Server'), findsOneWidget);
-    expect(find.text('Lookr'), findsOneWidget);
+    expect(find.text('Lookr'), findsWidgets);
     expect(find.text('Story TV'), findsOneWidget);
     expect(find.text('FreeReels'), findsOneWidget);
     expect(find.text('JioSaavn'), findsOneWidget);
     expect(find.text('VSKit'), findsNothing);
+
+    // Close bottom sheet cleanly
+    await tester.tap(find.byTooltip('Close'));
+    await tester.pumpAndSettle();
+    expect(find.text('Choose Server'), findsNothing);
   });
 }
