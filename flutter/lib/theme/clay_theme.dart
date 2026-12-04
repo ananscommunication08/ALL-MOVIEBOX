@@ -190,15 +190,14 @@ class ClayDecorations {
   ClayDecorations._();
 
   /// Sculpted puffed Claymorphism decoration with top-left highlight,
-  /// bottom-right soft ambient shadow, gradient fill, and soft bevel rim.
+  /// bottom-right soft ambient shadow, gradient fill, and soft bevel rim (no glow).
   static BoxDecoration puffy(
     ClayColors clay, {
     Color? color,
     double radius = 20,
     double depth = 1.0,
     Color? borderColor,
-    double borderWidth = 1.2,
-    Color? glowColor,
+    double borderWidth = 1.15,
   }) {
     final base = color ?? clay.surface;
     final topLeftTint = Color.lerp(
@@ -225,22 +224,17 @@ class ClayDecorations {
       ),
       boxShadow: [
         BoxShadow(
-          color: clay.highlightShadow,
-          offset: Offset(-4.5 * depth, -4.5 * depth),
-          blurRadius: 11 * depth,
-          spreadRadius: 0.5,
-        ),
-        BoxShadow(
-          color: glowColor ?? clay.deepShadow,
-          offset: Offset(6.5 * depth, 8 * depth),
-          blurRadius: 17 * depth,
-          spreadRadius: 0.5,
+          color: clay.isDark
+              ? Colors.black.withValues(alpha: 0.24)
+              : const Color(0x267B6BA3),
+          offset: Offset(2.5 * depth, 4 * depth),
+          blurRadius: 8 * depth,
         ),
       ],
     );
   }
 
-  /// Inflated 3D pastel clay pill (for metadata chips, ratings, genre tags & soft CTAs)
+  /// Inflated 3D pastel clay pill (no glow)
   static BoxDecoration pastelPill(
     ClayColors clay,
     Color pastelColor, {
@@ -275,15 +269,10 @@ class ClayDecorations {
       boxShadow: [
         BoxShadow(
           color: clay.isDark
-              ? Colors.white.withValues(alpha: 0.06)
-              : Colors.white.withValues(alpha: 0.88),
-          offset: Offset(-2.5 * depth, -2.5 * depth),
-          blurRadius: 6 * depth,
-        ),
-        BoxShadow(
-          color: pastelColor.withValues(alpha: clay.isDark ? 0.28 : 0.36),
-          offset: Offset(3.5 * depth, 5 * depth),
-          blurRadius: 11 * depth,
+              ? Colors.black.withValues(alpha: 0.24)
+              : const Color(0x247B6BA3),
+          offset: Offset(2 * depth, 3.5 * depth),
+          blurRadius: 7 * depth,
         ),
       ],
     );
@@ -302,22 +291,10 @@ class ClayDecorations {
         color: clay.insetBorder,
         width: 1,
       ),
-      boxShadow: [
-        BoxShadow(
-          color: clay.insetShadow,
-          offset: const Offset(2, 2),
-          blurRadius: 6,
-        ),
-        BoxShadow(
-          color: clay.insetHighlight,
-          offset: const Offset(-2, -2),
-          blurRadius: 6,
-        ),
-      ],
     );
   }
 
-  /// Glossy crimson clay orb / accent pill
+  /// Glossy crimson clay orb / accent pill (no glow)
   static BoxDecoration crimsonOrb({
     double radius = 999,
     double depth = 1.0,
@@ -335,20 +312,8 @@ class ClayDecorations {
       ),
       border: Border.all(
         color: Colors.white.withValues(alpha: 0.32),
-        width: 1.1,
+        width: 1.0,
       ),
-      boxShadow: [
-        BoxShadow(
-          color: ClayPalette.movieBoxRedLight.withValues(alpha: 0.34),
-          offset: Offset(-2 * depth, -2 * depth),
-          blurRadius: 8 * depth,
-        ),
-        BoxShadow(
-          color: ClayPalette.movieBoxRed.withValues(alpha: 0.42),
-          offset: Offset(4 * depth, 5 * depth),
-          blurRadius: 12 * depth,
-        ),
-      ],
     );
   }
 

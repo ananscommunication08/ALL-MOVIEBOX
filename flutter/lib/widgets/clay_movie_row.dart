@@ -1,3 +1,4 @@
+import 'dart:ui' show ImageFilter;
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import '../models/movie_models.dart';
@@ -123,7 +124,7 @@ class ClayPortraitMovieCard extends StatelessWidget {
         child: SizedBox(
           width: width,
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               if (posterHeight != null)
                 SizedBox(
@@ -137,14 +138,18 @@ class ClayPortraitMovieCard extends StatelessWidget {
                   child: _buildPosterFrame(clay),
                 ),
               const SizedBox(height: 7),
-              Text(
-                movie.title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: clay.textPrimary,
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w700,
+              SizedBox(
+                width: double.infinity,
+                child: Text(
+                  movie.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: clay.textPrimary,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
               ),
             ],
@@ -228,7 +233,7 @@ class ClayLandscapeMovieCard extends StatelessWidget {
         child: SizedBox(
           width: width,
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               if (frameHeight != null)
                 SizedBox(
@@ -242,14 +247,18 @@ class ClayLandscapeMovieCard extends StatelessWidget {
                   child: _buildLandscapeFrame(clay),
                 ),
               const SizedBox(height: 7),
-              Text(
-                movie.title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: clay.textPrimary,
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w700,
+              SizedBox(
+                width: double.infinity,
+                child: Text(
+                  movie.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: clay.textPrimary,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
               ),
             ],
@@ -323,30 +332,24 @@ class _MovieLanguageTag extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final clay = context.clay;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-      decoration: BoxDecoration(
-        color: clay.badgeFill,
-        borderRadius: BorderRadius.circular(5),
-        border: Border.all(
-          color: ClayPalette.movieBoxRed.withValues(alpha: 0.45),
-          width: 0.9,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: clay.deepShadow,
-            offset: const Offset(1.5, 2),
-            blurRadius: 4,
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(5),
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 2.5, sigmaY: 2.5),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+          decoration: BoxDecoration(
+            color: const Color(0xFF9E9E9E).withValues(alpha: 0.10),
+            borderRadius: BorderRadius.circular(5),
           ),
-        ],
-      ),
-      child: Text(
-        language,
-        style: TextStyle(
-          color: clay.badgeText,
-          fontSize: 9.5,
-          fontWeight: FontWeight.w800,
+          child: Text(
+            language,
+            style: const TextStyle(
+              color: ClayPalette.movieBoxRed,
+              fontSize: 9.5,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
         ),
       ),
     );

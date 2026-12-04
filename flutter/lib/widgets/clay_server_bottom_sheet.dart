@@ -145,9 +145,6 @@ class _ClayServerGridTile extends StatelessWidget {
         borderColor: selected
             ? server.accentColor.withValues(alpha: 0.85)
             : clay.specularBorder,
-        glowColor: selected
-            ? server.accentColor.withValues(alpha: 0.30)
-            : clay.deepShadow,
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
         child: Stack(
           children: [

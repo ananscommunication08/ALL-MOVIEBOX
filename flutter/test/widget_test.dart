@@ -288,8 +288,10 @@ void main() {
       (WidgetTester tester) async {
     final coralDeco = ClayDecorations.coralOrb();
     final whiteTileDeco = ClayDecorations.playerWhiteTile();
+    final crimsonDeco = ClayDecorations.crimsonOrb();
     expect(coralDeco.boxShadow, isNull);
     expect(whiteTileDeco.boxShadow, isNull);
+    expect(crimsonDeco.boxShadow, isNull);
 
     var viewMoreTapped = false;
     await tester.pumpWidget(
@@ -352,7 +354,8 @@ void main() {
 
     await tester.drag(find.byType(CustomScrollView), const Offset(0, -350));
     await tester.pump();
-    expect(find.text('Movie One'), findsOneWidget);
+    final movieOneText = tester.widget<Text>(find.text('Movie One'));
+    expect(movieOneText.textAlign, TextAlign.center);
   });
 
   testWidgets(
@@ -376,9 +379,9 @@ void main() {
     );
     await tester.pump();
 
-    // Centered play icon shown on center card; initial page starts at index 1
-    expect(find.byIcon(Icons.play_arrow_rounded), findsOneWidget);
-    await tester.tap(find.byIcon(Icons.play_arrow_rounded));
+    // No play icon on shorts hero carousel; tapping center hits initial page index 1
+    expect(find.byIcon(Icons.play_arrow_rounded), findsNothing);
+    await tester.tap(find.byType(ClayShortsHeroCarousel));
     expect(tappedShort?.id, 's2');
 
     // MovieBox & Lookr open Portrait Detail Page with Top Mini-Player first

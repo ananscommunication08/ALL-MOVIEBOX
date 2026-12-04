@@ -148,12 +148,6 @@ class _SaavnSectionRow extends StatelessWidget {
                   decoration: BoxDecoration(
                     color: accentColor,
                     borderRadius: BorderRadius.circular(99),
-                    boxShadow: [
-                      BoxShadow(
-                        color: accentColor.withValues(alpha: 0.5),
-                        blurRadius: 8,
-                      ),
-                    ],
                   ),
                 ),
                 const SizedBox(width: 10),
@@ -184,7 +178,7 @@ class _SaavnSectionRow extends StatelessWidget {
                     child: SizedBox(
                       width: 138,
                       child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                        crossAxisAlignment: CrossAxisAlignment.center,
                         children: [
                           SizedBox(
                             width: 138,
@@ -222,16 +216,9 @@ class _SaavnSectionRow extends StatelessWidget {
                                       child: Container(
                                         width: 28,
                                         height: 28,
-                                        decoration: BoxDecoration(
+                                        decoration: const BoxDecoration(
                                           color: ClayPalette.emerald,
                                           shape: BoxShape.circle,
-                                          boxShadow: [
-                                            BoxShadow(
-                                              color: Colors.black
-                                                  .withValues(alpha: 0.35),
-                                              blurRadius: 6,
-                                            ),
-                                          ],
                                         ),
                                         child: const Icon(
                                           Icons.play_arrow_rounded,
@@ -246,14 +233,18 @@ class _SaavnSectionRow extends StatelessWidget {
                             ),
                           ),
                           const SizedBox(height: 6),
-                          Text(
-                            item.title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: clay.textPrimary,
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w700,
+                          SizedBox(
+                            width: double.infinity,
+                            child: Text(
+                              item.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                color: clay.textPrimary,
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w700,
+                              ),
                             ),
                           ),
                         ],

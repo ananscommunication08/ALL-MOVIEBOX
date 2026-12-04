@@ -1,3 +1,4 @@
+import 'dart:ui' show ImageFilter;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../models/movie_models.dart';
@@ -339,12 +340,14 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
               ),
               Positioned(
-                left: 12,
-                right: 12,
+                left: 0,
+                right: 0,
                 bottom: 10,
                 child: SafeArea(
                   top: false,
-                  child: _buildClayFloatingBottomNav(context, clay),
+                  child: Center(
+                    child: _buildClayFloatingBottomNav(context, clay),
+                  ),
                 ),
               ),
             ],
@@ -355,79 +358,91 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Widget _buildClayFloatingBottomNav(BuildContext context, ClayColors clay) {
-    return ClayContainer(
-      radius: 30,
-      depth: 1.05,
-      color: clay.surfaceElevated,
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-        children: [
-          ClayIconButton(
-            icon: Icons.search_rounded,
-            tooltip: 'Search',
-            size: 38,
-            onTap: _openSearchScreen,
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(28),
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(28),
+            color: (clay.isDark ? Colors.black : Colors.grey)
+                .withValues(alpha: 0.12),
           ),
-          ClayIconButton(
-            icon: Icons.history_rounded,
-            tooltip: 'Watch History',
-            size: 38,
-            onTap: () => showClayHomepageNoticeSheet(
-              context,
-              title: 'Watch History',
-              message:
-                  'Watch history page next milestone me Claymorphism style ke saath joda jayega.',
-              icon: Icons.history_rounded,
-              accentColor: ClayPalette.amber,
-            ),
-          ),
-          Tooltip(
-            message: 'Switch Server',
-            child: ClayTapScale(
-              onTap: () => showClayServerBottomSheet(
-                context,
-                activeServer: _activeServer,
-                onSelectServer: _switchServer,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ClayIconButton(
+                icon: Icons.search_rounded,
+                tooltip: 'Search',
+                size: 38,
+                onTap: _openSearchScreen,
               ),
-              pressedScale: 0.90,
-              child: SizedBox(
-                width: 50,
-                height: 48,
-                child: Center(
-                  child: ClayServerBadgeIcon(
-                    server: _activeServer,
-                    size: 46,
-                    circular: true,
+              const SizedBox(width: 6),
+              ClayIconButton(
+                icon: Icons.history_rounded,
+                tooltip: 'Watch History',
+                size: 38,
+                onTap: () => showClayHomepageNoticeSheet(
+                  context,
+                  title: 'Watch History',
+                  message:
+                      'Watch history page next milestone me Claymorphism style ke saath joda jayega.',
+                  icon: Icons.history_rounded,
+                  accentColor: ClayPalette.amber,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Tooltip(
+                message: 'Switch Server',
+                child: ClayTapScale(
+                  onTap: () => showClayServerBottomSheet(
+                    context,
+                    activeServer: _activeServer,
+                    onSelectServer: _switchServer,
+                  ),
+                  pressedScale: 0.90,
+                  child: SizedBox(
+                    width: 48,
+                    height: 48,
+                    child: Center(
+                      child: ClayServerBadgeIcon(
+                        server: _activeServer,
+                        size: 46,
+                        circular: true,
+                      ),
+                    ),
                   ),
                 ),
               ),
-            ),
+              const SizedBox(width: 8),
+              ClayIconButton(
+                icon: Icons.download_rounded,
+                tooltip: 'Downloads',
+                size: 38,
+                onTap: () => showClayHomepageNoticeSheet(
+                  context,
+                  title: 'Downloads',
+                  message:
+                      'Offline downloads manager agle phase me connect kiya jayega.',
+                  icon: Icons.download_rounded,
+                  accentColor: ClayPalette.purple,
+                ),
+              ),
+              const SizedBox(width: 6),
+              ClayIconButton(
+                icon: widget.isDarkMode
+                    ? Icons.light_mode_rounded
+                    : Icons.dark_mode_rounded,
+                tooltip: 'Toggle Theme',
+                size: 38,
+                iconColor:
+                    widget.isDarkMode ? ClayPalette.gold : ClayPalette.purple,
+                onTap: () => widget.onToggleTheme?.call(),
+              ),
+            ],
           ),
-          ClayIconButton(
-            icon: Icons.download_rounded,
-            tooltip: 'Downloads',
-            size: 38,
-            onTap: () => showClayHomepageNoticeSheet(
-              context,
-              title: 'Downloads',
-              message:
-                  'Offline downloads manager agle phase me connect kiya jayega.',
-              icon: Icons.download_rounded,
-              accentColor: ClayPalette.purple,
-            ),
-          ),
-          ClayIconButton(
-            icon: widget.isDarkMode
-                ? Icons.light_mode_rounded
-                : Icons.dark_mode_rounded,
-            tooltip: 'Toggle Theme',
-            size: 38,
-            iconColor:
-                widget.isDarkMode ? ClayPalette.gold : ClayPalette.purple,
-            onTap: () => widget.onToggleTheme?.call(),
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -577,32 +592,34 @@ class _HomeScreenState extends State<HomeScreen> {
         slivers: [
           const SliverToBoxAdapter(child: SizedBox(height: 8)),
           SliverToBoxAdapter(
-            child: SizedBox(
-              height: 50,
-              child: ListView.separated(
-                scrollDirection: Axis.horizontal,
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-                itemCount: LookrApiService.categories.length,
-                separatorBuilder: (_, __) => const SizedBox(width: 10),
-                itemBuilder: (context, i) {
-                  final cat = LookrApiService.categories[i];
-                  final selected = cat.tagName == _selectedLookrCategory.tagName;
-                  return ClayPillChip(
-                    label: cat.tagDisplayName,
-                    selected: selected,
-                    accentColor: ClayPalette.cyan,
-                    borderRadius: 10,
-                    onTap: () {
-                      setState(() {
-                        _selectedLookrCategory = cat;
-                        _selectedLookrSubTag =
-                            cat.subTags.isNotEmpty ? cat.subTags.first : null;
-                      });
-                      _loadLookrHome();
-                    },
-                  );
-                },
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+              child: Row(
+                children: [
+                  for (var i = 0; i < LookrApiService.categories.length; i++) ...[
+                    if (i > 0) const SizedBox(width: 8),
+                    Expanded(
+                      child: ClayPillChip(
+                        label: LookrApiService.categories[i].tagDisplayName,
+                        selected: LookrApiService.categories[i].tagName ==
+                            _selectedLookrCategory.tagName,
+                        accentColor: ClayPalette.cyan,
+                        borderRadius: 10,
+                        expand: true,
+                        onTap: () {
+                          final cat = LookrApiService.categories[i];
+                          setState(() {
+                            _selectedLookrCategory = cat;
+                            _selectedLookrSubTag = cat.subTags.isNotEmpty
+                                ? cat.subTags.first
+                                : null;
+                          });
+                          _loadLookrHome();
+                        },
+                      ),
+                    ),
+                  ],
+                ],
               ),
             ),
           ),
@@ -670,45 +687,46 @@ class _HomeScreenState extends State<HomeScreen> {
         physics: const AlwaysScrollableScrollPhysics(),
         slivers: [
           const SliverToBoxAdapter(child: SizedBox(height: 8)),
-          if (_storyTvLanguages.isNotEmpty)
-            SliverToBoxAdapter(
-              child: SizedBox(
-                height: 50,
-                child: ListView.separated(
-                  scrollDirection: Axis.horizontal,
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-                  itemCount: _storyTvLanguages.length,
-                  separatorBuilder: (_, __) => const SizedBox(width: 10),
-                  itemBuilder: (context, i) {
-                    final lang = _storyTvLanguages[i];
-                    final selected =
-                        lang.langId == _selectedStoryTvLang?.langId;
-                    return ClayPillChip(
-                      label: lang.title,
-                      selected: selected,
-                      accentColor: ClayPalette.rose,
-                      onTap: () async {
-                        setState(() => _selectedStoryTvLang = lang);
-                        await StoryTvApiService.selectLanguage(lang.langId);
-                        _loadStoryTvHome();
-                      },
-                    );
-                  },
-                ),
-              ),
-            ),
           if (_isStoryTvLoading && _storyTvItems.isEmpty)
             _buildGridSkeletonSliver()
           else ...[
             if (heroItems.isNotEmpty)
               SliverToBoxAdapter(
                 child: Padding(
-                  padding: const EdgeInsets.only(top: 6, bottom: 2),
+                  padding: const EdgeInsets.only(top: 6, bottom: 8),
                   child: ClayShortsHeroCarousel(
                     items: heroItems,
                     onItemTap: (m) =>
                         _openPlayerScreen(m, playlist: _storyTvItems),
+                  ),
+                ),
+              ),
+            if (_storyTvLanguages.isNotEmpty)
+              SliverToBoxAdapter(
+                child: SizedBox(
+                  height: 48,
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                    itemCount: _storyTvLanguages.length,
+                    separatorBuilder: (_, __) => const SizedBox(width: 10),
+                    itemBuilder: (context, i) {
+                      final lang = _storyTvLanguages[i];
+                      final selected =
+                          lang.langId == _selectedStoryTvLang?.langId;
+                      return ClayPillChip(
+                        label: lang.title,
+                        selected: selected,
+                        accentColor: ClayPalette.rose,
+                        borderRadius: 6,
+                        onTap: () async {
+                          setState(() => _selectedStoryTvLang = lang);
+                          await StoryTvApiService.selectLanguage(lang.langId);
+                          _loadStoryTvHome();
+                        },
+                      );
+                    },
                   ),
                 ),
               ),

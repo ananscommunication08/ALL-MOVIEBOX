@@ -50,7 +50,6 @@ class ClayContainer extends StatelessWidget {
     this.depth = 1.0,
     this.padding,
     this.borderColor,
-    this.glowColor,
     this.width,
     this.height,
   });
@@ -61,7 +60,6 @@ class ClayContainer extends StatelessWidget {
   final double depth;
   final EdgeInsetsGeometry? padding;
   final Color? borderColor;
-  final Color? glowColor;
   final double? width;
   final double? height;
 
@@ -78,7 +76,6 @@ class ClayContainer extends StatelessWidget {
         radius: radius,
         depth: depth,
         borderColor: borderColor,
-        glowColor: glowColor,
       ),
       child: child,
     );
@@ -161,6 +158,8 @@ class ClayPillChip extends StatelessWidget {
     this.icon,
     this.accentColor = ClayPalette.movieBoxRed,
     this.borderRadius = 999,
+    this.expand = false,
+    this.padding,
   });
 
   final String label;
@@ -169,6 +168,8 @@ class ClayPillChip extends StatelessWidget {
   final IconData? icon;
   final Color accentColor;
   final double borderRadius;
+  final bool expand;
+  final EdgeInsetsGeometry? padding;
 
   @override
   Widget build(BuildContext context) {
@@ -177,8 +178,13 @@ class ClayPillChip extends StatelessWidget {
       onTap: onTap,
       pressedScale: 0.94,
       child: AnimatedContainer(
+        width: expand ? double.infinity : null,
         duration: const Duration(milliseconds: 180),
-        padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 9),
+        padding: padding ??
+            EdgeInsets.symmetric(
+              horizontal: expand ? 6 : 15,
+              vertical: 9,
+            ),
         decoration: selected
             ? ClayDecorations.pastelPill(
                 clay,
@@ -193,7 +199,8 @@ class ClayPillChip extends StatelessWidget {
                 depth: 0.8,
               ),
         child: Row(
-          mainAxisSize: MainAxisSize.min,
+          mainAxisSize: expand ? MainAxisSize.max : MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.center,
           children: [
             if (icon != null) ...[
               Icon(
@@ -203,12 +210,17 @@ class ClayPillChip extends StatelessWidget {
               ),
               const SizedBox(width: 6),
             ],
-            Text(
-              label,
-              style: TextStyle(
-                color: selected ? Colors.white : clay.textPrimary,
-                fontSize: 12.5,
-                fontWeight: FontWeight.w800,
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: selected ? Colors.white : clay.textPrimary,
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w800,
+                ),
               ),
             ),
           ],
@@ -238,13 +250,6 @@ class ClaySubjectBadge extends StatelessWidget {
           color: info.primaryColor.withValues(alpha: 0.55),
           width: 1,
         ),
-        boxShadow: [
-          BoxShadow(
-            color: clay.deepShadow,
-            offset: const Offset(2, 2),
-            blurRadius: 5,
-          ),
-        ],
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,

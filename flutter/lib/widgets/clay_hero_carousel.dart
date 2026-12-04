@@ -295,7 +295,7 @@ class _ClayShortsHeroCarouselState extends State<ClayShortsHeroCarousel> {
     super.initState();
     _currentIndex = widget.items.length >= 3 ? 1 : 0;
     _controller = PageController(
-      viewportFraction: 0.56,
+      viewportFraction: 0.54,
       initialPage: _currentIndex,
     );
     _startAutoScroll();
@@ -343,156 +343,168 @@ class _ClayShortsHeroCarouselState extends State<ClayShortsHeroCarousel> {
     return LayoutBuilder(
       builder: (context, constraints) {
         final maxW = constraints.maxWidth > 0 ? constraints.maxWidth : 390.0;
-        final pageWidth = maxW * 0.56;
+        final cardWidth = maxW * 0.54;
         final carouselHeight = (maxW * 0.72).clamp(245.0, 330.0);
 
         return RepaintBoundary(
           child: SizedBox(
             width: double.infinity,
             height: carouselHeight,
-            child: PageView.builder(
-              controller: _controller,
-              clipBehavior: Clip.none,
-              itemCount: widget.items.length,
-              onPageChanged: (idx) {
-                setState(() => _currentIndex = idx);
-              },
-              itemBuilder: (context, index) {
-                final item = widget.items[index];
-                final img = item.coverUrl.isNotEmpty
-                    ? item.coverUrl
-                    : item.backdropUrl;
-
-                return AnimatedBuilder(
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                AnimatedBuilder(
                   animation: _controller,
-                  builder: (context, child) {
+                  builder: (context, _) {
                     var page = _currentIndex.toDouble();
                     if (_controller.hasClients &&
                         _controller.position.haveDimensions) {
                       page = _controller.page ?? _currentIndex.toDouble();
                     }
-                    final diff = (page - index).clamp(-1.5, 1.5);
-                    final absDiff = diff.abs().clamp(0.0, 1.0);
-                    final scale = 1.0 - (absDiff * 0.11);
-                    final opacity = (1.0 - (absDiff * 0.22)).clamp(0.72, 1.0);
-                    final isCentered = absDiff < 0.35;
-                    final inwardShift = diff * (pageWidth * 0.072);
 
-                    final transform = Matrix4.identity()
-                      ..setEntry(3, 2, 0.0012)
-                      ..multiply(
-                        Matrix4.translationValues(inwardShift, 0.0, 0.0),
-                      )
-                      ..rotateY(diff * 0.22)
-                      ..rotateZ(-diff * 0.022)
-                      ..multiply(Matrix4.diagonal3Values(scale, scale, 1.0));
+                    final entries = <({int index, double diff, double absDiff})>[];
+                    for (var i = 0; i < widget.items.length; i++) {
+                      final diff = page - i;
+                      final absDiff = diff.abs();
+                      if (absDiff <= 1.65) {
+                        entries.add((index: i, diff: diff, absDiff: absDiff));
+                      }
+                    }
+                    // Paint furthest side cards FIRST, center card LAST (always on top).
+                    entries.sort((a, b) => b.absDiff.compareTo(a.absDiff));
 
-                    return Center(
-                      child: Transform(
-                        alignment: Alignment.center,
-                        transform: transform,
-                        child: Opacity(
-                          opacity: opacity,
-                          child: ClayTapScale(
-                            onTap: () {
-                              if (isCentered || widget.items.length == 1) {
-                                widget.onItemTap(item);
-                              } else {
-                                _controller.animateToPage(
-                                  index,
-                                  duration: const Duration(milliseconds: 320),
-                                  curve: Curves.easeOutCubic,
-                                );
-                              }
-                            },
-                            child: Container(
-                              margin: const EdgeInsets.symmetric(
-                                horizontal: 0,
-                                vertical: 6,
-                              ),
-                              decoration: BoxDecoration(
-                                borderRadius: BorderRadius.circular(18),
-                                border: Border.all(
-                                  color: Colors.white.withValues(alpha: 0.28),
-                                  width: 1.0,
-                                ),
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: clay.deepShadow,
-                                    offset: const Offset(0, 10),
-                                    blurRadius: 18,
-                                  ),
-                                ],
-                              ),
-                              child: ClipRRect(
-                                borderRadius: BorderRadius.circular(17),
-                                child: Stack(
-                                  fit: StackFit.expand,
-                                  children: [
-                                    if (img.isNotEmpty)
-                                      CachedNetworkImage(
-                                        imageUrl: img,
-                                        memCacheWidth: 520,
-                                        fadeInDuration:
-                                            const Duration(milliseconds: 160),
-                                        fit: BoxFit.fill,
-                                        placeholder: (_, __) =>
-                                            Container(color: clay.canvasDeep),
-                                        errorWidget: (_, __, ___) => Container(
-                                          color: clay.surface,
-                                          child: Icon(
-                                            Icons.movie_creation_rounded,
-                                            color: clay.textMuted,
-                                            size: 36,
-                                          ),
-                                        ),
-                                      )
-                                    else
-                                      Container(
-                                        color: clay.surface,
-                                        child: Icon(
-                                          Icons.movie_creation_rounded,
-                                          color: clay.textMuted,
-                                          size: 36,
-                                        ),
-                                      ),
-                                    if (isCentered)
-                                      Center(
-                                        child: Container(
-                                          width: 56,
-                                          height: 56,
-                                          decoration: BoxDecoration(
-                                            shape: BoxShape.circle,
-                                            color: Colors.black
-                                                .withValues(alpha: 0.38),
-                                            border: Border.all(
-                                              color: Colors.white
-                                                  .withValues(alpha: 0.42),
-                                              width: 1.2,
-                                            ),
-                                          ),
-                                          child: const Icon(
-                                            Icons.play_arrow_rounded,
-                                            color: Colors.white,
-                                            size: 34,
-                                          ),
-                                        ),
-                                      ),
-                                  ],
-                                ),
-                              ),
-                            ),
+                    return Stack(
+                      alignment: Alignment.center,
+                      clipBehavior: Clip.none,
+                      children: [
+                        for (final e in entries)
+                          _buildZCard(
+                            item: widget.items[e.index],
+                            diff: e.diff,
+                            absDiff: e.absDiff,
+                            cardWidth: cardWidth,
+                            cardHeight: carouselHeight - 12,
+                            clay: clay,
                           ),
-                        ),
-                      ),
+                      ],
                     );
                   },
-                );
-              },
+                ),
+                PageView.builder(
+                  controller: _controller,
+                  clipBehavior: Clip.none,
+                  itemCount: widget.items.length,
+                  onPageChanged: (idx) {
+                    setState(() => _currentIndex = idx);
+                  },
+                  itemBuilder: (context, index) {
+                    return GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () {
+                        if (index == _currentIndex ||
+                            widget.items.length == 1) {
+                          widget.onItemTap(widget.items[index]);
+                        } else {
+                          _controller.animateToPage(
+                            index,
+                            duration: const Duration(milliseconds: 320),
+                            curve: Curves.easeOutCubic,
+                          );
+                        }
+                      },
+                      child: const SizedBox.expand(),
+                    );
+                  },
+                ),
+              ],
             ),
           ),
         );
       },
+    );
+  }
+
+  Widget _buildZCard({
+    required MovieItem item,
+    required double diff,
+    required double absDiff,
+    required double cardWidth,
+    required double cardHeight,
+    required ClayColors clay,
+  }) {
+    final clampedAbs = absDiff.clamp(0.0, 1.0);
+    final scale = 1.0 - (clampedAbs * 0.12);
+    final opacity = absDiff <= 1.0
+        ? (1.0 - (clampedAbs * 0.14)).clamp(0.84, 1.0)
+        : (0.86 * (1.0 - ((absDiff - 1.0) / 0.65))).clamp(0.0, 0.86);
+
+    // Bottom edge tucked 50% toward center; top edge leans inward so top is 65% tucked.
+    final offsetX = -diff * (cardWidth * 0.50);
+    final tiltZ = diff * 0.105;
+    final tiltY = diff * 0.16;
+
+    final transform = Matrix4.identity()
+      ..setEntry(3, 2, 0.0012)
+      ..multiply(Matrix4.translationValues(offsetX, 0.0, 0.0))
+      ..rotateY(tiltY)
+      ..rotateZ(tiltZ)
+      ..multiply(Matrix4.diagonal3Values(scale, scale, 1.0));
+
+    final img = item.coverUrl.isNotEmpty ? item.coverUrl : item.backdropUrl;
+
+    return IgnorePointer(
+      child: Opacity(
+        opacity: opacity,
+        child: Transform(
+          alignment: Alignment.bottomCenter,
+          transform: transform,
+          child: Container(
+            width: cardWidth,
+            height: cardHeight,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(
+                color: Colors.white.withValues(alpha: 0.28),
+                width: 1.0,
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.22),
+                  offset: const Offset(0, 6),
+                  blurRadius: 12,
+                ),
+              ],
+            ),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(17),
+              child: img.isNotEmpty
+                  ? CachedNetworkImage(
+                      imageUrl: img,
+                      memCacheWidth: 520,
+                      fadeInDuration: const Duration(milliseconds: 160),
+                      fit: BoxFit.fill,
+                      placeholder: (_, __) => Container(color: clay.canvasDeep),
+                      errorWidget: (_, __, ___) => Container(
+                        color: clay.surface,
+                        child: Icon(
+                          Icons.movie_creation_rounded,
+                          color: clay.textMuted,
+                          size: 36,
+                        ),
+                      ),
+                    )
+                  : Container(
+                      color: clay.surface,
+                      child: Icon(
+                        Icons.movie_creation_rounded,
+                        color: clay.textMuted,
+                        size: 36,
+                      ),
+                    ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
