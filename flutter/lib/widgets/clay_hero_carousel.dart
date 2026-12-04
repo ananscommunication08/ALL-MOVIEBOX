@@ -438,10 +438,10 @@ class _ClayShortsHeroCarouselState extends State<ClayShortsHeroCarousel> {
         ? (1.0 - (clampedAbs * 0.14)).clamp(0.84, 1.0)
         : (0.86 * (1.0 - ((absDiff - 1.0) / 0.65))).clamp(0.0, 0.86);
 
-    // Bottom edge tucked 50% toward center; top edge leans inward so top is 65% tucked.
-    final offsetX = -diff * (cardWidth * 0.50);
-    final tiltZ = diff * 0.105;
-    final tiltY = diff * 0.16;
+    // Bottom edge tucked inward behind center card; top edge fans outward.
+    final offsetX = -diff * (cardWidth * 0.34);
+    final tiltZ = -diff * 0.14;
+    final tiltY = -diff * 0.12;
 
     final transform = Matrix4.identity()
       ..setEntry(3, 2, 0.0012)

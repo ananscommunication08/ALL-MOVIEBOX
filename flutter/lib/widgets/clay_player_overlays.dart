@@ -595,8 +595,8 @@ class ClayLandscapeAspectPanel extends StatelessWidget {
   }
 }
 
-/// Episodes Picker (Used in Right Panel for Series & Bottom Sheet for Shorts)
-class ClayEpisodesPickerContent extends StatelessWidget {
+/// Episodes Picker (Used in Right Panel for Series & Bottom Sheet for Shorts/Detail)
+class ClayEpisodesPickerContent extends StatefulWidget {
   const ClayEpisodesPickerContent({
     super.key,
     required this.seasons,
@@ -605,7 +605,7 @@ class ClayEpisodesPickerContent extends StatelessWidget {
     required this.episodeNumbers,
     required this.selectedEpisode,
     required this.onSelectEpisode,
-    this.crossAxisCount = 4,
+    this.crossAxisCount = 5,
   });
 
   final List<SeasonInfo> seasons;
@@ -617,7 +617,60 @@ class ClayEpisodesPickerContent extends StatelessWidget {
   final int crossAxisCount;
 
   @override
+  State<ClayEpisodesPickerContent> createState() =>
+      _ClayEpisodesPickerContentState();
+}
+
+class _ClayEpisodesPickerContentState extends State<ClayEpisodesPickerContent> {
+  static const int _pageSize = 25;
+  int _selectedRangeIndex = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _syncRangeWithSelectedEpisode();
+  }
+
+  @override
+  void didUpdateWidget(covariant ClayEpisodesPickerContent oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.selectedSeason != widget.selectedSeason ||
+        oldWidget.episodeNumbers.length != widget.episodeNumbers.length) {
+      _syncRangeWithSelectedEpisode();
+    }
+  }
+
+  void _syncRangeWithSelectedEpisode() {
+    if (widget.episodeNumbers.length <= 50) {
+      _selectedRangeIndex = 0;
+      return;
+    }
+    final idx = widget.episodeNumbers.indexOf(widget.selectedEpisode);
+    _selectedRangeIndex = idx >= 0 ? idx ~/ _pageSize : 0;
+  }
+
+  String _rangeLabel(int startIdx, int endIdx) {
+    final firstEp = widget.episodeNumbers[startIdx].toString().padLeft(2, '0');
+    final lastEp = widget.episodeNumbers[endIdx - 1].toString().padLeft(2, '0');
+    return '$firstEp-$lastEp';
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final total = widget.episodeNumbers.length;
+    final showRangeTabs = total > 50;
+    final totalChunks = showRangeTabs ? (total / _pageSize).ceil() : 1;
+    final safeChunk = _selectedRangeIndex.clamp(0, totalChunks - 1);
+
+    final List<int> visibleEpisodes;
+    if (showRangeTabs) {
+      final start = safeChunk * _pageSize;
+      final end = (start + _pageSize).clamp(0, total);
+      visibleEpisodes = widget.episodeNumbers.sublist(start, end);
+    } else {
+      visibleEpisodes = widget.episodeNumbers;
+    }
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -631,30 +684,67 @@ class ClayEpisodesPickerContent extends StatelessWidget {
             ),
           ),
         ),
-        if (seasons.length > 1) ...[
+        if (widget.seasons.length > 1) ...[
           const SizedBox(height: 10),
           SizedBox(
-            height: 38,
+            height: 36,
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
-              itemCount: seasons.length,
+              itemCount: widget.seasons.length,
               separatorBuilder: (_, __) => const SizedBox(width: 8),
               itemBuilder: (context, idx) {
-                final s = seasons[idx];
-                final active = s.seasonNumber == selectedSeason;
+                final s = widget.seasons[idx];
+                final active = s.seasonNumber == widget.selectedSeason;
                 return ClayTapScale(
-                  onTap: () => onSelectSeason(s.seasonNumber),
+                  onTap: () => widget.onSelectSeason(s.seasonNumber),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                    alignment: Alignment.center,
+                    decoration: active
+                        ? ClayDecorations.coralOrb(radius: 10, depth: 0.6)
+                        : ClayDecorations.playerWhiteTile(
+                            radius: 10,
+                            depth: 0.6,
+                          ),
+                    child: Text(
+                      'Season ${s.seasonNumber}',
+                      style: const TextStyle(
+                        color: ClayPalette.playerPlum,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
+        if (showRangeTabs) ...[
+          const SizedBox(height: 10),
+          SizedBox(
+            height: 34,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              itemCount: totalChunks,
+              separatorBuilder: (_, __) => const SizedBox(width: 8),
+              itemBuilder: (context, chunkIdx) {
+                final start = chunkIdx * _pageSize;
+                final end = (start + _pageSize).clamp(0, total);
+                final active = chunkIdx == safeChunk;
+                return ClayTapScale(
+                  onTap: () => setState(() => _selectedRangeIndex = chunkIdx),
                   child: Container(
                     padding: const EdgeInsets.symmetric(horizontal: 12),
                     alignment: Alignment.center,
                     decoration: active
-                        ? ClayDecorations.coralOrb(radius: 999, depth: 0.6)
+                        ? ClayDecorations.coralOrb(radius: 8, depth: 0.6)
                         : ClayDecorations.playerWhiteTile(
-                            radius: 999,
+                            radius: 8,
                             depth: 0.6,
                           ),
                     child: Text(
-                      'S${s.seasonNumber}',
+                      _rangeLabel(start, end),
                       style: const TextStyle(
                         color: ClayPalette.playerPlum,
                         fontSize: 12,
@@ -670,24 +760,24 @@ class ClayEpisodesPickerContent extends StatelessWidget {
         const SizedBox(height: 12),
         Expanded(
           child: GridView.builder(
-            itemCount: episodeNumbers.length,
+            itemCount: visibleEpisodes.length,
             gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: crossAxisCount,
-              mainAxisSpacing: 10,
-              crossAxisSpacing: 10,
+              crossAxisCount: widget.crossAxisCount,
+              mainAxisSpacing: 8,
+              crossAxisSpacing: 8,
               childAspectRatio: 1.25,
             ),
             itemBuilder: (context, idx) {
-              final ep = episodeNumbers[idx];
-              final active = ep == selectedEpisode;
+              final ep = visibleEpisodes[idx];
+              final active = ep == widget.selectedEpisode;
               return ClayTapScale(
-                onTap: () => onSelectEpisode(ep),
+                onTap: () => widget.onSelectEpisode(ep),
                 child: Container(
                   alignment: Alignment.center,
                   decoration: active
-                      ? ClayDecorations.coralOrb(radius: 14, depth: 0.7)
+                      ? ClayDecorations.coralOrb(radius: 10, depth: 0.7)
                       : ClayDecorations.playerWhiteTile(
-                          radius: 14,
+                          radius: 10,
                           depth: 0.65,
                         ),
                   child: Text(

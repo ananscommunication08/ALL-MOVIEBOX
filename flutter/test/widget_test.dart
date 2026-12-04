@@ -384,7 +384,8 @@ void main() {
     await tester.tap(find.byType(ClayShortsHeroCarousel));
     expect(tappedShort?.id, 's2');
 
-    // MovieBox & Lookr open Portrait Detail Page with Top Mini-Player first
+    // MovieBox & Lookr Movie opens Portrait Detail Page with Full-Width Mini-Player (no rounded ClayContainer),
+    // split genre tags, Download button only (no Episodes button), Languages chips, and Cast Grid (no ClipOval)
     await tester.pumpWidget(
       MaterialApp(
         theme: buildMovieBoxClayLightTheme(),
@@ -395,20 +396,59 @@ void main() {
             id: 'mb1',
             title: 'Inception',
             description: 'A dream heist thriller.',
+            genre: 'Comedy, Drama, Thriller',
             rating: '8.8',
             releaseYear: '2010',
             subjectType: 1,
+            dubs: [
+              DubLanguage(subjectId: 'mb1', lanName: 'Hindi'),
+              DubLanguage(subjectId: 'mb2', lanName: 'English'),
+            ],
           ),
+          initialCast: [
+            CastActor(name: 'Leonardo DiCaprio'),
+            CastActor(name: 'Joseph Gordon-Levitt'),
+          ],
         ),
       ),
     );
     await tester.pump();
 
     expect(find.text('Inception'), findsOneWidget);
-    expect(find.text('Overview'), findsOneWidget);
-    expect(find.text('A dream heist thriller.'), findsOneWidget);
+    // Mini-player AspectRatio must NOT have a ClayContainer wrapper
+    expect(
+      find.ancestor(
+        of: find.byType(AspectRatio).first,
+        matching: find.byType(ClayContainer),
+      ),
+      findsNothing,
+    );
+    // Genre split into separate tags
+    expect(find.text('Comedy'), findsOneWidget);
+    expect(find.text('Drama'), findsOneWidget);
+    expect(find.text('Thriller'), findsOneWidget);
+    expect(find.text('Comedy, Drama, Thriller'), findsNothing);
+    // Movie shows ONLY Download, not Episodes
+    expect(find.text('Download'), findsOneWidget);
+    expect(find.text('Episodes'), findsNothing);
     expect(find.byTooltip('Fullscreen'), findsOneWidget);
     expect(find.byTooltip('Exit Fullscreen'), findsNothing);
+
+    // Scroll ListView to inspect Languages, Overview, and rectangular Cast Grid
+    await tester.drag(find.byType(ListView), const Offset(0, -120));
+    await tester.pump();
+    expect(find.text('Languages'), findsOneWidget);
+    expect(find.text('Hindi'), findsOneWidget);
+    expect(find.text('English'), findsOneWidget);
+
+    await tester.drag(find.byType(ListView), const Offset(0, -180));
+    await tester.pump();
+    expect(find.text('Overview'), findsOneWidget);
+    expect(find.text('A dream heist thriller.'), findsOneWidget);
+    expect(find.text('Cast'), findsOneWidget);
+    expect(find.text('Leonardo DiCaprio'), findsOneWidget);
+    expect(find.byType(GridView), findsOneWidget);
+    expect(find.byType(ClipOval), findsNothing);
 
     // Tapping Fullscreen switches to Landscape Fullscreen overlay
     await tester.tap(find.byTooltip('Fullscreen'));
@@ -418,8 +458,54 @@ void main() {
     // Tapping Exit Fullscreen returns seamlessly to Portrait Detail Page
     await tester.tap(find.byTooltip('Exit Fullscreen').first);
     await tester.pump();
-    expect(find.text('Overview'), findsOneWidget);
     expect(find.byTooltip('Fullscreen'), findsOneWidget);
+  });
+
+  testWidgets(
+      'Series Detail shows Episodes + Download and opens 25-episode paginated grid with Season tabs',
+      (WidgetTester tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildMovieBoxClayLightTheme(),
+        home: const PlayerDetailScreen(
+          autoLoad: false,
+          server: AppServer.server1,
+          movie: MovieItem(
+            id: 'ser1',
+            title: 'Long Drama',
+            isSeries: true,
+            subjectType: 2,
+          ),
+          initialSeasons: [
+            SeasonInfo(seasonNumber: 1, maxEp: 60),
+            SeasonInfo(seasonNumber: 2, maxEp: 12),
+          ],
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.text('Episodes'), findsOneWidget);
+    expect(find.text('Download'), findsOneWidget);
+
+    await tester.tap(find.text('Episodes'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Season 1'), findsOneWidget);
+    expect(find.text('Season 2'), findsOneWidget);
+    expect(find.text('01-25'), findsOneWidget);
+    expect(find.text('26-50'), findsOneWidget);
+    expect(find.text('51-60'), findsOneWidget);
+    expect(find.text('1'), findsOneWidget);
+    expect(find.text('25'), findsOneWidget);
+    expect(find.text('26'), findsNothing);
+
+    // Tap 26-50 range tab to switch visible 25 episodes
+    await tester.tap(find.text('26-50'));
+    await tester.pumpAndSettle();
+    expect(find.text('26'), findsOneWidget);
+    expect(find.text('50'), findsOneWidget);
+    expect(find.text('1'), findsNothing);
   });
 
   testWidgets('Story TV logo URL and Lookr tab normal borderRadius 10',
