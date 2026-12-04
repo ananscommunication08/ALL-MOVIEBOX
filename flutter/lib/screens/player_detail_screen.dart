@@ -11,6 +11,7 @@ import '../services/storytv_api_service.dart';
 import '../theme/clay_theme.dart';
 import '../widgets/clay_player_overlays.dart';
 import '../widgets/clay_widgets.dart';
+import 'download_picker_screen.dart';
 
 enum _LandscapePanel { none, settings, aspect, episodes }
 
@@ -873,78 +874,79 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
                 );
           return Padding(
             padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
-            child: Container(
-              height: MediaQuery.sizeOf(ctx).height * 0.62,
-              decoration: BoxDecoration(
-                color: ClayPalette.playerLavender,
-                borderRadius: BorderRadius.circular(22),
-                border: Border.all(
-                  color: Colors.white.withValues(alpha: 0.85),
-                  width: 1.5,
-                ),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.sizeOf(ctx).height * 0.78,
               ),
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 18),
-              child: Column(
-                children: [
-                  Container(
-                    width: 44,
-                    height: 5,
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFB7AEDF),
-                      borderRadius: BorderRadius.circular(999),
+              child: Container(
+                decoration: BoxDecoration(
+                  color: ClayPalette.playerLavender,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                padding: const EdgeInsets.fromLTRB(14, 10, 14, 14),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 44,
+                      height: 5,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFB7AEDF),
+                        borderRadius: BorderRadius.circular(999),
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 12),
-                  Expanded(
-                    child: ClayEpisodesPickerContent(
-                      seasons: _seasons,
-                      selectedSeason: _selectedSeason,
-                      onSelectSeason: (se) {
-                        setState(() {
-                          _selectedSeason = se;
-                          _selectedEpisode = 1;
-                        });
-                        setSheetState(() {});
-                        if (_isShortsMode &&
-                            _reelPageController != null &&
-                            _reelPageController!.hasClients) {
-                          _reelPageController!.jumpToPage(0);
-                        }
-                        if (widget.autoLoad) {
-                          _loadVideoStreamsForCurrentSelection();
-                        }
-                      },
-                      episodeNumbers: epNums,
-                      selectedEpisode: _selectedEpisode,
-                      crossAxisCount: 5,
-                      onSelectEpisode: (ep) {
-                        Navigator.of(ctx).pop();
-                        if (_isShortsMode &&
-                            _reelPageController != null &&
-                            _reelPageController!.hasClients &&
-                            !_usePlaylistForReels) {
-                          final targetPage = (_isStoryTv || _isFreeReels)
-                              ? _dramaEpisodes
-                                  .indexWhere((e) => e.index == ep)
-                                  .clamp(0, _reelItemCount - 1)
-                              : (ep - 1).clamp(0, _reelItemCount - 1);
-                          if (targetPage != _currentReelIndex) {
-                            _reelPageController!.jumpToPage(targetPage);
-                            return;
+                    const SizedBox(height: 10),
+                    Flexible(
+                      child: ClayEpisodesPickerContent(
+                        seasons: _seasons,
+                        selectedSeason: _selectedSeason,
+                        onSelectSeason: (se) {
+                          setState(() {
+                            _selectedSeason = se;
+                            _selectedEpisode = 1;
+                          });
+                          setSheetState(() {});
+                          if (_isShortsMode &&
+                              _reelPageController != null &&
+                              _reelPageController!.hasClients) {
+                            _reelPageController!.jumpToPage(0);
                           }
-                        }
-                        if (_isStoryTv || _isFreeReels) {
-                          _loadDramaEpisodeStream(ep);
-                        } else {
-                          setState(() => _selectedEpisode = ep);
                           if (widget.autoLoad) {
                             _loadVideoStreamsForCurrentSelection();
                           }
-                        }
-                      },
+                        },
+                        episodeNumbers: epNums,
+                        selectedEpisode: _selectedEpisode,
+                        crossAxisCount: 5,
+                        onSelectEpisode: (ep) {
+                          Navigator.of(ctx).pop();
+                          if (_isShortsMode &&
+                              _reelPageController != null &&
+                              _reelPageController!.hasClients &&
+                              !_usePlaylistForReels) {
+                            final targetPage = (_isStoryTv || _isFreeReels)
+                                ? _dramaEpisodes
+                                    .indexWhere((e) => e.index == ep)
+                                    .clamp(0, _reelItemCount - 1)
+                                : (ep - 1).clamp(0, _reelItemCount - 1);
+                            if (targetPage != _currentReelIndex) {
+                              _reelPageController!.jumpToPage(targetPage);
+                              return;
+                            }
+                          }
+                          if (_isStoryTv || _isFreeReels) {
+                            _loadDramaEpisodeStream(ep);
+                          } else {
+                            setState(() => _selectedEpisode = ep);
+                            if (widget.autoLoad) {
+                              _loadVideoStreamsForCurrentSelection();
+                            }
+                          }
+                        },
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           );
@@ -955,137 +957,24 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
 
   void _openDownloadSheet() {
     _hideControlsTimer?.cancel();
-    final clay = context.clay;
-    showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: Colors.transparent,
-      useSafeArea: true,
-      builder: (ctx) => Padding(
-        padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
-        child: Container(
-          decoration: BoxDecoration(
-            color: clay.surfaceElevated,
-            borderRadius: BorderRadius.circular(22),
-            border: Border.all(
-              color: Colors.white.withValues(alpha: clay.isDark ? 0.14 : 0.85),
-              width: 1.4,
-            ),
-          ),
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Center(
-                child: Container(
-                  width: 44,
-                  height: 5,
-                  decoration: BoxDecoration(
-                    color: clay.textMuted.withValues(alpha: 0.45),
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 14),
-              Row(
-                children: [
-                  const Icon(
-                    Icons.download_rounded,
-                    color: ClayPalette.coralPinkDark,
-                    size: 20,
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      'Download $_activeTitle',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: clay.textPrimary,
-                        fontSize: 15.5,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              if (_streams.isEmpty)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 10),
-                  child: Text(
-                    _isLoadingStream
-                        ? 'Fetching playable stream qualities...'
-                        : 'Play stream first to fetch downloadable qualities.',
-                    style: TextStyle(
-                      color: clay.textSecondary,
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                )
-              else
-                ..._streams.map((s) {
-                  final sizeMb = s.size > 0
-                      ? ' • ${(s.size / (1024 * 1024)).toStringAsFixed(0)} MB'
-                      : '';
-                  return Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: ClayTapScale(
-                      onTap: () {
-                        Clipboard.setData(ClipboardData(text: s.url));
-                        Navigator.of(ctx).pop();
-                        if (!mounted) return;
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: Text(
-                              'Download started (${s.displayLabel} ${s.format})',
-                            ),
-                            behavior: SnackBarBehavior.floating,
-                          ),
-                        );
-                      },
-                      child: ClayContainer(
-                        radius: 10,
-                        depth: 0.55,
-                        color: clay.surface,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 12,
-                        ),
-                        child: Row(
-                          children: [
-                            Text(
-                              s.displayLabel,
-                              style: TextStyle(
-                                color: clay.textPrimary,
-                                fontSize: 14,
-                                fontWeight: FontWeight.w800,
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Text(
-                              '${s.format}$sizeMb',
-                              style: TextStyle(
-                                color: clay.textSecondary,
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                            const Spacer(),
-                            const Icon(
-                              Icons.download_for_offline_rounded,
-                              color: ClayPalette.coralPinkDark,
-                              size: 20,
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  );
-                }),
-            ],
-          ),
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => DownloadPickerScreen(
+          title: _activeTitle,
+          server: widget.server,
+          subjectId: _activeSubjectId,
+          detailPath: _activeDetailPath,
+          posterUrl: _activeCoverUrl,
+          isSeries:
+              _isSeries || _seasons.isNotEmpty || _totalEpisodesCount > 0,
+          seasons: _seasons,
+          initialSeason: _selectedSeason,
+          totalEpisodes: _totalEpisodesCount,
+          dramaEpisodes: _dramaEpisodes,
+          dubs: _dubs,
+          initialDubIndex: _selectedDubIndex,
+          initialStreams: _streams,
+          headers: _playbackHeaders,
         ),
       ),
     );
@@ -1546,22 +1435,22 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
                               ),
                             ],
                             const SizedBox(height: 12),
-                            Align(
-                              alignment: Alignment.centerRight,
-                              child: Wrap(
-                                alignment: WrapAlignment.end,
-                                spacing: 8,
-                                runSpacing: 6,
-                                children: [
-                                  if (hasEpisodes)
-                                    _DetailActionButton(
+                            Row(
+                              children: [
+                                if (hasEpisodes) ...[
+                                  Expanded(
+                                    child: _DetailActionButton(
                                       icon: Icons.format_list_bulleted_rounded,
                                       label: 'Episodes',
                                       backgroundColor: clay.surfaceElevated,
                                       foregroundColor: clay.textPrimary,
                                       onTap: _openShortsEpisodesSheet,
                                     ),
-                                  _DetailActionButton(
+                                  ),
+                                  const SizedBox(width: 8),
+                                ],
+                                Expanded(
+                                  child: _DetailActionButton(
                                     icon: Icons.download_rounded,
                                     label: 'Download',
                                     backgroundColor: ClayPalette.coralPink,
@@ -1570,8 +1459,12 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
                                         : ClayPalette.playerPlum,
                                     onTap: _openDownloadSheet,
                                   ),
+                                ),
+                                if (!hasEpisodes) ...[
+                                  const SizedBox(width: 8),
+                                  const Expanded(child: SizedBox.shrink()),
                                 ],
-                              ),
+                              ],
                             ),
                           ],
                         ),
@@ -1653,12 +1546,12 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
                       shrinkWrap: true,
                       physics: const NeverScrollableScrollPhysics(),
                       itemCount: _activeCast.length,
-                      gridDelegate:
-                          const SliverGridDelegateWithMaxCrossAxisExtent(
-                        maxCrossAxisExtent: 94,
+                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount:
+                            MediaQuery.sizeOf(context).width >= 600 ? 6 : 4,
                         mainAxisSpacing: 8,
                         crossAxisSpacing: 8,
-                        childAspectRatio: 0.65,
+                        childAspectRatio: 0.60,
                       ),
                       itemBuilder: (_, idx) {
                         final actor = _activeCast[idx];
@@ -1688,16 +1581,22 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
                               ),
                             ),
                             const SizedBox(height: 4),
-                            Text(
-                              actor.name,
-                              maxLines: 2,
-                              textAlign: TextAlign.center,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: clay.textPrimary,
-                                fontSize: 10.5,
-                                fontWeight: FontWeight.w700,
-                                height: 1.15,
+                            SizedBox(
+                              height: 28,
+                              child: Align(
+                                alignment: Alignment.topCenter,
+                                child: Text(
+                                  actor.name,
+                                  maxLines: 2,
+                                  textAlign: TextAlign.center,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: clay.textPrimary,
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w700,
+                                    height: 1.15,
+                                  ),
+                                ),
                               ),
                             ),
                           ],
@@ -1785,7 +1684,7 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
         padding: const EdgeInsets.all(18),
         decoration: BoxDecoration(
           color: ClayPalette.playerLavender,
-          borderRadius: BorderRadius.circular(24),
+          borderRadius: BorderRadius.circular(10),
           boxShadow: [
             BoxShadow(
               color: Colors.black.withValues(alpha: 0.35),
@@ -2337,17 +2236,13 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
                     _scheduleHideControls();
                   },
                 ),
-              _LandscapePanel.episodes => Container(
+                _LandscapePanel.episodes => Container(
                   width: 288,
                   margin: const EdgeInsets.fromLTRB(0, 12, 12, 12),
                   padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
                     color: ClayPalette.playerLavender,
-                    borderRadius: BorderRadius.circular(28),
-                    border: Border.all(
-                      color: Colors.white.withValues(alpha: 0.9),
-                      width: 1.4,
-                    ),
+                    borderRadius: BorderRadius.circular(10),
                     boxShadow: [
                       BoxShadow(
                         color: Colors.black.withValues(alpha: 0.32),
@@ -2412,24 +2307,30 @@ class _DetailActionButton extends StatelessWidget {
       child: ConstrainedBox(
         constraints: const BoxConstraints(minHeight: 38),
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
           decoration: ClayDecorations.pastelPill(
             clay,
             backgroundColor,
-            radius: 10,
+            radius: 8,
             depth: 0.7,
           ),
           child: Row(
-            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
+            mainAxisSize: MainAxisSize.max,
             children: [
               Icon(icon, size: 15, color: foregroundColor),
               const SizedBox(width: 5),
-              Text(
-                label,
-                style: TextStyle(
-                  color: foregroundColor,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w800,
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: foregroundColor,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w800,
+                  ),
                 ),
               ),
             ],

@@ -21,13 +21,13 @@ Future<void> showClayServerBottomSheet(
       return Padding(
         padding: const EdgeInsets.fromLTRB(12, 0, 12, 14),
         child: ClayContainer(
-          radius: 30,
+          radius: 10,
           depth: 1.2,
           color: clay.surface,
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 18),
           child: Column(
             mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               // Soft Clay Drag Handle
               Center(
@@ -41,47 +41,16 @@ Future<void> showClayServerBottomSheet(
                   ),
                 ),
               ),
-              const SizedBox(height: 14),
-              Row(
-                children: [
-                  Container(
-                    width: 5,
-                    height: 20,
-                    decoration:
-                        ClayDecorations.crimsonOrb(radius: 99, depth: 0.4),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Choose Server',
-                          style: TextStyle(
-                            color: clay.textPrimary,
-                            fontSize: 17,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: -0.2,
-                          ),
-                        ),
-                        Text(
-                          'Select streaming source for homepage',
-                          style: TextStyle(
-                            color: clay.textSecondary,
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  ClayIconButton(
-                    icon: Icons.close_rounded,
-                    tooltip: 'Close',
-                    size: 36,
-                    onTap: () => Navigator.of(ctx).pop(),
-                  ),
-                ],
+              const SizedBox(height: 12),
+              Text(
+                'Choose Server',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: clay.textPrimary,
+                  fontSize: 17.5,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: -0.2,
+                ),
               ),
               const SizedBox(height: 14),
               GridView.builder(
@@ -90,9 +59,9 @@ Future<void> showClayServerBottomSheet(
                 itemCount: AppServer.values.length,
                 gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                   crossAxisCount: columns,
-                  crossAxisSpacing: 12,
-                  mainAxisSpacing: 12,
-                  childAspectRatio: 0.94,
+                  crossAxisSpacing: 10,
+                  mainAxisSpacing: 10,
+                  childAspectRatio: 0.96,
                 ),
                 itemBuilder: (_, index) {
                   final server = AppServer.values[index];
@@ -139,36 +108,29 @@ class _ClayServerGridTile extends StatelessWidget {
       onTap: onTap,
       pressedScale: 0.93,
       child: ClayContainer(
-        radius: 20,
+        radius: 8,
         depth: selected ? 1.05 : 0.72,
         color: selected ? selectedBg : clay.surfaceElevated,
-        borderColor: selected
-            ? server.accentColor.withValues(alpha: 0.85)
-            : clay.specularBorder,
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
-        child: Stack(
-          children: [
-            Center(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  ClayServerBadgeIcon(server: server, size: 42),
-                  const SizedBox(height: 10),
-                  Text(
-                    server.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      color: clay.textPrimary,
-                      fontSize: 12.5,
-                      fontWeight: selected ? FontWeight.w800 : FontWeight.w700,
-                    ),
-                  ),
-                ],
+        child: Center(
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              ClayServerBadgeIcon(server: server, size: 42),
+              const SizedBox(height: 10),
+              Text(
+                server.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: clay.textPrimary,
+                  fontSize: 12.5,
+                  fontWeight: selected ? FontWeight.w800 : FontWeight.w700,
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

@@ -1,0 +1,444 @@
+import 'dart:async';
+import 'dart:io';
+import 'package:flutter/foundation.dart';
+import '../models/movie_models.dart';
+import 'freereels_api_service.dart';
+import 'lookr_api_service.dart';
+import 'moviebox_api_service.dart';
+import 'storytv_api_service.dart';
+
+enum DownloadTaskStatus {
+  queued,
+  downloading,
+  paused,
+  completed,
+  failed,
+}
+
+class DownloadEpisodeTarget {
+  const DownloadEpisodeTarget({
+    required this.seasonNumber,
+    required this.episodeNumber,
+    this.directUrl = '',
+  });
+
+  final int seasonNumber;
+  final int episodeNumber;
+  final String directUrl;
+}
+
+class DownloadTask {
+  DownloadTask({
+    required this.id,
+    required this.title,
+    required this.server,
+    required this.subjectId,
+    this.detailPath = '',
+    this.resolution = '720p',
+    this.posterUrl = '',
+    this.directUrl = '',
+    this.headers = const {},
+    this.isSeries = false,
+    this.allInOne = false,
+    this.episodes = const [],
+    this.totalBytes = 0,
+    this.downloadedBytes = 0,
+    this.completedEpisodes = 0,
+    this.progress = 0.0,
+    this.status = DownloadTaskStatus.queued,
+    this.errorMessage = '',
+    List<String>? savedFilePaths,
+  }) : savedFilePaths = savedFilePaths ?? [];
+
+  final String id;
+  final String title;
+  final AppServer server;
+  final String subjectId;
+  final String detailPath;
+  final String resolution;
+  final String posterUrl;
+  final String directUrl;
+  final Map<String, String> headers;
+  final bool isSeries;
+  final bool allInOne;
+  final List<DownloadEpisodeTarget> episodes;
+
+  int totalBytes;
+  int downloadedBytes;
+  int completedEpisodes;
+  double progress;
+  DownloadTaskStatus status;
+  String errorMessage;
+  final List<String> savedFilePaths;
+
+  bool get isMultiEpisode => isSeries && episodes.isNotEmpty;
+  int get totalEpisodes => episodes.length;
+
+  int get percent => (progress.clamp(0.0, 1.0) * 100).round();
+
+  String get statusHeadline {
+    switch (status) {
+      case DownloadTaskStatus.queued:
+        return 'Queued';
+      case DownloadTaskStatus.downloading:
+        if (isMultiEpisode && completedEpisodes > 0) {
+          return 'Downloaded $completedEpisodes/$totalEpisodes episodes';
+        }
+        return 'Downloading';
+      case DownloadTaskStatus.paused:
+        return 'Paused';
+      case DownloadTaskStatus.completed:
+        return isMultiEpisode
+            ? 'Downloaded $totalEpisodes/$totalEpisodes episodes'
+            : 'Downloaded';
+      case DownloadTaskStatus.failed:
+        return errorMessage.isNotEmpty ? errorMessage : 'Download failed';
+    }
+  }
+
+  String get subStatsText {
+    if (isMultiEpisode) {
+      return '$completedEpisodes/$totalEpisodes episodes • $percent%';
+    }
+    final sizeLabel = totalBytes > 0
+        ? formatBytes(totalBytes)
+        : (downloadedBytes > 0 ? formatBytes(downloadedBytes) : resolution);
+    return '$percent% • $sizeLabel';
+  }
+
+  static String formatBytes(int bytes) {
+    if (bytes <= 0) return '0 MB';
+    const kb = 1024.0;
+    const mb = kb * 1024.0;
+    const gb = mb * 1024.0;
+    if (bytes >= gb) {
+      return '${(bytes / gb).toStringAsFixed(2)} GB';
+    }
+    if (bytes >= mb) {
+      return '${(bytes / mb).toStringAsFixed(1)} MB';
+    }
+    return '${(bytes / kb).toStringAsFixed(0)} KB';
+  }
+}
+
+class DownloadManager extends ChangeNotifier {
+  DownloadManager._();
+
+  static final DownloadManager instance = DownloadManager._();
+
+  final List<DownloadTask> _tasks = [];
+  final Set<String> _cancelledIds = {};
+  final Map<String, HttpClient> _activeClients = {};
+
+  List<DownloadTask> get tasks => List.unmodifiable(_tasks);
+
+  @visibleForTesting
+  void addTaskForTest(DownloadTask task) {
+    _tasks.insert(0, task);
+    notifyListeners();
+  }
+
+  @visibleForTesting
+  void clearForTest() {
+    for (final client in _activeClients.values) {
+      client.close(force: true);
+    }
+    _activeClients.clear();
+    _cancelledIds.clear();
+    _tasks.clear();
+    notifyListeners();
+  }
+
+  Future<void> enqueueMovieDownload({
+    required String title,
+    required AppServer server,
+    required String subjectId,
+    String detailPath = '',
+    required MovieStream stream,
+    String posterUrl = '',
+    Map<String, String> headers = const {},
+  }) async {
+    final id = 'dl_${DateTime.now().microsecondsSinceEpoch}';
+    final cleanTitle = '$title • ${stream.displayLabel}';
+    final task = DownloadTask(
+      id: id,
+      title: cleanTitle,
+      server: server,
+      subjectId: subjectId,
+      detailPath: detailPath,
+      resolution: stream.displayLabel,
+      posterUrl: posterUrl,
+      directUrl: stream.url,
+      headers: headers,
+      isSeries: false,
+      totalBytes: stream.size,
+      status: DownloadTaskStatus.downloading,
+    );
+    _tasks.insert(0, task);
+    notifyListeners();
+    unawaited(_runTask(task));
+  }
+
+  Future<void> enqueueEpisodesDownload({
+    required String title,
+    required AppServer server,
+    required String subjectId,
+    String detailPath = '',
+    required String resolution,
+    required List<DownloadEpisodeTarget> episodes,
+    bool allInOne = false,
+    String posterUrl = '',
+    Map<String, String> headers = const {},
+  }) async {
+    if (episodes.isEmpty) return;
+    final id = 'dl_${DateTime.now().microsecondsSinceEpoch}';
+    final cleanTitle = '$title • ${episodes.length} episodes';
+    final task = DownloadTask(
+      id: id,
+      title: cleanTitle,
+      server: server,
+      subjectId: subjectId,
+      detailPath: detailPath,
+      resolution: resolution,
+      posterUrl: posterUrl,
+      headers: headers,
+      isSeries: true,
+      allInOne: allInOne,
+      episodes: episodes,
+      status: DownloadTaskStatus.downloading,
+    );
+    _tasks.insert(0, task);
+    notifyListeners();
+    unawaited(_runTask(task));
+  }
+
+  void pauseTask(String taskId) {
+    final task = _tasks.where((t) => t.id == taskId).firstOrNull;
+    if (task == null) return;
+    _cancelledIds.add(taskId);
+    _activeClients.remove(taskId)?.close(force: true);
+    task.status = DownloadTaskStatus.paused;
+    notifyListeners();
+  }
+
+  void resumeTask(String taskId) {
+    final task = _tasks.where((t) => t.id == taskId).firstOrNull;
+    if (task == null) return;
+    _cancelledIds.remove(taskId);
+    task.status = DownloadTaskStatus.downloading;
+    task.errorMessage = '';
+    notifyListeners();
+    unawaited(_runTask(task));
+  }
+
+  void removeTask(String taskId) {
+    _cancelledIds.add(taskId);
+    _activeClients.remove(taskId)?.close(force: true);
+    _tasks.removeWhere((t) => t.id == taskId);
+    notifyListeners();
+  }
+
+  Future<Directory> _resolveDownloadDirectory() async {
+    final dir = Directory('${Directory.systemTemp.path}/moviebox_downloads');
+    if (!await dir.exists()) {
+      await dir.create(recursive: true);
+    }
+    return dir;
+  }
+
+  Future<void> _runTask(DownloadTask task) async {
+    _cancelledIds.remove(task.id);
+    try {
+      final dir = await _resolveDownloadDirectory();
+      if (!task.isMultiEpisode) {
+        final safeName =
+            task.title.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
+        final outFile = File('${dir.path}/${task.id}_$safeName.mp4');
+        await _downloadSingleUrl(
+          task: task,
+          url: task.directUrl,
+          targetFile: outFile,
+          onFractionProgress: (frac) {
+            task.progress = frac;
+            notifyListeners();
+          },
+        );
+        if (_cancelledIds.contains(task.id)) return;
+        task.savedFilePaths.add(outFile.path);
+        task.progress = 1.0;
+        task.status = DownloadTaskStatus.completed;
+        notifyListeners();
+        return;
+      }
+
+      final totalEps = task.episodes.length;
+      final startIdx = task.completedEpisodes.clamp(0, totalEps);
+      for (var i = startIdx; i < totalEps; i++) {
+        if (_cancelledIds.contains(task.id)) return;
+        final target = task.episodes[i];
+        var streamUrl = target.directUrl;
+        if (streamUrl.isEmpty) {
+          streamUrl = await _resolveEpisodeDownloadUrl(
+                task: task,
+                season: target.seasonNumber,
+                episode: target.episodeNumber,
+              ) ??
+              '';
+        }
+        if (streamUrl.isEmpty) {
+          throw Exception(
+              'Stream unavailable for Episode ${target.episodeNumber}');
+        }
+
+        final safeBase = task.id;
+        final outFile = task.allInOne
+            ? File('${dir.path}/${safeBase}_all_in_one.mp4')
+            : File(
+                '${dir.path}/${safeBase}_S${target.seasonNumber}E${target.episodeNumber}.mp4',
+              );
+
+        await _downloadSingleUrl(
+          task: task,
+          url: streamUrl,
+          targetFile: outFile,
+          append: task.allInOne && i > 0,
+          onFractionProgress: (epFrac) {
+            task.progress = ((i + epFrac) / totalEps).clamp(0.0, 1.0);
+            notifyListeners();
+          },
+        );
+
+        if (_cancelledIds.contains(task.id)) return;
+        if (!task.savedFilePaths.contains(outFile.path)) {
+          task.savedFilePaths.add(outFile.path);
+        }
+        task.completedEpisodes = i + 1;
+        task.progress = (task.completedEpisodes / totalEps).clamp(0.0, 1.0);
+        notifyListeners();
+      }
+
+      task.status = DownloadTaskStatus.completed;
+      task.progress = 1.0;
+      notifyListeners();
+    } catch (e) {
+      if (_cancelledIds.contains(task.id)) return;
+      task.status = DownloadTaskStatus.failed;
+      task.errorMessage = 'Download failed';
+      notifyListeners();
+    }
+  }
+
+  Future<String?> _resolveEpisodeDownloadUrl({
+    required DownloadTask task,
+    required int season,
+    required int episode,
+  }) async {
+    final targetDigits = RegExp(r'\d+').firstMatch(task.resolution)?.group(0);
+    final desiredRes = int.tryParse(targetDigits ?? '') ?? 720;
+
+    List<MovieStream> streams = [];
+    if (task.server == AppServer.server3) {
+      streams = await LookrApiService.fetchStreams(
+        subjectId: task.subjectId,
+        detailPath: task.detailPath,
+        se: season,
+        ep: episode,
+      );
+    } else if (task.server == AppServer.server4) {
+      final rawUrl =
+          await StoryTvApiService.fetchEpisodeStream(task.subjectId, episode);
+      if (rawUrl != null && rawUrl.isNotEmpty) {
+        final hls = await StoryTvApiService.fetchHlsStreamQualities(rawUrl);
+        if (hls.isNotEmpty) {
+          streams = hls;
+        } else {
+          return rawUrl;
+        }
+      }
+    } else if (task.server == AppServer.server5) {
+      final eps = await FreeReelsApiService.fetchEpisodes(task.subjectId);
+      final ep = eps.where((e) => e.index == episode).firstOrNull;
+      if (ep != null) {
+        if (ep.qualities.isNotEmpty) {
+          streams = ep.qualities;
+        } else if (ep.url.isNotEmpty) {
+          return ep.url;
+        }
+      }
+    } else {
+      final res = await MovieBoxApiService.fetchPlayStreams(
+        subjectId: task.subjectId,
+        detailPath: task.detailPath,
+        isShort: true,
+        season: season,
+        episode: episode,
+      );
+      streams = res.streams;
+    }
+
+    if (streams.isEmpty) return null;
+    streams.sort((a, b) => (a.numericResolution - desiredRes)
+        .abs()
+        .compareTo((b.numericResolution - desiredRes).abs()));
+    return streams.first.url;
+  }
+
+  Future<void> _downloadSingleUrl({
+    required DownloadTask task,
+    required String url,
+    required File targetFile,
+    required ValueChanged<double> onFractionProgress,
+    bool append = false,
+  }) async {
+    final uri = Uri.parse(url);
+    final client = HttpClient();
+    _activeClients[task.id] = client;
+    IOSink? sink;
+
+    try {
+      final req = await client.getUrl(uri);
+      task.headers.forEach((k, v) => req.headers.set(k, v));
+      final resp = await req.close();
+      if (resp.statusCode < 200 || resp.statusCode >= 400) {
+        throw HttpException('HTTP ${resp.statusCode}');
+      }
+
+      final totalLen = resp.contentLength > 0 ? resp.contentLength : 0;
+      if (!task.isMultiEpisode && totalLen > 0) {
+        task.totalBytes = totalLen;
+      }
+
+      sink = targetFile.openWrite(
+        mode: append ? FileMode.append : FileMode.write,
+      );
+
+      var received = 0;
+      var lastNotifyMs = 0;
+
+      await for (final chunk in resp) {
+        if (_cancelledIds.contains(task.id)) break;
+        sink.add(chunk);
+        received += chunk.length;
+        if (!task.isMultiEpisode) {
+          task.downloadedBytes = received;
+        }
+        final now = DateTime.now().millisecondsSinceEpoch;
+        if (now - lastNotifyMs >= 200) {
+          lastNotifyMs = now;
+          if (totalLen > 0) {
+            onFractionProgress((received / totalLen).clamp(0.0, 0.99));
+          } else {
+            onFractionProgress(0.25);
+          }
+        }
+      }
+      await sink.flush();
+      await sink.close();
+      sink = null;
+    } finally {
+      await sink?.close();
+      _activeClients.remove(task.id);
+      client.close();
+    }
+  }
+}

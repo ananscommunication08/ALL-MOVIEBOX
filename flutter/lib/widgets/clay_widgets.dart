@@ -246,10 +246,6 @@ class ClaySubjectBadge extends StatelessWidget {
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(9),
         color: clay.badgeFill,
-        border: Border.all(
-          color: info.primaryColor.withValues(alpha: 0.55),
-          width: 1,
-        ),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,

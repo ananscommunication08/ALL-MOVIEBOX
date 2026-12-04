@@ -1,0 +1,247 @@
+import 'package:flutter/material.dart';
+import '../services/download_manager.dart';
+import '../theme/clay_theme.dart';
+import '../widgets/clay_widgets.dart';
+
+class DownloadsScreen extends StatelessWidget {
+  const DownloadsScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final clay = context.clay;
+
+    return Scaffold(
+      backgroundColor: clay.canvas,
+      body: SafeArea(
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(10, 10, 14, 10),
+              child: Row(
+                children: [
+                  ClayIconButton(
+                    icon: Icons.arrow_back_rounded,
+                    tooltip: 'Back',
+                    onTap: () => Navigator.of(context).pop(),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Downloads',
+                      style: TextStyle(
+                        color: clay.textPrimary,
+                        fontSize: 21,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: -0.3,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: ListenableBuilder(
+                listenable: DownloadManager.instance,
+                builder: (context, _) {
+                  final tasks = DownloadManager.instance.tasks;
+                  if (tasks.isEmpty) {
+                    return Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: ClayContainer(
+                          radius: 10,
+                          padding: const EdgeInsets.all(24),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.download_for_offline_outlined,
+                                size: 44,
+                                color: clay.textMuted,
+                              ),
+                              const SizedBox(height: 12),
+                              Text(
+                                'No downloads yet',
+                                style: TextStyle(
+                                  color: clay.textPrimary,
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                              Text(
+                                'Tap Download on any movie or series to save it here.',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  color: clay.textSecondary,
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    );
+                  }
+
+                  return ListView.separated(
+                    padding: const EdgeInsets.fromLTRB(16, 6, 16, 28),
+                    itemCount: tasks.length,
+                    separatorBuilder: (_, __) => const SizedBox(height: 14),
+                    itemBuilder: (context, index) {
+                      final task = tasks[index];
+                      return _DownloadTaskTile(task: task);
+                    },
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _DownloadTaskTile extends StatelessWidget {
+  const _DownloadTaskTile({required this.task});
+
+  final DownloadTask task;
+
+  @override
+  Widget build(BuildContext context) {
+    final clay = context.clay;
+    final progressValue = task.progress.clamp(0.0, 1.0);
+
+    return ClayContainer(
+      radius: 10,
+      depth: 0.72,
+      color: clay.surfaceElevated,
+      padding: const EdgeInsets.fromLTRB(12, 12, 6, 12),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          _buildLeadingStatusIcon(clay),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  task.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: clay.textPrimary,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  task.statusHeadline,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: task.status == DownloadTaskStatus.failed
+                        ? ClayPalette.movieBoxRed
+                        : clay.textSecondary,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(99),
+                  child: LinearProgressIndicator(
+                    value: progressValue,
+                    minHeight: 4.5,
+                    backgroundColor: clay.canvasDeep,
+                    valueColor: AlwaysStoppedAnimation<Color>(
+                      task.status == DownloadTaskStatus.completed
+                          ? ClayPalette.emerald
+                          : task.status == DownloadTaskStatus.failed
+                              ? ClayPalette.movieBoxRed
+                              : ClayPalette.playerPlum,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 5),
+                Text(
+                  task.subStatsText,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: clay.textSecondary,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          PopupMenuButton<String>(
+            tooltip: 'More options',
+            icon: Icon(
+              Icons.more_vert_rounded,
+              color: clay.textPrimary,
+              size: 20,
+            ),
+            color: clay.surfaceElevated,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(8),
+            ),
+            onSelected: (action) {
+              if (action == 'pause') {
+                DownloadManager.instance.pauseTask(task.id);
+              } else if (action == 'resume' || action == 'retry') {
+                DownloadManager.instance.resumeTask(task.id);
+              } else if (action == 'delete') {
+                DownloadManager.instance.removeTask(task.id);
+              }
+            },
+            itemBuilder: (_) => [
+              if (task.status == DownloadTaskStatus.downloading)
+                const PopupMenuItem(
+                  value: 'pause',
+                  child: Text('Pause'),
+                ),
+              if (task.status == DownloadTaskStatus.paused ||
+                  task.status == DownloadTaskStatus.failed)
+                const PopupMenuItem(
+                  value: 'resume',
+                  child: Text('Resume'),
+                ),
+              const PopupMenuItem(
+                value: 'delete',
+                child: Text('Delete'),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildLeadingStatusIcon(ClayColors clay) {
+    final IconData icon;
+    final Color color;
+    switch (task.status) {
+      case DownloadTaskStatus.completed:
+        icon = Icons.check_circle_outline_rounded;
+        color = ClayPalette.emerald;
+      case DownloadTaskStatus.paused:
+        icon = Icons.pause_circle_outline_rounded;
+        color = clay.textSecondary;
+      case DownloadTaskStatus.failed:
+        icon = Icons.error_outline_rounded;
+        color = ClayPalette.movieBoxRed;
+      case DownloadTaskStatus.queued:
+      case DownloadTaskStatus.downloading:
+        icon = Icons.downloading_rounded;
+        color = clay.textPrimary;
+    }
+    return Icon(icon, size: 28, color: color);
+  }
+}

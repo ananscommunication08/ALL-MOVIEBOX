@@ -3,8 +3,11 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:moviebox_clay/main.dart';
 import 'package:moviebox_clay/models/movie_models.dart';
+import 'package:moviebox_clay/screens/download_picker_screen.dart';
+import 'package:moviebox_clay/screens/downloads_screen.dart';
 import 'package:moviebox_clay/screens/music_player_screen.dart';
 import 'package:moviebox_clay/screens/player_detail_screen.dart';
+import 'package:moviebox_clay/services/download_manager.dart';
 import 'package:moviebox_clay/services/jiosaavn_api_service.dart';
 import 'package:moviebox_clay/theme/clay_theme.dart';
 import 'package:moviebox_clay/widgets/clay_hero_carousel.dart';
@@ -45,10 +48,17 @@ void main() {
     final darkContext = tester.element(find.byType(Scaffold));
     expect(Theme.of(darkContext).brightness, Brightness.dark);
 
-    // Tap center Server icon to open bottom sheet without VSKit and without active check tick
+    // Tap center Server icon to open bottom sheet without subtitle, close button, VSKit, tags, or check tick
     await tester.tap(find.byTooltip('Switch Server'));
     await tester.pumpAndSettle();
-    expect(find.text('Choose Server'), findsOneWidget);
+    final chooseServerFinder = find.text('Choose Server');
+    expect(chooseServerFinder, findsOneWidget);
+    expect(
+      tester.widget<Text>(chooseServerFinder).textAlign,
+      TextAlign.center,
+    );
+    expect(find.text('Select streaming source for homepage'), findsNothing);
+    expect(find.byTooltip('Close'), findsNothing);
     expect(find.text('MovieBox'), findsOneWidget);
     expect(find.text('Lookr'), findsWidgets);
     expect(find.text('Story TV'), findsOneWidget);
@@ -59,16 +69,18 @@ void main() {
     expect(find.text('Music'), findsNothing);
     expect(find.byIcon(Icons.check_rounded), findsNothing);
 
-    // Close bottom sheet cleanly
-    await tester.tap(find.byTooltip('Close'));
+    // Dismiss bottom sheet by tapping outside barrier
+    await tester.tapAt(const Offset(20, 20));
     await tester.pumpAndSettle();
     expect(find.text('Choose Server'), findsNothing);
 
-    // Tap Search icon opens SearchScreen WITHOUT server filter strip below search bar
+    // Tap Search icon opens SearchScreen WITHOUT search icon in bar, Popular Searches, or server filter chips
     await tester.tap(find.byTooltip('Search'));
     await tester.pumpAndSettle();
     expect(find.byType(TextField), findsOneWidget);
-    expect(find.text('Popular Searches'), findsOneWidget);
+    expect(find.text('Recent Searches'), findsOneWidget);
+    expect(find.text('Popular Searches'), findsNothing);
+    expect(find.byIcon(Icons.search_rounded), findsNothing);
     expect(find.text('Go'), findsOneWidget);
     expect(find.text('Lookr'), findsNothing);
     expect(find.text('Story TV'), findsNothing);
@@ -459,8 +471,8 @@ void main() {
             ],
           ),
           initialCast: [
-            CastActor(name: 'Leonardo DiCaprio'),
-            CastActor(name: 'Joseph Gordon-Levitt'),
+            CastActor(name: 'Tom'),
+            CastActor(name: 'Leonardo Wilhelm DiCaprio'),
           ],
         ),
       ),
@@ -481,13 +493,16 @@ void main() {
     expect(find.text('Drama'), findsOneWidget);
     expect(find.text('Thriller'), findsOneWidget);
     expect(find.text('Comedy, Drama, Thriller'), findsNothing);
-    // Movie shows ONLY Download, not Episodes
+    // Movie shows ONLY Download on the left 50% width, not Episodes
     expect(find.text('Download'), findsOneWidget);
     expect(find.text('Episodes'), findsNothing);
+    final downloadRect = tester.getRect(find.text('Download'));
+    final titleRect = tester.getRect(find.text('Inception'));
+    expect(downloadRect.left, lessThan(titleRect.center.dx));
     expect(find.byTooltip('Fullscreen'), findsOneWidget);
     expect(find.byTooltip('Exit Fullscreen'), findsNothing);
 
-    // Scroll ListView to inspect Languages, Overview, and rectangular Cast Grid
+    // Scroll ListView to inspect Languages, Overview, and uniform rectangular Cast Grid
     await tester.drag(find.byType(ListView), const Offset(0, -120));
     await tester.pump();
     expect(find.text('Languages'), findsOneWidget);
@@ -499,9 +514,19 @@ void main() {
     expect(find.text('Overview'), findsOneWidget);
     expect(find.text('A dream heist thriller.'), findsOneWidget);
     expect(find.text('Cast'), findsOneWidget);
-    expect(find.text('Leonardo DiCaprio'), findsOneWidget);
+    expect(find.text('Tom'), findsOneWidget);
+    expect(find.text('Leonardo Wilhelm DiCaprio'), findsOneWidget);
     expect(find.byType(GridView), findsOneWidget);
     expect(find.byType(ClipOval), findsNothing);
+    final castImages = find.descendant(
+      of: find.byType(GridView),
+      matching: find.byType(ClipRRect),
+    );
+    expect(castImages, findsNWidgets(2));
+    expect(
+      tester.getSize(castImages.at(0)),
+      tester.getSize(castImages.at(1)),
+    );
 
     // Tapping Fullscreen switches to Landscape Fullscreen overlay
     await tester.tap(find.byTooltip('Fullscreen'));
@@ -515,7 +540,7 @@ void main() {
   });
 
   testWidgets(
-      'Series Detail shows Episodes + Download and opens 25-episode paginated grid with Season tabs',
+      'Series Detail shows Episodes + Download and opens non-scrollable 25-episode grid with Season tabs',
       (WidgetTester tester) async {
     await tester.pumpWidget(
       MaterialApp(
@@ -550,42 +575,22 @@ void main() {
     expect(find.text('26-50'), findsOneWidget);
     expect(find.text('51-60'), findsOneWidget);
     expect(find.text('1'), findsOneWidget);
+    expect(find.text('25'), findsOneWidget);
     expect(find.text('26'), findsNothing);
 
     final epGrid = tester.widget<GridView>(find.byType(GridView));
     expect(epGrid.childrenDelegate.estimatedChildCount, 25);
+    expect(epGrid.physics, isA<NeverScrollableScrollPhysics>());
+    expect(tester.widget<Text>(find.text('1')).style?.fontSize, 18);
 
-    final epGridScrollable = find.descendant(
-      of: find.byType(GridView),
-      matching: find.byType(Scrollable),
-    );
-    await tester.scrollUntilVisible(
-      find.text('25'),
-      120,
-      scrollable: epGridScrollable,
-    );
-    expect(find.text('25'), findsOneWidget);
-
-    // Tap 26-50 range tab to switch visible 25 episodes
+    // Tap 26-50 range tab to switch visible 25 episodes without scrolling
     await tester.tap(find.text('26-50'));
     await tester.pumpAndSettle();
 
     final epGridSecond = tester.widget<GridView>(find.byType(GridView));
     expect(epGridSecond.childrenDelegate.estimatedChildCount, 25);
     expect(find.text('1'), findsNothing);
-
-    await tester.scrollUntilVisible(
-      find.text('26'),
-      -120,
-      scrollable: epGridScrollable,
-    );
     expect(find.text('26'), findsOneWidget);
-
-    await tester.scrollUntilVisible(
-      find.text('50'),
-      120,
-      scrollable: epGridScrollable,
-    );
     expect(find.text('50'), findsOneWidget);
   });
 
@@ -638,6 +643,138 @@ void main() {
     final safeAreas =
         tester.widgetList<SafeArea>(find.byType(SafeArea)).toList();
     expect(safeAreas.any((s) => s.top && !s.bottom), isTrue);
+  });
+
+  testWidgets(
+      'DownloadPickerScreen supports All-in-One & Custom episodes, and DownloadsScreen shows progress & menu',
+      (WidgetTester tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildMovieBoxClayLightTheme(),
+        home: const DownloadPickerScreen(
+          title: 'Jua Ka Master',
+          server: AppServer.server1,
+          subjectId: 'j1',
+          isSeries: true,
+          seasons: [SeasonInfo(seasonNumber: 1, maxEp: 61)],
+          initialStreams: [
+            MovieStream(id: '1', resolution: '1080', url: 'https://x/1080.mp4'),
+            MovieStream(id: '2', resolution: '720', url: 'https://x/720.mp4'),
+          ],
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.text('Download'), findsNWidgets(2));
+    expect(find.text('1080P'), findsOneWidget);
+    expect(find.text('720P'), findsOneWidget);
+    expect(find.text('All episodes • 61 episodes'), findsOneWidget);
+    expect(find.text('Will be merged into one video'), findsOneWidget);
+    expect(find.text('All in One Download'), findsOneWidget);
+    expect(find.text('Custom Download'), findsOneWidget);
+
+    await tester.tap(find.text('Custom Download'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('001'), findsOneWidget);
+    expect(find.text('Select All'), findsOneWidget);
+    expect(find.text('0 selected'), findsOneWidget);
+    expect(find.text('Custom Range'), findsOneWidget);
+
+    await tester.tap(find.text('001'));
+    await tester.pump();
+    expect(find.text('1 selected'), findsOneWidget);
+
+    await tester.tap(find.text('Select All'));
+    await tester.pump();
+    expect(find.text('61 selected'), findsOneWidget);
+    expect(find.text('Clear All'), findsOneWidget);
+
+    // Movie mode
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildMovieBoxClayLightTheme(),
+        home: const DownloadPickerScreen(
+          title: 'Scene',
+          server: AppServer.server1,
+          subjectId: 'm1',
+          dubs: [DubLanguage(subjectId: 'm1', lanName: 'Hindi')],
+          initialStreams: [
+            MovieStream(
+              id: 's480',
+              resolution: '480',
+              url: 'https://x/480.mp4',
+              size: 766194483,
+            ),
+          ],
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('Hindi dub'), findsOneWidget);
+    expect(find.text('480P'), findsOneWidget);
+    expect(find.text('Scene [Hindi] • 480p'), findsOneWidget);
+
+    // DownloadsScreen active & completed progress
+    DownloadManager.instance.clearForTest();
+    DownloadManager.instance.addTaskForTest(
+      DownloadTask(
+        id: 't_series',
+        title: 'Jua Ka Master • 2 episodes',
+        server: AppServer.server1,
+        subjectId: 'j1',
+        resolution: '720p',
+        isSeries: true,
+        episodes: const [
+          DownloadEpisodeTarget(seasonNumber: 1, episodeNumber: 1),
+          DownloadEpisodeTarget(seasonNumber: 1, episodeNumber: 2),
+        ],
+        completedEpisodes: 1,
+        progress: 0.5,
+        status: DownloadTaskStatus.downloading,
+      ),
+    );
+    DownloadManager.instance.addTaskForTest(
+      DownloadTask(
+        id: 't_movie',
+        title: 'Scene [Hindi] • 480p',
+        server: AppServer.server1,
+        subjectId: 'm1',
+        resolution: '480p',
+        totalBytes: 766194483,
+        progress: 0.1,
+        status: DownloadTaskStatus.downloading,
+      ),
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildMovieBoxClayLightTheme(),
+        home: const DownloadsScreen(),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.text('Downloads'), findsOneWidget);
+    expect(find.text('Scene [Hindi] • 480p'), findsOneWidget);
+    expect(find.text('10% • 730.7 MB'), findsOneWidget);
+    expect(find.text('Jua Ka Master • 2 episodes'), findsOneWidget);
+    expect(find.text('Downloaded 1/2 episodes'), findsOneWidget);
+    expect(find.text('1/2 episodes • 50%'), findsOneWidget);
+    expect(find.byType(LinearProgressIndicator), findsNWidgets(2));
+
+    await tester.tap(find.byTooltip('More options').first);
+    await tester.pumpAndSettle();
+    expect(find.text('Pause'), findsOneWidget);
+    expect(find.text('Delete'), findsOneWidget);
+
+    await tester.tap(find.text('Delete'));
+    await tester.pumpAndSettle();
+    expect(find.text('Scene [Hindi] • 480p'), findsNothing);
+    expect(find.text('Jua Ka Master • 2 episodes'), findsOneWidget);
+
+    DownloadManager.instance.clearForTest();
   });
 }
 

@@ -218,10 +218,6 @@ class ClayDecorations {
         end: Alignment.bottomRight,
         colors: [topLeftTint, base, bottomRightTint],
       ),
-      border: Border.all(
-        color: borderColor ?? clay.specularBorder,
-        width: borderWidth,
-      ),
       boxShadow: [
         BoxShadow(
           color: clay.isDark
@@ -234,7 +230,7 @@ class ClayDecorations {
     );
   }
 
-  /// Inflated 3D pastel clay pill (no glow)
+  /// Inflated 3D pastel clay pill (no glow, no border)
   static BoxDecoration pastelPill(
     ClayColors clay,
     Color pastelColor, {
@@ -262,10 +258,6 @@ class ClayDecorations {
         end: Alignment.bottomRight,
         colors: [topLeftTint, base, bottomRightTint],
       ),
-      border: Border.all(
-        color: Colors.white.withValues(alpha: clay.isDark ? 0.20 : 0.58),
-        width: 1.0,
-      ),
       boxShadow: [
         BoxShadow(
           color: clay.isDark
@@ -278,7 +270,7 @@ class ClayDecorations {
     );
   }
 
-  /// Concave Claymorphism recessed well
+  /// Concave Claymorphism recessed well (no border)
   static BoxDecoration inset(
     ClayColors clay, {
     Color? color,
@@ -287,14 +279,10 @@ class ClayDecorations {
     return BoxDecoration(
       borderRadius: BorderRadius.circular(radius),
       color: color ?? clay.canvasDeep,
-      border: Border.all(
-        color: clay.insetBorder,
-        width: 1,
-      ),
     );
   }
 
-  /// Glossy crimson clay orb / accent pill (no glow)
+  /// Glossy crimson clay orb / accent pill (no glow, no border)
   static BoxDecoration crimsonOrb({
     double radius = 999,
     double depth = 1.0,
@@ -310,14 +298,10 @@ class ClayDecorations {
           ClayPalette.movieBoxRedDark,
         ],
       ),
-      border: Border.all(
-        color: Colors.white.withValues(alpha: 0.32),
-        width: 1.0,
-      ),
     );
   }
 
-  /// Coral-pink sculpted clay orb / squircle for player active controls & play button (no glow)
+  /// Coral-pink sculpted clay orb / squircle for player active controls & play button (no glow, no border)
   static BoxDecoration coralOrb({
     double radius = 22,
     double depth = 1.0,
@@ -333,14 +317,10 @@ class ClayDecorations {
           ClayPalette.coralPinkDark,
         ],
       ),
-      border: Border.all(
-        color: Colors.white.withValues(alpha: 0.35),
-        width: 1.0,
-      ),
     );
   }
 
-  /// Crisp white-lavender clay button used on video & music players (no glow)
+  /// Crisp white-lavender clay button used on video & music players (no glow, no border)
   static BoxDecoration playerWhiteTile({
     double radius = 16,
     double depth = 0.85,
@@ -355,10 +335,6 @@ class ClayDecorations {
           ClayPalette.playerTileWhite,
           Color(0xFFE7E2F9),
         ],
-      ),
-      border: Border.all(
-        color: Colors.white.withValues(alpha: 0.8),
-        width: 1.0,
       ),
     );
   }

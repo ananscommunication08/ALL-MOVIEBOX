@@ -26,14 +26,7 @@ class SearchScreen extends StatefulWidget {
 }
 
 class _SearchScreenState extends State<SearchScreen> {
-  static const List<String> _quickQueries = [
-    'Avengers',
-    'Hindi',
-    'Action',
-    'Anime',
-    'Romance',
-    'Arijit Singh',
-  ];
+  static final List<String> _sessionRecentSearches = [];
 
   final TextEditingController _queryController = TextEditingController();
   final FocusNode _focusNode = FocusNode();
@@ -50,7 +43,6 @@ class _SearchScreenState extends State<SearchScreen> {
   String _activeQuery = '';
 
   List<String> _suggestions = [];
-  final List<String> _recentSearches = [];
   List<MovieItem> _videoResults = [];
   List<SaavnSongTrack> _saavnResults = [];
 
@@ -124,11 +116,11 @@ class _SearchScreenState extends State<SearchScreen> {
       _hasMore = false;
       _videoResults = [];
       _saavnResults = [];
-      _recentSearches.removeWhere(
+      _sessionRecentSearches.removeWhere(
           (e) => e.toLowerCase() == trimmed.toLowerCase());
-      _recentSearches.insert(0, trimmed);
-      if (_recentSearches.length > 8) {
-        _recentSearches.removeLast();
+      _sessionRecentSearches.insert(0, trimmed);
+      if (_sessionRecentSearches.length > 10) {
+        _sessionRecentSearches.removeLast();
       }
     });
 
@@ -274,12 +266,6 @@ class _SearchScreenState extends State<SearchScreen> {
                 padding: const EdgeInsets.symmetric(horizontal: 12),
                 child: Row(
                   children: [
-                    Icon(
-                      Icons.search_rounded,
-                      color: _selectedServer.accentColor,
-                      size: 20,
-                    ),
-                    const SizedBox(width: 8),
                     Expanded(
                       child: TextField(
                         controller: _queryController,
@@ -354,49 +340,23 @@ class _SearchScreenState extends State<SearchScreen> {
 
   Widget _buildBody(BuildContext context, ClayColors clay) {
     if (_suggestions.isNotEmpty && !_isSearching) {
-      return ListView.separated(
-        padding: const EdgeInsets.fromLTRB(16, 10, 16, 24),
-        itemCount: _suggestions.length,
-        separatorBuilder: (_, __) => const SizedBox(height: 8),
-        itemBuilder: (context, index) {
-          final word = _suggestions[index];
-          return ClayTapScale(
-            onTap: () => _executeSearch(word),
-            child: ClayContainer(
-              radius: 16,
-              depth: 0.65,
-              color: clay.surfaceElevated,
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-              child: Row(
-                children: [
-                  Icon(
-                    Icons.search_rounded,
-                    size: 18,
-                    color: _selectedServer.accentColor,
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
-                      word,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: clay.textPrimary,
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                  Icon(
-                    Icons.north_west_rounded,
-                    size: 16,
-                    color: clay.textMuted,
-                  ),
-                ],
-              ),
-            ),
-          );
-        },
+      return SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+        child: Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: _suggestions
+              .map(
+                (word) => ClayPillChip(
+                  label: word,
+                  selected: false,
+                  borderRadius: 8,
+                  accentColor: _selectedServer.accentColor,
+                  onTap: () => _executeSearch(word),
+                ),
+              )
+              .toList(),
+        ),
       );
     }
 
@@ -413,7 +373,7 @@ class _SearchScreenState extends State<SearchScreen> {
                 childAspectRatio: 0.56,
               ),
               delegate: SliverChildBuilderDelegate(
-                (_, __) => const ClayShimmerBox(radius: 18),
+                (_, __) => const ClayShimmerBox(radius: 8),
                 childCount: 9,
               ),
             ),
@@ -426,47 +386,35 @@ class _SearchScreenState extends State<SearchScreen> {
       return ListView(
         padding: const EdgeInsets.fromLTRB(16, 14, 16, 32),
         children: [
-          if (_recentSearches.isNotEmpty) ...[
-            const ClaySectionHeader(
-              title: 'Recent Searches',
-              padding: EdgeInsets.only(bottom: 10),
-            ),
+          const ClaySectionHeader(
+            title: 'Recent Searches',
+            padding: EdgeInsets.only(bottom: 10),
+          ),
+          if (_sessionRecentSearches.isEmpty)
+            Text(
+              'No recent searches yet.',
+              style: TextStyle(
+                color: clay.textSecondary,
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+              ),
+            )
+          else
             Wrap(
-              spacing: 10,
-              runSpacing: 10,
-              children: _recentSearches
+              spacing: 8,
+              runSpacing: 8,
+              children: _sessionRecentSearches
                   .map(
                     (q) => ClayPillChip(
                       label: q,
-                      icon: Icons.history_rounded,
                       selected: false,
+                      borderRadius: 8,
                       accentColor: _selectedServer.accentColor,
                       onTap: () => _executeSearch(q),
                     ),
                   )
                   .toList(),
             ),
-            const SizedBox(height: 22),
-          ],
-          const ClaySectionHeader(
-            title: 'Popular Searches',
-            padding: EdgeInsets.only(bottom: 10),
-          ),
-          Wrap(
-            spacing: 10,
-            runSpacing: 10,
-            children: _quickQueries
-                .map(
-                  (q) => ClayPillChip(
-                    label: q,
-                    icon: Icons.trending_up_rounded,
-                    selected: false,
-                    accentColor: _selectedServer.accentColor,
-                    onTap: () => _executeSearch(q),
-                  ),
-                )
-                .toList(),
-          ),
         ],
       );
     }

@@ -218,11 +218,7 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
             height: MediaQuery.sizeOf(ctx).height * 0.56,
             decoration: BoxDecoration(
               color: ClayPalette.playerLavender,
-              borderRadius: BorderRadius.circular(30),
-              border: Border.all(
-                color: Colors.white.withValues(alpha: 0.85),
-                width: 1.5,
-              ),
+              borderRadius: BorderRadius.circular(10),
             ),
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
             child: Column(

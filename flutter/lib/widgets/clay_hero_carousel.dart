@@ -208,10 +208,6 @@ class _HeroClayOverlayCard extends StatelessWidget {
                 decoration: BoxDecoration(
                   color: Colors.white.withValues(alpha: 0.10),
                   borderRadius: BorderRadius.circular(10),
-                  border: Border.all(
-                    color: Colors.white.withValues(alpha: 0.22),
-                    width: 0.9,
-                  ),
                 ),
                 child: Row(
                   children: [
@@ -482,10 +478,6 @@ class _ClayShortsHeroCarouselState extends State<ClayShortsHeroCarousel> {
             height: cardHeight,
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(18),
-              border: Border.all(
-                color: Colors.white.withValues(alpha: 0.28),
-                width: 1.0,
-              ),
               boxShadow: [
                 BoxShadow(
                   color: Colors.black.withValues(alpha: 0.22),

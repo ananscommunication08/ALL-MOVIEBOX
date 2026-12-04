@@ -14,6 +14,7 @@ import '../widgets/clay_movie_grid.dart';
 import '../widgets/clay_preview_sheet.dart';
 import '../widgets/clay_server_bottom_sheet.dart';
 import '../widgets/clay_widgets.dart';
+import 'downloads_screen.dart';
 import 'music_player_screen.dart';
 import 'player_detail_screen.dart';
 import 'search_screen.dart';
@@ -420,14 +421,13 @@ class _HomeScreenState extends State<HomeScreen> {
                 icon: Icons.download_rounded,
                 tooltip: 'Downloads',
                 size: 38,
-                onTap: () => showClayHomepageNoticeSheet(
-                  context,
-                  title: 'Downloads',
-                  message:
-                      'Offline downloads manager agle phase me connect kiya jayega.',
-                  icon: Icons.download_rounded,
-                  accentColor: ClayPalette.purple,
-                ),
+                onTap: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const DownloadsScreen(),
+                    ),
+                  );
+                },
               ),
               const SizedBox(width: 6),
               ClayIconButton(

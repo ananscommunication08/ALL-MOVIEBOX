@@ -258,11 +258,7 @@ class _ClayShortsSettingsSheetState extends State<ClayShortsSettingsSheet> {
       child: Container(
         decoration: BoxDecoration(
           color: ClayPalette.playerLavender,
-          borderRadius: BorderRadius.circular(30),
-          border: Border.all(
-            color: Colors.white.withValues(alpha: 0.85),
-            width: 1.5,
-          ),
+          borderRadius: BorderRadius.circular(10),
           boxShadow: [
             BoxShadow(
               color: ClayPalette.playerPlum.withValues(alpha: 0.28),
@@ -298,10 +294,7 @@ class _ClayShortsSettingsSheetState extends State<ClayShortsSettingsSheet> {
               padding: const EdgeInsets.all(6),
               decoration: BoxDecoration(
                 color: ClayPalette.playerLavenderDeep,
-                borderRadius: BorderRadius.circular(22),
-                border: Border.all(
-                  color: Colors.white.withValues(alpha: 0.6),
-                ),
+                borderRadius: BorderRadius.circular(8),
               ),
               child: _tabIndex == 0
                   ? _buildOptionsPillRow(
@@ -354,7 +347,7 @@ class _ClayShortsSettingsSheetState extends State<ClayShortsSettingsSheet> {
               height: 44,
               alignment: Alignment.center,
               decoration: active
-                  ? ClayDecorations.coralOrb(radius: 18, depth: 0.75)
+                  ? ClayDecorations.coralOrb(radius: 6, depth: 0.75)
                   : null,
               child: Text(
                 labels[i],
@@ -415,11 +408,7 @@ class _ClayLandscapeSettingsPanelState
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: ClayPalette.playerLavender,
-        borderRadius: BorderRadius.circular(28),
-        border: Border.all(
-          color: Colors.white.withValues(alpha: 0.9),
-          width: 1.4,
-        ),
+        borderRadius: BorderRadius.circular(10),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withValues(alpha: 0.32),
@@ -517,11 +506,7 @@ class ClayLandscapeAspectPanel extends StatelessWidget {
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: ClayPalette.playerLavender,
-        borderRadius: BorderRadius.circular(28),
-        border: Border.all(
-          color: Colors.white.withValues(alpha: 0.9),
-          width: 1.4,
-        ),
+        borderRadius: BorderRadius.circular(10),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withValues(alpha: 0.32),
@@ -549,7 +534,7 @@ class ClayLandscapeAspectPanel extends StatelessWidget {
               itemCount: VideoAspectMode.values.length,
               gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
                 crossAxisCount: 3,
-                mainAxisSpacing: 12,
+                mainAxisSpacing: 10,
                 crossAxisSpacing: 10,
                 childAspectRatio: 0.96,
               ),
@@ -560,9 +545,9 @@ class ClayLandscapeAspectPanel extends StatelessWidget {
                   onTap: () => onSelectMode(mode),
                   child: Container(
                     decoration: selected
-                        ? ClayDecorations.coralOrb(radius: 18, depth: 0.85)
+                        ? ClayDecorations.coralOrb(radius: 8, depth: 0.85)
                         : ClayDecorations.playerWhiteTile(
-                            radius: 18,
+                            radius: 8,
                             depth: 0.75,
                           ),
                     child: Column(
@@ -641,7 +626,7 @@ class _ClayEpisodesPickerContentState extends State<ClayEpisodesPickerContent> {
   }
 
   void _syncRangeWithSelectedEpisode() {
-    if (widget.episodeNumbers.length <= 50) {
+    if (widget.episodeNumbers.length <= _pageSize) {
       _selectedRangeIndex = 0;
       return;
     }
@@ -658,7 +643,7 @@ class _ClayEpisodesPickerContentState extends State<ClayEpisodesPickerContent> {
   @override
   Widget build(BuildContext context) {
     final total = widget.episodeNumbers.length;
-    final showRangeTabs = total > 50;
+    final showRangeTabs = total > _pageSize;
     final totalChunks = showRangeTabs ? (total / _pageSize).ceil() : 1;
     final safeChunk = _selectedRangeIndex.clamp(0, totalChunks - 1);
 
@@ -672,6 +657,7 @@ class _ClayEpisodesPickerContentState extends State<ClayEpisodesPickerContent> {
     }
 
     return Column(
+      mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const Center(
@@ -679,7 +665,7 @@ class _ClayEpisodesPickerContentState extends State<ClayEpisodesPickerContent> {
             'Episodes',
             style: TextStyle(
               color: ClayPalette.playerPlum,
-              fontSize: 15.5,
+              fontSize: 16,
               fontWeight: FontWeight.w800,
             ),
           ),
@@ -687,7 +673,7 @@ class _ClayEpisodesPickerContentState extends State<ClayEpisodesPickerContent> {
         if (widget.seasons.length > 1) ...[
           const SizedBox(height: 10),
           SizedBox(
-            height: 36,
+            height: 34,
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
               itemCount: widget.seasons.length,
@@ -701,16 +687,16 @@ class _ClayEpisodesPickerContentState extends State<ClayEpisodesPickerContent> {
                     padding: const EdgeInsets.symmetric(horizontal: 14),
                     alignment: Alignment.center,
                     decoration: active
-                        ? ClayDecorations.coralOrb(radius: 10, depth: 0.6)
+                        ? ClayDecorations.coralOrb(radius: 6, depth: 0.6)
                         : ClayDecorations.playerWhiteTile(
-                            radius: 10,
+                            radius: 6,
                             depth: 0.6,
                           ),
                     child: Text(
                       'Season ${s.seasonNumber}',
                       style: const TextStyle(
                         color: ClayPalette.playerPlum,
-                        fontSize: 12,
+                        fontSize: 12.5,
                         fontWeight: FontWeight.w800,
                       ),
                     ),
@@ -721,9 +707,9 @@ class _ClayEpisodesPickerContentState extends State<ClayEpisodesPickerContent> {
           ),
         ],
         if (showRangeTabs) ...[
-          const SizedBox(height: 10),
+          const SizedBox(height: 8),
           SizedBox(
-            height: 34,
+            height: 32,
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
               itemCount: totalChunks,
@@ -738,9 +724,9 @@ class _ClayEpisodesPickerContentState extends State<ClayEpisodesPickerContent> {
                     padding: const EdgeInsets.symmetric(horizontal: 12),
                     alignment: Alignment.center,
                     decoration: active
-                        ? ClayDecorations.coralOrb(radius: 8, depth: 0.6)
+                        ? ClayDecorations.coralOrb(radius: 6, depth: 0.6)
                         : ClayDecorations.playerWhiteTile(
-                            radius: 8,
+                            radius: 6,
                             depth: 0.6,
                           ),
                     child: Text(
@@ -757,37 +743,71 @@ class _ClayEpisodesPickerContentState extends State<ClayEpisodesPickerContent> {
             ),
           ),
         ],
-        const SizedBox(height: 12),
-        Expanded(
-          child: GridView.builder(
-            itemCount: visibleEpisodes.length,
-            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: widget.crossAxisCount,
-              mainAxisSpacing: 8,
-              crossAxisSpacing: 8,
-              childAspectRatio: 1.25,
-            ),
-            itemBuilder: (context, idx) {
-              final ep = visibleEpisodes[idx];
-              final active = ep == widget.selectedEpisode;
-              return ClayTapScale(
-                onTap: () => widget.onSelectEpisode(ep),
-                child: Container(
-                  alignment: Alignment.center,
-                  decoration: active
-                      ? ClayDecorations.coralOrb(radius: 10, depth: 0.7)
-                      : ClayDecorations.playerWhiteTile(
-                          radius: 10,
-                          depth: 0.65,
-                        ),
-                  child: Text(
-                    '$ep',
-                    style: const TextStyle(
-                      color: ClayPalette.playerPlum,
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w800,
-                    ),
+        const SizedBox(height: 10),
+        Flexible(
+          fit: FlexFit.loose,
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              const spacing = 6.0;
+              final gridW =
+                  constraints.maxWidth > 0 ? constraints.maxWidth : 320.0;
+              final tileW =
+                  (gridW - (spacing * (widget.crossAxisCount - 1))) /
+                      widget.crossAxisCount;
+              final fixedRows = widget.crossAxisCount == 5
+                  ? 5
+                  : (visibleEpisodes.length / widget.crossAxisCount)
+                      .ceil()
+                      .clamp(1, 7);
+              final availH = constraints.maxHeight.isFinite
+                  ? constraints.maxHeight
+                  : (fixedRows * 46.0 + spacing * (fixedRows - 1));
+              final rowH =
+                  ((availH - spacing * (fixedRows - 1)) / fixedRows)
+                      .clamp(34.0, 46.0);
+              final totalGridHeight =
+                  (rowH * fixedRows) + (spacing * (fixedRows - 1));
+              final childRatio = (tileW / rowH).clamp(0.75, 3.2);
+              final fitsWithoutScroll = totalGridHeight <= availH + 0.5;
+
+              return SizedBox(
+                height: fitsWithoutScroll ? totalGridHeight : availH,
+                child: GridView.builder(
+                  physics: fitsWithoutScroll
+                      ? const NeverScrollableScrollPhysics()
+                      : const ClampingScrollPhysics(),
+                  padding: EdgeInsets.zero,
+                  itemCount: visibleEpisodes.length,
+                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: widget.crossAxisCount,
+                    mainAxisSpacing: spacing,
+                    crossAxisSpacing: spacing,
+                    childAspectRatio: childRatio,
                   ),
+                  itemBuilder: (context, idx) {
+                    final ep = visibleEpisodes[idx];
+                    final active = ep == widget.selectedEpisode;
+                    return ClayTapScale(
+                      onTap: () => widget.onSelectEpisode(ep),
+                      child: Container(
+                        alignment: Alignment.center,
+                        decoration: active
+                            ? ClayDecorations.coralOrb(radius: 6, depth: 0.7)
+                            : ClayDecorations.playerWhiteTile(
+                                radius: 6,
+                                depth: 0.65,
+                              ),
+                        child: Text(
+                          '$ep',
+                          style: const TextStyle(
+                            color: ClayPalette.playerPlum,
+                            fontSize: 18,
+                            fontWeight: FontWeight.w900,
+                          ),
+                        ),
+                      ),
+                    );
+                  },
                 ),
               );
             },
@@ -821,10 +841,7 @@ class _ClayInsetTabPair extends StatelessWidget {
       padding: const EdgeInsets.all(5),
       decoration: BoxDecoration(
         color: ClayPalette.playerLavenderDeep,
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(
-          color: Colors.white.withValues(alpha: 0.6),
-        ),
+        borderRadius: BorderRadius.circular(8),
       ),
       child: Row(
         children: [
@@ -872,7 +889,7 @@ class _TabPill extends StatelessWidget {
         height: 40,
         alignment: Alignment.center,
         decoration: active
-            ? ClayDecorations.coralOrb(radius: 17, depth: 0.75)
+            ? ClayDecorations.coralOrb(radius: 6, depth: 0.75)
             : null,
         child: Row(
           mainAxisSize: MainAxisSize.min,
@@ -911,8 +928,8 @@ class _SquareClayTile extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 8),
       alignment: Alignment.center,
       decoration: selected
-          ? ClayDecorations.coralOrb(radius: 20, depth: 0.85)
-          : ClayDecorations.playerWhiteTile(radius: 20, depth: 0.75),
+          ? ClayDecorations.coralOrb(radius: 8, depth: 0.85)
+          : ClayDecorations.playerWhiteTile(radius: 8, depth: 0.75),
       child: Text(
         label,
         maxLines: 2,

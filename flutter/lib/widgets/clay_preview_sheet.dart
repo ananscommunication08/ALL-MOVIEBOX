@@ -19,7 +19,7 @@ void showClayHomepageNoticeSheet(
       return Padding(
         padding: const EdgeInsets.fromLTRB(14, 0, 14, 18),
         child: ClayContainer(
-          radius: 28,
+          radius: 10,
           depth: 1.15,
           color: clay.surfaceElevated,
           padding: const EdgeInsets.all(20),
@@ -36,7 +36,7 @@ void showClayHomepageNoticeSheet(
                     accentColor,
                     clay.isDark ? 0.28 : 0.16,
                   )!,
-                  radius: 18,
+                  radius: 10,
                   depth: 0.8,
                 ),
                 child: Icon(icon, color: accentColor, size: 26),
