@@ -312,18 +312,25 @@ class _HomeScreenState extends State<HomeScreen> {
 
     return Scaffold(
       backgroundColor: clay.canvas,
-      body: Column(
+      body: Stack(
+        fit: StackFit.expand,
         children: [
-          _buildClayHeaderBar(context, clay),
-          Expanded(
-            child: AnimatedSwitcher(
-              duration: const Duration(milliseconds: 220),
-              switchInCurve: Curves.easeOutCubic,
-              switchOutCurve: Curves.easeInCubic,
-              child: KeyedSubtree(
-                key: ValueKey(_activeServer),
-                child: _buildActiveServerBody(context, clay),
-              ),
+          AnimatedSwitcher(
+            duration: const Duration(milliseconds: 220),
+            switchInCurve: Curves.easeOutCubic,
+            switchOutCurve: Curves.easeInCubic,
+            child: KeyedSubtree(
+              key: ValueKey(_activeServer),
+              child: _buildActiveServerBody(context, clay),
+            ),
+          ),
+          Positioned(
+            left: 12,
+            right: 12,
+            bottom: 10,
+            child: SafeArea(
+              top: false,
+              child: _buildClayFloatingBottomNav(context, clay),
             ),
           ),
         ],
@@ -331,112 +338,118 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _buildClayHeaderBar(BuildContext context, ClayColors clay) {
-    return SafeArea(
-      bottom: false,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(14, 10, 10, 8),
-        child: Row(
-          children: [
-            Flexible(
-              child: ClayTapScale(
-                onTap: () => showClayServerBottomSheet(
-                  context,
-                  activeServer: _activeServer,
-                  onSelectServer: _switchServer,
-                ),
-                child: ClayContainer(
-                  radius: 20,
-                  depth: 0.85,
-                  color: clay.surfaceElevated,
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      ClayServerBadgeIcon(server: _activeServer, size: 34),
-                      const SizedBox(width: 9),
-                      Flexible(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              _activeServer.title,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: clay.textPrimary,
-                                fontSize: 16,
-                                fontWeight: FontWeight.w800,
-                                letterSpacing: -0.3,
-                              ),
-                            ),
-                            Text(
-                              'Switch Server',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: _activeServer.accentColor,
-                                fontSize: 10,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ],
+  Widget _buildClayFloatingBottomNav(BuildContext context, ClayColors clay) {
+    final centerTint = Color.lerp(
+      clay.surface,
+      _activeServer.accentColor,
+      clay.isDark ? 0.24 : 0.12,
+    )!;
+
+    return ClayContainer(
+      radius: 30,
+      depth: 1.05,
+      color: clay.surfaceElevated,
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+      child: Row(
+        children: [
+          ClayIconButton(
+            icon: Icons.search_rounded,
+            tooltip: 'Search',
+            size: 38,
+            onTap: _openSearchScreen,
+          ),
+          ClayIconButton(
+            icon: Icons.history_rounded,
+            tooltip: 'Watch History',
+            size: 38,
+            onTap: () => showClayHomepageNoticeSheet(
+              context,
+              title: 'Watch History',
+              message:
+                  'Watch history page next milestone me Claymorphism style ke saath joda jayega.',
+              icon: Icons.history_rounded,
+              accentColor: ClayPalette.amber,
+            ),
+          ),
+          Expanded(
+            child: Center(
+              child: Tooltip(
+                message: 'Switch Server',
+                child: ClayTapScale(
+                  onTap: () => showClayServerBottomSheet(
+                    context,
+                    activeServer: _activeServer,
+                    onSelectServer: _switchServer,
+                  ),
+                  child: ClayContainer(
+                    radius: 999,
+                    depth: 0.92,
+                    color: centerTint,
+                    borderColor:
+                        _activeServer.accentColor.withValues(alpha: 0.50),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 11,
+                      vertical: 7,
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        ClayServerBadgeIcon(
+                          server: _activeServer,
+                          size: 32,
+                          circular: true,
                         ),
-                      ),
-                      const SizedBox(width: 4),
-                      Icon(
-                        Icons.keyboard_arrow_up_rounded,
-                        color: clay.textSecondary,
-                        size: 18,
-                      ),
-                    ],
+                        const SizedBox(width: 7),
+                        Flexible(
+                          child: Text(
+                            _activeServer.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: clay.textPrimary,
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: -0.2,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 2),
+                        Icon(
+                          Icons.keyboard_arrow_up_rounded,
+                          color: _activeServer.accentColor,
+                          size: 17,
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
             ),
-            const SizedBox(width: 6),
-            ClayIconButton(
-              icon: Icons.search_rounded,
-              tooltip: 'Search',
-              onTap: _openSearchScreen,
-            ),
-            ClayIconButton(
+          ),
+          ClayIconButton(
+            icon: Icons.download_rounded,
+            tooltip: 'Downloads',
+            size: 38,
+            onTap: () => showClayHomepageNoticeSheet(
+              context,
+              title: 'Downloads',
+              message:
+                  'Offline downloads manager agle phase me connect kiya jayega.',
               icon: Icons.download_rounded,
-              tooltip: 'Downloads',
-              onTap: () => showClayHomepageNoticeSheet(
-                context,
-                title: 'Downloads',
-                message:
-                    'Offline downloads manager agle phase me connect kiya jayega.',
-                icon: Icons.download_rounded,
-                accentColor: ClayPalette.purple,
-              ),
+              accentColor: ClayPalette.purple,
             ),
-            ClayIconButton(
-              icon: Icons.history_rounded,
-              tooltip: 'Watch History',
-              onTap: () => showClayHomepageNoticeSheet(
-                context,
-                title: 'Watch History',
-                message:
-                    'Watch history page next milestone me Claymorphism style ke saath joda jayega.',
-                icon: Icons.history_rounded,
-                accentColor: ClayPalette.amber,
-              ),
-            ),
-            ClayIconButton(
-              icon: widget.isDarkMode
-                  ? Icons.light_mode_rounded
-                  : Icons.dark_mode_rounded,
-              tooltip: 'Toggle Theme',
-              iconColor:
-                  widget.isDarkMode ? ClayPalette.gold : ClayPalette.purple,
-              onTap: () => widget.onToggleTheme?.call(),
-            ),
-          ],
-        ),
+          ),
+          ClayIconButton(
+            icon: widget.isDarkMode
+                ? Icons.light_mode_rounded
+                : Icons.dark_mode_rounded,
+            tooltip: 'Toggle Theme',
+            size: 38,
+            iconColor:
+                widget.isDarkMode ? ClayPalette.gold : ClayPalette.purple,
+            onTap: () => widget.onToggleTheme?.call(),
+          ),
+        ],
       ),
     );
   }
@@ -471,6 +484,7 @@ class _HomeScreenState extends State<HomeScreen> {
     final sections = _movieBoxFeed.sections;
     final hasAnyData =
         sections.isNotEmpty || _movieBoxFeed.heroBanners.isNotEmpty;
+    final topInset = MediaQuery.paddingOf(context).top;
 
     if (_isMovieBoxLoading && !hasAnyData) {
       return _buildClaySkeleton();
@@ -480,10 +494,11 @@ class _HomeScreenState extends State<HomeScreen> {
       return RefreshIndicator(
         color: ClayPalette.movieBoxRed,
         backgroundColor: clay.surfaceElevated,
+        edgeOffset: topInset,
         onRefresh: _loadMovieBoxHome,
         child: ListView(
           physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.all(24),
+          padding: EdgeInsets.fromLTRB(24, topInset + 24, 24, 110),
           children: [
             const SizedBox(height: 80),
             ClayContainer(
@@ -535,6 +550,7 @@ class _HomeScreenState extends State<HomeScreen> {
     return RefreshIndicator(
       color: ClayPalette.movieBoxRed,
       backgroundColor: clay.surfaceElevated,
+      edgeOffset: topInset,
       onRefresh: _loadMovieBoxHome,
       child: CustomScrollView(
         controller: _scrollController,
@@ -548,7 +564,9 @@ class _HomeScreenState extends State<HomeScreen> {
                 onBannerTap: (b) => _openPlayerScreen(b.toMovieItem()),
                 onPlayTap: (b) => _openPlayerScreen(b.toMovieItem()),
               ),
-            ),
+            )
+          else
+            SliverToBoxAdapter(child: SizedBox(height: topInset + 8)),
           for (final sec in sections) ...[
             SliverToBoxAdapter(
               child: ClaySectionHeader(
@@ -563,7 +581,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   _openPlayerScreen(movie, playlist: sec.items),
             ),
           ],
-          const SliverToBoxAdapter(child: SizedBox(height: 44)),
+          const SliverToBoxAdapter(child: SizedBox(height: 108)),
         ],
       ),
     );
@@ -572,16 +590,19 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget _buildLookrView(BuildContext context, ClayColors clay) {
     final sectionTitle = _selectedLookrSubTag?.tagDisplayName ??
         _selectedLookrCategory.tagDisplayName;
+    final topInset = MediaQuery.paddingOf(context).top;
 
     return RefreshIndicator(
       color: ClayPalette.cyan,
       backgroundColor: clay.surfaceElevated,
+      edgeOffset: topInset,
       onRefresh: _loadLookrHome,
       child: CustomScrollView(
         controller: _scrollController,
         cacheExtent: 700,
         physics: const AlwaysScrollableScrollPhysics(),
         slivers: [
+          SliverToBoxAdapter(child: SizedBox(height: topInset + 8)),
           SliverToBoxAdapter(
             child: SizedBox(
               height: 50,
@@ -655,21 +676,27 @@ class _HomeScreenState extends State<HomeScreen> {
               onLoadMore: _loadMoreLookr,
             ),
           ],
+          const SliverToBoxAdapter(child: SizedBox(height: 92)),
         ],
       ),
     );
   }
 
   Widget _buildStoryTvView(BuildContext context, ClayColors clay) {
+    final topInset = MediaQuery.paddingOf(context).top;
+    final heroItems = _storyTvItems.take(7).toList();
+
     return RefreshIndicator(
       color: ClayPalette.rose,
       backgroundColor: clay.surfaceElevated,
+      edgeOffset: topInset,
       onRefresh: _loadStoryTvHome,
       child: CustomScrollView(
         controller: _scrollController,
         cacheExtent: 700,
         physics: const AlwaysScrollableScrollPhysics(),
         slivers: [
+          SliverToBoxAdapter(child: SizedBox(height: topInset + 8)),
           if (_storyTvLanguages.isNotEmpty)
             SliverToBoxAdapter(
               child: SizedBox(
@@ -701,6 +728,17 @@ class _HomeScreenState extends State<HomeScreen> {
           if (_isStoryTvLoading && _storyTvItems.isEmpty)
             _buildGridSkeletonSliver()
           else ...[
+            if (heroItems.isNotEmpty)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 6, bottom: 2),
+                  child: ClayShortsHeroCarousel(
+                    items: heroItems,
+                    onItemTap: (m) =>
+                        _openPlayerScreen(m, playlist: _storyTvItems),
+                  ),
+                ),
+              ),
             const SliverToBoxAdapter(
               child: ClaySectionHeader(title: 'Story TV Explore Dramas'),
             ),
@@ -716,48 +754,46 @@ class _HomeScreenState extends State<HomeScreen> {
               onLoadMore: _loadMoreStoryTv,
             ),
           ],
+          const SliverToBoxAdapter(child: SizedBox(height: 92)),
         ],
       ),
     );
   }
 
   Widget _buildFreeReelsView(BuildContext context, ClayColors clay) {
+    final topInset = MediaQuery.paddingOf(context).top;
+
     if (_isFreeReelsLoading && _freeReelsItems.isEmpty) {
-      return CustomScrollView(slivers: [_buildGridSkeletonSliver()]);
+      return CustomScrollView(
+        slivers: [
+          SliverToBoxAdapter(child: SizedBox(height: topInset + 8)),
+          _buildGridSkeletonSliver(),
+        ],
+      );
     }
 
-    final heroBanners = _freeReelsItems.take(5).map((m) {
-      return HeroBanner(
-        id: m.id,
-        title: m.title,
-        description: m.description,
-        backdropUrl: m.coverUrl,
-        posterUrl: m.coverUrl,
-        subjectId: m.id,
-        genre: m.genre,
-        corner: m.corner,
-        isSeries: true,
-        subjectType: 7,
-        isFreeReelsServer: true,
-        directUrl: m.directUrl,
-      );
-    }).toList();
+    final heroItems = _freeReelsItems.take(7).toList();
 
     return RefreshIndicator(
       color: ClayPalette.purple,
       backgroundColor: clay.surfaceElevated,
+      edgeOffset: topInset,
       onRefresh: _loadFreeReelsHome,
       child: CustomScrollView(
         controller: _scrollController,
         cacheExtent: 700,
         physics: const AlwaysScrollableScrollPhysics(),
         slivers: [
-          if (heroBanners.isNotEmpty)
+          SliverToBoxAdapter(child: SizedBox(height: topInset + 8)),
+          if (heroItems.isNotEmpty)
             SliverToBoxAdapter(
-              child: ClayHeroCarousel(
-                banners: heroBanners,
-                onBannerTap: (b) => _openPlayerScreen(b.toMovieItem()),
-                onPlayTap: (b) => _openPlayerScreen(b.toMovieItem()),
+              child: Padding(
+                padding: const EdgeInsets.only(top: 4, bottom: 2),
+                child: ClayShortsHeroCarousel(
+                  items: heroItems,
+                  onItemTap: (m) =>
+                      _openPlayerScreen(m, playlist: _freeReelsItems),
+                ),
               ),
             ),
           const SliverToBoxAdapter(
@@ -774,6 +810,7 @@ class _HomeScreenState extends State<HomeScreen> {
             accentColor: ClayPalette.purple,
             onLoadMore: _loadMoreFreeReels,
           ),
+          const SliverToBoxAdapter(child: SizedBox(height: 92)),
         ],
       ),
     );
@@ -784,7 +821,7 @@ class _HomeScreenState extends State<HomeScreen> {
       slivers: [
         const SliverToBoxAdapter(
           child: AspectRatio(
-            aspectRatio: 16 / 9.6,
+            aspectRatio: 16 / 11.2,
             child: ClayShimmerBox(radius: 0),
           ),
         ),

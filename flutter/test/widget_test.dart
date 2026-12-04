@@ -3,12 +3,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:moviebox_clay/main.dart';
 import 'package:moviebox_clay/models/movie_models.dart';
 import 'package:moviebox_clay/screens/music_player_screen.dart';
+import 'package:moviebox_clay/screens/player_detail_screen.dart';
 import 'package:moviebox_clay/services/jiosaavn_api_service.dart';
 import 'package:moviebox_clay/theme/clay_theme.dart';
 import 'package:moviebox_clay/widgets/clay_hero_carousel.dart';
 import 'package:moviebox_clay/widgets/clay_movie_grid.dart';
 import 'package:moviebox_clay/widgets/clay_movie_row.dart';
 import 'package:moviebox_clay/widgets/clay_player_overlays.dart';
+import 'package:moviebox_clay/widgets/clay_widgets.dart';
 
 void main() {
   testWidgets(
@@ -21,27 +23,27 @@ void main() {
     final scaffoldContext = tester.element(find.byType(Scaffold));
     expect(Theme.of(scaffoldContext).brightness, Brightness.light);
 
-    // Header brand + server switcher present; MovieBox filter chips absent
+    // Header removed; floating bottom nav shows MovieBox center server switcher with circular icon
     expect(find.text('MovieBox'), findsOneWidget);
-    expect(find.text('Switch Server'), findsOneWidget);
+    expect(find.byTooltip('Switch Server'), findsOneWidget);
     expect(find.text('All'), findsNothing);
     expect(find.text('Movies'), findsNothing);
     expect(find.text('Series'), findsNothing);
 
-    // All 4 top header action icons exist
+    // All 4 floating bottom nav action icons exist (Search & History left, Downloads & Theme right)
     expect(find.byTooltip('Search'), findsOneWidget);
-    expect(find.byTooltip('Downloads'), findsOneWidget);
     expect(find.byTooltip('Watch History'), findsOneWidget);
+    expect(find.byTooltip('Downloads'), findsOneWidget);
     expect(find.byTooltip('Toggle Theme'), findsOneWidget);
 
-    // Tap 4th icon to switch to Dark theme
+    // Tap Theme icon to switch to Dark theme
     await tester.tap(find.byTooltip('Toggle Theme'));
     await tester.pumpAndSettle();
     final darkContext = tester.element(find.byType(Scaffold));
     expect(Theme.of(darkContext).brightness, Brightness.dark);
 
-    // Tap Server pill to open bottom sheet without VSKit
-    await tester.tap(find.text('Switch Server'));
+    // Tap center Server pill to open bottom sheet without VSKit
+    await tester.tap(find.byTooltip('Switch Server'));
     await tester.pumpAndSettle();
     expect(find.text('Choose Server'), findsOneWidget);
     expect(find.text('Lookr'), findsWidgets);
@@ -291,6 +293,7 @@ void main() {
         theme: buildMovieBoxClayLightTheme(),
         home: Scaffold(
           body: CustomScrollView(
+            cacheExtent: 450,
             slivers: [
               const SliverToBoxAdapter(
                 child: ClayHeroCarousel(
@@ -330,6 +333,82 @@ void main() {
     await tester.ensureVisible(find.text('View More'));
     await tester.tap(find.text('View More'));
     expect(viewMoreTapped, isTrue);
+
+    // View More is pure text with no pill ClayContainer around it
+    final viewMoreClayAncestors = find.ancestor(
+      of: find.text('View More'),
+      matching: find.byType(ClayContainer),
+    );
+    expect(viewMoreClayAncestors, findsNothing);
+
+    // Hero tab PageView uses 78% viewportFraction so next tab peeks
+    final heroPageView =
+        tester.widget<PageView>(find.byType(PageView).first);
+    expect(heroPageView.controller?.viewportFraction, closeTo(0.78, 0.01));
+  });
+
+  testWidgets(
+      'ClayShortsHeroCarousel renders peek coverflow cards without dots and MovieBox/Lookr opens Detail Page with Mini-Player',
+      (WidgetTester tester) async {
+    MovieItem? tappedShort;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildMovieBoxClayLightTheme(),
+        home: Scaffold(
+          body: ClayShortsHeroCarousel(
+            items: const [
+              MovieItem(id: 's1', title: 'Short One', isStoryTvServer: true),
+              MovieItem(id: 's2', title: 'Short Two', isStoryTvServer: true),
+              MovieItem(id: 's3', title: 'Short Three', isStoryTvServer: true),
+            ],
+            onItemTap: (m) => tappedShort = m,
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    // Centered play icon shown on center card; initial page starts at index 1
+    expect(find.byIcon(Icons.play_arrow_rounded), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.play_arrow_rounded));
+    expect(tappedShort?.id, 's2');
+
+    // MovieBox & Lookr open Portrait Detail Page with Top Mini-Player first
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildMovieBoxClayLightTheme(),
+        home: const PlayerDetailScreen(
+          autoLoad: false,
+          server: AppServer.server1,
+          movie: MovieItem(
+            id: 'mb1',
+            title: 'Inception',
+            description: 'A dream heist thriller.',
+            rating: '8.8',
+            releaseYear: '2010',
+            subjectType: 1,
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.text('Inception'), findsOneWidget);
+    expect(find.text('Overview'), findsOneWidget);
+    expect(find.text('A dream heist thriller.'), findsOneWidget);
+    expect(find.byTooltip('Fullscreen'), findsOneWidget);
+    expect(find.byTooltip('Exit Fullscreen'), findsNothing);
+
+    // Tapping Fullscreen switches to Landscape Fullscreen overlay
+    await tester.tap(find.byTooltip('Fullscreen'));
+    await tester.pump();
+    expect(find.byTooltip('Exit Fullscreen'), findsWidgets);
+
+    // Tapping Exit Fullscreen returns seamlessly to Portrait Detail Page
+    await tester.tap(find.byTooltip('Exit Fullscreen').first);
+    await tester.pump();
+    expect(find.text('Overview'), findsOneWidget);
+    expect(find.byTooltip('Fullscreen'), findsOneWidget);
   });
 }
 

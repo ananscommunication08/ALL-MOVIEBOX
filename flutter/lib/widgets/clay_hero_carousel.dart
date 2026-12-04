@@ -23,7 +23,7 @@ class ClayHeroCarousel extends StatefulWidget {
 }
 
 class _ClayHeroCarouselState extends State<ClayHeroCarousel> {
-  late final PageController _controller = PageController(viewportFraction: 1.0);
+  late final PageController _controller = PageController(viewportFraction: 0.78);
   int _currentIndex = 0;
   Timer? _autoTimer;
 
@@ -71,128 +71,96 @@ class _ClayHeroCarouselState extends State<ClayHeroCarousel> {
         widget.banners[_currentIndex.clamp(0, widget.banners.length - 1)];
 
     return RepaintBoundary(
-      child: Column(
-        children: [
-          SizedBox(
-            width: double.infinity,
-            child: AspectRatio(
-              aspectRatio: 16 / 9.6,
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 300),
-                    child: (currentBanner.backdropUrl.isNotEmpty ||
-                            currentBanner.posterUrl.isNotEmpty)
-                        ? CachedNetworkImage(
-                            key: ValueKey(
-                              currentBanner.id + currentBanner.backdropUrl,
-                            ),
-                            imageUrl: currentBanner.backdropUrl.isNotEmpty
-                                ? currentBanner.backdropUrl
-                                : currentBanner.posterUrl,
-                            memCacheWidth: 900,
-                            fadeInDuration: const Duration(milliseconds: 160),
-                            fit: BoxFit.cover,
-                            width: double.infinity,
-                            height: double.infinity,
-                            placeholder: (_, __) =>
-                                Container(color: clay.canvasDeep),
-                            errorWidget: (_, __, ___) => Container(
-                              color: clay.surface,
-                              child: Icon(
-                                Icons.movie_filter_rounded,
-                                color: clay.textMuted,
-                                size: 40,
-                              ),
-                            ),
-                          )
-                        : Container(
-                            key: ValueKey(currentBanner.id),
-                            color: clay.surface,
-                            child: Icon(
-                              Icons.movie_filter_rounded,
-                              color: clay.textMuted,
-                              size: 40,
-                            ),
-                          ),
-                  ),
-                  Positioned.fill(
-                    child: IgnorePointer(
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
-                            colors: [
-                              Colors.transparent,
-                              Colors.transparent,
-                              Colors.black.withValues(alpha: 0.42),
-                            ],
-                            stops: const [0.0, 0.5, 1.0],
+      child: SizedBox(
+        width: double.infinity,
+        child: AspectRatio(
+          aspectRatio: 16 / 11.2,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              AnimatedSwitcher(
+                duration: const Duration(milliseconds: 300),
+                child: (currentBanner.backdropUrl.isNotEmpty ||
+                        currentBanner.posterUrl.isNotEmpty)
+                    ? CachedNetworkImage(
+                        key: ValueKey(
+                          currentBanner.id + currentBanner.backdropUrl,
+                        ),
+                        imageUrl: currentBanner.backdropUrl.isNotEmpty
+                            ? currentBanner.backdropUrl
+                            : currentBanner.posterUrl,
+                        memCacheWidth: 900,
+                        fadeInDuration: const Duration(milliseconds: 160),
+                        fit: BoxFit.cover,
+                        width: double.infinity,
+                        height: double.infinity,
+                        placeholder: (_, __) =>
+                            Container(color: clay.canvasDeep),
+                        errorWidget: (_, __, ___) => Container(
+                          color: clay.surface,
+                          child: Icon(
+                            Icons.movie_filter_rounded,
+                            color: clay.textMuted,
+                            size: 40,
                           ),
                         ),
+                      )
+                    : Container(
+                        key: ValueKey(currentBanner.id),
+                        color: clay.surface,
+                        child: Icon(
+                          Icons.movie_filter_rounded,
+                          color: clay.textMuted,
+                          size: 40,
+                        ),
+                      ),
+              ),
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [
+                          Colors.black.withValues(alpha: 0.18),
+                          Colors.transparent,
+                          Colors.black.withValues(alpha: 0.48),
+                        ],
+                        stops: const [0.0, 0.45, 1.0],
                       ),
                     ),
                   ),
-                  Positioned(
-                    left: 0,
-                    right: 0,
-                    bottom: 8,
-                    height: 80,
-                    child: PageView.builder(
-                      controller: _controller,
-                      itemCount: widget.banners.length,
-                      onPageChanged: (idx) {
-                        setState(() => _currentIndex = idx);
-                      },
-                      itemBuilder: (context, index) {
-                        final banner = widget.banners[index];
-                        return Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 12),
-                          child: _HeroClayOverlayCard(
-                            banner: banner,
-                            onTap: () => widget.onBannerTap(banner),
-                            onPlayTap: () => widget.onPlayTap(banner),
-                          ),
-                        );
-                      },
-                    ),
-                  ),
-                ],
+                ),
               ),
-            ),
-          ),
-          if (widget.banners.length > 1)
-            Padding(
-              padding: const EdgeInsets.only(top: 8, bottom: 4),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: List.generate(
-                  widget.banners.length.clamp(0, 12),
-                  (i) {
-                    final active = i == _currentIndex;
-                    return AnimatedContainer(
-                      duration: const Duration(milliseconds: 220),
-                      margin: const EdgeInsets.symmetric(horizontal: 3),
-                      width: active ? 20 : 7,
-                      height: 7,
-                      decoration: active
-                          ? ClayDecorations.crimsonOrb(radius: 99, depth: 0.4)
-                          : BoxDecoration(
-                              borderRadius: BorderRadius.circular(99),
-                              color: clay.surfaceBright,
-                              border: Border.all(
-                                color: clay.insetBorder,
-                                width: 0.7,
-                              ),
-                            ),
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 10,
+                height: 80,
+                child: PageView.builder(
+                  controller: _controller,
+                  padEnds: false,
+                  itemCount: widget.banners.length,
+                  onPageChanged: (idx) {
+                    setState(() => _currentIndex = idx);
+                  },
+                  itemBuilder: (context, index) {
+                    final banner = widget.banners[index];
+                    return Padding(
+                      padding: const EdgeInsets.only(left: 12, right: 6),
+                      child: _HeroClayOverlayCard(
+                        banner: banner,
+                        onTap: () => widget.onBannerTap(banner),
+                        onPlayTap: () => widget.onPlayTap(banner),
+                      ),
                     );
                   },
                 ),
               ),
-            ),
-        ],
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -298,6 +266,228 @@ class _HeroClayOverlayCard extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Center-focused 3D peek portrait carousel for Story TV & FreeReels Shorts servers
+class ClayShortsHeroCarousel extends StatefulWidget {
+  const ClayShortsHeroCarousel({
+    super.key,
+    required this.items,
+    required this.onItemTap,
+  });
+
+  final List<MovieItem> items;
+  final ValueChanged<MovieItem> onItemTap;
+
+  @override
+  State<ClayShortsHeroCarousel> createState() => _ClayShortsHeroCarouselState();
+}
+
+class _ClayShortsHeroCarouselState extends State<ClayShortsHeroCarousel> {
+  late PageController _controller;
+  late int _currentIndex;
+  Timer? _autoTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    _currentIndex = widget.items.length >= 3 ? 1 : 0;
+    _controller = PageController(
+      viewportFraction: 0.58,
+      initialPage: _currentIndex,
+    );
+    _startAutoScroll();
+  }
+
+  @override
+  void didUpdateWidget(covariant ClayShortsHeroCarousel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.items.length != widget.items.length) {
+      final safeTarget = widget.items.length >= 3 ? 1 : 0;
+      _currentIndex = safeTarget;
+      if (_controller.hasClients && widget.items.isNotEmpty) {
+        _controller.jumpToPage(safeTarget);
+      }
+      _startAutoScroll();
+    }
+  }
+
+  void _startAutoScroll() {
+    _autoTimer?.cancel();
+    if (widget.items.length <= 1) return;
+    _autoTimer = Timer.periodic(const Duration(seconds: 5), (_) {
+      if (!mounted || !_controller.hasClients) return;
+      final next = (_currentIndex + 1) % widget.items.length;
+      _controller.animateToPage(
+        next,
+        duration: const Duration(milliseconds: 480),
+        curve: Curves.easeInOutCubic,
+      );
+    });
+  }
+
+  @override
+  void dispose() {
+    _autoTimer?.cancel();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.items.isEmpty) return const SizedBox.shrink();
+    final clay = context.clay;
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final maxW = constraints.maxWidth > 0 ? constraints.maxWidth : 390.0;
+        final carouselHeight = (maxW * 0.72).clamp(245.0, 330.0);
+
+        return RepaintBoundary(
+          child: SizedBox(
+            width: double.infinity,
+            height: carouselHeight,
+            child: PageView.builder(
+              controller: _controller,
+              clipBehavior: Clip.none,
+              itemCount: widget.items.length,
+              onPageChanged: (idx) {
+                setState(() => _currentIndex = idx);
+              },
+              itemBuilder: (context, index) {
+                final item = widget.items[index];
+                final img = item.coverUrl.isNotEmpty
+                    ? item.coverUrl
+                    : item.backdropUrl;
+
+                return AnimatedBuilder(
+                  animation: _controller,
+                  builder: (context, child) {
+                    var page = _currentIndex.toDouble();
+                    if (_controller.hasClients &&
+                        _controller.position.haveDimensions) {
+                      page = _controller.page ?? _currentIndex.toDouble();
+                    }
+                    final diff = (page - index).clamp(-1.5, 1.5);
+                    final absDiff = diff.abs().clamp(0.0, 1.0);
+                    final scale = 1.0 - (absDiff * 0.14);
+                    final opacity = (1.0 - (absDiff * 0.28)).clamp(0.65, 1.0);
+                    final isCentered = absDiff < 0.35;
+
+                    final transform = Matrix4.identity()
+                      ..setEntry(3, 2, 0.0012)
+                      ..rotateY(diff * 0.28)
+                      ..rotateZ(-diff * 0.03)
+                      ..multiply(Matrix4.diagonal3Values(scale, scale, 1.0));
+
+                    return Center(
+                      child: Transform(
+                        alignment: Alignment.center,
+                        transform: transform,
+                        child: Opacity(
+                          opacity: opacity,
+                          child: ClayTapScale(
+                            onTap: () {
+                              if (isCentered || widget.items.length == 1) {
+                                widget.onItemTap(item);
+                              } else {
+                                _controller.animateToPage(
+                                  index,
+                                  duration: const Duration(milliseconds: 320),
+                                  curve: Curves.easeOutCubic,
+                                );
+                              }
+                            },
+                            child: Container(
+                              margin: const EdgeInsets.symmetric(
+                                horizontal: 5,
+                                vertical: 6,
+                              ),
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(18),
+                                border: Border.all(
+                                  color: Colors.white.withValues(alpha: 0.28),
+                                  width: 1.0,
+                                ),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: clay.deepShadow,
+                                    offset: const Offset(0, 10),
+                                    blurRadius: 18,
+                                  ),
+                                ],
+                              ),
+                              child: ClipRRect(
+                                borderRadius: BorderRadius.circular(17),
+                                child: Stack(
+                                  fit: StackFit.expand,
+                                  children: [
+                                    if (img.isNotEmpty)
+                                      CachedNetworkImage(
+                                        imageUrl: img,
+                                        memCacheWidth: 520,
+                                        fadeInDuration:
+                                            const Duration(milliseconds: 160),
+                                        fit: BoxFit.cover,
+                                        placeholder: (_, __) =>
+                                            Container(color: clay.canvasDeep),
+                                        errorWidget: (_, __, ___) => Container(
+                                          color: clay.surface,
+                                          child: Icon(
+                                            Icons.movie_creation_rounded,
+                                            color: clay.textMuted,
+                                            size: 36,
+                                          ),
+                                        ),
+                                      )
+                                    else
+                                      Container(
+                                        color: clay.surface,
+                                        child: Icon(
+                                          Icons.movie_creation_rounded,
+                                          color: clay.textMuted,
+                                          size: 36,
+                                        ),
+                                      ),
+                                    if (isCentered)
+                                      Center(
+                                        child: Container(
+                                          width: 56,
+                                          height: 56,
+                                          decoration: BoxDecoration(
+                                            shape: BoxShape.circle,
+                                            color: Colors.black
+                                                .withValues(alpha: 0.38),
+                                            border: Border.all(
+                                              color: Colors.white
+                                                  .withValues(alpha: 0.42),
+                                              width: 1.2,
+                                            ),
+                                          ),
+                                          child: const Icon(
+                                            Icons.play_arrow_rounded,
+                                            color: Colors.white,
+                                            size: 34,
+                                          ),
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                );
+              },
+            ),
+          ),
+        );
+      },
     );
   }
 }

@@ -333,27 +333,41 @@ class ClayServerBadgeIcon extends StatelessWidget {
     super.key,
     required this.server,
     this.size = 36,
+    this.circular = false,
   });
 
   final AppServer server;
   final double size;
+  final bool circular;
 
   @override
   Widget build(BuildContext context) {
     if (server == AppServer.server1) {
+      if (circular) {
+        return Container(
+          width: size,
+          height: size,
+          decoration: ClayDecorations.crimsonOrb(radius: 999, depth: 0.8),
+          child: CustomPaint(
+            painter: _PlayTrianglePainter(),
+          ),
+        );
+      }
       return ClayMovieBoxLogo(size: size);
     }
 
     final clay = context.clay;
+    final boxRadius = circular ? 999.0 : size * 0.32;
+    final innerRadius = circular ? 999.0 : size * 0.2;
     return ClayContainer(
       width: size,
       height: size,
-      radius: size * 0.32,
+      radius: boxRadius,
       depth: 0.7,
       color: clay.surfaceElevated,
       padding: const EdgeInsets.all(5),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(size * 0.2),
+        borderRadius: BorderRadius.circular(innerRadius),
         child: server.logoUrl.endsWith('.svg')
             ? SvgPicture.network(
                 server.logoUrl,

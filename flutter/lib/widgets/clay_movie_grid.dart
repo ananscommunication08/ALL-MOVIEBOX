@@ -47,32 +47,16 @@ class ClaySectionHeader extends StatelessWidget {
             const SizedBox(width: 8),
             ClayTapScale(
               onTap: onViewMoreTap,
-              child: ClayContainer(
-                radius: 999,
-                depth: 0.55,
-                color: clay.surfaceElevated,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 6,
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      actionLabel,
-                      style: const TextStyle(
-                        color: ClayPalette.movieBoxRed,
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    const SizedBox(width: 4),
-                    const Icon(
-                      Icons.arrow_forward_rounded,
-                      size: 13,
-                      color: ClayPalette.movieBoxRed,
-                    ),
-                  ],
+              child: Padding(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 6, vertical: 10),
+                child: Text(
+                  actionLabel,
+                  style: const TextStyle(
+                    color: ClayPalette.movieBoxRed,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w800,
+                  ),
                 ),
               ),
             ),

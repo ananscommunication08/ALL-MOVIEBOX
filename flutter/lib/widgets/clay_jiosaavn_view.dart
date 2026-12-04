@@ -67,10 +67,14 @@ class ClayJioSaavnView extends StatelessWidget {
     return RefreshIndicator(
       color: ClayPalette.emerald,
       backgroundColor: clay.surfaceElevated,
+      edgeOffset: MediaQuery.paddingOf(context).top,
       onRefresh: onRefresh,
       child: ListView(
         cacheExtent: 600,
-        padding: const EdgeInsets.only(top: 10, bottom: 96),
+        padding: EdgeInsets.only(
+          top: MediaQuery.paddingOf(context).top + 10,
+          bottom: 108,
+        ),
         children: [
           if (data.trendingNow.isNotEmpty)
             _SaavnSectionRow(
