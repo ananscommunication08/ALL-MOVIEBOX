@@ -181,21 +181,31 @@ class ClayPortraitMovieCard extends StatelessWidget {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            CachedNetworkImage(
-              imageUrl:
-                  movie.coverUrl.isNotEmpty ? movie.coverUrl : movie.backdropUrl,
-              memCacheWidth: 360,
-              fadeInDuration: const Duration(milliseconds: 140),
-              fit: BoxFit.cover,
-              placeholder: (_, __) => Container(color: clay.canvasDeep),
-              errorWidget: (_, __, ___) => Container(
+            if (movie.coverUrl.isNotEmpty || movie.backdropUrl.isNotEmpty)
+              CachedNetworkImage(
+                imageUrl: movie.coverUrl.isNotEmpty
+                    ? movie.coverUrl
+                    : movie.backdropUrl,
+                memCacheWidth: 360,
+                fadeInDuration: const Duration(milliseconds: 140),
+                fit: BoxFit.cover,
+                placeholder: (_, __) => Container(color: clay.canvasDeep),
+                errorWidget: (_, __, ___) => Container(
+                  color: clay.surfaceElevated,
+                  child: Icon(
+                    Icons.movie_creation_outlined,
+                    color: clay.textMuted,
+                  ),
+                ),
+              )
+            else
+              Container(
                 color: clay.surfaceElevated,
                 child: Icon(
                   Icons.movie_creation_outlined,
                   color: clay.textMuted,
                 ),
               ),
-            ),
             if (languageBadge != null && languageBadge.isNotEmpty)
               Positioned(
                 top: 6,
@@ -276,17 +286,20 @@ class ClayLandscapeMovieCard extends StatelessWidget {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            CachedNetworkImage(
-              imageUrl: movie.backdropUrl.isNotEmpty
-                  ? movie.backdropUrl
-                  : movie.coverUrl,
-              memCacheWidth: 520,
-              fadeInDuration: const Duration(milliseconds: 140),
-              fit: BoxFit.cover,
-              placeholder: (_, __) => Container(color: clay.canvasDeep),
-              errorWidget: (_, __, ___) =>
-                  Container(color: clay.surfaceElevated),
-            ),
+            if (movie.backdropUrl.isNotEmpty || movie.coverUrl.isNotEmpty)
+              CachedNetworkImage(
+                imageUrl: movie.backdropUrl.isNotEmpty
+                    ? movie.backdropUrl
+                    : movie.coverUrl,
+                memCacheWidth: 520,
+                fadeInDuration: const Duration(milliseconds: 140),
+                fit: BoxFit.cover,
+                placeholder: (_, __) => Container(color: clay.canvasDeep),
+                errorWidget: (_, __, ___) =>
+                    Container(color: clay.surfaceElevated),
+              )
+            else
+              Container(color: clay.surfaceElevated),
             Center(
               child: Container(
                 width: 38,

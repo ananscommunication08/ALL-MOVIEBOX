@@ -9,6 +9,7 @@ import '../services/lookr_api_service.dart';
 import '../services/moviebox_api_service.dart';
 import '../services/storytv_api_service.dart';
 import '../theme/clay_theme.dart';
+import '../widgets/clay_movie_grid.dart';
 import '../widgets/clay_widgets.dart';
 
 class PlayerDetailScreen extends StatefulWidget {
@@ -1107,15 +1108,20 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
                         depth: 0.6,
                         padding: const EdgeInsets.all(2),
                         child: ClipOval(
-                          child: CachedNetworkImage(
-                            imageUrl: actor.avatarUrl,
-                            memCacheWidth: 140,
-                            fit: BoxFit.cover,
-                            errorWidget: (_, __, ___) => Icon(
-                              Icons.person_rounded,
-                              color: clay.textMuted,
-                            ),
-                          ),
+                          child: actor.avatarUrl.isNotEmpty
+                              ? CachedNetworkImage(
+                                  imageUrl: actor.avatarUrl,
+                                  memCacheWidth: 140,
+                                  fit: BoxFit.cover,
+                                  errorWidget: (_, __, ___) => Icon(
+                                    Icons.person_rounded,
+                                    color: clay.textMuted,
+                                  ),
+                                )
+                              : Icon(
+                                  Icons.person_rounded,
+                                  color: clay.textMuted,
+                                ),
                         ),
                       ),
                       const SizedBox(height: 6),
