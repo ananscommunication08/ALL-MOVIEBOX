@@ -497,15 +497,43 @@ void main() {
     expect(find.text('26-50'), findsOneWidget);
     expect(find.text('51-60'), findsOneWidget);
     expect(find.text('1'), findsOneWidget);
-    expect(find.text('25'), findsOneWidget);
     expect(find.text('26'), findsNothing);
+
+    final epGrid = tester.widget<GridView>(find.byType(GridView));
+    expect(epGrid.childrenDelegate.estimatedChildCount, 25);
+
+    final epGridScrollable = find.descendant(
+      of: find.byType(GridView),
+      matching: find.byType(Scrollable),
+    );
+    await tester.scrollUntilVisible(
+      find.text('25'),
+      120,
+      scrollable: epGridScrollable,
+    );
+    expect(find.text('25'), findsOneWidget);
 
     // Tap 26-50 range tab to switch visible 25 episodes
     await tester.tap(find.text('26-50'));
     await tester.pumpAndSettle();
-    expect(find.text('26'), findsOneWidget);
-    expect(find.text('50'), findsOneWidget);
+
+    final epGridSecond = tester.widget<GridView>(find.byType(GridView));
+    expect(epGridSecond.childrenDelegate.estimatedChildCount, 25);
     expect(find.text('1'), findsNothing);
+
+    await tester.scrollUntilVisible(
+      find.text('26'),
+      -120,
+      scrollable: epGridScrollable,
+    );
+    expect(find.text('26'), findsOneWidget);
+
+    await tester.scrollUntilVisible(
+      find.text('50'),
+      120,
+      scrollable: epGridScrollable,
+    );
+    expect(find.text('50'), findsOneWidget);
   });
 
   testWidgets('Story TV logo URL and Lookr tab normal borderRadius 10',
