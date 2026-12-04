@@ -17,6 +17,16 @@ class MovieBoxApiService {
       'https://movieboxph.org/wefeed-h5api-bff/ranking-list/content';
   static const String _suggestUrl =
       'https://h5-api.aoneroom.com/wefeed-h5api-bff/subject/search-suggest';
+  static const String _searchUrl =
+      'https://h5-api.aoneroom.com/wefeed-h5api-bff/subject/search';
+  static const String _detailUrl =
+      'https://h5-api.aoneroom.com/wefeed-h5api-bff/detail';
+  static const String _detailFallbackUrl =
+      'https://movieboxph.org/wefeed-h5api-bff/detail';
+  static const String _playUrl =
+      'https://movieboxph.org/wefeed-h5api-bff/subject/play';
+  static const String _playFallbackUrl =
+      'https://h5-api.aoneroom.com/wefeed-h5api-bff/subject/play';
 
   static const String _fallbackAuthToken =
       'Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1aWQiOjEzNzc5NDUxNDIxODgwNDAwNDgsImF0cCI6MywiZXh0IjoiMTc4OTkwNTk2NyIsImV4cCI6MTc5NzY4MTk2NywiaWF0IjoxNzg5OTA1NjY3fQ.nu-oeO3EcNKS1WUqxDeH2MKM7-v9-l1EPTvSmlQNiio';
@@ -25,6 +35,12 @@ class MovieBoxApiService {
       'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.0.0 Safari/537.36';
   static const String _origin = 'https://movieboxph.org';
   static const String _referer = 'https://movieboxph.org/';
+
+  static const Map<String, String> streamPlaybackHeaders = {
+    'User-Agent': _userAgent,
+    'Referer': _referer,
+    'Origin': _origin,
+  };
 
   static String _cachedSessionToken = '';
   static DateTime? _tokenUpdatedAt;
@@ -37,9 +53,10 @@ class MovieBoxApiService {
     return '$nowSec,$digest';
   }
 
-  static Future<void> _ensureFreshToken() async {
+  static Future<void> _ensureFreshToken({bool force = false}) async {
     final now = DateTime.now();
-    if (_cachedSessionToken.isNotEmpty &&
+    if (!force &&
+        _cachedSessionToken.isNotEmpty &&
         _tokenUpdatedAt != null &&
         now.difference(_tokenUpdatedAt!).inMinutes < 30) {
       return;
@@ -57,23 +74,28 @@ class MovieBoxApiService {
             body: jsonEncode({'keyword': 'a'}),
           )
           .timeout(const Duration(seconds: 8));
-      final xUser = resp.headers['x-user'];
-      if (xUser != null && xUser.isNotEmpty) {
-        final decoded = jsonDecode(xUser);
-        if (decoded is Map<String, dynamic>) {
-          final tok = (decoded['token'] ?? '').toString();
-          if (tok.isNotEmpty) {
-            _cachedSessionToken = tok;
-            _tokenUpdatedAt = DateTime.now();
-          }
-        }
-      }
+      _captureTokenFromHeaders(resp.headers);
     } catch (_) {
       // Fallback auth token handles requests if session renewal fails
     }
   }
 
-  static Map<String, String> _buildHeaders() {
+  static void _captureTokenFromHeaders(Map<String, String> headers) {
+    final xUser = headers['x-user'];
+    if (xUser == null || xUser.isEmpty) return;
+    try {
+      final decoded = jsonDecode(xUser);
+      if (decoded is Map<String, dynamic>) {
+        final tok = (decoded['token'] ?? '').toString();
+        if (tok.isNotEmpty) {
+          _cachedSessionToken = tok;
+          _tokenUpdatedAt = DateTime.now();
+        }
+      }
+    } catch (_) {}
+  }
+
+  static Map<String, String> _buildHeaders({bool includeClientToken = true}) {
     final headers = <String, String>{
       'Accept': '*/*',
       'Content-Type': 'application/json',
@@ -82,9 +104,11 @@ class MovieBoxApiService {
       'User-Agent': _userAgent,
       'x-client-info': '{"timezone":"Asia/Calcutta"}',
       'x-request-lang': 'en',
-      'x-client-token': _generateClientToken(),
       'Cache-Control': 'no-cache',
     };
+    if (includeClientToken) {
+      headers['x-client-token'] = _generateClientToken();
+    }
     if (_cachedSessionToken.isNotEmpty) {
       headers['Authorization'] = 'Bearer $_cachedSessionToken';
       headers['x-user'] =
@@ -107,19 +131,7 @@ class MovieBoxApiService {
             .get(Uri.parse(url), headers: _buildHeaders())
             .timeout(const Duration(seconds: 12));
 
-        final returnedUser = response.headers['x-user'];
-        if (returnedUser != null && returnedUser.isNotEmpty) {
-          try {
-            final parsedUser = jsonDecode(returnedUser);
-            if (parsedUser is Map<String, dynamic>) {
-              final tok = (parsedUser['token'] ?? '').toString();
-              if (tok.isNotEmpty) {
-                _cachedSessionToken = tok;
-                _tokenUpdatedAt = DateTime.now();
-              }
-            }
-          } catch (_) {}
-        }
+        _captureTokenFromHeaders(response.headers);
 
         if (response.statusCode == 200 && response.body.isNotEmpty) {
           final parsed = parseHomeFeedJson(response.body);
@@ -174,11 +186,556 @@ class MovieBoxApiService {
             }
           }
         }
-      } catch (_) {
-        // Try fallback mirror
-      }
+      } catch (_) {}
     }
     return (<MovieItem>[], false);
+  }
+
+  static Future<List<String>> fetchSearchSuggestions(String keyword) async {
+    final trimmed = keyword.trim();
+    if (trimmed.isEmpty) return [];
+    try {
+      final resp = await http
+          .post(
+            Uri.parse(_suggestUrl),
+            headers: _buildHeaders(includeClientToken: false),
+            body: jsonEncode({'keyword': trimmed}),
+          )
+          .timeout(const Duration(seconds: 8));
+      _captureTokenFromHeaders(resp.headers);
+      if (resp.statusCode == 200 && resp.body.isNotEmpty) {
+        final root = jsonDecode(resp.body);
+        if (root is Map<String, dynamic>) {
+          final dataObj = _asMap(root['data']);
+          final items = dataObj?['items'];
+          if (items is List) {
+            final out = <String>[];
+            for (final item in items) {
+              if (item is Map<String, dynamic>) {
+                final w = _str(item['word']).trim();
+                if (w.isNotEmpty && !out.contains(w)) {
+                  out.add(w);
+                }
+              }
+            }
+            return out;
+          }
+        }
+      }
+    } catch (_) {}
+    return [];
+  }
+
+  static Future<(List<MovieItem>, bool)> searchMoviesPage(
+    String keyword, {
+    int page = 1,
+    int perPage = 20,
+  }) async {
+    final trimmed = keyword.trim();
+    if (trimmed.isEmpty) return (<MovieItem>[], false);
+    await _ensureFreshToken();
+
+    for (var attempt = 0; attempt < 2; attempt++) {
+      try {
+        final resp = await http
+            .post(
+              Uri.parse(_searchUrl),
+              headers: _buildHeaders(includeClientToken: false),
+              body: jsonEncode({
+                'keyword': trimmed,
+                'page': page,
+                'perPage': perPage,
+              }),
+            )
+            .timeout(const Duration(seconds: 12));
+
+        _captureTokenFromHeaders(resp.headers);
+
+        if (resp.statusCode == 200 && resp.body.isNotEmpty) {
+          final root = jsonDecode(resp.body);
+          if (root is Map<String, dynamic>) {
+            final code = _int(root['code']);
+            if (code == 0) {
+              final dataObj = _asMap(root['data']);
+              final itemsArr = dataObj?['items'];
+              final pagerObj = _asMap(dataObj?['pager']);
+              final hasMore = pagerObj?['hasMore'] == true;
+              final list = <MovieItem>[];
+              if (itemsArr is List) {
+                for (final raw in itemsArr) {
+                  if (raw is Map<String, dynamic>) {
+                    final movie = _parseMovieItem(raw, isShort: false);
+                    if (movie.title.isNotEmpty) {
+                      list.add(movie);
+                    }
+                  }
+                }
+              }
+              return (list, hasMore);
+            } else if (attempt == 0) {
+              _cachedSessionToken = '';
+              await _ensureFreshToken(force: true);
+              continue;
+            }
+          }
+        } else if (attempt == 0 &&
+            (resp.statusCode == 400 ||
+                resp.statusCode == 401 ||
+                resp.statusCode == 403)) {
+          _cachedSessionToken = '';
+          await _ensureFreshToken(force: true);
+          continue;
+        }
+      } catch (_) {}
+    }
+    return (<MovieItem>[], false);
+  }
+
+  static Future<SubjectDetailResult?> fetchSubjectDetail({
+    required String detailPath,
+    String fallbackSubjectId = '',
+  }) async {
+    final path = detailPath.trim();
+    final sid = fallbackSubjectId.trim();
+    if (path.isEmpty && sid.isEmpty) return null;
+
+    await _ensureFreshToken();
+
+    final urls = <String>[];
+    if (path.isNotEmpty) {
+      final enc = Uri.encodeQueryComponent(path);
+      urls.add('$_detailUrl?detailPath=$enc');
+      urls.add('$_detailFallbackUrl?detailPath=$enc');
+    }
+    if (sid.isNotEmpty && sid != '0') {
+      urls.add('$_detailUrl?subjectId=$sid');
+      urls.add('$_detailFallbackUrl?subjectId=$sid');
+    }
+
+    final refererUrl = path.isNotEmpty
+        ? 'https://movieboxph.org/play/$path'
+        : _referer;
+
+    for (final url in urls) {
+      try {
+        final headers = {
+          ..._buildHeaders(),
+          'Referer': refererUrl,
+        };
+        final resp = await http
+            .get(Uri.parse(url), headers: headers)
+            .timeout(const Duration(seconds: 12));
+        if (resp.statusCode != 200 || resp.body.isEmpty) continue;
+
+        final root = jsonDecode(resp.body);
+        if (root is! Map<String, dynamic> || _int(root['code']) != 0) {
+          continue;
+        }
+        final dataObj = _asMap(root['data']);
+        final subj = _asMap(dataObj?['subject']);
+        if (dataObj == null || subj == null) continue;
+
+        final realId = _firstNonEmpty([_str(subj['subjectId']), sid]);
+        final rawType = _int(subj['subjectType']);
+        final title = _str(subj['title']);
+        final desc = _str(subj['description']);
+        final rDate = _str(subj['releaseDate']);
+        final rYear = rDate.length >= 4 ? rDate.substring(0, 4) : '';
+        final durationFmt = _formatDuration(_int(subj['duration']));
+        final genre = _str(subj['genre']);
+        final country = _str(subj['countryName']);
+        final rating = _str(subj['imdbRatingValue'], fallback: '7.8');
+        final corner = _str(subj['corner']);
+        final hasRes = subj['hasResource'] != false;
+        final source = _firstNonEmpty([
+          _str(subj['source']),
+          _str(dataObj['source']),
+          _str(_asMap(dataObj['resource'])?['source']),
+        ]);
+
+        final coverUrl = _str(_asMap(subj['cover'])?['url']);
+        final stillsUrl = _firstNonEmpty([
+          _str(_asMap(subj['stills'])?['url']),
+          coverUrl,
+        ]);
+
+        final resourceObj = _asMap(dataObj['resource']);
+        final seasonsArr = resourceObj?['seasons'];
+        final rawSeasons = <SeasonInfo>[];
+        var hasExplicitSeasons = false;
+        if (seasonsArr is List) {
+          for (final sRaw in seasonsArr) {
+            if (sRaw is! Map<String, dynamic>) continue;
+            final se = _int(sRaw['se']);
+            final maxEp = _int(sRaw['maxEp']);
+            final resList = <int>[];
+            final resArr = sRaw['resolutions'];
+            if (resArr is List) {
+              for (final rRaw in resArr) {
+                if (rRaw is Map<String, dynamic>) {
+                  final rv = _int(rRaw['resolution']);
+                  if (rv > 0) resList.add(rv);
+                }
+              }
+            }
+            if (se > 0 || maxEp > 1) {
+              hasExplicitSeasons = true;
+              rawSeasons.add(
+                SeasonInfo(
+                  seasonNumber: se > 0 ? se : 1,
+                  maxEp: maxEp > 0 ? maxEp : 1,
+                  resolutions: resList,
+                ),
+              );
+            }
+          }
+        }
+
+        final castList = <CastActor>[];
+        final starsArr = dataObj['stars'];
+        if (starsArr is List) {
+          for (final cRaw in starsArr) {
+            if (cRaw is! Map<String, dynamic>) continue;
+            final name = _str(cRaw['name']).trim();
+            if (name.isNotEmpty) {
+              castList.add(
+                CastActor(
+                  staffId: _str(cRaw['staffId']),
+                  name: name,
+                  character: _str(cRaw['character']),
+                  avatarUrl: _str(cRaw['avatarUrl']),
+                ),
+              );
+            }
+          }
+        }
+
+        final dubList = _parseDubs(
+          subj['dubs'] ?? dataObj['dubs'],
+          fallbackSubjectId: realId,
+        );
+
+        final epMatch = RegExp(r'\b(\d+)\s*(?:EP|ep|Episodes|Ep)\b')
+            .firstMatch(corner);
+        final cornerHasEpisodes = epMatch != null ||
+            corner.toLowerCase().contains('season') ||
+            corner.toLowerCase().contains('series');
+        final titleHasEpisodes = RegExp(
+          r'\b(Season\s*\d+|Episode\s*\d+|S\d{1,2}\s*E\d{1,2}|S\d{1,2})\b',
+          caseSensitive: false,
+        ).hasMatch(title);
+        final genreLower = genre.toLowerCase();
+        final genreHasSeries = genreLower.contains('tv series') ||
+            genreLower.contains('tv show') ||
+            genreLower.contains('drama series') ||
+            genreLower.contains('anime series') ||
+            genreLower == 'series';
+
+        final effectiveType = rawType > 0
+            ? rawType
+            : (corner.toLowerCase().contains('short')
+                ? 7
+                : (genreLower.contains('music') || genreLower.contains('song')
+                    ? 6
+                    : (genreLower.contains('kids') ||
+                            genreLower.contains('cartoon')
+                        ? 5
+                        : (genreLower.contains('sport') ||
+                                genreLower.contains('live')
+                            ? 9
+                            : (genreHasSeries ||
+                                    cornerHasEpisodes ||
+                                    titleHasEpisodes ||
+                                    hasExplicitSeasons
+                                ? 2
+                                : 1)))));
+
+        final isSeries = effectiveType != 6 &&
+            effectiveType != 1 &&
+            (effectiveType == 2 ||
+                effectiveType == 7 ||
+                hasExplicitSeasons ||
+                cornerHasEpisodes ||
+                titleHasEpisodes ||
+                genreHasSeries);
+
+        final finalSeasons = <SeasonInfo>[];
+        if (isSeries) {
+          if (rawSeasons.isNotEmpty) {
+            rawSeasons.sort((a, b) => a.seasonNumber.compareTo(b.seasonNumber));
+            finalSeasons.addAll(rawSeasons);
+          } else {
+            final fallbackMax = _firstPositive([
+                  _int(resourceObj?['maxEp']),
+                  _int(dataObj['maxEp']),
+                  _int(subj['maxEp']),
+                  _int(subj['episodeCount']),
+                  _int(subj['totalEpisodes']),
+                  int.tryParse(epMatch?.group(1) ?? '') ?? 0,
+                ]) ??
+                12;
+            finalSeasons.add(SeasonInfo(seasonNumber: 1, maxEp: fallbackMax));
+          }
+        }
+
+        final resolvedPath = _firstNonEmpty([
+          _str(subj['detailPath']),
+          _str(dataObj['detailPath']),
+          path,
+        ]);
+
+        return SubjectDetailResult(
+          subjectId: realId,
+          subjectType: effectiveType,
+          title: title,
+          description: desc,
+          coverUrl: coverUrl,
+          backdropUrl: stillsUrl,
+          releaseDate: rDate,
+          releaseYear: rYear,
+          genre: genre,
+          country: country,
+          rating: rating,
+          durationFormatted: durationFmt,
+          corner: corner,
+          isSeries: isSeries,
+          totalEpisodes: isSeries
+              ? finalSeasons.fold<int>(0, (sum, s) => sum + s.maxEp)
+              : 0,
+          seasons: finalSeasons,
+          cast: castList,
+          detailPath: resolvedPath,
+          hasResource: hasRes,
+          source: source,
+          dubs: dubList,
+        );
+      } catch (_) {}
+    }
+    return null;
+  }
+
+  static Future<StreamPlayResult> fetchPlayStreams({
+    required String subjectId,
+    String detailPath = '',
+    bool isShort = false,
+    int? season,
+    int? episode,
+  }) async {
+    var effectivePath = detailPath.trim();
+    var realId = subjectId.trim();
+    if (realId == '0') realId = '';
+    if (realId.isEmpty && effectivePath.isEmpty) {
+      return const StreamPlayResult();
+    }
+
+    if (effectivePath.isEmpty && realId.isNotEmpty) {
+      final d = await fetchSubjectDetail(
+        detailPath: '',
+        fallbackSubjectId: realId,
+      );
+      if (d != null && d.detailPath.isNotEmpty) {
+        effectivePath = d.detailPath;
+      }
+    } else if (realId.isEmpty && effectivePath.isNotEmpty) {
+      final d = await fetchSubjectDetail(detailPath: effectivePath);
+      if (d != null && d.subjectId.isNotEmpty && d.subjectId != '0') {
+        realId = d.subjectId;
+      }
+    }
+
+    final reqSeason = season ?? (isShort ? 1 : 0);
+    final reqEpisode = episode ?? (isShort ? 1 : 0);
+
+    final first = await _executePlayRequest(
+      subjectId: realId,
+      detailPath: effectivePath,
+      season: reqSeason,
+      episode: reqEpisode,
+    );
+    if (first.hasResource && first.streams.isNotEmpty) {
+      return first;
+    }
+
+    if (reqSeason != 0 || reqEpisode != 0) {
+      final movieAttempt = await _executePlayRequest(
+        subjectId: realId,
+        detailPath: effectivePath,
+        season: 0,
+        episode: 0,
+      );
+      if (movieAttempt.hasResource && movieAttempt.streams.isNotEmpty) {
+        return movieAttempt;
+      }
+    } else {
+      final seriesAttempt = await _executePlayRequest(
+        subjectId: realId,
+        detailPath: effectivePath,
+        season: 1,
+        episode: 1,
+      );
+      if (seriesAttempt.hasResource && seriesAttempt.streams.isNotEmpty) {
+        return seriesAttempt;
+      }
+    }
+
+    return first;
+  }
+
+  static Future<StreamPlayResult> _executePlayRequest({
+    required String subjectId,
+    required String detailPath,
+    required int season,
+    required int episode,
+  }) async {
+    const baseUrls = [_playUrl, _playFallbackUrl];
+    var lastResult = const StreamPlayResult();
+    final trimmedPath = detailPath.trim();
+    final validId =
+        (subjectId.trim().isNotEmpty && subjectId.trim() != '0')
+            ? subjectId.trim()
+            : '';
+
+    for (final baseUrl in baseUrls) {
+      var requestUrl = validId.isNotEmpty
+          ? '$baseUrl?subjectId=$validId&se=$season&ep=$episode'
+          : '$baseUrl?detailPath=${Uri.encodeQueryComponent(trimmedPath)}&se=$season&ep=$episode';
+      if (trimmedPath.isNotEmpty && validId.isNotEmpty) {
+        requestUrl +=
+            '&detailPath=${Uri.encodeQueryComponent(trimmedPath)}';
+      }
+
+      for (final useAuth in const [false, true]) {
+        try {
+          final refererUrl = trimmedPath.isNotEmpty
+              ? 'https://movieboxph.org/play/$trimmedPath'
+              : _referer;
+          final headers = <String, String>{
+            'accept': '*/*',
+            'accept-language': 'en-US,en;q=0.9,hi;q=0.8',
+            'content-type': 'application/json',
+            'referer': refererUrl,
+            'origin': _origin,
+            'user-agent': _userAgent,
+            'x-client-info': '{"timezone":"Asia/Calcutta"}',
+            'x-request-lang': 'en',
+            'x-source': '',
+          };
+          if (useAuth) {
+            if (_cachedSessionToken.isNotEmpty) {
+              headers['authorization'] = 'Bearer $_cachedSessionToken';
+              headers['cookie'] =
+                  'token=$_cachedSessionToken; moviebox_web_tk=$_cachedSessionToken; NEXT_LOCALE=en';
+            } else {
+              headers['authorization'] = _fallbackAuthToken;
+            }
+          }
+
+          final resp = await http
+              .get(Uri.parse(requestUrl), headers: headers)
+              .timeout(const Duration(seconds: 12));
+
+          if (resp.statusCode != 200 || resp.body.isEmpty) {
+            lastResult = StreamPlayResult(
+              httpCode: resp.statusCode,
+              errorMessage: 'HTTP ${resp.statusCode}',
+            );
+            continue;
+          }
+
+          final root = jsonDecode(resp.body);
+          if (root is! Map<String, dynamic>) continue;
+          final dataObj = _asMap(root['data']);
+          if (dataObj == null) {
+            lastResult = StreamPlayResult(
+              httpCode: resp.statusCode,
+              errorMessage: _str(root['message'], fallback: 'No stream data'),
+            );
+            continue;
+          }
+
+          final streams = <MovieStream>[];
+          _collectStreams(
+            dataObj['streams'],
+            streams,
+            defaultFormat: 'MP4',
+            defaultRes: '720',
+            defaultCodec: 'h264',
+            prefix: 'stream',
+          );
+          _collectStreams(
+            dataObj['dash'],
+            streams,
+            defaultFormat: 'DASH',
+            defaultRes: '1080',
+            defaultCodec: 'hevc',
+            prefix: 'dash',
+          );
+          _collectStreams(
+            dataObj['hls'],
+            streams,
+            defaultFormat: 'HLS',
+            defaultRes: '1080',
+            defaultCodec: 'h264',
+            prefix: 'hls',
+          );
+
+          streams.sort((a, b) {
+            final resCmp = b.numericResolution.compareTo(a.numericResolution);
+            if (resCmp != 0) return resCmp;
+            final aMp4 = a.format.toUpperCase() == 'MP4' ? 0 : 1;
+            final bMp4 = b.format.toUpperCase() == 'MP4' ? 0 : 1;
+            return aMp4.compareTo(bMp4);
+          });
+
+          final hasRes =
+              dataObj['hasResource'] == true || streams.isNotEmpty;
+          final res = StreamPlayResult(
+            streams: streams,
+            hasResource: hasRes,
+            defaultStream: streams.isNotEmpty ? streams.first : null,
+            httpCode: resp.statusCode,
+          );
+          if (streams.isNotEmpty) return res;
+          lastResult = res;
+        } catch (e) {
+          lastResult = StreamPlayResult(errorMessage: e.toString());
+        }
+      }
+    }
+    return lastResult;
+  }
+
+  static void _collectStreams(
+    dynamic arr,
+    List<MovieStream> out, {
+    required String defaultFormat,
+    required String defaultRes,
+    required String defaultCodec,
+    required String prefix,
+  }) {
+    if (arr is! List) return;
+    for (var i = 0; i < arr.length; i++) {
+      final item = arr[i];
+      if (item is! Map<String, dynamic>) continue;
+      final url = _str(item['url']).trim();
+      if (url.isEmpty) continue;
+      final rawRes = _firstNonEmpty([
+        _str(item['resolution']),
+        _str(item['resolutions']),
+      ]);
+      final digits = RegExp(r'\d+').firstMatch(rawRes)?.group(0) ?? defaultRes;
+      out.add(
+        MovieStream(
+          id: _str(item['id'], fallback: '${prefix}_$i'),
+          resolution: digits,
+          format: _str(item['format'], fallback: defaultFormat),
+          url: url,
+          size: _int(item['size']),
+          duration: _int(item['duration']),
+          codecName: _str(item['codecName'], fallback: defaultCodec),
+        ),
+      );
+    }
   }
 
   static Future<HomeFeedData> loadBundledHomeFeed() async {
@@ -402,6 +959,39 @@ class MovieBoxApiService {
     return list;
   }
 
+  static List<DubLanguage> _parseDubs(
+    dynamic rawDubs, {
+    String fallbackSubjectId = '',
+  }) {
+    if (rawDubs is! List) return const [];
+    final out = <DubLanguage>[];
+    for (final d in rawDubs) {
+      if (d is! Map<String, dynamic>) continue;
+      final original = d['original'] == true;
+      final subId = _firstNonEmpty([
+        _str(d['subjectId']),
+        _str(d['id']),
+        _str(d['targetId']),
+        original ? fallbackSubjectId : '',
+      ]);
+      final lanName = _str(d['lanName']);
+      final lanCode = _str(d['lanCode']);
+      final detailPath = _str(d['detailPath']);
+      if (lanName.isNotEmpty || subId.isNotEmpty) {
+        out.add(
+          DubLanguage(
+            subjectId: subId,
+            lanName: lanName,
+            lanCode: lanCode,
+            original: original,
+            detailPath: detailPath,
+          ),
+        );
+      }
+    }
+    return out;
+  }
+
   static MovieItem _parseMovieItem(
     Map<String, dynamic> sObj, {
     required bool isShort,
@@ -439,6 +1029,11 @@ class MovieBoxApiService {
     final source = _str(sObj['source']);
     final uploadBy = _str(sObj['uploadBy']);
 
+    final parsedDubs = _parseDubs(
+      sObj['dubs'],
+      fallbackSubjectId: subjectId,
+    );
+
     final isShortMovie = isShort ||
         (source.toLowerCase() == 'ugc-anime.com' &&
             uploadBy.toLowerCase() == 'minitv') ||
@@ -473,12 +1068,14 @@ class MovieBoxApiService {
                             ? 2
                             : 1)))));
 
-    final isSeriesItem = effectiveSubjectType == 2 ||
-        effectiveSubjectType == 7 ||
-        totalEp > 1 ||
-        epMatch != null ||
-        corner.toLowerCase().contains('season') ||
-        genre.toLowerCase().contains('series');
+    final isSeriesItem = effectiveSubjectType != 6 &&
+        effectiveSubjectType != 1 &&
+        (effectiveSubjectType == 2 ||
+            effectiveSubjectType == 7 ||
+            totalEp > 1 ||
+            epMatch != null ||
+            corner.toLowerCase().contains('season') ||
+            genre.toLowerCase().contains('series'));
 
     return MovieItem(
       id: subjectId,
@@ -502,6 +1099,7 @@ class MovieBoxApiService {
       totalEpisodes: totalEp,
       isSeries: isSeriesItem,
       subjectType: effectiveSubjectType,
+      dubs: parsedDubs,
     );
   }
 
@@ -530,6 +1128,13 @@ class MovieBoxApiService {
     if (v is num) return v.toInt();
     if (v is String) return int.tryParse(v) ?? 0;
     return 0;
+  }
+
+  static int? _firstPositive(List<int> vals) {
+    for (final v in vals) {
+      if (v > 0) return v;
+    }
+    return null;
   }
 
   static String _nonZero(String v) => (v.isEmpty || v == '0') ? '' : v;

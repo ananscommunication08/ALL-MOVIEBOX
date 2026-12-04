@@ -1,4 +1,6 @@
 import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 import '../models/movie_models.dart';
 
@@ -7,10 +9,26 @@ class LookrApiService {
 
   static const String _recommendUrl =
       'https://api.lookr.cloud/wefeed-gogo-bff/recommend';
+  static const String _suggestUrl =
+      'https://api.lookr.cloud/wefeed-gogo-bff/subject/search-suggest';
+  static const String _searchUrl =
+      'https://api.lookr.cloud/wefeed-gogo-bff/subject/search/v3';
+  static const String _h5DetailUrl =
+      'https://h5-api.aoneroom.com/wefeed-h5api-bff/detail';
+  static const String _h5PlayUrl =
+      'https://h5-api.aoneroom.com/wefeed-h5api-bff/subject/play';
+
   static const String _authBearer =
       'Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1aWQiOjU2NTI1NDEwNzg2NjMyMTg4MDAsImV4cCI6MTc5NzA0OTI1NiwiaWF0IjoxNzg5MjcyOTU2fQ.9lDW-RX6eRIdW0GYGIn-Q9HvHRASck7WC8SlTJC0yE0';
   static const String _clientInfo =
       '{"package_name":"com.wecloud.lookr","version_name":"3.0.16.0706.03","version_code":316,"os":"android","os_version":"14","install_ch":"google-play","device_id":"45fc9f58647307f975f5c2e70048a08e","install_store":"ps","gaid":"ad74fab5dc9bf1f9","brand":"Infinix","model":"Infinix X6711","system_language":"en","net":"NETWORK_WIFI","region":"IN","timezone":"Asia/Kolkata","sp_code":"405872"}';
+
+  static const Map<String, String> videoHeaders = {
+    'User-Agent': 'okhttp/4.12.0',
+    'Referer': 'https://fzmovienow.top/',
+    'Origin': 'https://fzmovienow.top',
+    'x-source': 'lookr',
+  };
 
   static const List<LookrCategory> categories = [
     LookrCategory(
@@ -85,6 +103,24 @@ class LookrApiService {
     ),
   ];
 
+  static Map<String, String> _gogoHeaders() {
+    final ts = DateTime.now().millisecondsSinceEpoch;
+    return {
+      'User-Agent': 'okhttp/4.12.0',
+      'x-client-info': _clientInfo,
+      'x-client-status': '0',
+      'x-tr-signature': '$ts|2|',
+      'authorization': _authBearer,
+    };
+  }
+
+  static String _decodeBodyBytes(Uint8List bytes) {
+    if (bytes.length >= 2 && bytes[0] == 0x1f && bytes[1] == 0x8b) {
+      return utf8.decode(gzip.decode(bytes), allowMalformed: true);
+    }
+    return utf8.decode(bytes, allowMalformed: true);
+  }
+
   static Future<(List<MovieItem>, bool)> fetchRecommend({
     required String tag,
     String subTag = '',
@@ -102,27 +138,17 @@ class LookrApiService {
       'page': page.toString(),
       'pageSize': pageSize.toString(),
     });
-    final ts = DateTime.now().millisecondsSinceEpoch;
 
     try {
       final resp = await http
-          .get(
-            uri,
-            headers: {
-              'User-Agent': 'okhttp/4.12.0',
-              'x-client-info': _clientInfo,
-              'x-client-status': '0',
-              'x-tr-signature': '$ts|2|',
-              'authorization': _authBearer,
-            },
-          )
+          .get(uri, headers: _gogoHeaders())
           .timeout(const Duration(seconds: 12));
 
-      if (resp.statusCode != 200 || resp.body.isEmpty) {
+      if (resp.statusCode != 200 || resp.bodyBytes.isEmpty) {
         return (<MovieItem>[], false);
       }
 
-      final root = jsonDecode(resp.body);
+      final root = jsonDecode(_decodeBodyBytes(resp.bodyBytes));
       if (root is! Map<String, dynamic>) return (<MovieItem>[], false);
       final data = root['data'];
       if (data is! Map<String, dynamic>) return (<MovieItem>[], false);
@@ -162,6 +188,13 @@ class LookrApiService {
 
         final isShortTv = tag.toLowerCase() == 'short tv' ||
             classification.toLowerCase() == 'short tv';
+        final cornerEp = int.tryParse(
+              RegExp(r'\b(\d+)\s*(?:EP|ep|Episodes|Ep)\b')
+                      .firstMatch(rawCorner)
+                      ?.group(1) ??
+                  '',
+            ) ??
+            0;
         final rawSubjectType = raw['subjectType'] is int
             ? raw['subjectType'] as int
             : (raw['subjectType'].toString().toLowerCase() == 'series'
@@ -171,7 +204,22 @@ class LookrApiService {
                     : 0));
         final effectiveSubjectType = rawSubjectType > 0
             ? rawSubjectType
-            : (isShortTv ? 7 : (tag.toLowerCase() == 'series' ? 2 : 1));
+            : (isShortTv
+                ? 7
+                : (tag.toLowerCase() == 'series' ||
+                        tag.toLowerCase() == 'anime' ||
+                        cornerEp > 1 ||
+                        rawCorner.toLowerCase().contains('season') ||
+                        rawCorner.toLowerCase().contains('series')
+                    ? 2
+                    : 1));
+        final isSeries = effectiveSubjectType == 2 ||
+            effectiveSubjectType == 7 ||
+            cornerEp > 1 ||
+            rawCorner.toLowerCase().contains('season') ||
+            rawCorner.toLowerCase().contains('series') ||
+            isShortTv;
+
         final parts = tagStr.split('·');
         final year = parts.isNotEmpty ? parts.first.trim() : '';
         final country = parts.length > 1 ? parts[1].trim() : '';
@@ -189,12 +237,13 @@ class LookrApiService {
               country: country,
               genre: genre,
               detailPath: detailPath,
+              directUrl: itemUrl,
               source: 'lookr',
               isShort: isShortTv || effectiveSubjectType == 7,
-              isSeries: effectiveSubjectType == 2 || effectiveSubjectType == 7,
-              corner: rawCorner.isNotEmpty
-                  ? rawCorner
-                  : (effectiveSubjectType == 2 ? 'Series' : 'Lookr'),
+              totalEpisodes: cornerEp,
+              isSeries: isSeries,
+              corner: rawCorner,
+              customHeaders: videoHeaders,
               subjectType: effectiveSubjectType,
             ),
           );
@@ -209,5 +258,447 @@ class LookrApiService {
     } catch (_) {
       return (<MovieItem>[], false);
     }
+  }
+
+  static Future<List<String>> fetchSearchSuggestions(String keyword) async {
+    final trimmed = keyword.trim();
+    if (trimmed.isEmpty) return [];
+    final uri = Uri.parse(_suggestUrl).replace(queryParameters: {
+      'keyword': trimmed,
+      'perPage': '10',
+    });
+    try {
+      final resp = await http
+          .get(uri, headers: _gogoHeaders())
+          .timeout(const Duration(seconds: 8));
+      if (resp.statusCode != 200 || resp.bodyBytes.isEmpty) return [];
+      final root = jsonDecode(_decodeBodyBytes(resp.bodyBytes));
+      if (root is! Map<String, dynamic>) return [];
+      final data = root['data'];
+      final items = data is Map<String, dynamic> ? data['items'] : null;
+      if (items is! List) return [];
+      final out = <String>[];
+      for (final item in items) {
+        if (item is Map<String, dynamic>) {
+          final w = (item['word'] ?? '').toString().trim();
+          if (w.isNotEmpty && !out.contains(w)) out.add(w);
+        }
+      }
+      return out;
+    } catch (_) {
+      return [];
+    }
+  }
+
+  static Future<(List<MovieItem>, bool)> searchMovies(
+    String keyword, {
+    int page = 1,
+    int perPage = 18,
+  }) async {
+    final trimmed = keyword.trim();
+    if (trimmed.isEmpty) return (<MovieItem>[], false);
+
+    try {
+      final resp = await http
+          .post(
+            Uri.parse(_searchUrl),
+            headers: {
+              ..._gogoHeaders(),
+              'Content-Type': 'application/json; charset=utf-8',
+            },
+            body: jsonEncode({
+              'page': page.toString(),
+              'perPage': perPage.toString(),
+              'keyword': trimmed,
+              'subjectType': '0',
+            }),
+          )
+          .timeout(const Duration(seconds: 12));
+
+      if (resp.statusCode != 200 || resp.bodyBytes.isEmpty) {
+        return (<MovieItem>[], false);
+      }
+
+      final root = jsonDecode(_decodeBodyBytes(resp.bodyBytes));
+      if (root is! Map<String, dynamic>) return (<MovieItem>[], false);
+      final data = root['data'];
+      if (data is! Map<String, dynamic>) return (<MovieItem>[], false);
+      final cards = data['cards'];
+      if (cards is! List) return (<MovieItem>[], false);
+
+      final results = <MovieItem>[];
+      for (final card in cards) {
+        if (card is! Map<String, dynamic>) continue;
+        final subj = card['subject'];
+        if (subj is! Map<String, dynamic>) continue;
+        final id = (subj['subjectId'] ?? '').toString();
+        final title = (subj['title'] ?? '').toString();
+        if (title.isEmpty) continue;
+        final cover = subj['cover'] is Map<String, dynamic>
+            ? ((subj['cover'] as Map<String, dynamic>)['url'] ?? '').toString()
+            : '';
+        final rDate = (subj['releaseDate'] ?? '').toString();
+        final year = rDate.length >= 4 ? rDate.substring(0, 4) : '';
+        final genre = (subj['genre'] ?? '').toString();
+        final rawCorner = (subj['corner'] ?? '').toString();
+        final rawType = subj['subjectType'] is int
+            ? subj['subjectType'] as int
+            : int.tryParse((subj['subjectType'] ?? '').toString()) ?? 0;
+        final genreLower = genre.toLowerCase();
+        final effectiveType = rawType > 0
+            ? rawType
+            : (rawCorner.toLowerCase().contains('short')
+                ? 7
+                : (genreLower.contains('music')
+                    ? 6
+                    : (genreLower.contains('kids')
+                        ? 5
+                        : (genreLower.contains('sport')
+                            ? 9
+                            : (rawCorner.toLowerCase().contains('season') ||
+                                    rawCorner
+                                        .toLowerCase()
+                                        .contains('series')
+                                ? 2
+                                : 1)))));
+        final isSeries = effectiveType == 2 || effectiveType == 7;
+        final durSec = subj['durationSeconds'] is int
+            ? subj['durationSeconds'] as int
+            : 0;
+
+        results.add(
+          MovieItem(
+            id: id,
+            title: title,
+            description: (subj['description'] ?? '').toString(),
+            coverUrl: cover,
+            backdropUrl: cover,
+            releaseYear: year,
+            releaseDate: rDate,
+            country: (subj['countryName'] ?? '').toString(),
+            genre: genre,
+            rating: (subj['imdbRatingValue'] ?? '').toString(),
+            duration: durSec > 0 ? '${durSec ~/ 60}m' : '',
+            detailPath: (subj['detailPath'] ?? '').toString(),
+            source: 'lookr',
+            isShort: effectiveType == 7,
+            isSeries: isSeries,
+            corner: rawCorner,
+            customHeaders: videoHeaders,
+            subjectType: effectiveType,
+          ),
+        );
+      }
+
+      final pager = data['pager'];
+      final hasMore = pager is Map<String, dynamic>
+          ? pager['hasMore'] == true
+          : results.length >= perPage;
+      return (results, hasMore);
+    } catch (_) {
+      return (<MovieItem>[], false);
+    }
+  }
+
+  static Future<SubjectDetailResult?> fetchSubjectDetail({
+    String detailPath = '',
+    String subjectId = '',
+  }) async {
+    if (detailPath.trim().isEmpty && subjectId.trim().isEmpty) return null;
+
+    Future<SubjectDetailResult?> runCall(String dPath, String sId) async {
+      final params = <String, String>{};
+      if (dPath.isNotEmpty) params['detailPath'] = dPath;
+      if (sId.isNotEmpty && sId != '0') params['subjectId'] = sId;
+      final uri = Uri.parse(_h5DetailUrl).replace(queryParameters: params);
+
+      try {
+        final resp = await http
+            .get(
+              uri,
+              headers: {
+                'pragma': 'no-cache',
+                'cache-control': 'no-cache',
+                'authorization': _authBearer,
+                'x-client-info': '{"timezone":"Asia/Calcutta"}',
+                'x-source': 'lookr',
+                'user-agent':
+                    'Mozilla/5.0 (Linux; Android 14; Infinix X6711 Build/UP1A.231005.007) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/154.0.8037.0 Mobile Safari/537.36 lookr/3.0.16;',
+                'accept': 'application/json',
+                'x-client-token': '1789287678,e6566463fe12ca178a4ed38a5fd6b689',
+                'x-request-lang': 'en',
+                'origin': 'https://netnaijafilm.run',
+                'referer': 'https://netnaijafilm.run/',
+              },
+            )
+            .timeout(const Duration(seconds: 12));
+        if (resp.statusCode != 200 || resp.bodyBytes.isEmpty) return null;
+
+        final root = jsonDecode(_decodeBodyBytes(resp.bodyBytes));
+        if (root is! Map<String, dynamic>) return null;
+        final data = root['data'];
+        if (data is! Map<String, dynamic>) return null;
+        final subj = data['subject'] is Map<String, dynamic>
+            ? data['subject'] as Map<String, dynamic>
+            : <String, dynamic>{};
+        final resource = data['resource'] is Map<String, dynamic>
+            ? data['resource'] as Map<String, dynamic>
+            : <String, dynamic>{};
+
+        final realId = (subj['subjectId'] ?? '').toString().trim().isNotEmpty
+            ? (subj['subjectId'] ?? '').toString().trim()
+            : (sId.isNotEmpty ? sId : subjectId);
+        final realPath =
+            (subj['detailPath'] ?? '').toString().trim().isNotEmpty
+                ? (subj['detailPath'] ?? '').toString().trim()
+                : (dPath.isNotEmpty ? dPath : detailPath);
+        final title = (subj['title'] ?? '').toString();
+        final desc = (subj['description'] ?? '').toString();
+        final rawType = subj['subjectType'] is int
+            ? subj['subjectType'] as int
+            : int.tryParse((subj['subjectType'] ?? '').toString()) ?? 1;
+        final rDate = (subj['releaseDate'] ?? '').toString();
+        final rYear = rDate.length >= 4 ? rDate.substring(0, 4) : '';
+        final durSec =
+            subj['duration'] is int ? subj['duration'] as int : 0;
+        final genre = (subj['genre'] ?? '').toString();
+        final country = (subj['countryName'] ?? '').toString();
+        final rating = (subj['imdbRatingValue'] ?? '').toString();
+        final corner = (subj['corner'] ?? '').toString();
+        final coverUrl = subj['cover'] is Map<String, dynamic>
+            ? ((subj['cover'] as Map<String, dynamic>)['url'] ?? '').toString()
+            : '';
+        final stillsUrl = subj['stills'] is Map<String, dynamic>
+            ? ((subj['stills'] as Map<String, dynamic>)['url'] ?? '').toString()
+            : coverUrl;
+
+        final dubsList = <DubLanguage>[];
+        if (subj['dubs'] is List) {
+          for (final d in subj['dubs'] as List) {
+            if (d is Map<String, dynamic>) {
+              dubsList.add(
+                DubLanguage(
+                  subjectId: (d['subjectId'] ?? '').toString(),
+                  lanName: (d['lanName'] ?? '').toString(),
+                  lanCode: (d['lanCode'] ?? '').toString(),
+                  original: d['original'] == true,
+                  detailPath: (d['detailPath'] ?? '').toString(),
+                ),
+              );
+            }
+          }
+        }
+
+        final rawSeasons = <SeasonInfo>[];
+        var hasExplicitSeasons = false;
+        if (resource['seasons'] is List) {
+          for (final sRaw in resource['seasons'] as List) {
+            if (sRaw is! Map<String, dynamic>) continue;
+            final se = sRaw['se'] is int ? sRaw['se'] as int : 0;
+            final maxEp = sRaw['maxEp'] is int ? sRaw['maxEp'] as int : 0;
+            final resList = <int>[];
+            if (sRaw['resolutions'] is List) {
+              for (final r in sRaw['resolutions'] as List) {
+                if (r is Map<String, dynamic> && r['resolution'] is int) {
+                  resList.add(r['resolution'] as int);
+                }
+              }
+            }
+            if (se > 0 || maxEp > 1) {
+              hasExplicitSeasons = true;
+              rawSeasons.add(
+                SeasonInfo(
+                  seasonNumber: se > 0 ? se : 1,
+                  maxEp: maxEp > 0 ? maxEp : 1,
+                  resolutions: resList,
+                ),
+              );
+            }
+          }
+        }
+
+        final epMatch = RegExp(r'\b(\d+)\s*(?:EP|ep|Episodes|Ep)\b')
+            .firstMatch(corner);
+        final cornerHasEp = epMatch != null ||
+            corner.toLowerCase().contains('season') ||
+            corner.toLowerCase().contains('series');
+        final genreLower = genre.toLowerCase();
+        final genreHasSeries = genreLower.contains('tv series') ||
+            genreLower.contains('tv show') ||
+            genreLower.contains('drama series') ||
+            genreLower.contains('anime series') ||
+            genreLower == 'series';
+
+        final effectiveType = rawType > 0
+            ? rawType
+            : (corner.toLowerCase().contains('short')
+                ? 7
+                : (genreHasSeries || cornerHasEp || hasExplicitSeasons
+                    ? 2
+                    : 1));
+        final isSeries = effectiveType != 6 &&
+            effectiveType != 1 &&
+            (effectiveType == 2 ||
+                effectiveType == 7 ||
+                hasExplicitSeasons ||
+                cornerHasEp ||
+                genreHasSeries);
+
+        final finalSeasons = <SeasonInfo>[];
+        if (isSeries) {
+          if (rawSeasons.isNotEmpty) {
+            rawSeasons.sort((a, b) => a.seasonNumber.compareTo(b.seasonNumber));
+            finalSeasons.addAll(rawSeasons);
+          } else {
+            final maxEp = int.tryParse(epMatch?.group(1) ?? '') ?? 12;
+            finalSeasons.add(SeasonInfo(seasonNumber: 1, maxEp: maxEp));
+          }
+        }
+
+        return SubjectDetailResult(
+          subjectId: realId,
+          subjectType: effectiveType,
+          title: title,
+          description: desc,
+          coverUrl: coverUrl,
+          backdropUrl: stillsUrl.isNotEmpty ? stillsUrl : coverUrl,
+          releaseDate: rDate,
+          releaseYear: rYear,
+          genre: genre,
+          country: country,
+          rating: rating,
+          durationFormatted: durSec > 0 ? '${durSec ~/ 60}m' : '',
+          corner: corner,
+          isSeries: isSeries,
+          totalEpisodes: isSeries
+              ? finalSeasons.fold<int>(0, (sum, s) => sum + s.maxEp)
+              : 0,
+          seasons: finalSeasons,
+          detailPath: realPath,
+          hasResource: subj['hasResource'] != false,
+          source: 'lookr',
+          dubs: dubsList,
+        );
+      } catch (_) {
+        return null;
+      }
+    }
+
+    var res = await runCall(detailPath.trim(), subjectId.trim());
+    if (res == null && detailPath.trim().isNotEmpty && subjectId.trim().isNotEmpty) {
+      res = await runCall('', subjectId.trim());
+      res ??= await runCall(detailPath.trim(), '');
+    }
+    return res;
+  }
+
+  static Future<List<MovieStream>> fetchStreams({
+    required String subjectId,
+    String detailPath = '',
+    int se = 0,
+    int ep = 0,
+  }) async {
+    final sid = subjectId.trim();
+    final dpath = detailPath.trim();
+    if (sid.isEmpty && dpath.isEmpty) return [];
+
+    Future<List<MovieStream>> runPlay(
+      String cSid,
+      String cPath,
+      int cSe,
+      int cEp,
+    ) async {
+      final params = <String, String>{};
+      if (cSid.isNotEmpty && cSid != '0') params['subjectId'] = cSid;
+      if (cPath.isNotEmpty) params['detailPath'] = cPath;
+      if (cSe > 0 || cEp > 0) {
+        params['se'] = cSe.toString();
+        params['ep'] = cEp.toString();
+      } else {
+        params['se'] = '0';
+        params['ep'] = '0';
+      }
+      final uri = Uri.parse(_h5PlayUrl).replace(queryParameters: params);
+
+      try {
+        final resp = await http
+            .get(
+              uri,
+              headers: {
+                'origin': 'https://fzmovienow.top',
+                'referer': 'https://fzmovienow.top/',
+                'accept': 'application/json',
+                'x-source': 'lookr',
+                'authorization': _authBearer,
+                'user-agent': 'okhttp/4.12.0',
+              },
+            )
+            .timeout(const Duration(seconds: 12));
+        if (resp.statusCode != 200 || resp.bodyBytes.isEmpty) return [];
+
+        final root = jsonDecode(_decodeBodyBytes(resp.bodyBytes));
+        if (root is! Map<String, dynamic>) return [];
+        final data = root['data'];
+        if (data is! Map<String, dynamic>) return [];
+        final arr = data['streams'];
+        if (arr is! List) return [];
+
+        final streams = <MovieStream>[];
+        for (final sRaw in arr) {
+          if (sRaw is! Map<String, dynamic>) continue;
+          final url = (sRaw['url'] ?? '').toString().trim();
+          if (url.isEmpty) continue;
+          final rawRes = (sRaw['resolutions'] ?? '720').toString();
+          final digits = RegExp(r'\d+').firstMatch(rawRes)?.group(0) ?? '720';
+          streams.add(
+            MovieStream(
+              id: (sRaw['id'] ?? '').toString(),
+              resolution: digits,
+              format: (sRaw['format'] ?? 'MP4').toString(),
+              url: url,
+              size: sRaw['size'] is int ? sRaw['size'] as int : 0,
+              duration: sRaw['duration'] is int ? sRaw['duration'] as int : 0,
+              codecName: (sRaw['codecName'] ?? '').toString(),
+            ),
+          );
+        }
+        streams.sort(
+            (a, b) => b.numericResolution.compareTo(a.numericResolution));
+        return streams;
+      } catch (_) {
+        return [];
+      }
+    }
+
+    var results = await runPlay(sid, dpath, se, ep);
+    if (results.isEmpty && ep > 0) {
+      final altSe = se > 0 ? 0 : 1;
+      results = await runPlay(sid, dpath, altSe, ep);
+      if (results.isEmpty && sid.isNotEmpty && dpath.isNotEmpty) {
+        results = await runPlay(sid, '', se, ep);
+        if (results.isEmpty) results = await runPlay(sid, '', altSe, ep);
+      }
+      if (results.isEmpty && dpath.isNotEmpty) {
+        results = await runPlay('', dpath, se, ep);
+        if (results.isEmpty) results = await runPlay('', dpath, altSe, ep);
+      }
+    }
+    if (results.isEmpty) {
+      if (se > 0 || ep > 0) {
+        results = await runPlay(sid, dpath, 0, 0);
+        if (results.isEmpty) results = await runPlay(sid, dpath, 1, 1);
+      } else {
+        results = await runPlay(sid, dpath, 1, 1);
+      }
+    }
+    if (results.isEmpty && sid.isNotEmpty && dpath.isNotEmpty) {
+      results = await runPlay(sid, '', 0, 0);
+      if (results.isEmpty) results = await runPlay(sid, '', 1, 1);
+    }
+    if (results.isEmpty && dpath.isNotEmpty) {
+      results = await runPlay('', dpath, 0, 0);
+      if (results.isEmpty) results = await runPlay('', dpath, 1, 1);
+    }
+    return results;
   }
 }

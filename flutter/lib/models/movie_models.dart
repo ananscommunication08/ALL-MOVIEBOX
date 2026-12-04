@@ -184,6 +184,183 @@ class SubjectTypeInfo {
   }
 }
 
+class DubLanguage {
+  const DubLanguage({
+    this.subjectId = '',
+    this.lanName = '',
+    this.lanCode = '',
+    this.original = false,
+    this.detailPath = '',
+  });
+
+  final String subjectId;
+  final String lanName;
+  final String lanCode;
+  final bool original;
+  final String detailPath;
+
+  String get displayName {
+    final clean = lanName.trim();
+    if (clean.isNotEmpty && clean.toLowerCase() != 'null') return clean;
+    final code = lanCode.trim().toUpperCase();
+    if (code.isNotEmpty) return code;
+    return original ? 'Original' : 'Audio';
+  }
+}
+
+class SeasonInfo {
+  const SeasonInfo({
+    required this.seasonNumber,
+    required this.maxEp,
+    this.resolutions = const [],
+  });
+
+  final int seasonNumber;
+  final int maxEp;
+  final List<int> resolutions;
+}
+
+class CastActor {
+  const CastActor({
+    this.staffId = '',
+    required this.name,
+    this.character = '',
+    this.avatarUrl = '',
+  });
+
+  final String staffId;
+  final String name;
+  final String character;
+  final String avatarUrl;
+}
+
+class MovieStream {
+  const MovieStream({
+    this.id = '',
+    required this.resolution,
+    this.format = 'MP4',
+    required this.url,
+    this.size = 0,
+    this.duration = 0,
+    this.codecName = '',
+  });
+
+  final String id;
+  final String resolution;
+  final String format;
+  final String url;
+  final int size;
+  final int duration;
+  final String codecName;
+
+  String get displayLabel {
+    final clean = resolution.trim();
+    if (clean.isEmpty) return 'Auto';
+    if (clean.contains('×') ||
+        clean.toLowerCase().endsWith('p') ||
+        clean.toLowerCase() == 'auto') {
+      return clean;
+    }
+    return '${clean}p';
+  }
+
+  int get numericResolution {
+    final matches = RegExp(r'\d+').allMatches(resolution);
+    var best = 0;
+    for (final m in matches) {
+      final v = int.tryParse(m.group(0) ?? '') ?? 0;
+      if (v > best) best = v;
+    }
+    return best;
+  }
+}
+
+class StreamPlayResult {
+  const StreamPlayResult({
+    this.streams = const [],
+    this.hasResource = false,
+    this.defaultStream,
+    this.errorMessage = '',
+    this.httpCode = 0,
+  });
+
+  final List<MovieStream> streams;
+  final bool hasResource;
+  final MovieStream? defaultStream;
+  final String errorMessage;
+  final int httpCode;
+}
+
+class SubjectDetailResult {
+  const SubjectDetailResult({
+    required this.subjectId,
+    required this.subjectType,
+    required this.title,
+    this.description = '',
+    this.coverUrl = '',
+    this.backdropUrl = '',
+    this.releaseDate = '',
+    this.releaseYear = '',
+    this.genre = '',
+    this.country = '',
+    this.rating = '',
+    this.durationFormatted = '',
+    this.corner = '',
+    this.isSeries = false,
+    this.totalEpisodes = 0,
+    this.seasons = const [],
+    this.cast = const [],
+    this.detailPath = '',
+    this.hasResource = true,
+    this.source = '',
+    this.dubs = const [],
+  });
+
+  final String subjectId;
+  final int subjectType;
+  final String title;
+  final String description;
+  final String coverUrl;
+  final String backdropUrl;
+  final String releaseDate;
+  final String releaseYear;
+  final String genre;
+  final String country;
+  final String rating;
+  final String durationFormatted;
+  final String corner;
+  final bool isSeries;
+  final int totalEpisodes;
+  final List<SeasonInfo> seasons;
+  final List<CastActor> cast;
+  final String detailPath;
+  final bool hasResource;
+  final String source;
+  final List<DubLanguage> dubs;
+}
+
+class DramaEpisodeItem {
+  const DramaEpisodeItem({
+    required this.index,
+    this.id = '',
+    required this.title,
+    this.url = '',
+    this.thumb = '',
+    this.durationSec = 0,
+    this.subtitlesUrl = '',
+    this.qualities = const [],
+  });
+
+  final int index;
+  final String id;
+  final String title;
+  final String url;
+  final String thumb;
+  final int durationSec;
+  final String subtitlesUrl;
+  final List<MovieStream> qualities;
+}
+
 class MovieItem {
   const MovieItem({
     required this.id,
@@ -200,6 +377,7 @@ class MovieItem {
     this.duration = '',
     this.isShort = false,
     this.detailPath = '',
+    this.directUrl = '',
     this.source = '',
     this.uploadBy = '',
     this.coverWidth = 0,
@@ -209,6 +387,9 @@ class MovieItem {
     this.isStoryTvServer = false,
     this.isFreeReelsServer = false,
     this.subjectType = 1,
+    this.dubs = const [],
+    this.customHeaders = const {},
+    this.language = '',
   });
 
   final String id;
@@ -225,6 +406,7 @@ class MovieItem {
   final String duration;
   final bool isShort;
   final String detailPath;
+  final String directUrl;
   final String source;
   final String uploadBy;
   final int coverWidth;
@@ -234,6 +416,9 @@ class MovieItem {
   final bool isStoryTvServer;
   final bool isFreeReelsServer;
   final int subjectType;
+  final List<DubLanguage> dubs;
+  final Map<String, String> customHeaders;
+  final String language;
 
   bool get isLandscapeCover =>
       coverWidth > 0 && coverHeight > 0 && coverWidth > coverHeight;
@@ -243,6 +428,153 @@ class MovieItem {
       isFreeReelsServer ||
       subjectType == 7 ||
       isShort;
+
+  bool get isLookrServer => source.toLowerCase() == 'lookr';
+
+  bool get isMovieContent =>
+      !isStoryTvServer &&
+      !isFreeReelsServer &&
+      !isSeries &&
+      !isShortsContent &&
+      subjectType == 1;
+
+  /// Language badge shown ONLY on Movie cards across MovieBox / Lookr.
+  /// Never returns a badge for Series, Shorts, Anime Series, Story TV, or FreeReels.
+  String? get movieLanguageBadge {
+    if (!isMovieContent) return null;
+
+    if (language.trim().isNotEmpty) {
+      return _normalizeLanguage(language);
+    }
+
+    if (dubs.isNotEmpty) {
+      final hindiDub = dubs.where(
+        (d) => d.lanName.toLowerCase().contains('hindi'),
+      );
+      if (hindiDub.isNotEmpty) return 'Hindi';
+      for (final d in dubs) {
+        final norm = _normalizeLanguage(d.lanName);
+        if (norm != null) return norm;
+      }
+    }
+
+    final fromText =
+        _extractLanguageFromText('$title $corner $genre');
+    if (fromText != null) return fromText;
+
+    return _languageFromCountry(country);
+  }
+
+  static String? _normalizeLanguage(String raw) {
+    final lower = raw.trim().toLowerCase();
+    if (lower.isEmpty ||
+        lower == 'null' ||
+        lower == 'original' ||
+        lower == 'hd' ||
+        lower == 'new' ||
+        lower == '4k' ||
+        lower == 'free' ||
+        lower == 'lookr') {
+      return null;
+    }
+    if (lower.contains('dual')) return 'Dual Audio';
+    if (lower.contains('hindi')) return 'Hindi';
+    if (lower.contains('english')) return 'English';
+    if (lower.contains('tamil')) return 'Tamil';
+    if (lower.contains('telugu')) return 'Telugu';
+    if (lower.contains('malayalam')) return 'Malayalam';
+    if (lower.contains('kannada')) return 'Kannada';
+    if (lower.contains('punjabi')) return 'Punjabi';
+    if (lower.contains('bengali')) return 'Bengali';
+    if (lower.contains('marathi')) return 'Marathi';
+    if (lower.contains('korean')) return 'Korean';
+    if (lower.contains('japanese')) return 'Japanese';
+    if (lower.contains('chinese') || lower.contains('mandarin')) {
+      return 'Chinese';
+    }
+    if (lower.contains('spanish')) return 'Spanish';
+    if (lower.contains('french')) return 'French';
+    if (lower.contains('german')) return 'German';
+    if (lower.contains('turkish')) return 'Turkish';
+    if (lower.contains('thai')) return 'Thai';
+    if (lower.contains('indonesian')) return 'Indonesian';
+    if (lower.contains('urdu')) return 'Urdu';
+    if (lower.contains('arabic')) return 'Arabic';
+    if (raw.trim().length <= 14 && !RegExp(r'\d').hasMatch(raw)) {
+      return raw.trim();
+    }
+    return null;
+  }
+
+  static String? _extractLanguageFromText(String text) {
+    final lower = text.toLowerCase();
+    const candidates = <String, String>{
+      'dual audio': 'Dual Audio',
+      'hindi': 'Hindi',
+      'english': 'English',
+      'tamil': 'Tamil',
+      'telugu': 'Telugu',
+      'malayalam': 'Malayalam',
+      'kannada': 'Kannada',
+      'punjabi': 'Punjabi',
+      'bengali': 'Bengali',
+      'marathi': 'Marathi',
+      'korean': 'Korean',
+      'japanese': 'Japanese',
+      'spanish': 'Spanish',
+      'french': 'French',
+      'indonesian': 'Indonesian',
+      'urdu': 'Urdu',
+      'arabic': 'Arabic',
+    };
+    for (final entry in candidates.entries) {
+      if (RegExp('\\b${entry.key}\\b').hasMatch(lower)) {
+        return entry.value;
+      }
+    }
+    return null;
+  }
+
+  static String? _languageFromCountry(String rawCountry) {
+    final c = rawCountry.trim().toLowerCase();
+    if (c.isEmpty) return null;
+    if (c.contains('india')) return 'Hindi';
+    if (c.contains('united states') ||
+        c == 'usa' ||
+        c == 'us' ||
+        c.contains('united kingdom') ||
+        c == 'uk' ||
+        c.contains('canada') ||
+        c.contains('australia') ||
+        c.contains('new zealand') ||
+        c.contains('ireland') ||
+        c.contains('nigeria')) {
+      return 'English';
+    }
+    if (c.contains('korea')) return 'Korean';
+    if (c.contains('japan')) return 'Japanese';
+    if (c.contains('china') ||
+        c.contains('hong kong') ||
+        c.contains('taiwan')) {
+      return 'Chinese';
+    }
+    if (c.contains('spain') ||
+        c.contains('mexico') ||
+        c.contains('argentina') ||
+        c.contains('colombia')) {
+      return 'Spanish';
+    }
+    if (c.contains('france')) return 'French';
+    if (c.contains('germany')) return 'German';
+    if (c.contains('italy')) return 'Italian';
+    if (c.contains('turkey')) return 'Turkish';
+    if (c.contains('thailand')) return 'Thai';
+    if (c.contains('indonesia')) return 'Indonesian';
+    if (c.contains('russia')) return 'Russian';
+    if (c.contains('brazil') || c.contains('portugal')) return 'Portuguese';
+    if (c.contains('pakistan')) return 'Urdu';
+    return null;
+  }
 
   SubjectTypeInfo get subjectTypeInfo => SubjectTypeInfo.from(
         code: subjectType,
@@ -268,7 +600,9 @@ class HeroBanner {
     this.corner = '',
     this.detailPath = '',
     this.isSeries = false,
+    this.isFreeReelsServer = false,
     this.subjectType = 1,
+    this.directUrl = '',
   });
 
   final String id;
@@ -285,7 +619,9 @@ class HeroBanner {
   final String corner;
   final String detailPath;
   final bool isSeries;
+  final bool isFreeReelsServer;
   final int subjectType;
+  final String directUrl;
 
   MovieItem toMovieItem() {
     final realId =
@@ -305,9 +641,13 @@ class HeroBanner {
       country: country,
       corner: corner,
       detailPath: detailPath,
+      directUrl: directUrl,
       isSeries: isSeries,
+      isFreeReelsServer: isFreeReelsServer,
+      source: isFreeReelsServer ? 'freereels' : '',
       subjectType: effectiveType,
       isShort: effectiveType == 7 ||
+          isFreeReelsServer ||
           genre.toLowerCase().contains('short') ||
           corner.toLowerCase().contains('short'),
     );
@@ -425,6 +765,8 @@ class SaavnMediaItem {
     this.type = SaavnMediaType.song,
     this.language = 'hindi',
     this.badge = '',
+    this.encryptedMediaUrl = '',
+    this.durationSec = 0,
   });
 
   final String id;
@@ -434,6 +776,32 @@ class SaavnMediaItem {
   final SaavnMediaType type;
   final String language;
   final String badge;
+  final String encryptedMediaUrl;
+  final int durationSec;
+}
+
+class SaavnSongTrack {
+  const SaavnSongTrack({
+    required this.id,
+    required this.title,
+    this.artist = '',
+    this.album = '',
+    this.durationSec = 0,
+    this.imageUrl = '',
+    this.encryptedMediaUrl = '',
+    this.streamUrl = '',
+    this.language = 'hindi',
+  });
+
+  final String id;
+  final String title;
+  final String artist;
+  final String album;
+  final int durationSec;
+  final String imageUrl;
+  final String encryptedMediaUrl;
+  final String streamUrl;
+  final String language;
 }
 
 class SaavnHomeData {

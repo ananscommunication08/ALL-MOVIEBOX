@@ -139,6 +139,166 @@ class FreeReelsApiService {
     }
   }
 
+  static Future<List<DramaEpisodeItem>> fetchEpisodes(String seriesId) async {
+    final cleanId = seriesId.trim();
+    if (cleanId.isEmpty) return [];
+    final url =
+        '$_baseUrl/frv2-api/drama/info_v2?series_id=${Uri.encodeQueryComponent(cleanId)}&clip_content=';
+    try {
+      final resp = await http
+          .get(Uri.parse(url), headers: _headers)
+          .timeout(const Duration(seconds: 15));
+      if (resp.statusCode != 200 || resp.body.isEmpty) return [];
+      final root = jsonDecode(resp.body);
+      if (root is! Map<String, dynamic>) return [];
+      final data = root['data'];
+      if (data is! Map<String, dynamic>) return [];
+      final info = data['info'];
+      if (info is! Map<String, dynamic>) return [];
+      final epArr = info['episode_list'];
+      if (epArr is! List) return [];
+
+      final episodes = <DramaEpisodeItem>[];
+      for (var i = 0; i < epArr.length; i++) {
+        final ep = epArr[i];
+        if (ep is! Map<String, dynamic>) continue;
+        final idx = ep['index'] is int ? ep['index'] as int : (i + 1);
+        final rawName = (ep['name'] ?? '').toString().trim();
+        final vUrl = (ep['video_url'] ?? '').toString().trim();
+        final h264 = (ep['external_audio_h264_m3u8'] ?? '').toString().trim();
+        final m3u8 = (ep['m3u8_url'] ?? '').toString().trim();
+        final h265 = (ep['external_audio_h265_m3u8'] ?? '').toString().trim();
+        final playUrl = [vUrl, h264, m3u8, h265]
+            .firstWhere((u) => u.isNotEmpty, orElse: () => '');
+
+        final qualities = <MovieStream>[];
+        if (vUrl.isNotEmpty) {
+          qualities.add(
+            MovieStream(
+              id: 'fr_mp4_$idx',
+              resolution: '720',
+              format: 'MP4',
+              url: vUrl,
+            ),
+          );
+        }
+        if (h264.isNotEmpty) {
+          qualities.add(
+            MovieStream(
+              id: 'fr_h264_$idx',
+              resolution: '1080',
+              format: 'HLS',
+              url: h264,
+            ),
+          );
+        } else if (m3u8.isNotEmpty) {
+          qualities.add(
+            MovieStream(
+              id: 'fr_hls_$idx',
+              resolution: '720',
+              format: 'HLS',
+              url: m3u8,
+            ),
+          );
+        }
+        if (h265.isNotEmpty) {
+          qualities.add(
+            MovieStream(
+              id: 'fr_h265_$idx',
+              resolution: '1080',
+              format: 'HEVC',
+              url: h265,
+            ),
+          );
+        }
+
+        episodes.add(
+          DramaEpisodeItem(
+            index: idx,
+            id: (ep['id'] ?? '').toString(),
+            title: rawName.isNotEmpty ? rawName : 'Episode $idx',
+            url: playUrl,
+            durationSec: ep['duration'] is int ? ep['duration'] as int : 0,
+            qualities: qualities,
+          ),
+        );
+      }
+      episodes.sort((a, b) => a.index.compareTo(b.index));
+      return episodes;
+    } catch (_) {
+      return [];
+    }
+  }
+
+  static Future<List<String>> fetchSearchKeywords(String keyword) async {
+    final trimmed = keyword.trim();
+    if (trimmed.isEmpty) return [];
+    const url = '$_baseUrl/frv2-api/search/keywords';
+    try {
+      final resp = await http
+          .post(
+            Uri.parse(url),
+            headers: _headers,
+            body: jsonEncode({'keyword': trimmed}),
+          )
+          .timeout(const Duration(seconds: 8));
+      if (resp.statusCode != 200 || resp.body.isEmpty) return [];
+      final root = jsonDecode(resp.body);
+      if (root is! Map<String, dynamic>) return [];
+      final data = root['data'];
+      if (data is! Map<String, dynamic>) return [];
+      final arr = data['keywords'] ?? data['items'];
+      if (arr is! List) return [];
+      final out = <String>[];
+      for (final item in arr) {
+        final kw = item is Map<String, dynamic>
+            ? (item['keyword'] ?? item['word'] ?? '').toString().trim()
+            : item.toString().trim();
+        if (kw.isNotEmpty && !out.contains(kw)) out.add(kw);
+      }
+      return out;
+    } catch (_) {
+      return [];
+    }
+  }
+
+  static Future<List<MovieItem>> searchDramas(String keyword) async {
+    final trimmed = keyword.trim();
+    if (trimmed.isEmpty) return [];
+    const url = '$_baseUrl/frv2-api/search/drama';
+    try {
+      final resp = await http
+          .post(
+            Uri.parse(url),
+            headers: _headers,
+            body: jsonEncode({
+              'keyword': trimmed,
+              'audio_tab_key': 'mix',
+              'next': '',
+            }),
+          )
+          .timeout(const Duration(seconds: 12));
+      if (resp.statusCode != 200 || resp.body.isEmpty) return [];
+      final root = jsonDecode(resp.body);
+      if (root is! Map<String, dynamic>) return [];
+      final data = root['data'];
+      if (data is! Map<String, dynamic>) return [];
+      final arr =
+          data['items'] ?? data['drama_list'] ?? data['search_items'];
+      if (arr is! List) return [];
+      final list = <MovieItem>[];
+      for (final item in arr) {
+        if (item is Map<String, dynamic>) {
+          final parsed = _parseDramaItem(item);
+          if (parsed != null) list.add(parsed);
+        }
+      }
+      return list;
+    } catch (_) {
+      return [];
+    }
+  }
+
   static MovieItem? _parseDramaItem(Map<String, dynamic> item) {
     final key = [
       item['key'],
@@ -166,6 +326,20 @@ class FreeReelsApiService {
       }
     }
 
+    var directStream = '';
+    final epInfo = item['episode_info'] ?? item['episode'];
+    if (epInfo is Map<String, dynamic>) {
+      final epIdx = epInfo['index'] is int ? epInfo['index'] as int : 1;
+      if (epIdx == 1) {
+        directStream = [
+          (epInfo['video_url'] ?? '').toString().trim(),
+          (epInfo['external_audio_h264_m3u8'] ?? '').toString().trim(),
+          (epInfo['m3u8_url'] ?? '').toString().trim(),
+          (epInfo['external_audio_h265_m3u8'] ?? '').toString().trim(),
+        ].firstWhere((u) => u.isNotEmpty, orElse: () => '');
+      }
+    }
+
     return MovieItem(
       id: key,
       title: title,
@@ -174,11 +348,12 @@ class FreeReelsApiService {
       backdropUrl: cover,
       genre: tags.isNotEmpty ? tags.join(' • ') : 'Short Drama',
       totalEpisodes: epCount,
+      directUrl: directStream,
       isShort: true,
       isSeries: true,
       isFreeReelsServer: true,
       source: 'freereels',
-      corner: epCount > 0 ? '$epCount Eps' : 'FreeReels',
+      corner: '',
       subjectType: 7,
     );
   }

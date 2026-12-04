@@ -22,7 +22,6 @@ class ClayMovieRow extends StatelessWidget {
   Widget build(BuildContext context) {
     if (section.items.isEmpty) return const SizedBox.shrink();
     final clay = context.clay;
-    final isShortSection = section.isHotShortTvSection;
 
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 8),
@@ -87,7 +86,7 @@ class ClayMovieRow extends StatelessWidget {
             ),
           ),
           SizedBox(
-            height: isLandscape ? 190 : (isShortSection ? 270 : 254),
+            height: isLandscape ? 168 : 236,
             child: ListView.separated(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
               scrollDirection: Axis.horizontal,
@@ -99,13 +98,11 @@ class ClayMovieRow extends StatelessWidget {
                 if (isLandscape) {
                   return ClayLandscapeMovieCard(
                     movie: movie,
-                    forceShortsTag: isShortSection,
                     onTap: () => onMovieTap(movie),
                   );
                 }
                 return ClayPortraitMovieCard(
                   movie: movie,
-                  forceShortsTag: isShortSection,
                   onTap: () => onMovieTap(movie),
                 );
               },
@@ -123,26 +120,17 @@ class ClayPortraitMovieCard extends StatelessWidget {
     required this.movie,
     required this.onTap,
     this.width = 134,
-    this.posterHeight = 194,
-    this.forceShortsTag = false,
+    this.posterHeight = 192,
   });
 
   final MovieItem movie;
   final VoidCallback onTap;
   final double? width;
   final double? posterHeight;
-  final bool forceShortsTag;
 
   @override
   Widget build(BuildContext context) {
     final clay = context.clay;
-    final effectiveInfo = forceShortsTag
-        ? SubjectTypeInfo.from(code: 7)
-        : movie.subjectTypeInfo;
-    final primaryGenre = movie.genre
-        .split(',')
-        .firstWhere((e) => e.trim().isNotEmpty, orElse: () => '')
-        .trim();
 
     return RepaintBoundary(
       child: ClayTapScale(
@@ -156,12 +144,12 @@ class ClayPortraitMovieCard extends StatelessWidget {
                 SizedBox(
                   height: posterHeight,
                   width: double.infinity,
-                  child: _buildPosterFrame(context, clay, effectiveInfo),
+                  child: _buildPosterFrame(clay),
                 )
               else
                 AspectRatio(
                   aspectRatio: 0.68,
-                  child: _buildPosterFrame(context, clay, effectiveInfo),
+                  child: _buildPosterFrame(clay),
                 ),
               const SizedBox(height: 7),
               Text(
@@ -174,42 +162,6 @@ class ClayPortraitMovieCard extends StatelessWidget {
                   fontWeight: FontWeight.w700,
                 ),
               ),
-              const SizedBox(height: 2),
-              Row(
-                children: [
-                  Icon(
-                    effectiveInfo.icon,
-                    size: 11.5,
-                    color: effectiveInfo.primaryColor,
-                  ),
-                  const SizedBox(width: 4),
-                  if (movie.releaseYear.isNotEmpty)
-                    Text(
-                      movie.releaseYear,
-                      style: TextStyle(
-                        color: clay.textMuted,
-                        fontSize: 10.5,
-                      ),
-                    ),
-                  if (movie.releaseYear.isNotEmpty && primaryGenre.isNotEmpty)
-                    Text(
-                      ' • ',
-                      style: TextStyle(color: clay.textMuted, fontSize: 10),
-                    ),
-                  if (primaryGenre.isNotEmpty)
-                    Expanded(
-                      child: Text(
-                        primaryGenre,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: clay.textSecondary,
-                          fontSize: 10.5,
-                        ),
-                      ),
-                    ),
-                ],
-              ),
             ],
           ),
         ),
@@ -217,11 +169,8 @@ class ClayPortraitMovieCard extends StatelessWidget {
     );
   }
 
-  Widget _buildPosterFrame(
-    BuildContext context,
-    ClayColors clay,
-    SubjectTypeInfo info,
-  ) {
+  Widget _buildPosterFrame(ClayColors clay) {
+    final languageBadge = movie.movieLanguageBadge;
     return ClayContainer(
       radius: 18,
       depth: 0.85,
@@ -247,67 +196,12 @@ class ClayPortraitMovieCard extends StatelessWidget {
                 ),
               ),
             ),
-            if (movie.corner.isNotEmpty)
+            if (languageBadge != null && languageBadge.isNotEmpty)
               Positioned(
-                top: 5,
-                left: 5,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                      horizontal: 6, vertical: 2.5),
-                  decoration: ClayDecorations.crimsonOrb(radius: 8, depth: 0.4),
-                  child: Text(
-                    movie.corner.length > 9
-                        ? movie.corner.substring(0, 9).toUpperCase()
-                        : movie.corner.toUpperCase(),
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 8.5,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                ),
+                top: 6,
+                left: 6,
+                child: _MovieLanguageTag(language: languageBadge),
               ),
-            if (movie.rating.isNotEmpty && movie.rating != '0')
-              Positioned(
-                top: 5,
-                right: 5,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                      horizontal: 5.5, vertical: 2.5),
-                  decoration: BoxDecoration(
-                    color: clay.badgeFill,
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(
-                      color: ClayPalette.gold.withValues(alpha: 0.48),
-                      width: 0.8,
-                    ),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(
-                        Icons.star_rounded,
-                        size: 11,
-                        color: ClayPalette.gold,
-                      ),
-                      const SizedBox(width: 2),
-                      Text(
-                        movie.rating,
-                        style: TextStyle(
-                          color: clay.badgeText,
-                          fontSize: 9.5,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            Positioned(
-              bottom: 5,
-              left: 5,
-              child: ClaySubjectBadge(info: info),
-            ),
           ],
         ),
       ),
@@ -322,21 +216,16 @@ class ClayLandscapeMovieCard extends StatelessWidget {
     required this.onTap,
     this.width = 214,
     this.frameHeight = 122,
-    this.forceShortsTag = false,
   });
 
   final MovieItem movie;
   final VoidCallback onTap;
   final double? width;
   final double? frameHeight;
-  final bool forceShortsTag;
 
   @override
   Widget build(BuildContext context) {
     final clay = context.clay;
-    final effectiveInfo = forceShortsTag
-        ? SubjectTypeInfo.from(code: 7)
-        : movie.subjectTypeInfo;
 
     return RepaintBoundary(
       child: ClayTapScale(
@@ -350,12 +239,12 @@ class ClayLandscapeMovieCard extends StatelessWidget {
                 SizedBox(
                   height: frameHeight,
                   width: width ?? double.infinity,
-                  child: _buildLandscapeFrame(clay, effectiveInfo),
+                  child: _buildLandscapeFrame(clay),
                 )
               else
                 AspectRatio(
                   aspectRatio: 16 / 9.5,
-                  child: _buildLandscapeFrame(clay, effectiveInfo),
+                  child: _buildLandscapeFrame(clay),
                 ),
               const SizedBox(height: 7),
               Text(
@@ -368,16 +257,6 @@ class ClayLandscapeMovieCard extends StatelessWidget {
                   fontWeight: FontWeight.w700,
                 ),
               ),
-              const SizedBox(height: 2),
-              Text(
-                movie.genre.isNotEmpty ? movie.genre : effectiveInfo.title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: clay.textSecondary,
-                  fontSize: 10.5,
-                ),
-              ),
             ],
           ),
         ),
@@ -385,7 +264,8 @@ class ClayLandscapeMovieCard extends StatelessWidget {
     );
   }
 
-  Widget _buildLandscapeFrame(ClayColors clay, SubjectTypeInfo effectiveInfo) {
+  Widget _buildLandscapeFrame(ClayColors clay) {
+    final languageBadge = movie.movieLanguageBadge;
     return ClayContainer(
       radius: 18,
       depth: 0.85,
@@ -425,33 +305,50 @@ class ClayLandscapeMovieCard extends StatelessWidget {
                 ),
               ),
             ),
-            Positioned(
-              bottom: 5,
-              left: 5,
-              child: ClaySubjectBadge(info: effectiveInfo),
-            ),
-            if (movie.duration.isNotEmpty)
+            if (languageBadge != null && languageBadge.isNotEmpty)
               Positioned(
-                bottom: 5,
-                right: 5,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                      horizontal: 5.5, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: clay.badgeFill,
-                    borderRadius: BorderRadius.circular(7),
-                  ),
-                  child: Text(
-                    movie.duration,
-                    style: TextStyle(
-                      color: clay.badgeText,
-                      fontSize: 9.5,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
+                top: 6,
+                left: 6,
+                child: _MovieLanguageTag(language: languageBadge),
               ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _MovieLanguageTag extends StatelessWidget {
+  const _MovieLanguageTag({required this.language});
+
+  final String language;
+
+  @override
+  Widget build(BuildContext context) {
+    final clay = context.clay;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+      decoration: BoxDecoration(
+        color: clay.badgeFill,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(
+          color: ClayPalette.movieBoxRed.withValues(alpha: 0.45),
+          width: 0.9,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: clay.deepShadow,
+            offset: const Offset(1.5, 2),
+            blurRadius: 4,
+          ),
+        ],
+      ),
+      child: Text(
+        language,
+        style: TextStyle(
+          color: clay.badgeText,
+          fontSize: 9.5,
+          fontWeight: FontWeight.w800,
         ),
       ),
     );

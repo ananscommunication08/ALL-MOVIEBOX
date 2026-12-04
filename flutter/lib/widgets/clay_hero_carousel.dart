@@ -211,10 +211,6 @@ class _HeroClayOverlayCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final clay = context.clay;
-    final primaryGenre = banner.genre
-        .split(',')
-        .firstWhere((e) => e.trim().isNotEmpty, orElse: () => 'Action')
-        .trim();
 
     return ClayTapScale(
       onTap: onTap,
@@ -234,46 +230,15 @@ class _HeroClayOverlayCard extends StatelessWidget {
             child: Row(
               children: [
                 Expanded(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        banner.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: clay.textPrimary,
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                      const SizedBox(height: 3),
-                      Row(
-                        children: [
-                          Icon(
-                            banner.isSeries
-                                ? Icons.tv_rounded
-                                : Icons.movie_rounded,
-                            size: 13,
-                            color: clay.textSecondary,
-                          ),
-                          const SizedBox(width: 4),
-                          Flexible(
-                            child: Text(
-                              '${banner.releaseYear.isNotEmpty ? banner.releaseYear : "2026"} • $primaryGenre',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: clay.textSecondary,
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w500,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
+                  child: Text(
+                    banner.title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: clay.textPrimary,
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w800,
+                    ),
                   ),
                 ),
                 const SizedBox(width: 8),

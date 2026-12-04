@@ -10,9 +10,12 @@ import '../widgets/clay_hero_carousel.dart';
 import '../widgets/clay_jiosaavn_view.dart';
 import '../widgets/clay_movie_grid.dart';
 import '../widgets/clay_movie_row.dart';
+import '../widgets/clay_music_player_sheet.dart';
 import '../widgets/clay_preview_sheet.dart';
 import '../widgets/clay_server_bottom_sheet.dart';
 import '../widgets/clay_widgets.dart';
+import 'player_detail_screen.dart';
+import 'search_screen.dart';
 import 'view_more_screen.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -284,8 +287,28 @@ class _HomeScreenState extends State<HomeScreen> {
       MaterialPageRoute<void>(
         builder: (_) => ViewMoreScreen(
           section: section,
+          server: _activeServer,
           accentColor: _activeServer.accentColor,
         ),
+      ),
+    );
+  }
+
+  void _openPlayerScreen(MovieItem movie) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => PlayerDetailScreen(
+          movie: movie,
+          server: _activeServer,
+        ),
+      ),
+    );
+  }
+
+  void _openSearchScreen() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => SearchScreen(initialServer: _activeServer),
       ),
     );
   }
@@ -384,14 +407,7 @@ class _HomeScreenState extends State<HomeScreen> {
             ClayIconButton(
               icon: Icons.search_rounded,
               tooltip: 'Search',
-              onTap: () => showClayHomepageNoticeSheet(
-                context,
-                title: 'Search Screen',
-                message:
-                    'Abhi Claymorphism Homepage ready hai. Next step me Search, Detail aur Player pages connect honge.',
-                icon: Icons.search_rounded,
-                accentColor: ClayPalette.cyan,
-              ),
+              onTap: _openSearchScreen,
             ),
             ClayIconButton(
               icon: Icons.download_rounded,
@@ -447,13 +463,9 @@ class _HomeScreenState extends State<HomeScreen> {
           data: _saavnData,
           isLoading: _isSaavnLoading,
           onRefresh: _loadSaavnHome,
-          onItemTap: (item) => showClayHomepageNoticeSheet(
+          onItemTap: (item) => showClayMusicPlayerSheet(
             context,
-            title: item.title,
-            message:
-                '${item.subtitle.isNotEmpty ? item.subtitle : "JioSaavn Audio"}\n\nMusic player screen agle update me connect hoga.',
-            icon: Icons.music_note_rounded,
-            accentColor: ClayPalette.emerald,
+            mediaItem: item,
           ),
         );
     }
@@ -478,10 +490,8 @@ class _HomeScreenState extends State<HomeScreen> {
             SliverToBoxAdapter(
               child: ClayHeroCarousel(
                 banners: _movieBoxFeed.heroBanners,
-                onBannerTap: (b) =>
-                    showClayMoviePreviewSheet(context, b.toMovieItem()),
-                onPlayTap: (b) =>
-                    showClayMoviePreviewSheet(context, b.toMovieItem()),
+                onBannerTap: (b) => _openPlayerScreen(b.toMovieItem()),
+                onPlayTap: (b) => _openPlayerScreen(b.toMovieItem()),
               ),
             ),
           SliverList(
@@ -491,8 +501,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 return ClayMovieRow(
                   section: sec,
                   isLandscape: sec.isLandscapeDetected,
-                  onMovieTap: (movie) =>
-                      showClayMoviePreviewSheet(context, movie),
+                  onMovieTap: _openPlayerScreen,
                   onViewMoreTap: _openViewMoreScreen,
                 );
               },
@@ -582,7 +591,7 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
             ClayMovieSliverGrid(
               items: _lookrItems,
-              onMovieTap: (m) => showClayMoviePreviewSheet(context, m),
+              onMovieTap: _openPlayerScreen,
             ),
             ClayGridLoadMoreSliver(
               isLoadingMore: _isLookrLoadingMore,
@@ -642,8 +651,7 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
             ClayMovieSliverGrid(
               items: _storyTvItems,
-              forceShortsTag: true,
-              onMovieTap: (m) => showClayMoviePreviewSheet(context, m),
+              onMovieTap: _openPlayerScreen,
             ),
             ClayGridLoadMoreSliver(
               isLoadingMore: _isStoryTvLoadingMore,
@@ -674,6 +682,8 @@ class _HomeScreenState extends State<HomeScreen> {
         corner: m.corner,
         isSeries: true,
         subjectType: 7,
+        isFreeReelsServer: true,
+        directUrl: m.directUrl,
       );
     }).toList();
 
@@ -690,10 +700,8 @@ class _HomeScreenState extends State<HomeScreen> {
             SliverToBoxAdapter(
               child: ClayHeroCarousel(
                 banners: heroBanners,
-                onBannerTap: (b) =>
-                    showClayMoviePreviewSheet(context, b.toMovieItem()),
-                onPlayTap: (b) =>
-                    showClayMoviePreviewSheet(context, b.toMovieItem()),
+                onBannerTap: (b) => _openPlayerScreen(b.toMovieItem()),
+                onPlayTap: (b) => _openPlayerScreen(b.toMovieItem()),
               ),
             ),
           const SliverToBoxAdapter(
@@ -701,8 +709,7 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
           ClayMovieSliverGrid(
             items: _freeReelsItems,
-            forceShortsTag: true,
-            onMovieTap: (m) => showClayMoviePreviewSheet(context, m),
+            onMovieTap: _openPlayerScreen,
           ),
           ClayGridLoadMoreSliver(
             isLoadingMore: _isFreeReelsLoadingMore,

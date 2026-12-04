@@ -166,7 +166,7 @@ class _SaavnSectionRow extends StatelessWidget {
             ),
           ),
           SizedBox(
-            height: 204,
+            height: 186,
             child: ListView.separated(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
               scrollDirection: Axis.horizontal,
@@ -213,35 +213,6 @@ class _SaavnSectionRow extends StatelessWidget {
                                         ),
                                       ),
                                     ),
-                                    if (item.badge.isNotEmpty)
-                                      Positioned(
-                                        top: 6,
-                                        left: 6,
-                                        child: Container(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 6,
-                                            vertical: 2,
-                                          ),
-                                          decoration: BoxDecoration(
-                                            color: clay.badgeFill,
-                                            borderRadius:
-                                                BorderRadius.circular(8),
-                                            border: Border.all(
-                                              color: accentColor.withValues(
-                                                alpha: 0.6,
-                                              ),
-                                            ),
-                                          ),
-                                          child: Text(
-                                            item.badge,
-                                            style: TextStyle(
-                                              color: clay.badgeText,
-                                              fontSize: 8.5,
-                                              fontWeight: FontWeight.w800,
-                                            ),
-                                          ),
-                                        ),
-                                      ),
                                     Positioned(
                                       right: 6,
                                       bottom: 6,
@@ -280,17 +251,6 @@ class _SaavnSectionRow extends StatelessWidget {
                               color: clay.textPrimary,
                               fontSize: 12.5,
                               fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                          Text(
-                            item.subtitle.isNotEmpty
-                                ? item.subtitle
-                                : item.type.name.toUpperCase(),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: clay.textSecondary,
-                              fontSize: 10.5,
                             ),
                           ),
                         ],

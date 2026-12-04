@@ -51,13 +51,11 @@ class ClayMovieSliverGrid extends StatelessWidget {
     required this.items,
     required this.onMovieTap,
     this.isLandscape = false,
-    this.forceShortsTag = false,
   });
 
   final List<MovieItem> items;
   final ValueChanged<MovieItem> onMovieTap;
   final bool isLandscape;
-  final bool forceShortsTag;
 
   @override
   Widget build(BuildContext context) {
@@ -67,10 +65,10 @@ class ClayMovieSliverGrid extends StatelessWidget {
 
     if (isLandscape) {
       columns = screenWidth >= 820 ? 3 : 2;
-      childAspectRatio = 1.14;
+      childAspectRatio = 1.28;
     } else {
       columns = screenWidth >= 820 ? 5 : (screenWidth >= 560 ? 4 : 3);
-      childAspectRatio = 0.50;
+      childAspectRatio = 0.54;
     }
 
     return SliverPadding(
@@ -90,7 +88,6 @@ class ClayMovieSliverGrid extends StatelessWidget {
                 movie: movie,
                 width: null,
                 frameHeight: null,
-                forceShortsTag: forceShortsTag,
                 onTap: () => onMovieTap(movie),
               );
             }
@@ -98,7 +95,6 @@ class ClayMovieSliverGrid extends StatelessWidget {
               movie: movie,
               width: null,
               posterHeight: null,
-              forceShortsTag: forceShortsTag,
               onTap: () => onMovieTap(movie),
             );
           },

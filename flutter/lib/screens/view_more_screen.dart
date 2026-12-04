@@ -3,17 +3,19 @@ import '../models/movie_models.dart';
 import '../services/moviebox_api_service.dart';
 import '../theme/clay_theme.dart';
 import '../widgets/clay_movie_grid.dart';
-import '../widgets/clay_preview_sheet.dart';
 import '../widgets/clay_widgets.dart';
+import 'player_detail_screen.dart';
 
 class ViewMoreScreen extends StatefulWidget {
   const ViewMoreScreen({
     super.key,
     required this.section,
+    this.server = AppServer.server1,
     this.accentColor = ClayPalette.movieBoxRed,
   });
 
   final CategorySection section;
+  final AppServer server;
   final Color accentColor;
 
   @override
@@ -119,7 +121,6 @@ class _ViewMoreScreenState extends State<ViewMoreScreen> {
   Widget build(BuildContext context) {
     final clay = context.clay;
     final isLandscape = widget.section.isLandscapeDetected;
-    final forceShorts = widget.section.isHotShortTvSection;
 
     return Scaffold(
       backgroundColor: clay.canvas,
@@ -196,9 +197,16 @@ class _ViewMoreScreenState extends State<ViewMoreScreen> {
                             ClayMovieSliverGrid(
                               items: _items,
                               isLandscape: isLandscape,
-                              forceShortsTag: forceShorts,
-                              onMovieTap: (movie) =>
-                                  showClayMoviePreviewSheet(context, movie),
+                              onMovieTap: (movie) {
+                                Navigator.of(context).push(
+                                  MaterialPageRoute<void>(
+                                    builder: (_) => PlayerDetailScreen(
+                                      movie: movie,
+                                      server: widget.server,
+                                    ),
+                                  ),
+                                );
+                              },
                             ),
                             ClayGridLoadMoreSliver(
                               isLoadingMore: _isLoadingMore,
