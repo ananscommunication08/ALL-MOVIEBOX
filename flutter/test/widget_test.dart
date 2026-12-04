@@ -696,6 +696,7 @@ void main() {
       MaterialApp(
         theme: buildMovieBoxClayLightTheme(),
         home: const DownloadPickerScreen(
+          key: ValueKey('movie_download_picker'),
           title: 'Scene',
           server: AppServer.server1,
           subjectId: 'm1',

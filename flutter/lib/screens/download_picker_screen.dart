@@ -59,6 +59,23 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
   final Set<int> _selectedEpisodes = {};
   bool _isLoadingStreams = false;
 
+  @override
+  void didUpdateWidget(covariant DownloadPickerScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.subjectId != widget.subjectId ||
+        oldWidget.initialStreams != widget.initialStreams) {
+      _streams = List<MovieStream>.of(widget.initialStreams)
+        ..sort((a, b) => b.numericResolution.compareTo(a.numericResolution));
+      _selectedQualityIndex = 0;
+      _selectedDubIndex = widget.dubs.isNotEmpty
+          ? widget.initialDubIndex.clamp(0, widget.dubs.length - 1)
+          : 0;
+      _selectedSeason = widget.initialSeason;
+      _selectedEpisodes.clear();
+      _isAllInOne = true;
+    }
+  }
+
   List<String> get _qualityLabels {
     if (_streams.isNotEmpty) {
       return _streams.map((s) => s.displayLabel).toList();
