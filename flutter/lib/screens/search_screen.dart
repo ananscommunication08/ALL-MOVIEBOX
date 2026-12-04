@@ -9,8 +9,8 @@ import '../services/moviebox_api_service.dart';
 import '../services/storytv_api_service.dart';
 import '../theme/clay_theme.dart';
 import '../widgets/clay_movie_grid.dart';
-import '../widgets/clay_music_player_sheet.dart';
 import '../widgets/clay_widgets.dart';
+import 'music_player_screen.dart';
 import 'player_detail_screen.dart';
 
 class SearchScreen extends StatefulWidget {
@@ -39,7 +39,7 @@ class _SearchScreenState extends State<SearchScreen> {
   final FocusNode _focusNode = FocusNode();
   final ScrollController _scrollController = ScrollController();
 
-  late AppServer _selectedServer = widget.initialServer;
+  late final AppServer _selectedServer = widget.initialServer;
   Timer? _suggestDebounce;
 
   bool _isSearching = false;
@@ -237,20 +237,6 @@ class _SearchScreenState extends State<SearchScreen> {
     });
   }
 
-  void _switchServer(AppServer server) {
-    if (_selectedServer == server) return;
-    setState(() {
-      _selectedServer = server;
-      _suggestions = [];
-    });
-    final q = _queryController.text.trim();
-    if (_hasSearched && q.isNotEmpty) {
-      _executeSearch(q);
-    } else if (q.length >= 2) {
-      _onQueryChanged(q);
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final clay = context.clay;
@@ -260,7 +246,6 @@ class _SearchScreenState extends State<SearchScreen> {
       body: Column(
         children: [
           _buildSearchHeader(context, clay),
-          _buildServerFilterStrip(clay),
           Expanded(
             child: _buildBody(context, clay),
           ),
@@ -363,27 +348,6 @@ class _SearchScreenState extends State<SearchScreen> {
             ),
           ],
         ),
-      ),
-    );
-  }
-
-  Widget _buildServerFilterStrip(ClayColors clay) {
-    return SizedBox(
-      height: 50,
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-        itemCount: AppServer.values.length,
-        separatorBuilder: (_, __) => const SizedBox(width: 8),
-        itemBuilder: (context, index) {
-          final srv = AppServer.values[index];
-          return ClayPillChip(
-            label: srv.title,
-            selected: srv == _selectedServer,
-            accentColor: srv.accentColor,
-            onTap: () => _switchServer(srv),
-          );
-        },
       ),
     );
   }
@@ -524,11 +488,16 @@ class _SearchScreenState extends State<SearchScreen> {
                   return Padding(
                     padding: const EdgeInsets.only(bottom: 12),
                     child: ClayTapScale(
-                      onTap: () => showClayMusicPlayerSheet(
-                        context,
-                        initialTracks: _saavnResults,
-                        initialIndex: index,
-                      ),
+                      onTap: () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => MusicPlayerScreen(
+                              initialTracks: _saavnResults,
+                              initialIndex: index,
+                            ),
+                          ),
+                        );
+                      },
                       child: ClayContainer(
                         radius: 18,
                         depth: 0.75,

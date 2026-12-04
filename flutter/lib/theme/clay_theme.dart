@@ -15,6 +15,15 @@ class ClayPalette {
   static const Color blue = Color(0xFF3B82F6);
   static const Color amber = Color(0xFFF59E0B);
   static const Color rose = Color(0xFFFF4757);
+
+  // Claymorphism Player Coral Pink & Pastel Lavender Tokens
+  static const Color coralPinkLight = Color(0xFFFFA5BA);
+  static const Color coralPink = Color(0xFFFF7D9D);
+  static const Color coralPinkDark = Color(0xFFE55C7E);
+  static const Color playerPlum = Color(0xFF271E43);
+  static const Color playerLavender = Color(0xFFEDE9FC);
+  static const Color playerLavenderDeep = Color(0xFFDDD7F6);
+  static const Color playerTileWhite = Color(0xFFF8F7FE);
 }
 
 @immutable
@@ -283,6 +292,76 @@ class ClayDecorations {
           color: ClayPalette.movieBoxRed.withValues(alpha: 0.42),
           offset: Offset(4 * depth, 5 * depth),
           blurRadius: 12 * depth,
+        ),
+      ],
+    );
+  }
+
+  /// Coral-pink sculpted clay orb / squircle for player active controls & play button
+  static BoxDecoration coralOrb({
+    double radius = 22,
+    double depth = 1.0,
+  }) {
+    return BoxDecoration(
+      borderRadius: BorderRadius.circular(radius),
+      gradient: const LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [
+          ClayPalette.coralPinkLight,
+          ClayPalette.coralPink,
+          ClayPalette.coralPinkDark,
+        ],
+      ),
+      border: Border.all(
+        color: Colors.white.withValues(alpha: 0.45),
+        width: 1.2,
+      ),
+      boxShadow: [
+        BoxShadow(
+          color: Colors.white.withValues(alpha: 0.32),
+          offset: Offset(-2 * depth, -2 * depth),
+          blurRadius: 6 * depth,
+        ),
+        BoxShadow(
+          color: ClayPalette.coralPinkDark.withValues(alpha: 0.48),
+          offset: Offset(4 * depth, 6 * depth),
+          blurRadius: 14 * depth,
+        ),
+      ],
+    );
+  }
+
+  /// Puffy white-lavender clay button used on video & music players
+  static BoxDecoration playerWhiteTile({
+    double radius = 16,
+    double depth = 0.85,
+  }) {
+    return BoxDecoration(
+      borderRadius: BorderRadius.circular(radius),
+      gradient: const LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [
+          Color(0xFFFFFFFF),
+          ClayPalette.playerTileWhite,
+          Color(0xFFE7E2F9),
+        ],
+      ),
+      border: Border.all(
+        color: Colors.white.withValues(alpha: 0.88),
+        width: 1.15,
+      ),
+      boxShadow: [
+        BoxShadow(
+          color: Colors.white.withValues(alpha: 0.55),
+          offset: Offset(-3 * depth, -3 * depth),
+          blurRadius: 7 * depth,
+        ),
+        BoxShadow(
+          color: const Color(0xFF281F44).withValues(alpha: 0.24),
+          offset: Offset(4 * depth, 5 * depth),
+          blurRadius: 11 * depth,
         ),
       ],
     );

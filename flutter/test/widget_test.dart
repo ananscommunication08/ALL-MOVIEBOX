@@ -2,13 +2,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:moviebox_clay/main.dart';
 import 'package:moviebox_clay/models/movie_models.dart';
+import 'package:moviebox_clay/screens/music_player_screen.dart';
 import 'package:moviebox_clay/services/jiosaavn_api_service.dart';
 import 'package:moviebox_clay/theme/clay_theme.dart';
 import 'package:moviebox_clay/widgets/clay_movie_row.dart';
+import 'package:moviebox_clay/widgets/clay_player_overlays.dart';
 
 void main() {
   testWidgets(
-      'MovieBox Claymorphism homepage defaults to light theme, toggles theme, opens bottom server sheet, and opens Search',
+      'MovieBox Claymorphism homepage defaults to light theme, toggles theme, opens bottom server sheet, and opens clean Search without filter chips',
       (WidgetTester tester) async {
     await tester.pumpWidget(const MovieBoxClayApp(autoLoadOnInit: false));
     await tester.pumpAndSettle();
@@ -51,12 +53,16 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Choose Server'), findsNothing);
 
-    // Tap Search icon opens SearchScreen with server pills and text input
+    // Tap Search icon opens SearchScreen WITHOUT server filter strip below search bar
     await tester.tap(find.byTooltip('Search'));
     await tester.pumpAndSettle();
     expect(find.byType(TextField), findsOneWidget);
     expect(find.text('Popular Searches'), findsOneWidget);
     expect(find.text('Go'), findsOneWidget);
+    expect(find.text('Lookr'), findsNothing);
+    expect(find.text('Story TV'), findsNothing);
+    expect(find.text('FreeReels'), findsNothing);
+    expect(find.text('JioSaavn'), findsNothing);
   });
 
   test('movieLanguageBadge only returns language for Movies and null otherwise',
@@ -167,6 +173,99 @@ void main() {
     expect(find.text('Action, Drama'), findsNothing);
     expect(find.text('8.5'), findsNothing);
     expect(find.text('2023'), findsNothing);
+  });
+
+  testWidgets(
+      'Clay player panels render Quality/Audio without Auto, Aspect Ratio 6 tiles, and MusicPlayerScreen full screen',
+      (WidgetTester tester) async {
+    const streams = [
+      MovieStream(id: '1', resolution: '1080', url: 'https://a.mp4'),
+      MovieStream(id: '2', resolution: '720', url: 'https://b.mp4'),
+      MovieStream(id: '3', resolution: '480', url: 'https://c.mp4'),
+    ];
+    const dubs = [
+      DubLanguage(subjectId: '1', lanName: 'Hindi'),
+      DubLanguage(subjectId: '2', lanName: 'English'),
+    ];
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildMovieBoxClayLightTheme(),
+        home: Scaffold(
+          body: SizedBox(
+            height: 360,
+            child: ClayLandscapeSettingsPanel(
+              streams: streams,
+              selectedStream: streams.first,
+              onSelectStream: (_) {},
+              dubs: dubs,
+              selectedDubIndex: 0,
+              onSelectDub: (_) {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.text('Quality'), findsOneWidget);
+    expect(find.text('Audio'), findsOneWidget);
+    expect(find.text('1080p'), findsOneWidget);
+    expect(find.text('720p'), findsOneWidget);
+    expect(find.text('Auto'), findsNothing);
+
+    await tester.tap(find.text('Audio'));
+    await tester.pumpAndSettle();
+    expect(find.text('Hindi'), findsOneWidget);
+    expect(find.text('English'), findsOneWidget);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildMovieBoxClayLightTheme(),
+        home: Scaffold(
+          body: SizedBox(
+            height: 360,
+            child: ClayLandscapeAspectPanel(
+              activeMode: VideoAspectMode.fit,
+              onSelectMode: (_) {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('Aspect ratio'), findsOneWidget);
+    expect(find.text('Fit'), findsOneWidget);
+    expect(find.text('Fill'), findsOneWidget);
+    expect(find.text('Stretch'), findsOneWidget);
+    expect(find.text('Zoom'), findsOneWidget);
+    expect(find.text('16:9'), findsOneWidget);
+    expect(find.text('4:3'), findsOneWidget);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildMovieBoxClayLightTheme(),
+        home: const MusicPlayerScreen(
+          autoStart: false,
+          initialTracks: [
+            SaavnSongTrack(
+              id: 't1',
+              title: 'Shaam Ki Hawa',
+              artist: 'Arijit Singh',
+              durationSec: 222,
+            ),
+          ],
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('Now playing'), findsOneWidget);
+    expect(find.text('Shaam Ki Hawa'), findsOneWidget);
+    expect(find.text('Arijit Singh'), findsOneWidget);
+    expect(find.byTooltip('Shuffle'), findsOneWidget);
+    expect(find.byTooltip('Previous'), findsOneWidget);
+    expect(find.byTooltip('Next'), findsOneWidget);
+    expect(find.byTooltip('Repeat'), findsOneWidget);
   });
 
   test('JioSaavnApiService.decryptMediaUrl handles invalid inputs gracefully',

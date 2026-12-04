@@ -10,10 +10,10 @@ import '../widgets/clay_hero_carousel.dart';
 import '../widgets/clay_jiosaavn_view.dart';
 import '../widgets/clay_movie_grid.dart';
 import '../widgets/clay_movie_row.dart';
-import '../widgets/clay_music_player_sheet.dart';
 import '../widgets/clay_preview_sheet.dart';
 import '../widgets/clay_server_bottom_sheet.dart';
 import '../widgets/clay_widgets.dart';
+import 'music_player_screen.dart';
 import 'player_detail_screen.dart';
 import 'search_screen.dart';
 import 'view_more_screen.dart';
@@ -463,10 +463,13 @@ class _HomeScreenState extends State<HomeScreen> {
           data: _saavnData,
           isLoading: _isSaavnLoading,
           onRefresh: _loadSaavnHome,
-          onItemTap: (item) => showClayMusicPlayerSheet(
-            context,
-            mediaItem: item,
-          ),
+          onItemTap: (item) {
+            Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => MusicPlayerScreen(mediaItem: item),
+              ),
+            );
+          },
         );
     }
   }

@@ -1,0 +1,839 @@
+import 'package:flutter/material.dart';
+import '../models/movie_models.dart';
+import '../theme/clay_theme.dart';
+import 'clay_widgets.dart';
+
+enum VideoAspectMode {
+  fit(label: 'Fit', icon: Icons.fit_screen_rounded),
+  fill(label: 'Fill', icon: Icons.open_in_full_rounded),
+  stretch(label: 'Stretch', icon: Icons.swap_horiz_rounded),
+  zoom(label: 'Zoom', icon: Icons.zoom_in_rounded),
+  ratio16x9(label: '16:9', icon: Icons.crop_16_9_rounded),
+  ratio4x3(label: '4:3', icon: Icons.crop_landscape_rounded);
+
+  const VideoAspectMode({required this.label, required this.icon});
+  final String label;
+  final IconData icon;
+}
+
+class ClayPlayerCircleButton extends StatelessWidget {
+  const ClayPlayerCircleButton({
+    super.key,
+    required this.icon,
+    required this.onTap,
+    this.tooltip,
+    this.size = 44,
+    this.iconSize = 21,
+    this.isActive = false,
+  });
+
+  final IconData icon;
+  final VoidCallback onTap;
+  final String? tooltip;
+  final double size;
+  final double iconSize;
+  final bool isActive;
+
+  @override
+  Widget build(BuildContext context) {
+    final btn = ClayTapScale(
+      onTap: onTap,
+      pressedScale: 0.90,
+      child: SizedBox(
+        width: size < 48 ? 48 : size,
+        height: size < 48 ? 48 : size,
+        child: Center(
+          child: Container(
+            width: size,
+            height: size,
+            decoration: isActive
+                ? ClayDecorations.coralOrb(radius: 999, depth: 0.85)
+                : ClayDecorations.playerWhiteTile(radius: 999, depth: 0.85),
+            child: Icon(
+              icon,
+              size: iconSize,
+              color: ClayPalette.playerPlum,
+            ),
+          ),
+        ),
+      ),
+    );
+    if (tooltip != null) {
+      return Tooltip(message: tooltip!, child: btn);
+    }
+    return btn;
+  }
+}
+
+class ClayLabeledPlayerButton extends StatelessWidget {
+  const ClayLabeledPlayerButton({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.onTap,
+    this.isActive = false,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+  final bool isActive;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        ClayPlayerCircleButton(
+          icon: icon,
+          onTap: onTap,
+          tooltip: label,
+          size: 46,
+          iconSize: 22,
+          isActive: isActive,
+        ),
+        const SizedBox(height: 3),
+        Text(
+          label,
+          style: const TextStyle(
+            color: Colors.white,
+            fontSize: 11,
+            fontWeight: FontWeight.w700,
+            shadows: [
+              Shadow(
+                color: Colors.black54,
+                blurRadius: 4,
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class ClayPlayPauseSquircle extends StatelessWidget {
+  const ClayPlayPauseSquircle({
+    super.key,
+    required this.isPlaying,
+    required this.onTap,
+    this.size = 66,
+    this.radius = 22,
+  });
+
+  final bool isPlaying;
+  final VoidCallback onTap;
+  final double size;
+  final double radius;
+
+  @override
+  Widget build(BuildContext context) {
+    return ClayTapScale(
+      onTap: onTap,
+      pressedScale: 0.90,
+      child: Container(
+        width: size,
+        height: size,
+        decoration: ClayDecorations.coralOrb(radius: radius, depth: 1.05),
+        child: Icon(
+          isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
+          color: ClayPalette.playerPlum,
+          size: size * 0.52,
+        ),
+      ),
+    );
+  }
+}
+
+class ClayPlayerProgressBar extends StatelessWidget {
+  const ClayPlayerProgressBar({
+    super.key,
+    required this.position,
+    required this.duration,
+    required this.onSeek,
+    this.height = 9,
+  });
+
+  final Duration position;
+  final Duration duration;
+  final ValueChanged<Duration> onSeek;
+  final double height;
+
+  @override
+  Widget build(BuildContext context) {
+    final totalMs = duration.inMilliseconds;
+    final fraction = totalMs > 0
+        ? (position.inMilliseconds / totalMs).clamp(0.0, 1.0)
+        : 0.0;
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final maxWidth = constraints.maxWidth > 0 ? constraints.maxWidth : 1.0;
+
+        void seekAt(Offset localPos) {
+          if (totalMs <= 0) return;
+          final pct = (localPos.dx / maxWidth).clamp(0.0, 1.0);
+          onSeek(Duration(milliseconds: (totalMs * pct).round()));
+        }
+
+        return GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTapDown: (d) => seekAt(d.localPosition),
+          onHorizontalDragUpdate: (d) => seekAt(d.localPosition),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            child: Container(
+              height: height,
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.85),
+                borderRadius: BorderRadius.circular(999),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.25),
+                    offset: const Offset(0, 2),
+                    blurRadius: 4,
+                  ),
+                ],
+              ),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: FractionallySizedBox(
+                  widthFactor: fraction,
+                  child: Container(
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(999),
+                      gradient: const LinearGradient(
+                        colors: [
+                          ClayPalette.coralPinkLight,
+                          ClayPalette.coralPink,
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// Bottom Clay Settings Sheet for Portrait Shorts Player (Screenshot 5)
+class ClayShortsSettingsSheet extends StatefulWidget {
+  const ClayShortsSettingsSheet({
+    super.key,
+    required this.streams,
+    required this.selectedStream,
+    required this.onSelectStream,
+    required this.dubs,
+    required this.selectedDubIndex,
+    required this.onSelectDub,
+  });
+
+  final List<MovieStream> streams;
+  final MovieStream? selectedStream;
+  final ValueChanged<MovieStream> onSelectStream;
+  final List<DubLanguage> dubs;
+  final int selectedDubIndex;
+  final ValueChanged<int> onSelectDub;
+
+  @override
+  State<ClayShortsSettingsSheet> createState() =>
+      _ClayShortsSettingsSheetState();
+}
+
+class _ClayShortsSettingsSheetState extends State<ClayShortsSettingsSheet> {
+  int _tabIndex = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    final dubLabels = widget.dubs.isNotEmpty
+        ? widget.dubs.map((d) => d.displayName).toList()
+        : const ['Original'];
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
+      child: Container(
+        decoration: BoxDecoration(
+          color: ClayPalette.playerLavender,
+          borderRadius: BorderRadius.circular(30),
+          border: Border.all(
+            color: Colors.white.withValues(alpha: 0.85),
+            width: 1.5,
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: ClayPalette.playerPlum.withValues(alpha: 0.28),
+              offset: const Offset(0, 10),
+              blurRadius: 24,
+            ),
+          ],
+        ),
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 18),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 44,
+              height: 5,
+              decoration: BoxDecoration(
+                color: const Color(0xFFB7AEDF),
+                borderRadius: BorderRadius.circular(999),
+              ),
+            ),
+            const SizedBox(height: 16),
+            _ClayInsetTabPair(
+              leftLabel: 'Quality',
+              leftIcon: Icons.hd_outlined,
+              rightLabel: 'Audio',
+              rightIcon: Icons.volume_up_rounded,
+              activeIndex: _tabIndex,
+              onChanged: (idx) => setState(() => _tabIndex = idx),
+            ),
+            const SizedBox(height: 14),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(6),
+              decoration: BoxDecoration(
+                color: ClayPalette.playerLavenderDeep,
+                borderRadius: BorderRadius.circular(22),
+                border: Border.all(
+                  color: Colors.white.withValues(alpha: 0.6),
+                ),
+              ),
+              child: _tabIndex == 0
+                  ? _buildOptionsPillRow(
+                      labels: widget.streams.isNotEmpty
+                          ? widget.streams.map((s) => s.displayLabel).toList()
+                          : const ['720p'],
+                      selectedIndex: widget.streams.isNotEmpty
+                          ? widget.streams
+                              .indexWhere((s) => s.url == widget.selectedStream?.url)
+                              .clamp(0, widget.streams.length - 1)
+                          : 0,
+                      onTapIndex: (idx) {
+                        if (idx < widget.streams.length) {
+                          widget.onSelectStream(widget.streams[idx]);
+                        }
+                        Navigator.of(context).pop();
+                      },
+                    )
+                  : _buildOptionsPillRow(
+                      labels: dubLabels,
+                      selectedIndex:
+                          widget.selectedDubIndex.clamp(0, dubLabels.length - 1),
+                      onTapIndex: (idx) {
+                        if (widget.dubs.isNotEmpty) {
+                          widget.onSelectDub(idx);
+                        }
+                        Navigator.of(context).pop();
+                      },
+                    ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildOptionsPillRow({
+    required List<String> labels,
+    required int selectedIndex,
+    required ValueChanged<int> onTapIndex,
+  }) {
+    return Row(
+      children: List.generate(labels.length, (i) {
+        final active = i == selectedIndex;
+        return Expanded(
+          child: ClayTapScale(
+            onTap: () => onTapIndex(i),
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 160),
+              height: 44,
+              alignment: Alignment.center,
+              decoration: active
+                  ? ClayDecorations.coralOrb(radius: 18, depth: 0.75)
+                  : null,
+              child: Text(
+                labels[i],
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: ClayPalette.playerPlum,
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+          ),
+        );
+      }),
+    );
+  }
+}
+
+/// Right-Side Clay Settings Panel for Landscape Movie & Series Player (Screenshot 2)
+class ClayLandscapeSettingsPanel extends StatefulWidget {
+  const ClayLandscapeSettingsPanel({
+    super.key,
+    required this.streams,
+    required this.selectedStream,
+    required this.onSelectStream,
+    required this.dubs,
+    required this.selectedDubIndex,
+    required this.onSelectDub,
+  });
+
+  final List<MovieStream> streams;
+  final MovieStream? selectedStream;
+  final ValueChanged<MovieStream> onSelectStream;
+  final List<DubLanguage> dubs;
+  final int selectedDubIndex;
+  final ValueChanged<int> onSelectDub;
+
+  @override
+  State<ClayLandscapeSettingsPanel> createState() =>
+      _ClayLandscapeSettingsPanelState();
+}
+
+class _ClayLandscapeSettingsPanelState
+    extends State<ClayLandscapeSettingsPanel> {
+  int _tabIndex = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    final qualityList = widget.streams;
+    final dubLabels = widget.dubs.isNotEmpty
+        ? widget.dubs.map((d) => d.displayName).toList()
+        : const ['Original'];
+
+    return Container(
+      width: 274,
+      margin: const EdgeInsets.fromLTRB(0, 12, 12, 12),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: ClayPalette.playerLavender,
+        borderRadius: BorderRadius.circular(28),
+        border: Border.all(
+          color: Colors.white.withValues(alpha: 0.9),
+          width: 1.4,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.32),
+            offset: const Offset(-4, 6),
+            blurRadius: 20,
+          ),
+        ],
+      ),
+      child: Column(
+        children: [
+          _ClayInsetTabPair(
+            leftLabel: 'Quality',
+            rightLabel: 'Audio',
+            activeIndex: _tabIndex,
+            onChanged: (idx) => setState(() => _tabIndex = idx),
+          ),
+          const SizedBox(height: 14),
+          Expanded(
+            child: _tabIndex == 0
+                ? GridView.builder(
+                    itemCount: qualityList.isNotEmpty ? qualityList.length : 1,
+                    gridDelegate:
+                        const SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: 2,
+                      mainAxisSpacing: 12,
+                      crossAxisSpacing: 12,
+                      childAspectRatio: 1.15,
+                    ),
+                    itemBuilder: (context, idx) {
+                      if (qualityList.isEmpty) {
+                        return const _SquareClayTile(
+                          label: '720p',
+                          selected: true,
+                        );
+                      }
+                      final s = qualityList[idx];
+                      final active = widget.selectedStream?.url == s.url;
+                      return ClayTapScale(
+                        onTap: () => widget.onSelectStream(s),
+                        child: _SquareClayTile(
+                          label: s.displayLabel,
+                          selected: active,
+                        ),
+                      );
+                    },
+                  )
+                : GridView.builder(
+                    itemCount: dubLabels.length,
+                    gridDelegate:
+                        const SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: 2,
+                      mainAxisSpacing: 12,
+                      crossAxisSpacing: 12,
+                      childAspectRatio: 1.15,
+                    ),
+                    itemBuilder: (context, idx) {
+                      final active = idx == widget.selectedDubIndex;
+                      return ClayTapScale(
+                        onTap: () {
+                          if (widget.dubs.isNotEmpty) {
+                            widget.onSelectDub(idx);
+                          }
+                        },
+                        child: _SquareClayTile(
+                          label: dubLabels[idx],
+                          selected: active,
+                        ),
+                      );
+                    },
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Right-Side Clay Aspect Ratio Panel for Landscape Player (Screenshot 4)
+class ClayLandscapeAspectPanel extends StatelessWidget {
+  const ClayLandscapeAspectPanel({
+    super.key,
+    required this.activeMode,
+    required this.onSelectMode,
+  });
+
+  final VideoAspectMode activeMode;
+  final ValueChanged<VideoAspectMode> onSelectMode;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 288,
+      constraints: const BoxConstraints(maxHeight: 288),
+      margin: const EdgeInsets.fromLTRB(0, 12, 12, 12),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: ClayPalette.playerLavender,
+        borderRadius: BorderRadius.circular(28),
+        border: Border.all(
+          color: Colors.white.withValues(alpha: 0.9),
+          width: 1.4,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.32),
+            offset: const Offset(-4, 6),
+            blurRadius: 20,
+          ),
+        ],
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Padding(
+            padding: EdgeInsets.only(top: 2, bottom: 14),
+            child: Text(
+              'Aspect ratio',
+              style: TextStyle(
+                color: ClayPalette.playerPlum,
+                fontSize: 15,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ),
+          Expanded(
+            child: GridView.builder(
+              itemCount: VideoAspectMode.values.length,
+              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: 3,
+                mainAxisSpacing: 12,
+                crossAxisSpacing: 10,
+                childAspectRatio: 0.96,
+              ),
+              itemBuilder: (context, idx) {
+                final mode = VideoAspectMode.values[idx];
+                final selected = mode == activeMode;
+                return ClayTapScale(
+                  onTap: () => onSelectMode(mode),
+                  child: Container(
+                    decoration: selected
+                        ? ClayDecorations.coralOrb(radius: 18, depth: 0.85)
+                        : ClayDecorations.playerWhiteTile(
+                            radius: 18,
+                            depth: 0.75,
+                          ),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(
+                          mode.icon,
+                          size: 21,
+                          color: ClayPalette.playerPlum,
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          mode.label,
+                          style: const TextStyle(
+                            color: ClayPalette.playerPlum,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Episodes Picker (Used in Right Panel for Series & Bottom Sheet for Shorts)
+class ClayEpisodesPickerContent extends StatelessWidget {
+  const ClayEpisodesPickerContent({
+    super.key,
+    required this.seasons,
+    required this.selectedSeason,
+    required this.onSelectSeason,
+    required this.episodeNumbers,
+    required this.selectedEpisode,
+    required this.onSelectEpisode,
+    this.crossAxisCount = 4,
+  });
+
+  final List<SeasonInfo> seasons;
+  final int selectedSeason;
+  final ValueChanged<int> onSelectSeason;
+  final List<int> episodeNumbers;
+  final int selectedEpisode;
+  final ValueChanged<int> onSelectEpisode;
+  final int crossAxisCount;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Center(
+          child: Text(
+            'Episodes',
+            style: TextStyle(
+              color: ClayPalette.playerPlum,
+              fontSize: 15.5,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+        ),
+        if (seasons.length > 1) ...[
+          const SizedBox(height: 10),
+          SizedBox(
+            height: 38,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              itemCount: seasons.length,
+              separatorBuilder: (_, __) => const SizedBox(width: 8),
+              itemBuilder: (context, idx) {
+                final s = seasons[idx];
+                final active = s.seasonNumber == selectedSeason;
+                return ClayTapScale(
+                  onTap: () => onSelectSeason(s.seasonNumber),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    alignment: Alignment.center,
+                    decoration: active
+                        ? ClayDecorations.coralOrb(radius: 999, depth: 0.6)
+                        : ClayDecorations.playerWhiteTile(
+                            radius: 999,
+                            depth: 0.6,
+                          ),
+                    child: Text(
+                      'S${s.seasonNumber}',
+                      style: const TextStyle(
+                        color: ClayPalette.playerPlum,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
+        const SizedBox(height: 12),
+        Expanded(
+          child: GridView.builder(
+            itemCount: episodeNumbers.length,
+            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: crossAxisCount,
+              mainAxisSpacing: 10,
+              crossAxisSpacing: 10,
+              childAspectRatio: 1.25,
+            ),
+            itemBuilder: (context, idx) {
+              final ep = episodeNumbers[idx];
+              final active = ep == selectedEpisode;
+              return ClayTapScale(
+                onTap: () => onSelectEpisode(ep),
+                child: Container(
+                  alignment: Alignment.center,
+                  decoration: active
+                      ? ClayDecorations.coralOrb(radius: 14, depth: 0.7)
+                      : ClayDecorations.playerWhiteTile(
+                          radius: 14,
+                          depth: 0.65,
+                        ),
+                  child: Text(
+                    '$ep',
+                    style: const TextStyle(
+                      color: ClayPalette.playerPlum,
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _ClayInsetTabPair extends StatelessWidget {
+  const _ClayInsetTabPair({
+    required this.leftLabel,
+    required this.rightLabel,
+    required this.activeIndex,
+    required this.onChanged,
+    this.leftIcon,
+    this.rightIcon,
+  });
+
+  final String leftLabel;
+  final String rightLabel;
+  final int activeIndex;
+  final ValueChanged<int> onChanged;
+  final IconData? leftIcon;
+  final IconData? rightIcon;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(5),
+      decoration: BoxDecoration(
+        color: ClayPalette.playerLavenderDeep,
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(
+          color: Colors.white.withValues(alpha: 0.6),
+        ),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: _TabPill(
+              label: leftLabel,
+              icon: leftIcon,
+              active: activeIndex == 0,
+              onTap: () => onChanged(0),
+            ),
+          ),
+          Expanded(
+            child: _TabPill(
+              label: rightLabel,
+              icon: rightIcon,
+              active: activeIndex == 1,
+              onTap: () => onChanged(1),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _TabPill extends StatelessWidget {
+  const _TabPill({
+    required this.label,
+    required this.active,
+    required this.onTap,
+    this.icon,
+  });
+
+  final String label;
+  final bool active;
+  final VoidCallback onTap;
+  final IconData? icon;
+
+  @override
+  Widget build(BuildContext context) {
+    return ClayTapScale(
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        height: 40,
+        alignment: Alignment.center,
+        decoration: active
+            ? ClayDecorations.coralOrb(radius: 17, depth: 0.75)
+            : null,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (icon != null) ...[
+              Icon(icon, size: 16, color: ClayPalette.playerPlum),
+              const SizedBox(width: 6),
+            ],
+            Text(
+              label,
+              style: const TextStyle(
+                color: ClayPalette.playerPlum,
+                fontSize: 13.5,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SquareClayTile extends StatelessWidget {
+  const _SquareClayTile({
+    required this.label,
+    required this.selected,
+  });
+
+  final String label;
+  final bool selected;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      alignment: Alignment.center,
+      decoration: selected
+          ? ClayDecorations.coralOrb(radius: 20, depth: 0.85)
+          : ClayDecorations.playerWhiteTile(radius: 20, depth: 0.75),
+      child: Text(
+        label,
+        maxLines: 2,
+        textAlign: TextAlign.center,
+        overflow: TextOverflow.ellipsis,
+        style: const TextStyle(
+          color: ClayPalette.playerPlum,
+          fontSize: 14,
+          fontWeight: FontWeight.w800,
+        ),
+      ),
+    );
+  }
+}
