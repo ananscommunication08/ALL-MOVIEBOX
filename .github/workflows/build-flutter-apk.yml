@@ -37,9 +37,9 @@ jobs:
         run: |
           flutter create --platforms=android --org com.aistudio.moviebox.clay --project-name moviebox_clay /tmp/flutter_android_scaffold
           mkdir -p flutter/android/gradle/wrapper
-          cp -n /tmp/flutter_android_scaffold/android/gradlew flutter/android/gradlew
-          cp -n /tmp/flutter_android_scaffold/android/gradlew.bat flutter/android/gradlew.bat
-          cp -n /tmp/flutter_android_scaffold/android/gradle/wrapper/gradle-wrapper.jar flutter/android/gradle/wrapper/gradle-wrapper.jar
+          cp --update=none /tmp/flutter_android_scaffold/android/gradlew flutter/android/gradlew
+          cp --update=none /tmp/flutter_android_scaffold/android/gradlew.bat flutter/android/gradlew.bat
+          cp --update=none /tmp/flutter_android_scaffold/android/gradle/wrapper/gradle-wrapper.jar flutter/android/gradle/wrapper/gradle-wrapper.jar
           chmod +x flutter/android/gradlew
 
       - name: Install Flutter Dependencies
