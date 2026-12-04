@@ -307,8 +307,8 @@ void main() {
                   onViewMoreTap: () => viewMoreTapped = true,
                 ),
               ),
-              ClayMovieSliverGrid(
-                items: const [
+              const ClayMovieSliverGrid(
+                items: [
                   MovieItem(id: 'm1', title: 'Movie One'),
                   MovieItem(id: 'm2', title: 'Movie Two'),
                 ],
@@ -327,6 +327,7 @@ void main() {
     expect(find.text('View More'), findsOneWidget);
     expect(find.text('Movie One'), findsOneWidget);
 
+    await tester.ensureVisible(find.text('View More'));
     await tester.tap(find.text('View More'));
     expect(viewMoreTapped, isTrue);
   });
