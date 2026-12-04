@@ -19,10 +19,14 @@ class PlayerDetailScreen extends StatefulWidget {
     super.key,
     required this.movie,
     required this.server,
+    this.playlist = const [],
+    this.initialPlaylistIndex = 0,
   });
 
   final MovieItem movie;
   final AppServer server;
+  final List<MovieItem> playlist;
+  final int initialPlaylistIndex;
 
   @override
   State<PlayerDetailScreen> createState() => _PlayerDetailScreenState();
@@ -30,6 +34,7 @@ class PlayerDetailScreen extends StatefulWidget {
 
 class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
   VideoPlayerController? _controller;
+  PageController? _reelPageController;
   Timer? _hideControlsTimer;
 
   bool _showControls = true;
@@ -43,6 +48,10 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
   late VideoAspectMode _aspectMode =
       widget.movie.isShortsContent ? VideoAspectMode.fill : VideoAspectMode.fit;
 
+  late MovieItem _currentMovie = widget.movie;
+  late int _playlistIndex = widget.playlist.isNotEmpty
+      ? widget.initialPlaylistIndex.clamp(0, widget.playlist.length - 1)
+      : 0;
   late String _activeSubjectId;
   late String _activeDetailPath;
   late String _activeTitle;
@@ -67,23 +76,33 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
   @override
   void initState() {
     super.initState();
-    _activeSubjectId = widget.movie.id;
-    _activeDetailPath = widget.movie.detailPath;
-    _activeTitle = widget.movie.title;
-    _activeDescription = widget.movie.description;
-    _activeBackdrop = widget.movie.backdropUrl.isNotEmpty
-        ? widget.movie.backdropUrl
-        : widget.movie.coverUrl;
-    _isSeries = widget.movie.isSeries || _isShortsMode;
-    _dubs = widget.movie.dubs;
+    _syncFieldsFromMovie(_currentMovie);
+    if (_isShortsMode) {
+      _reelPageController = PageController(
+        initialPage: widget.playlist.length > 1 ? _playlistIndex : 0,
+      );
+    }
 
     _applyFullscreenOrientation();
     _loadDetailAndInitialStream();
   }
 
+  void _syncFieldsFromMovie(MovieItem movie) {
+    _activeSubjectId = movie.id;
+    _activeDetailPath = movie.detailPath;
+    _activeTitle = movie.title;
+    _activeDescription = movie.description;
+    _activeBackdrop = movie.backdropUrl.isNotEmpty
+        ? movie.backdropUrl
+        : movie.coverUrl;
+    _isSeries = movie.isSeries || _isShortsMode;
+    _dubs = movie.dubs;
+  }
+
   @override
   void dispose() {
     _hideControlsTimer?.cancel();
+    _reelPageController?.dispose();
     _restoreSystemUi();
     final c = _controller;
     _controller = null;
@@ -117,13 +136,88 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
   }
 
   bool get _isLookr =>
-      widget.movie.isLookrServer || widget.server == AppServer.server3;
+      _currentMovie.isLookrServer || widget.server == AppServer.server3;
 
   bool get _isStoryTv =>
-      widget.movie.isStoryTvServer || widget.server == AppServer.server4;
+      _currentMovie.isStoryTvServer || widget.server == AppServer.server4;
 
   bool get _isFreeReels =>
-      widget.movie.isFreeReelsServer || widget.server == AppServer.server5;
+      _currentMovie.isFreeReelsServer || widget.server == AppServer.server5;
+
+  bool get _usePlaylistForReels =>
+      _isShortsMode && _totalEpisodesCount <= 1 && widget.playlist.length > 1;
+
+  int get _reelItemCount {
+    if (_usePlaylistForReels) return widget.playlist.length;
+    final eps = _totalEpisodesCount;
+    return eps > 1 ? eps : 1;
+  }
+
+  int get _currentReelIndex {
+    if (_usePlaylistForReels) {
+      return _playlistIndex.clamp(0, widget.playlist.length - 1);
+    }
+    if (_isStoryTv || _isFreeReels) {
+      if (_dramaEpisodes.isEmpty) return 0;
+      final idx = _dramaEpisodes.indexWhere((e) => e.index == _selectedEpisode);
+      return idx >= 0 ? idx : 0;
+    }
+    final eps = _totalEpisodesCount;
+    if (eps <= 1) return 0;
+    return (_selectedEpisode - 1).clamp(0, eps - 1);
+  }
+
+  String _reelCoverForIndex(int index) {
+    if (_usePlaylistForReels && index >= 0 && index < widget.playlist.length) {
+      final item = widget.playlist[index];
+      return item.coverUrl.isNotEmpty ? item.coverUrl : item.backdropUrl;
+    }
+    if ((_isStoryTv || _isFreeReels) &&
+        index >= 0 &&
+        index < _dramaEpisodes.length) {
+      final thumb = _dramaEpisodes[index].thumb;
+      if (thumb.isNotEmpty) return thumb;
+    }
+    return _activeBackdrop;
+  }
+
+  Future<void> _onReelPageChanged(int index) async {
+    if (!_isShortsMode) return;
+    if (_usePlaylistForReels) {
+      if (index < 0 ||
+          index >= widget.playlist.length ||
+          index == _playlistIndex) {
+        return;
+      }
+      final nextMovie = widget.playlist[index];
+      setState(() {
+        _playlistIndex = index;
+        _currentMovie = nextMovie;
+        _syncFieldsFromMovie(nextMovie);
+        _seasons = [];
+        _dramaEpisodes = [];
+        _selectedSeason = 1;
+        _selectedEpisode = 1;
+        _streams = [];
+        _selectedStream = null;
+      });
+      await _loadDetailAndInitialStream();
+      return;
+    }
+
+    if (_isStoryTv || _isFreeReels) {
+      if (index < 0 || index >= _dramaEpisodes.length) return;
+      final epNum = _dramaEpisodes[index].index;
+      if (epNum == _selectedEpisode) return;
+      await _loadDramaEpisodeStream(epNum);
+      return;
+    }
+
+    final targetEp = index + 1;
+    if (targetEp == _selectedEpisode) return;
+    setState(() => _selectedEpisode = targetEp);
+    await _loadVideoStreamsForCurrentSelection();
+  }
 
   Map<String, String> get _playbackHeaders {
     if (_isLookr) return LookrApiService.videoHeaders;
@@ -173,6 +267,7 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
       if (detail.subjectType == 7 && !_isShortsMode) {
         _isShortsMode = true;
         _aspectMode = VideoAspectMode.fill;
+        _reelPageController ??= PageController(initialPage: 0);
         _applyFullscreenOrientation();
       }
       _seasons = detail.seasons;
@@ -203,7 +298,7 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
 
     final effectiveCount = epCount > 0
         ? epCount
-        : (widget.movie.totalEpisodes > 0 ? widget.movie.totalEpisodes : 1);
+        : (_currentMovie.totalEpisodes > 0 ? _currentMovie.totalEpisodes : 1);
     final episodes = list.isNotEmpty
         ? list
         : List.generate(
@@ -216,6 +311,11 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
       _dramaEpisodes = episodes;
       _selectedEpisode = episodes.first.index;
     });
+    if (_reelPageController != null &&
+        _reelPageController!.hasClients &&
+        _reelPageController!.page?.round() != 0) {
+      _reelPageController!.jumpToPage(0);
+    }
 
     await _loadDramaEpisodeStream(_selectedEpisode);
   }
@@ -226,17 +326,17 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
     final list = await FreeReelsApiService.fetchEpisodes(seriesId);
     if (!mounted) return;
 
-    if (list.isEmpty && widget.movie.directUrl.isNotEmpty) {
+    if (list.isEmpty && _currentMovie.directUrl.isNotEmpty) {
       final fallbackEp = DramaEpisodeItem(
         index: 1,
         title: 'Episode 1',
-        url: widget.movie.directUrl,
+        url: _currentMovie.directUrl,
         qualities: [
           MovieStream(
             id: 'fr_direct',
             resolution: '720',
             format: 'MP4',
-            url: widget.movie.directUrl,
+            url: _currentMovie.directUrl,
           ),
         ],
       );
@@ -254,6 +354,11 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
       _dramaEpisodes = list;
       _selectedEpisode = list.isNotEmpty ? list.first.index : 1;
     });
+    if (_reelPageController != null &&
+        _reelPageController!.hasClients &&
+        _reelPageController!.page?.round() != 0) {
+      _reelPageController!.jumpToPage(0);
+    }
 
     if (list.isNotEmpty) {
       await _loadDramaEpisodeStream(list.first.index);
@@ -302,8 +407,8 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
     final showId = _activeSubjectId.isNotEmpty
         ? _activeSubjectId
         : _activeDetailPath;
-    String? url = (epIndex == 1 && widget.movie.directUrl.isNotEmpty)
-        ? widget.movie.directUrl
+    String? url = (epIndex == 1 && _currentMovie.directUrl.isNotEmpty)
+        ? _currentMovie.directUrl
         : await StoryTvApiService.fetchEpisodeStream(showId, epIndex);
     url ??= await StoryTvApiService.fetchEpisodeStream(
       showId,
@@ -464,7 +569,15 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
         v.position >= v.duration - const Duration(milliseconds: 350) &&
         !_didAutoAdvance) {
       _didAutoAdvance = true;
-      if (_hasNextEpisode) {
+      if (_isShortsMode &&
+          _reelPageController != null &&
+          _reelPageController!.hasClients &&
+          _currentReelIndex + 1 < _reelItemCount) {
+        _reelPageController!.nextPage(
+          duration: const Duration(milliseconds: 300),
+          curve: Curves.easeOutCubic,
+        );
+      } else if (_hasNextEpisode) {
         _goToNextEpisode();
       }
     }
@@ -691,6 +804,11 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
                       _selectedEpisode = 1;
                     });
                     Navigator.of(ctx).pop();
+                    if (_isShortsMode &&
+                        _reelPageController != null &&
+                        _reelPageController!.hasClients) {
+                      _reelPageController!.jumpToPage(0);
+                    }
                     _loadVideoStreamsForCurrentSelection();
                   },
                   episodeNumbers: epNums,
@@ -698,6 +816,20 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
                   crossAxisCount: 4,
                   onSelectEpisode: (ep) {
                     Navigator.of(ctx).pop();
+                    if (_isShortsMode &&
+                        _reelPageController != null &&
+                        _reelPageController!.hasClients &&
+                        !_usePlaylistForReels) {
+                      final targetPage = (_isStoryTv || _isFreeReels)
+                          ? _dramaEpisodes
+                              .indexWhere((e) => e.index == ep)
+                              .clamp(0, _reelItemCount - 1)
+                          : (ep - 1).clamp(0, _reelItemCount - 1);
+                      if (targetPage != _currentReelIndex) {
+                        _reelPageController!.jumpToPage(targetPage);
+                        return;
+                      }
+                    }
                     if (_isStoryTv || _isFreeReels) {
                       _loadDramaEpisodeStream(ep);
                     } else {
@@ -748,7 +880,38 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
         body: Stack(
           fit: StackFit.expand,
           children: [
-            if (initialized)
+            if (_isShortsMode && _reelPageController != null)
+              PageView.builder(
+                controller: _reelPageController,
+                scrollDirection: Axis.vertical,
+                physics: _isLocked
+                    ? const NeverScrollableScrollPhysics()
+                    : const PageScrollPhysics(),
+                itemCount: _reelItemCount,
+                onPageChanged: _onReelPageChanged,
+                itemBuilder: (context, index) {
+                  final isActivePage = index == _currentReelIndex;
+                  final pageCover = _reelCoverForIndex(index);
+                  return Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      if (pageCover.isNotEmpty)
+                        Opacity(
+                          opacity: isActivePage && initialized ? 0.0 : 0.45,
+                          child: CachedNetworkImage(
+                            imageUrl: pageCover,
+                            fit: BoxFit.cover,
+                            errorWidget: (_, __, ___) =>
+                                const SizedBox.shrink(),
+                          ),
+                        ),
+                      if (isActivePage && initialized)
+                        _buildAspectAwareVideo(ctrl),
+                    ],
+                  );
+                },
+              )
+            else if (initialized)
               _buildAspectAwareVideo(ctrl)
             else if (_activeBackdrop.isNotEmpty)
               Opacity(

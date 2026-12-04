@@ -588,11 +588,14 @@ class _SearchScreenState extends State<SearchScreen> {
         ClayMovieSliverGrid(
           items: _videoResults,
           onMovieTap: (movie) {
+            final idx = _videoResults.indexWhere((m) => m.id == movie.id);
             Navigator.of(context).push(
               MaterialPageRoute<void>(
                 builder: (_) => PlayerDetailScreen(
                   movie: movie,
                   server: _selectedServer,
+                  playlist: _videoResults,
+                  initialPlaylistIndex: idx >= 0 ? idx : 0,
                 ),
               ),
             );

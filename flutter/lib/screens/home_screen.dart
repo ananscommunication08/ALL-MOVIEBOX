@@ -9,7 +9,6 @@ import '../theme/clay_theme.dart';
 import '../widgets/clay_hero_carousel.dart';
 import '../widgets/clay_jiosaavn_view.dart';
 import '../widgets/clay_movie_grid.dart';
-import '../widgets/clay_movie_row.dart';
 import '../widgets/clay_preview_sheet.dart';
 import '../widgets/clay_server_bottom_sheet.dart';
 import '../widgets/clay_widgets.dart';
@@ -111,24 +110,12 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _loadMovieBoxHome() async {
     setState(() => _isMovieBoxLoading = true);
-    if (_movieBoxFeed.sections.isEmpty) {
-      final bundled = await MovieBoxApiService.loadBundledHomeFeed();
-      if (mounted && bundled.sections.isNotEmpty) {
-        setState(() {
-          _movieBoxFeed = bundled;
-          _isMovieBoxLoading = false;
-        });
-      }
-    }
     final live = await MovieBoxApiService.fetchHomeFeed();
-    if (mounted) {
-      setState(() {
-        if (live.sections.isNotEmpty || live.heroBanners.isNotEmpty) {
-          _movieBoxFeed = live;
-        }
-        _isMovieBoxLoading = false;
-      });
-    }
+    if (!mounted) return;
+    setState(() {
+      _movieBoxFeed = live;
+      _isMovieBoxLoading = false;
+    });
   }
 
   Future<void> _loadLookrHome() async {
@@ -294,12 +281,18 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  void _openPlayerScreen(MovieItem movie) {
+  void _openPlayerScreen(
+    MovieItem movie, {
+    List<MovieItem> playlist = const [],
+  }) {
+    final idx = playlist.indexWhere((m) => m.id == movie.id);
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => PlayerDetailScreen(
           movie: movie,
           server: _activeServer,
+          playlist: playlist,
+          initialPlaylistIndex: idx >= 0 ? idx : 0,
         ),
       ),
     );
@@ -475,10 +468,69 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Widget _buildMovieBoxView(BuildContext context, ClayColors clay) {
-    if (_isMovieBoxLoading && _movieBoxFeed.sections.isEmpty) {
+    final sections = _movieBoxFeed.sections;
+    final hasAnyData =
+        sections.isNotEmpty || _movieBoxFeed.heroBanners.isNotEmpty;
+
+    if (_isMovieBoxLoading && !hasAnyData) {
       return _buildClaySkeleton();
     }
-    final sections = _movieBoxFeed.sections;
+
+    if (!hasAnyData) {
+      return RefreshIndicator(
+        color: ClayPalette.movieBoxRed,
+        backgroundColor: clay.surfaceElevated,
+        onRefresh: _loadMovieBoxHome,
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.all(24),
+          children: [
+            const SizedBox(height: 80),
+            ClayContainer(
+              radius: 20,
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(
+                    Icons.cloud_off_rounded,
+                    size: 42,
+                    color: ClayPalette.movieBoxRed,
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    'Could not load MovieBox catalog',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: clay.textPrimary,
+                      fontSize: 15.5,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Check your internet connection and tap retry.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: clay.textSecondary,
+                      fontSize: 12.5,
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  ClayPillChip(
+                    label: 'Retry',
+                    icon: Icons.refresh_rounded,
+                    selected: true,
+                    accentColor: ClayPalette.movieBoxRed,
+                    onTap: _loadMovieBoxHome,
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+    }
 
     return RefreshIndicator(
       color: ClayPalette.movieBoxRed,
@@ -497,20 +549,20 @@ class _HomeScreenState extends State<HomeScreen> {
                 onPlayTap: (b) => _openPlayerScreen(b.toMovieItem()),
               ),
             ),
-          SliverList(
-            delegate: SliverChildBuilderDelegate(
-              (context, index) {
-                final sec = sections[index];
-                return ClayMovieRow(
-                  section: sec,
-                  isLandscape: sec.isLandscapeDetected,
-                  onMovieTap: _openPlayerScreen,
-                  onViewMoreTap: _openViewMoreScreen,
-                );
-              },
-              childCount: sections.length,
+          for (final sec in sections) ...[
+            SliverToBoxAdapter(
+              child: ClaySectionHeader(
+                title: sec.title,
+                onViewMoreTap: () => _openViewMoreScreen(sec),
+              ),
             ),
-          ),
+            ClayMovieSliverGrid(
+              items: sec.items,
+              isLandscape: sec.isLandscapeDetected,
+              onMovieTap: (movie) =>
+                  _openPlayerScreen(movie, playlist: sec.items),
+            ),
+          ],
           const SliverToBoxAdapter(child: SizedBox(height: 44)),
         ],
       ),
@@ -594,7 +646,7 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
             ClayMovieSliverGrid(
               items: _lookrItems,
-              onMovieTap: _openPlayerScreen,
+              onMovieTap: (m) => _openPlayerScreen(m, playlist: _lookrItems),
             ),
             ClayGridLoadMoreSliver(
               isLoadingMore: _isLookrLoadingMore,
@@ -654,7 +706,8 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
             ClayMovieSliverGrid(
               items: _storyTvItems,
-              onMovieTap: _openPlayerScreen,
+              onMovieTap: (m) =>
+                  _openPlayerScreen(m, playlist: _storyTvItems),
             ),
             ClayGridLoadMoreSliver(
               isLoadingMore: _isStoryTvLoadingMore,
@@ -712,7 +765,8 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
           ClayMovieSliverGrid(
             items: _freeReelsItems,
-            onMovieTap: _openPlayerScreen,
+            onMovieTap: (m) =>
+                _openPlayerScreen(m, playlist: _freeReelsItems),
           ),
           ClayGridLoadMoreSliver(
             isLoadingMore: _isFreeReelsLoadingMore,
@@ -726,52 +780,37 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Widget _buildClaySkeleton() {
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        const ClayShimmerBox(height: 204, radius: 24),
-        const SizedBox(height: 20),
-        const ClayShimmerBox(width: 150, height: 22, radius: 10),
-        const SizedBox(height: 12),
-        SizedBox(
-          height: 204,
-          child: ListView.separated(
-            scrollDirection: Axis.horizontal,
-            itemCount: 4,
-            separatorBuilder: (_, __) => const SizedBox(width: 12),
-            itemBuilder: (_, __) =>
-                const ClayShimmerBox(width: 132, height: 196, radius: 18),
+    return CustomScrollView(
+      slivers: [
+        const SliverToBoxAdapter(
+          child: AspectRatio(
+            aspectRatio: 16 / 9.6,
+            child: ClayShimmerBox(radius: 0),
           ),
         ),
-        const SizedBox(height: 22),
-        const ClayShimmerBox(width: 170, height: 22, radius: 10),
-        const SizedBox(height: 12),
-        SizedBox(
-          height: 204,
-          child: ListView.separated(
-            scrollDirection: Axis.horizontal,
-            itemCount: 4,
-            separatorBuilder: (_, __) => const SizedBox(width: 12),
-            itemBuilder: (_, __) =>
-                const ClayShimmerBox(width: 132, height: 196, radius: 18),
+        const SliverToBoxAdapter(
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(16, 16, 16, 10),
+            child: ClayShimmerBox(width: 160, height: 22, radius: 6),
           ),
         ),
+        _buildGridSkeletonSliver(),
       ],
     );
   }
 
   Widget _buildGridSkeletonSliver() {
     return SliverPadding(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(14),
       sliver: SliverGrid(
         gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
           crossAxisCount: 3,
           mainAxisSpacing: 12,
-          crossAxisSpacing: 12,
-          childAspectRatio: 0.62,
+          crossAxisSpacing: 10,
+          childAspectRatio: 0.58,
         ),
         delegate: SliverChildBuilderDelegate(
-          (_, __) => const ClayShimmerBox(radius: 18),
+          (_, __) => const ClayShimmerBox(radius: 6),
           childCount: 9,
         ),
       ),

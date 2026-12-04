@@ -172,12 +172,12 @@ class ClayPortraitMovieCard extends StatelessWidget {
   Widget _buildPosterFrame(ClayColors clay) {
     final languageBadge = movie.movieLanguageBadge;
     return ClayContainer(
-      radius: 18,
-      depth: 0.85,
+      radius: 6,
+      depth: 0.75,
       color: clay.surface,
-      padding: const EdgeInsets.all(4),
+      padding: EdgeInsets.zero,
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(5.5),
         child: Stack(
           fit: StackFit.expand,
           children: [
@@ -277,12 +277,12 @@ class ClayLandscapeMovieCard extends StatelessWidget {
   Widget _buildLandscapeFrame(ClayColors clay) {
     final languageBadge = movie.movieLanguageBadge;
     return ClayContainer(
-      radius: 18,
-      depth: 0.85,
+      radius: 6,
+      depth: 0.75,
       color: clay.surface,
-      padding: const EdgeInsets.all(4),
+      padding: EdgeInsets.zero,
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(5.5),
         child: Stack(
           fit: StackFit.expand,
           children: [
@@ -343,7 +343,7 @@ class _MovieLanguageTag extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
       decoration: BoxDecoration(
         color: clay.badgeFill,
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(5),
         border: Border.all(
           color: ClayPalette.movieBoxRed.withValues(alpha: 0.45),
           width: 0.9,

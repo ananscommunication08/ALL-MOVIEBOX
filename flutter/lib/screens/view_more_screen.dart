@@ -198,11 +198,15 @@ class _ViewMoreScreenState extends State<ViewMoreScreen> {
                               items: _items,
                               isLandscape: isLandscape,
                               onMovieTap: (movie) {
+                                final idx =
+                                    _items.indexWhere((m) => m.id == movie.id);
                                 Navigator.of(context).push(
                                   MaterialPageRoute<void>(
                                     builder: (_) => PlayerDetailScreen(
                                       movie: movie,
                                       server: widget.server,
+                                      playlist: _items,
+                                      initialPlaylistIndex: idx >= 0 ? idx : 0,
                                     ),
                                   ),
                                 );

@@ -187,12 +187,12 @@ class _SaavnSectionRow extends StatelessWidget {
                             width: 138,
                             height: 138,
                             child: ClayContainer(
-                              radius: 20,
-                              depth: 0.85,
+                              radius: 6,
+                              depth: 0.75,
                               color: clay.surface,
-                              padding: const EdgeInsets.all(4),
+                              padding: EdgeInsets.zero,
                               child: ClipRRect(
-                                borderRadius: BorderRadius.circular(16),
+                                borderRadius: BorderRadius.circular(5.5),
                                 child: Stack(
                                   fit: StackFit.expand,
                                   children: [

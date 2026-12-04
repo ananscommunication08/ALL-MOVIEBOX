@@ -1,6 +1,5 @@
 import 'dart:convert';
 import 'package:crypto/crypto.dart';
-import 'package:flutter/services.dart' show rootBundle;
 import 'package:http/http.dart' as http;
 import '../models/movie_models.dart';
 
@@ -9,27 +8,16 @@ class MovieBoxApiService {
 
   static const String _homeUrl =
       'https://h5-api.aoneroom.com/wefeed-h5api-bff/home';
-  static const String _homeFallbackUrl =
-      'https://movieboxph.org/wefeed-h5api-bff/home';
   static const String _rankingUrl =
       'https://h5-api.aoneroom.com/wefeed-h5api-bff/ranking-list/content';
-  static const String _rankingFallbackUrl =
-      'https://movieboxph.org/wefeed-h5api-bff/ranking-list/content';
   static const String _suggestUrl =
       'https://h5-api.aoneroom.com/wefeed-h5api-bff/subject/search-suggest';
   static const String _searchUrl =
       'https://h5-api.aoneroom.com/wefeed-h5api-bff/subject/search';
   static const String _detailUrl =
       'https://h5-api.aoneroom.com/wefeed-h5api-bff/detail';
-  static const String _detailFallbackUrl =
-      'https://movieboxph.org/wefeed-h5api-bff/detail';
   static const String _playUrl =
       'https://movieboxph.org/wefeed-h5api-bff/subject/play';
-  static const String _playFallbackUrl =
-      'https://h5-api.aoneroom.com/wefeed-h5api-bff/subject/play';
-
-  static const String _fallbackAuthToken =
-      'Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1aWQiOjEzNzc5NDUxNDIxODgwNDAwNDgsImF0cCI6MywiZXh0IjoiMTc4OTkwNTk2NyIsImV4cCI6MTc5NzY4MTk2NywiaWF0IjoxNzg5OTA1NjY3fQ.nu-oeO3EcNKS1WUqxDeH2MKM7-v9-l1EPTvSmlQNiio';
 
   static const String _userAgent =
       'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.0.0 Safari/537.36';
@@ -44,7 +32,6 @@ class MovieBoxApiService {
 
   static String _cachedSessionToken = '';
   static DateTime? _tokenUpdatedAt;
-  static HomeFeedData? _cachedBundledFeed;
 
   static String _generateClientToken() {
     final nowSec = DateTime.now().millisecondsSinceEpoch ~/ 1000;
@@ -115,36 +102,26 @@ class MovieBoxApiService {
           '{"token":"$_cachedSessionToken","userType":0,"appType":3}';
       headers['Cookie'] =
           'token=$_cachedSessionToken; moviebox_web_tk=$_cachedSessionToken; NEXT_LOCALE=en';
-    } else {
-      headers['Authorization'] = _fallbackAuthToken;
     }
     return headers;
   }
 
   static Future<HomeFeedData> fetchHomeFeed() async {
     await _ensureFreshToken();
-    const endpoints = [_homeUrl, _homeFallbackUrl];
+    try {
+      final response = await http
+          .get(Uri.parse(_homeUrl), headers: _buildHeaders())
+          .timeout(const Duration(seconds: 12));
 
-    for (final url in endpoints) {
-      try {
-        final response = await http
-            .get(Uri.parse(url), headers: _buildHeaders())
-            .timeout(const Duration(seconds: 12));
+      _captureTokenFromHeaders(response.headers);
 
-        _captureTokenFromHeaders(response.headers);
-
-        if (response.statusCode == 200 && response.body.isNotEmpty) {
-          final parsed = parseHomeFeedJson(response.body);
-          if (parsed.sections.isNotEmpty || parsed.heroBanners.isNotEmpty) {
-            return parsed;
-          }
-        }
-      } catch (_) {
-        // Try next mirror or bundled fallback
+      if (response.statusCode == 200 && response.body.isNotEmpty) {
+        return parseHomeFeedJson(response.body);
       }
+    } catch (_) {
+      // Live API only - no fallback data
     }
-
-    return loadBundledHomeFeed();
+    return const HomeFeedData();
   }
 
   static Future<(List<MovieItem>, bool)> fetchRankingList({
@@ -157,37 +134,31 @@ class MovieBoxApiService {
     if (cleanId.isEmpty) return (<MovieItem>[], false);
     await _ensureFreshToken();
 
-    final endpoints = [
-      '$_rankingUrl?id=$cleanId&page=$page&perPage=$perPage',
-      '$_rankingFallbackUrl?id=$cleanId&page=$page&perPage=$perPage',
-    ];
-
-    for (final url in endpoints) {
-      try {
-        final response = await http
-            .get(Uri.parse(url), headers: _buildHeaders())
-            .timeout(const Duration(seconds: 12));
-        if (response.statusCode == 200 && response.body.isNotEmpty) {
-          final root = jsonDecode(response.body);
-          if (root is Map<String, dynamic>) {
-            final dataObj = _asMap(root['data']);
-            if (dataObj != null) {
-              final subjectList = dataObj['subjectList'] ?? dataObj['items'];
-              final movies = _parseSubjectList(
-                subjectList,
-                isShortCategory: isShortCategory,
-              );
-              final pager = _asMap(dataObj['pager']);
-              final hasMore = pager?['hasMore'] == true ||
-                  (pager == null && movies.length >= perPage);
-              if (movies.isNotEmpty) {
-                return (movies, hasMore);
-              }
+    final url = '$_rankingUrl?id=$cleanId&page=$page&perPage=$perPage';
+    try {
+      final response = await http
+          .get(Uri.parse(url), headers: _buildHeaders())
+          .timeout(const Duration(seconds: 12));
+      if (response.statusCode == 200 && response.body.isNotEmpty) {
+        final root = jsonDecode(response.body);
+        if (root is Map<String, dynamic>) {
+          final dataObj = _asMap(root['data']);
+          if (dataObj != null) {
+            final subjectList = dataObj['subjectList'] ?? dataObj['items'];
+            final movies = _parseSubjectList(
+              subjectList,
+              isShortCategory: isShortCategory,
+            );
+            final pager = _asMap(dataObj['pager']);
+            final hasMore = pager?['hasMore'] == true ||
+                (pager == null && movies.length >= perPage);
+            if (movies.isNotEmpty) {
+              return (movies, hasMore);
             }
           }
         }
-      } catch (_) {}
-    }
+      }
+    } catch (_) {}
     return (<MovieItem>[], false);
   }
 
@@ -305,11 +276,8 @@ class MovieBoxApiService {
     if (path.isNotEmpty) {
       final enc = Uri.encodeQueryComponent(path);
       urls.add('$_detailUrl?detailPath=$enc');
-      urls.add('$_detailFallbackUrl?detailPath=$enc');
-    }
-    if (sid.isNotEmpty && sid != '0') {
+    } else if (sid.isNotEmpty && sid != '0') {
       urls.add('$_detailUrl?subjectId=$sid');
-      urls.add('$_detailFallbackUrl?subjectId=$sid');
     }
 
     final refererUrl = path.isNotEmpty
@@ -587,7 +555,6 @@ class MovieBoxApiService {
     required int season,
     required int episode,
   }) async {
-    const baseUrls = [_playUrl, _playFallbackUrl];
     var lastResult = const StreamPlayResult();
     final trimmedPath = detailPath.trim();
     final validId =
@@ -595,111 +562,106 @@ class MovieBoxApiService {
             ? subjectId.trim()
             : '';
 
-    for (final baseUrl in baseUrls) {
-      var requestUrl = validId.isNotEmpty
-          ? '$baseUrl?subjectId=$validId&se=$season&ep=$episode'
-          : '$baseUrl?detailPath=${Uri.encodeQueryComponent(trimmedPath)}&se=$season&ep=$episode';
-      if (trimmedPath.isNotEmpty && validId.isNotEmpty) {
-        requestUrl +=
-            '&detailPath=${Uri.encodeQueryComponent(trimmedPath)}';
-      }
+    var requestUrl = validId.isNotEmpty
+        ? '$_playUrl?subjectId=$validId&se=$season&ep=$episode'
+        : '$_playUrl?detailPath=${Uri.encodeQueryComponent(trimmedPath)}&se=$season&ep=$episode';
+    if (trimmedPath.isNotEmpty && validId.isNotEmpty) {
+      requestUrl += '&detailPath=${Uri.encodeQueryComponent(trimmedPath)}';
+    }
 
-      for (final useAuth in const [false, true]) {
-        try {
-          final refererUrl = trimmedPath.isNotEmpty
-              ? 'https://movieboxph.org/play/$trimmedPath'
-              : _referer;
-          final headers = <String, String>{
-            'accept': '*/*',
-            'accept-language': 'en-US,en;q=0.9,hi;q=0.8',
-            'content-type': 'application/json',
-            'referer': refererUrl,
-            'origin': _origin,
-            'user-agent': _userAgent,
-            'x-client-info': '{"timezone":"Asia/Calcutta"}',
-            'x-request-lang': 'en',
-            'x-source': '',
-          };
-          if (useAuth) {
-            if (_cachedSessionToken.isNotEmpty) {
-              headers['authorization'] = 'Bearer $_cachedSessionToken';
-              headers['cookie'] =
-                  'token=$_cachedSessionToken; moviebox_web_tk=$_cachedSessionToken; NEXT_LOCALE=en';
-            } else {
-              headers['authorization'] = _fallbackAuthToken;
-            }
-          }
+    final authAttempts =
+        _cachedSessionToken.isNotEmpty ? const [false, true] : const [false];
 
-          final resp = await http
-              .get(Uri.parse(requestUrl), headers: headers)
-              .timeout(const Duration(seconds: 12));
-
-          if (resp.statusCode != 200 || resp.body.isEmpty) {
-            lastResult = StreamPlayResult(
-              httpCode: resp.statusCode,
-              errorMessage: 'HTTP ${resp.statusCode}',
-            );
-            continue;
-          }
-
-          final root = jsonDecode(resp.body);
-          if (root is! Map<String, dynamic>) continue;
-          final dataObj = _asMap(root['data']);
-          if (dataObj == null) {
-            lastResult = StreamPlayResult(
-              httpCode: resp.statusCode,
-              errorMessage: _str(root['message'], fallback: 'No stream data'),
-            );
-            continue;
-          }
-
-          final streams = <MovieStream>[];
-          _collectStreams(
-            dataObj['streams'],
-            streams,
-            defaultFormat: 'MP4',
-            defaultRes: '720',
-            defaultCodec: 'h264',
-            prefix: 'stream',
-          );
-          _collectStreams(
-            dataObj['dash'],
-            streams,
-            defaultFormat: 'DASH',
-            defaultRes: '1080',
-            defaultCodec: 'hevc',
-            prefix: 'dash',
-          );
-          _collectStreams(
-            dataObj['hls'],
-            streams,
-            defaultFormat: 'HLS',
-            defaultRes: '1080',
-            defaultCodec: 'h264',
-            prefix: 'hls',
-          );
-
-          streams.sort((a, b) {
-            final resCmp = b.numericResolution.compareTo(a.numericResolution);
-            if (resCmp != 0) return resCmp;
-            final aMp4 = a.format.toUpperCase() == 'MP4' ? 0 : 1;
-            final bMp4 = b.format.toUpperCase() == 'MP4' ? 0 : 1;
-            return aMp4.compareTo(bMp4);
-          });
-
-          final hasRes =
-              dataObj['hasResource'] == true || streams.isNotEmpty;
-          final res = StreamPlayResult(
-            streams: streams,
-            hasResource: hasRes,
-            defaultStream: streams.isNotEmpty ? streams.first : null,
-            httpCode: resp.statusCode,
-          );
-          if (streams.isNotEmpty) return res;
-          lastResult = res;
-        } catch (e) {
-          lastResult = StreamPlayResult(errorMessage: e.toString());
+    for (final useAuth in authAttempts) {
+      try {
+        final refererUrl = trimmedPath.isNotEmpty
+            ? 'https://movieboxph.org/play/$trimmedPath'
+            : _referer;
+        final headers = <String, String>{
+          'accept': '*/*',
+          'accept-language': 'en-US,en;q=0.9,hi;q=0.8',
+          'content-type': 'application/json',
+          'referer': refererUrl,
+          'origin': _origin,
+          'user-agent': _userAgent,
+          'x-client-info': '{"timezone":"Asia/Calcutta"}',
+          'x-request-lang': 'en',
+          'x-source': '',
+        };
+        if (useAuth && _cachedSessionToken.isNotEmpty) {
+          headers['authorization'] = 'Bearer $_cachedSessionToken';
+          headers['cookie'] =
+              'token=$_cachedSessionToken; moviebox_web_tk=$_cachedSessionToken; NEXT_LOCALE=en';
         }
+
+        final resp = await http
+            .get(Uri.parse(requestUrl), headers: headers)
+            .timeout(const Duration(seconds: 12));
+
+        if (resp.statusCode != 200 || resp.body.isEmpty) {
+          lastResult = StreamPlayResult(
+            httpCode: resp.statusCode,
+            errorMessage: 'HTTP ${resp.statusCode}',
+          );
+          continue;
+        }
+
+        final root = jsonDecode(resp.body);
+        if (root is! Map<String, dynamic>) continue;
+        final dataObj = _asMap(root['data']);
+        if (dataObj == null) {
+          lastResult = StreamPlayResult(
+            httpCode: resp.statusCode,
+            errorMessage: _str(root['message'], fallback: 'No stream data'),
+          );
+          continue;
+        }
+
+        final streams = <MovieStream>[];
+        _collectStreams(
+          dataObj['streams'],
+          streams,
+          defaultFormat: 'MP4',
+          defaultRes: '720',
+          defaultCodec: 'h264',
+          prefix: 'stream',
+        );
+        _collectStreams(
+          dataObj['dash'],
+          streams,
+          defaultFormat: 'DASH',
+          defaultRes: '1080',
+          defaultCodec: 'hevc',
+          prefix: 'dash',
+        );
+        _collectStreams(
+          dataObj['hls'],
+          streams,
+          defaultFormat: 'HLS',
+          defaultRes: '1080',
+          defaultCodec: 'h264',
+          prefix: 'hls',
+        );
+
+        streams.sort((a, b) {
+          final resCmp = b.numericResolution.compareTo(a.numericResolution);
+          if (resCmp != 0) return resCmp;
+          final aMp4 = a.format.toUpperCase() == 'MP4' ? 0 : 1;
+          final bMp4 = b.format.toUpperCase() == 'MP4' ? 0 : 1;
+          return aMp4.compareTo(bMp4);
+        });
+
+        final hasRes = dataObj['hasResource'] == true || streams.isNotEmpty;
+        final res = StreamPlayResult(
+          streams: streams,
+          hasResource: hasRes,
+          defaultStream: streams.isNotEmpty ? streams.first : null,
+          httpCode: resp.statusCode,
+        );
+        if (streams.isNotEmpty) return res;
+        lastResult = res;
+      } catch (e) {
+        lastResult = StreamPlayResult(errorMessage: e.toString());
       }
     }
     return lastResult;
@@ -735,18 +697,6 @@ class MovieBoxApiService {
           codecName: _str(item['codecName'], fallback: defaultCodec),
         ),
       );
-    }
-  }
-
-  static Future<HomeFeedData> loadBundledHomeFeed() async {
-    if (_cachedBundledFeed != null) return _cachedBundledFeed!;
-    try {
-      final raw = await rootBundle.loadString('assets/data/default_home.json');
-      final parsed = parseHomeFeedJson(raw);
-      _cachedBundledFeed = parsed;
-      return parsed;
-    } catch (_) {
-      return const HomeFeedData();
     }
   }
 

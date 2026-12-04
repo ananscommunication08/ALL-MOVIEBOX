@@ -297,7 +297,7 @@ class ClayDecorations {
     );
   }
 
-  /// Coral-pink sculpted clay orb / squircle for player active controls & play button
+  /// Coral-pink sculpted clay orb / squircle for player active controls & play button (no glow)
   static BoxDecoration coralOrb({
     double radius = 22,
     double depth = 1.0,
@@ -314,25 +314,13 @@ class ClayDecorations {
         ],
       ),
       border: Border.all(
-        color: Colors.white.withValues(alpha: 0.45),
-        width: 1.2,
+        color: Colors.white.withValues(alpha: 0.35),
+        width: 1.0,
       ),
-      boxShadow: [
-        BoxShadow(
-          color: Colors.white.withValues(alpha: 0.32),
-          offset: Offset(-2 * depth, -2 * depth),
-          blurRadius: 6 * depth,
-        ),
-        BoxShadow(
-          color: ClayPalette.coralPinkDark.withValues(alpha: 0.48),
-          offset: Offset(4 * depth, 6 * depth),
-          blurRadius: 14 * depth,
-        ),
-      ],
     );
   }
 
-  /// Puffy white-lavender clay button used on video & music players
+  /// Crisp white-lavender clay button used on video & music players (no glow)
   static BoxDecoration playerWhiteTile({
     double radius = 16,
     double depth = 0.85,
@@ -349,21 +337,9 @@ class ClayDecorations {
         ],
       ),
       border: Border.all(
-        color: Colors.white.withValues(alpha: 0.88),
-        width: 1.15,
+        color: Colors.white.withValues(alpha: 0.8),
+        width: 1.0,
       ),
-      boxShadow: [
-        BoxShadow(
-          color: Colors.white.withValues(alpha: 0.55),
-          offset: Offset(-3 * depth, -3 * depth),
-          blurRadius: 7 * depth,
-        ),
-        BoxShadow(
-          color: const Color(0xFF281F44).withValues(alpha: 0.24),
-          offset: Offset(4 * depth, 5 * depth),
-          blurRadius: 11 * depth,
-        ),
-      ],
     );
   }
 }

@@ -9,10 +9,14 @@ class ClaySectionHeader extends StatelessWidget {
     super.key,
     required this.title,
     this.padding = const EdgeInsets.fromLTRB(16, 14, 16, 10),
+    this.onViewMoreTap,
+    this.actionLabel = 'View More',
   });
 
   final String title;
   final EdgeInsetsGeometry padding;
+  final VoidCallback? onViewMoreTap;
+  final String actionLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -39,6 +43,40 @@ class ClaySectionHeader extends StatelessWidget {
               ),
             ),
           ),
+          if (onViewMoreTap != null) ...[
+            const SizedBox(width: 8),
+            ClayTapScale(
+              onTap: onViewMoreTap,
+              child: ClayContainer(
+                radius: 999,
+                depth: 0.55,
+                color: clay.surfaceElevated,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 6,
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      actionLabel,
+                      style: const TextStyle(
+                        color: ClayPalette.movieBoxRed,
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    const Icon(
+                      Icons.arrow_forward_rounded,
+                      size: 13,
+                      color: ClayPalette.movieBoxRed,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
         ],
       ),
     );
@@ -65,19 +103,19 @@ class ClayMovieSliverGrid extends StatelessWidget {
 
     if (isLandscape) {
       columns = screenWidth >= 820 ? 3 : 2;
-      childAspectRatio = 1.28;
+      childAspectRatio = 1.30;
     } else {
       columns = screenWidth >= 820 ? 5 : (screenWidth >= 560 ? 4 : 3);
-      childAspectRatio = 0.54;
+      childAspectRatio = 0.56;
     }
 
     return SliverPadding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
       sliver: SliverGrid(
         gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
           crossAxisCount: columns,
-          mainAxisSpacing: 14,
-          crossAxisSpacing: 12,
+          mainAxisSpacing: 12,
+          crossAxisSpacing: 10,
           childAspectRatio: childAspectRatio,
         ),
         delegate: SliverChildBuilderDelegate(

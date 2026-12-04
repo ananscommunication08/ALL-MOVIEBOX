@@ -5,6 +5,8 @@ import 'package:moviebox_clay/models/movie_models.dart';
 import 'package:moviebox_clay/screens/music_player_screen.dart';
 import 'package:moviebox_clay/services/jiosaavn_api_service.dart';
 import 'package:moviebox_clay/theme/clay_theme.dart';
+import 'package:moviebox_clay/widgets/clay_hero_carousel.dart';
+import 'package:moviebox_clay/widgets/clay_movie_grid.dart';
 import 'package:moviebox_clay/widgets/clay_movie_row.dart';
 import 'package:moviebox_clay/widgets/clay_player_overlays.dart';
 
@@ -274,4 +276,61 @@ void main() {
     expect(JioSaavnApiService.decryptMediaUrl('not_valid_base64!!'), isNull);
     expect(JioSaavnApiService.decryptMediaUrl('AQID'), isNull);
   });
+
+  testWidgets(
+      'Player buttons have no glow shadows, Hero carousel uses BackdropFilter full width, and Grid header shows View More',
+      (WidgetTester tester) async {
+    final coralDeco = ClayDecorations.coralOrb();
+    final whiteTileDeco = ClayDecorations.playerWhiteTile();
+    expect(coralDeco.boxShadow, isNull);
+    expect(whiteTileDeco.boxShadow, isNull);
+
+    var viewMoreTapped = false;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildMovieBoxClayLightTheme(),
+        home: Scaffold(
+          body: CustomScrollView(
+            slivers: [
+              const SliverToBoxAdapter(
+                child: ClayHeroCarousel(
+                  banners: [
+                    HeroBanner(id: 'h1', title: 'Featured Film'),
+                  ],
+                  onBannerTap: _noopBanner,
+                  onPlayTap: _noopBanner,
+                ),
+              ),
+              SliverToBoxAdapter(
+                child: ClaySectionHeader(
+                  title: 'Trending Movies',
+                  onViewMoreTap: () => viewMoreTapped = true,
+                ),
+              ),
+              ClayMovieSliverGrid(
+                items: const [
+                  MovieItem(id: 'm1', title: 'Movie One'),
+                  MovieItem(id: 'm2', title: 'Movie Two'),
+                ],
+                onMovieTap: _noopMovie,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.byType(BackdropFilter), findsOneWidget);
+    expect(find.text('Featured Film'), findsOneWidget);
+    expect(find.text('Trending Movies'), findsOneWidget);
+    expect(find.text('View More'), findsOneWidget);
+    expect(find.text('Movie One'), findsOneWidget);
+
+    await tester.tap(find.text('View More'));
+    expect(viewMoreTapped, isTrue);
+  });
 }
+
+void _noopBanner(HeroBanner _) {}
+void _noopMovie(MovieItem _) {}
