@@ -130,6 +130,9 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     private var movieBoxSearchPage = 1
     private var movieBoxSearchHasMore = false
     private var isMovieBoxSearchLoadingNextPage = false
+    private var vskitSearchPage = 1
+    private var vskitSearchHasMore = false
+    private var isVskitSearchLoadingNextPage = false
 
     init {
         com.example.data.repository.WatchHistoryManager.init(application)
@@ -823,16 +826,23 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                 _uiState.update {
                     it.copy(
                         searchResults = if (combined.isNotEmpty()) combined else localMatches,
-                        isSearchingMovies = false
+                        isSearchingMovies = false,
+                        hasMoreSearchResults = false,
+                        isMovieBoxSearchAutoLoading = false
                     )
                 }
             } else if (_uiState.value.activeServer == AppServer.SERVER_2) {
-                // Server 2 search
+                // Server 2 search with pagination support
+                vskitSearchPage = 1
+                vskitSearchHasMore = false
+                isVskitSearchLoadingNextPage = false
+
                 val vskitMatches = try {
-                    repository.searchShorts(q)
+                    repository.searchShorts(q, page = 1, perPage = 20)
                 } catch (_: Exception) {
                     emptyList()
                 }
+                vskitSearchHasMore = vskitMatches.size >= 20
                 val localMatches = (_uiState.value.shortsTvFeedData.sections.flatMap { it.items } + _uiState.value.shortsTvRecommendList)
                     .distinctBy { it.id }
                     .filter {
@@ -845,7 +855,9 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                 _uiState.update {
                     it.copy(
                         searchResults = if (combined.isNotEmpty()) combined else localMatches,
-                        isSearchingMovies = false
+                        isSearchingMovies = false,
+                        hasMoreSearchResults = vskitSearchHasMore,
+                        isMovieBoxSearchAutoLoading = false
                     )
                 }
             } else {
@@ -944,10 +956,42 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
     fun loadMoreSearchResults() {
         val activeSrv = _uiState.value.activeServer
+        val q = _uiState.value.committedSearchQuery.trim()
+        if (q.isBlank()) return
+
+        if (activeSrv == AppServer.SERVER_2) {
+            if (!vskitSearchHasMore || isVskitSearchLoadingNextPage) return
+            viewModelScope.launch {
+                if (!vskitSearchHasMore || isVskitSearchLoadingNextPage) return@launch
+                isVskitSearchLoadingNextPage = true
+                _uiState.update { it.copy(isMovieBoxSearchAutoLoading = true) }
+
+                val nextPage = vskitSearchPage + 1
+                val items = try {
+                    repository.searchShorts(q, page = nextPage, perPage = 20)
+                } catch (_: Exception) {
+                    emptyList()
+                }
+
+                vskitSearchPage = nextPage
+                val existingIds = _uiState.value.searchResults.map { it.id }.toSet()
+                val newUnique = items.filter { it.id !in existingIds }
+                vskitSearchHasMore = items.size >= 20 && newUnique.isNotEmpty()
+                isVskitSearchLoadingNextPage = false
+
+                _uiState.update { state ->
+                    state.copy(
+                        searchResults = if (newUnique.isNotEmpty()) state.searchResults + newUnique else state.searchResults,
+                        hasMoreSearchResults = vskitSearchHasMore,
+                        isMovieBoxSearchAutoLoading = false
+                    )
+                }
+            }
+            return
+        }
 
         if (activeSrv != AppServer.SERVER_1) return
-        val q = _uiState.value.committedSearchQuery.trim()
-        if (q.isBlank() || !movieBoxSearchHasMore || isMovieBoxSearchLoadingNextPage) return
+        if (!movieBoxSearchHasMore || isMovieBoxSearchLoadingNextPage) return
 
         viewModelScope.launch {
             if (!movieBoxSearchHasMore || isMovieBoxSearchLoadingNextPage) return@launch
@@ -992,6 +1036,9 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         movieBoxSearchPage = 1
         movieBoxSearchHasMore = false
         isMovieBoxSearchLoadingNextPage = false
+        vskitSearchPage = 1
+        vskitSearchHasMore = false
+        isVskitSearchLoadingNextPage = false
         _uiState.update {
             it.copy(
                 searchQuery = "",

@@ -198,5 +198,3 @@ class MovieBoxRepository(private val context: Context) {
         return com.example.data.api.FreeReelsApiClient.searchDramas(query)
     }
 }
-
-

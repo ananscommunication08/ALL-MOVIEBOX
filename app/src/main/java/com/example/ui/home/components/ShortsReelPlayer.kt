@@ -2147,6 +2147,7 @@ fun ShortsReelPlayer(
                     userManualQualityOverride = newQuality
                     saveQualityPreference(context, newQuality)
                     val digits = extractResolutionHeight(newQuality)
+                    val currentItem = safeList.getOrNull(pagerState.currentPage)
                     val matchedStream = if (digits.isNotBlank()) {
                         currentEpisodeStreams.firstOrNull { s ->
                             val clean = extractResolutionHeight(s.resolution)
@@ -2156,7 +2157,6 @@ fun ShortsReelPlayer(
                     val targetStream = matchedStream ?: currentEpisodeStreams.firstOrNull()
                     if (targetStream != null && targetStream.url.isNotBlank()) {
                         val currentPos = exoPlayer.currentPosition
-                        val currentItem = safeList.getOrNull(pagerState.currentPage)
                         if (currentItem != null) {
                             val activeDub = availableAudioTracks.find { it.id == currentAudioTrackId && it.isDub }
                             val targetSubjId = activeDub?.dubSubjectId?.takeIf { it.isNotBlank() } ?: currentItem.movie.id

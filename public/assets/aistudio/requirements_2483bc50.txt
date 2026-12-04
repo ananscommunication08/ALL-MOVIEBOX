@@ -1,5 +1,0 @@
-requests
-pillow
-python-vlc
-yt-dlp
-pyinstaller

@@ -1,0 +1,26 @@
+name: moviebox_clay
+description: "MovieBox Claymorphism Homepage - Multi-server streaming hub in Flutter."
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: '>=3.4.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  cupertino_icons: ^1.0.8
+  http: ^1.2.2
+  cached_network_image: ^3.4.1
+  flutter_svg: ^2.0.10+1
+  crypto: ^3.0.6
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^4.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/data/default_home.json
