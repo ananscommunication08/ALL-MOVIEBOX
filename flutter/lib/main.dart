@@ -33,12 +33,13 @@ class _MovieBoxClayAppState extends State<MovieBoxClayApp> {
 
   void _applySystemUiOverlay(ThemeMode mode) {
     final isDark = mode == ThemeMode.dark;
+    final barColor = isDark ? ClayColors.dark.canvas : ClayColors.light.canvas;
     SystemChrome.setSystemUIOverlayStyle(
       SystemUiOverlayStyle(
-        statusBarColor: Colors.transparent,
+        statusBarColor: barColor,
         statusBarIconBrightness: isDark ? Brightness.light : Brightness.dark,
-        systemNavigationBarColor:
-            isDark ? ClayColors.dark.canvas : ClayColors.light.canvas,
+        statusBarBrightness: isDark ? Brightness.dark : Brightness.light,
+        systemNavigationBarColor: barColor,
         systemNavigationBarIconBrightness:
             isDark ? Brightness.light : Brightness.dark,
       ),

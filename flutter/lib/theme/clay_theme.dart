@@ -17,13 +17,19 @@ class ClayPalette {
   static const Color rose = Color(0xFFFF4757);
 
   // Claymorphism Player Coral Pink & Pastel Lavender Tokens
-  static const Color coralPinkLight = Color(0xFFFFA5BA);
-  static const Color coralPink = Color(0xFFFF7D9D);
-  static const Color coralPinkDark = Color(0xFFE55C7E);
-  static const Color playerPlum = Color(0xFF271E43);
+  static const Color coralPinkLight = Color(0xFFFFB4C6);
+  static const Color coralPink = Color(0xFFFF88A7);
+  static const Color coralPinkDark = Color(0xFFE86086);
+  static const Color playerPlum = Color(0xFF2B2152);
   static const Color playerLavender = Color(0xFFEDE9FC);
   static const Color playerLavenderDeep = Color(0xFFDDD7F6);
   static const Color playerTileWhite = Color(0xFFF8F7FE);
+
+  // Authentic Pastel Clay Pill Tokens (matching Claymorphism reference)
+  static const Color pastelPink = Color(0xFFFF9FB6);
+  static const Color pastelBlue = Color(0xFF96C8FF);
+  static const Color pastelYellow = Color(0xFFFEDB7F);
+  static const Color pastelMint = Color(0xFF90E8C0);
 }
 
 @immutable
@@ -68,22 +74,22 @@ class ClayColors extends ThemeExtension<ClayColors> {
 
   static const light = ClayColors(
     isDark: false,
-    canvas: Color(0xFFEBF0F8),
-    canvasDeep: Color(0xFFDDE4F0),
-    surface: Color(0xFFF4F7FD),
-    surfaceElevated: Color(0xFFFAFCFF),
+    canvas: Color(0xFFEFEAFF),
+    canvasDeep: Color(0xFFE2DAF8),
+    surface: Color(0xFFF6F3FF),
+    surfaceElevated: Color(0xFFFAF8FF),
     surfaceBright: Color(0xFFFFFFFF),
-    highlightShadow: Color(0xF0FFFFFF),
-    deepShadow: Color(0x3D8A99B5),
-    specularBorder: Color(0xCCFFFFFF),
-    insetBorder: Color(0x288A99B5),
-    insetHighlight: Color(0xD9FFFFFF),
-    insetShadow: Color(0x368A99B5),
-    textPrimary: Color(0xFF171B2E),
-    textSecondary: Color(0xFF4F5773),
-    textMuted: Color(0xFF838CA8),
-    badgeFill: Color(0xEBFFFFFF),
-    badgeText: Color(0xFF171B2E),
+    highlightShadow: Color(0xF5FFFFFF),
+    deepShadow: Color(0x479B8CC2),
+    specularBorder: Color(0xD9FFFFFF),
+    insetBorder: Color(0x2E9B8CC2),
+    insetHighlight: Color(0xE0FFFFFF),
+    insetShadow: Color(0x3D9B8CC2),
+    textPrimary: Color(0xFF2B2152),
+    textSecondary: Color(0xFF564B7A),
+    textMuted: Color(0xFF887EAC),
+    badgeFill: Color(0xF0FFFFFF),
+    badgeText: Color(0xFF2B2152),
   );
 
   static const dark = ClayColors(
@@ -191,19 +197,19 @@ class ClayDecorations {
     double radius = 20,
     double depth = 1.0,
     Color? borderColor,
-    double borderWidth = 1.15,
+    double borderWidth = 1.2,
     Color? glowColor,
   }) {
     final base = color ?? clay.surface;
     final topLeftTint = Color.lerp(
       base,
       Colors.white,
-      clay.isDark ? 0.08 : 0.42,
+      clay.isDark ? 0.10 : 0.52,
     )!;
     final bottomRightTint = Color.lerp(
       base,
-      clay.isDark ? Colors.black : const Color(0xFF9AA8C4),
-      clay.isDark ? 0.14 : 0.12,
+      clay.isDark ? Colors.black : const Color(0xFF9C8DC4),
+      clay.isDark ? 0.16 : 0.13,
     )!;
 
     return BoxDecoration(
@@ -220,15 +226,64 @@ class ClayDecorations {
       boxShadow: [
         BoxShadow(
           color: clay.highlightShadow,
-          offset: Offset(-4 * depth, -4 * depth),
-          blurRadius: 10 * depth,
-          spreadRadius: 0.4,
+          offset: Offset(-4.5 * depth, -4.5 * depth),
+          blurRadius: 11 * depth,
+          spreadRadius: 0.5,
         ),
         BoxShadow(
           color: glowColor ?? clay.deepShadow,
-          offset: Offset(6 * depth, 7 * depth),
-          blurRadius: 15 * depth,
-          spreadRadius: 0.4,
+          offset: Offset(6.5 * depth, 8 * depth),
+          blurRadius: 17 * depth,
+          spreadRadius: 0.5,
+        ),
+      ],
+    );
+  }
+
+  /// Inflated 3D pastel clay pill (for metadata chips, ratings, genre tags & soft CTAs)
+  static BoxDecoration pastelPill(
+    ClayColors clay,
+    Color pastelColor, {
+    double radius = 999,
+    double depth = 0.85,
+  }) {
+    final base = clay.isDark
+        ? Color.lerp(pastelColor, const Color(0xFF211E38), 0.34)!
+        : pastelColor;
+    final topLeftTint = Color.lerp(
+      base,
+      Colors.white,
+      clay.isDark ? 0.18 : 0.46,
+    )!;
+    final bottomRightTint = Color.lerp(
+      base,
+      clay.isDark ? Colors.black : const Color(0xFF6B5B95),
+      clay.isDark ? 0.22 : 0.14,
+    )!;
+
+    return BoxDecoration(
+      borderRadius: BorderRadius.circular(radius),
+      gradient: LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [topLeftTint, base, bottomRightTint],
+      ),
+      border: Border.all(
+        color: Colors.white.withValues(alpha: clay.isDark ? 0.20 : 0.58),
+        width: 1.0,
+      ),
+      boxShadow: [
+        BoxShadow(
+          color: clay.isDark
+              ? Colors.white.withValues(alpha: 0.06)
+              : Colors.white.withValues(alpha: 0.88),
+          offset: Offset(-2.5 * depth, -2.5 * depth),
+          blurRadius: 6 * depth,
+        ),
+        BoxShadow(
+          color: pastelColor.withValues(alpha: clay.isDark ? 0.28 : 0.36),
+          offset: Offset(3.5 * depth, 5 * depth),
+          blurRadius: 11 * depth,
         ),
       ],
     );
@@ -349,6 +404,7 @@ ThemeData buildMovieBoxClayLightTheme() {
   return ThemeData(
     useMaterial3: true,
     brightness: Brightness.light,
+    fontFamily: 'Nunito',
     scaffoldBackgroundColor: c.canvas,
     colorScheme: ColorScheme.light(
       primary: ClayPalette.movieBoxRed,
@@ -361,17 +417,37 @@ ThemeData buildMovieBoxClayLightTheme() {
     extensions: const [ClayColors.light],
     textTheme: TextTheme(
       headlineSmall: TextStyle(
-        fontWeight: FontWeight.w800,
-        letterSpacing: -0.4,
+        fontFamily: 'Nunito',
+        fontWeight: FontWeight.w900,
+        letterSpacing: -0.3,
         color: c.textPrimary,
       ),
-      titleMedium: TextStyle(
-        fontWeight: FontWeight.w700,
+      titleLarge: TextStyle(
+        fontFamily: 'Nunito',
+        fontWeight: FontWeight.w800,
         letterSpacing: -0.2,
         color: c.textPrimary,
       ),
-      bodyMedium: TextStyle(
+      titleMedium: TextStyle(
+        fontFamily: 'Nunito',
+        fontWeight: FontWeight.w800,
+        letterSpacing: -0.1,
+        color: c.textPrimary,
+      ),
+      bodyLarge: TextStyle(
+        fontFamily: 'Nunito',
+        fontWeight: FontWeight.w600,
         color: c.textSecondary,
+      ),
+      bodyMedium: TextStyle(
+        fontFamily: 'Nunito',
+        fontWeight: FontWeight.w600,
+        color: c.textSecondary,
+      ),
+      labelLarge: TextStyle(
+        fontFamily: 'Nunito',
+        fontWeight: FontWeight.w800,
+        color: c.textPrimary,
       ),
     ),
   );
@@ -382,6 +458,7 @@ ThemeData buildMovieBoxClayDarkTheme() {
   return ThemeData(
     useMaterial3: true,
     brightness: Brightness.dark,
+    fontFamily: 'Nunito',
     scaffoldBackgroundColor: c.canvas,
     colorScheme: ColorScheme.dark(
       primary: ClayPalette.movieBoxRed,
@@ -394,17 +471,37 @@ ThemeData buildMovieBoxClayDarkTheme() {
     extensions: const [ClayColors.dark],
     textTheme: TextTheme(
       headlineSmall: TextStyle(
-        fontWeight: FontWeight.w800,
-        letterSpacing: -0.4,
+        fontFamily: 'Nunito',
+        fontWeight: FontWeight.w900,
+        letterSpacing: -0.3,
         color: c.textPrimary,
       ),
-      titleMedium: TextStyle(
-        fontWeight: FontWeight.w700,
+      titleLarge: TextStyle(
+        fontFamily: 'Nunito',
+        fontWeight: FontWeight.w800,
         letterSpacing: -0.2,
         color: c.textPrimary,
       ),
-      bodyMedium: TextStyle(
+      titleMedium: TextStyle(
+        fontFamily: 'Nunito',
+        fontWeight: FontWeight.w800,
+        letterSpacing: -0.1,
+        color: c.textPrimary,
+      ),
+      bodyLarge: TextStyle(
+        fontFamily: 'Nunito',
+        fontWeight: FontWeight.w600,
         color: c.textSecondary,
+      ),
+      bodyMedium: TextStyle(
+        fontFamily: 'Nunito',
+        fontWeight: FontWeight.w600,
+        color: c.textSecondary,
+      ),
+      labelLarge: TextStyle(
+        fontFamily: 'Nunito',
+        fontWeight: FontWeight.w800,
+        color: c.textPrimary,
       ),
     ),
   );

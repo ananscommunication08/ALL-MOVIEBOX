@@ -1295,58 +1295,74 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
                   if (chips.isNotEmpty) ...[
                     const SizedBox(height: 12),
                     Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: chips
-                          .map(
-                            (tag) => ClayContainer(
-                              radius: 999,
-                              depth: 0.45,
-                              color: clay.surfaceElevated,
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 11,
-                                vertical: 6,
-                              ),
-                              child: Text(
-                                tag,
-                                style: TextStyle(
-                                  color: clay.textSecondary,
-                                  fontSize: 11.5,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
+                      spacing: 9,
+                      runSpacing: 9,
+                      children: List.generate(chips.length, (i) {
+                        const pillColors = [
+                          ClayPalette.pastelPink,
+                          ClayPalette.pastelBlue,
+                          ClayPalette.pastelYellow,
+                          ClayPalette.pastelMint,
+                        ];
+                        final pillColor = pillColors[i % pillColors.length];
+                        return Container(
+                          decoration: ClayDecorations.pastelPill(
+                            clay,
+                            pillColor,
+                            radius: 999,
+                            depth: 0.85,
+                          ),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 7,
+                          ),
+                          child: Text(
+                            chips[i],
+                            style: TextStyle(
+                              color: clay.isDark
+                                  ? Colors.white
+                                  : ClayPalette.playerPlum,
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w800,
                             ),
-                          )
-                          .toList(),
+                          ),
+                        );
+                      }),
                     ),
                   ],
-                  const SizedBox(height: 14),
+                  const SizedBox(height: 16),
                   Row(
                     children: [
                       Expanded(
                         child: ClayTapScale(
                           onTap: _enterFullscreen,
                           child: Container(
-                            height: 46,
-                            decoration: ClayDecorations.crimsonOrb(
-                              radius: 16,
-                              depth: 0.75,
+                            height: 48,
+                            decoration: ClayDecorations.pastelPill(
+                              clay,
+                              ClayPalette.coralPink,
+                              radius: 999,
+                              depth: 0.95,
                             ),
-                            child: const Row(
+                            child: Row(
                               mainAxisAlignment: MainAxisAlignment.center,
                               children: [
                                 Icon(
                                   Icons.fullscreen_rounded,
-                                  color: Colors.white,
+                                  color: clay.isDark
+                                      ? Colors.white
+                                      : ClayPalette.playerPlum,
                                   size: 20,
                                 ),
-                                SizedBox(width: 6),
+                                const SizedBox(width: 6),
                                 Text(
                                   'Fullscreen',
                                   style: TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 13.5,
-                                    fontWeight: FontWeight.w800,
+                                    color: clay.isDark
+                                        ? Colors.white
+                                        : ClayPalette.playerPlum,
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w900,
                                   ),
                                 ),
                               ],

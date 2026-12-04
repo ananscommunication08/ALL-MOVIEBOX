@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../models/movie_models.dart';
 import '../services/freereels_api_service.dart';
 import '../services/jiosaavn_api_service.dart';
@@ -310,30 +311,45 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget build(BuildContext context) {
     final clay = context.clay;
 
-    return Scaffold(
-      backgroundColor: clay.canvas,
-      body: Stack(
-        fit: StackFit.expand,
-        children: [
-          AnimatedSwitcher(
-            duration: const Duration(milliseconds: 220),
-            switchInCurve: Curves.easeOutCubic,
-            switchOutCurve: Curves.easeInCubic,
-            child: KeyedSubtree(
-              key: ValueKey(_activeServer),
-              child: _buildActiveServerBody(context, clay),
-            ),
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle(
+        statusBarColor: clay.canvas,
+        statusBarIconBrightness:
+            clay.isDark ? Brightness.light : Brightness.dark,
+        statusBarBrightness: clay.isDark ? Brightness.dark : Brightness.light,
+        systemNavigationBarColor: clay.canvas,
+        systemNavigationBarIconBrightness:
+            clay.isDark ? Brightness.light : Brightness.dark,
+      ),
+      child: Scaffold(
+        backgroundColor: clay.canvas,
+        body: SafeArea(
+          top: true,
+          bottom: false,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              AnimatedSwitcher(
+                duration: const Duration(milliseconds: 220),
+                switchInCurve: Curves.easeOutCubic,
+                switchOutCurve: Curves.easeInCubic,
+                child: KeyedSubtree(
+                  key: ValueKey(_activeServer),
+                  child: _buildActiveServerBody(context, clay),
+                ),
+              ),
+              Positioned(
+                left: 12,
+                right: 12,
+                bottom: 10,
+                child: SafeArea(
+                  top: false,
+                  child: _buildClayFloatingBottomNav(context, clay),
+                ),
+              ),
+            ],
           ),
-          Positioned(
-            left: 12,
-            right: 12,
-            bottom: 10,
-            child: SafeArea(
-              top: false,
-              child: _buildClayFloatingBottomNav(context, clay),
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -446,7 +462,6 @@ class _HomeScreenState extends State<HomeScreen> {
     final sections = _movieBoxFeed.sections;
     final hasAnyData =
         sections.isNotEmpty || _movieBoxFeed.heroBanners.isNotEmpty;
-    final topInset = MediaQuery.paddingOf(context).top;
 
     if (_isMovieBoxLoading && !hasAnyData) {
       return _buildClaySkeleton();
@@ -456,11 +471,10 @@ class _HomeScreenState extends State<HomeScreen> {
       return RefreshIndicator(
         color: ClayPalette.movieBoxRed,
         backgroundColor: clay.surfaceElevated,
-        edgeOffset: topInset,
         onRefresh: _loadMovieBoxHome,
         child: ListView(
           physics: const AlwaysScrollableScrollPhysics(),
-          padding: EdgeInsets.fromLTRB(24, topInset + 24, 24, 110),
+          padding: const EdgeInsets.fromLTRB(24, 24, 24, 110),
           children: [
             const SizedBox(height: 80),
             ClayContainer(
@@ -512,7 +526,6 @@ class _HomeScreenState extends State<HomeScreen> {
     return RefreshIndicator(
       color: ClayPalette.movieBoxRed,
       backgroundColor: clay.surfaceElevated,
-      edgeOffset: topInset,
       onRefresh: _loadMovieBoxHome,
       child: CustomScrollView(
         controller: _scrollController,
@@ -528,7 +541,7 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             )
           else
-            SliverToBoxAdapter(child: SizedBox(height: topInset + 8)),
+            const SliverToBoxAdapter(child: SizedBox(height: 8)),
           for (final sec in sections) ...[
             SliverToBoxAdapter(
               child: ClaySectionHeader(
@@ -552,19 +565,17 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget _buildLookrView(BuildContext context, ClayColors clay) {
     final sectionTitle = _selectedLookrSubTag?.tagDisplayName ??
         _selectedLookrCategory.tagDisplayName;
-    final topInset = MediaQuery.paddingOf(context).top;
 
     return RefreshIndicator(
       color: ClayPalette.cyan,
       backgroundColor: clay.surfaceElevated,
-      edgeOffset: topInset,
       onRefresh: _loadLookrHome,
       child: CustomScrollView(
         controller: _scrollController,
         cacheExtent: 700,
         physics: const AlwaysScrollableScrollPhysics(),
         slivers: [
-          SliverToBoxAdapter(child: SizedBox(height: topInset + 8)),
+          const SliverToBoxAdapter(child: SizedBox(height: 8)),
           SliverToBoxAdapter(
             child: SizedBox(
               height: 50,
@@ -647,20 +658,18 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Widget _buildStoryTvView(BuildContext context, ClayColors clay) {
-    final topInset = MediaQuery.paddingOf(context).top;
     final heroItems = _storyTvItems.take(7).toList();
 
     return RefreshIndicator(
       color: ClayPalette.rose,
       backgroundColor: clay.surfaceElevated,
-      edgeOffset: topInset,
       onRefresh: _loadStoryTvHome,
       child: CustomScrollView(
         controller: _scrollController,
         cacheExtent: 700,
         physics: const AlwaysScrollableScrollPhysics(),
         slivers: [
-          SliverToBoxAdapter(child: SizedBox(height: topInset + 8)),
+          const SliverToBoxAdapter(child: SizedBox(height: 8)),
           if (_storyTvLanguages.isNotEmpty)
             SliverToBoxAdapter(
               child: SizedBox(
@@ -725,12 +734,10 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Widget _buildFreeReelsView(BuildContext context, ClayColors clay) {
-    final topInset = MediaQuery.paddingOf(context).top;
-
     if (_isFreeReelsLoading && _freeReelsItems.isEmpty) {
       return CustomScrollView(
         slivers: [
-          SliverToBoxAdapter(child: SizedBox(height: topInset + 8)),
+          const SliverToBoxAdapter(child: SizedBox(height: 8)),
           _buildGridSkeletonSliver(),
         ],
       );
@@ -741,14 +748,13 @@ class _HomeScreenState extends State<HomeScreen> {
     return RefreshIndicator(
       color: ClayPalette.purple,
       backgroundColor: clay.surfaceElevated,
-      edgeOffset: topInset,
       onRefresh: _loadFreeReelsHome,
       child: CustomScrollView(
         controller: _scrollController,
         cacheExtent: 700,
         physics: const AlwaysScrollableScrollPhysics(),
         slivers: [
-          SliverToBoxAdapter(child: SizedBox(height: topInset + 8)),
+          const SliverToBoxAdapter(child: SizedBox(height: 8)),
           if (heroItems.isNotEmpty)
             SliverToBoxAdapter(
               child: Padding(

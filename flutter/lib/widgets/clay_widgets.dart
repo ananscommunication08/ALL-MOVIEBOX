@@ -178,41 +178,19 @@ class ClayPillChip extends StatelessWidget {
       pressedScale: 0.94,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 180),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+        padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 9),
         decoration: selected
-            ? BoxDecoration(
-                borderRadius: BorderRadius.circular(borderRadius),
-                gradient: LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: [
-                    Color.lerp(accentColor, Colors.white, 0.24)!,
-                    accentColor,
-                    Color.lerp(accentColor, Colors.black, 0.20)!,
-                  ],
-                ),
-                border: Border.all(
-                  color: Colors.white.withValues(alpha: 0.34),
-                  width: 1.1,
-                ),
-                boxShadow: [
-                  BoxShadow(
-                    color: accentColor.withValues(alpha: 0.38),
-                    offset: const Offset(3, 5),
-                    blurRadius: 12,
-                  ),
-                  BoxShadow(
-                    color: clay.highlightShadow,
-                    offset: const Offset(-2, -2),
-                    blurRadius: 6,
-                  ),
-                ],
+            ? ClayDecorations.pastelPill(
+                clay,
+                accentColor,
+                radius: borderRadius,
+                depth: 0.9,
               )
             : ClayDecorations.puffy(
                 clay,
                 color: clay.surface,
                 radius: borderRadius,
-                depth: 0.65,
+                depth: 0.8,
               ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
@@ -228,9 +206,9 @@ class ClayPillChip extends StatelessWidget {
             Text(
               label,
               style: TextStyle(
-                color: selected ? Colors.white : clay.textSecondary,
+                color: selected ? Colors.white : clay.textPrimary,
                 fontSize: 12.5,
-                fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+                fontWeight: FontWeight.w800,
               ),
             ),
           ],

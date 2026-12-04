@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:moviebox_clay/main.dart';
 import 'package:moviebox_clay/models/movie_models.dart';
@@ -444,6 +445,29 @@ void main() {
     );
     final decoration = container.decoration as BoxDecoration;
     expect(decoration.borderRadius, BorderRadius.circular(10));
+
+    // Verify authentic Claymorphism Nunito typography & lavender canvas
+    final lightTheme = buildMovieBoxClayLightTheme();
+    expect(lightTheme.textTheme.headlineSmall?.fontFamily, 'Nunito');
+    expect(ClayColors.light.canvas, const Color(0xFFEFEAFF));
+
+    // Verify HomeScreen enforces solid opaque statusBarColor & top SafeArea
+    await tester.pumpWidget(const MovieBoxClayApp(autoLoadOnInit: false));
+    await tester.pumpAndSettle();
+    final annotatedRegions = tester
+        .widgetList<AnnotatedRegion<SystemUiOverlayStyle>>(
+          find.byType(AnnotatedRegion<SystemUiOverlayStyle>),
+        )
+        .toList();
+    expect(
+      annotatedRegions.any(
+        (r) => r.value.statusBarColor == ClayColors.light.canvas,
+      ),
+      isTrue,
+    );
+    final safeAreas =
+        tester.widgetList<SafeArea>(find.byType(SafeArea)).toList();
+    expect(safeAreas.any((s) => s.top && !s.bottom), isTrue);
   });
 }
 

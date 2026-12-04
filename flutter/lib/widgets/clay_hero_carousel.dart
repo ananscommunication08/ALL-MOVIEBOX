@@ -295,7 +295,7 @@ class _ClayShortsHeroCarouselState extends State<ClayShortsHeroCarousel> {
     super.initState();
     _currentIndex = widget.items.length >= 3 ? 1 : 0;
     _controller = PageController(
-      viewportFraction: 0.58,
+      viewportFraction: 0.56,
       initialPage: _currentIndex,
     );
     _startAutoScroll();
@@ -343,6 +343,7 @@ class _ClayShortsHeroCarouselState extends State<ClayShortsHeroCarousel> {
     return LayoutBuilder(
       builder: (context, constraints) {
         final maxW = constraints.maxWidth > 0 ? constraints.maxWidth : 390.0;
+        final pageWidth = maxW * 0.56;
         final carouselHeight = (maxW * 0.72).clamp(245.0, 330.0);
 
         return RepaintBoundary(
@@ -372,14 +373,18 @@ class _ClayShortsHeroCarouselState extends State<ClayShortsHeroCarousel> {
                     }
                     final diff = (page - index).clamp(-1.5, 1.5);
                     final absDiff = diff.abs().clamp(0.0, 1.0);
-                    final scale = 1.0 - (absDiff * 0.14);
-                    final opacity = (1.0 - (absDiff * 0.28)).clamp(0.65, 1.0);
+                    final scale = 1.0 - (absDiff * 0.11);
+                    final opacity = (1.0 - (absDiff * 0.22)).clamp(0.72, 1.0);
                     final isCentered = absDiff < 0.35;
+                    final inwardShift = diff * (pageWidth * 0.072);
 
                     final transform = Matrix4.identity()
                       ..setEntry(3, 2, 0.0012)
-                      ..rotateY(diff * 0.28)
-                      ..rotateZ(-diff * 0.03)
+                      ..multiply(
+                        Matrix4.translationValues(inwardShift, 0.0, 0.0),
+                      )
+                      ..rotateY(diff * 0.22)
+                      ..rotateZ(-diff * 0.022)
                       ..multiply(Matrix4.diagonal3Values(scale, scale, 1.0));
 
                     return Center(
@@ -402,7 +407,7 @@ class _ClayShortsHeroCarouselState extends State<ClayShortsHeroCarousel> {
                             },
                             child: Container(
                               margin: const EdgeInsets.symmetric(
-                                horizontal: 5,
+                                horizontal: 0,
                                 vertical: 6,
                               ),
                               decoration: BoxDecoration(
