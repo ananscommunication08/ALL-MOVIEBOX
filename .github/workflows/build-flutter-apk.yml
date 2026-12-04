@@ -33,13 +33,21 @@ jobs:
           channel: 'stable'
           cache: true
 
-      - name: Bootstrap Gradle Wrapper for Flutter Android Shell
+      - name: Sync Flutter Android Gradle Scaffold
         run: |
-          flutter create --platforms=android --org com.aistudio.moviebox.clay --project-name moviebox_clay /tmp/flutter_android_scaffold
+          rm -rf /tmp/flutter_android_scaffold
+          flutter create --platforms=android --org com.aistudio.moviebox --project-name clay /tmp/flutter_android_scaffold
+          rm -f flutter/android/settings.gradle flutter/android/settings.gradle.kts \
+                flutter/android/build.gradle flutter/android/build.gradle.kts \
+                flutter/android/app/build.gradle flutter/android/app/build.gradle.kts
           mkdir -p flutter/android/gradle/wrapper
-          cp --update=none /tmp/flutter_android_scaffold/android/gradlew flutter/android/gradlew
-          cp --update=none /tmp/flutter_android_scaffold/android/gradlew.bat flutter/android/gradlew.bat
-          cp --update=none /tmp/flutter_android_scaffold/android/gradle/wrapper/gradle-wrapper.jar flutter/android/gradle/wrapper/gradle-wrapper.jar
+          cp -f /tmp/flutter_android_scaffold/android/gradlew flutter/android/gradlew
+          cp -f /tmp/flutter_android_scaffold/android/gradlew.bat flutter/android/gradlew.bat
+          cp -rf /tmp/flutter_android_scaffold/android/gradle/* flutter/android/gradle/
+          cp -f /tmp/flutter_android_scaffold/android/gradle.properties flutter/android/gradle.properties
+          cp -f /tmp/flutter_android_scaffold/android/settings.gradle* flutter/android/
+          cp -f /tmp/flutter_android_scaffold/android/build.gradle* flutter/android/
+          cp -f /tmp/flutter_android_scaffold/android/app/build.gradle* flutter/android/app/
           chmod +x flutter/android/gradlew
 
       - name: Install Flutter Dependencies
