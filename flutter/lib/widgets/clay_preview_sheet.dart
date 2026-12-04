@@ -9,28 +9,30 @@ void showClayMoviePreviewSheet(BuildContext context, MovieItem movie) {
     context: context,
     backgroundColor: Colors.transparent,
     isScrollControlled: true,
+    useSafeArea: true,
     builder: (ctx) {
+      final clay = ctx.clay;
       final info = movie.subjectTypeInfo;
       return Padding(
         padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
         child: ClayContainer(
-          radius: 28,
+          radius: 30,
           depth: 1.2,
-          color: ClayPalette.claySurfaceElevated,
+          color: clay.surfaceElevated,
           padding: const EdgeInsets.all(18),
-          child: SafeArea(
-            top: false,
+          child: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Center(
                   child: Container(
-                    width: 44,
+                    width: 46,
                     height: 5,
-                    decoration: BoxDecoration(
-                      color: ClayPalette.textMuted.withValues(alpha: 0.5),
-                      borderRadius: BorderRadius.circular(99),
+                    decoration: ClayDecorations.inset(
+                      clay,
+                      color: clay.canvasDeep,
+                      radius: 99,
                     ),
                   ),
                 ),
@@ -41,19 +43,23 @@ void showClayMoviePreviewSheet(BuildContext context, MovieItem movie) {
                     ClayContainer(
                       width: 96,
                       height: 138,
-                      radius: 16,
+                      radius: 18,
                       depth: 0.85,
-                      padding: const EdgeInsets.all(3),
+                      color: clay.surface,
+                      padding: const EdgeInsets.all(4),
                       child: ClipRRect(
-                        borderRadius: BorderRadius.circular(13),
+                        borderRadius: BorderRadius.circular(14),
                         child: CachedNetworkImage(
                           imageUrl: movie.coverUrl.isNotEmpty
                               ? movie.coverUrl
                               : movie.backdropUrl,
+                          memCacheWidth: 300,
+                          fadeInDuration: const Duration(milliseconds: 140),
                           fit: BoxFit.cover,
-                          errorWidget: (_, __, ___) => Container(
-                            color: ClayPalette.canvasDeep,
-                          ),
+                          placeholder: (_, __) =>
+                              Container(color: clay.canvasDeep),
+                          errorWidget: (_, __, ___) =>
+                              Container(color: clay.canvasDeep),
                         ),
                       ),
                     ),
@@ -68,13 +74,13 @@ void showClayMoviePreviewSheet(BuildContext context, MovieItem movie) {
                             movie.title,
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: ClayPalette.textPrimary,
+                            style: TextStyle(
+                              color: clay.textPrimary,
                               fontSize: 17,
                               fontWeight: FontWeight.w800,
                             ),
                           ),
-                          const SizedBox(height: 6),
+                          const SizedBox(height: 8),
                           Wrap(
                             spacing: 6,
                             runSpacing: 6,
@@ -106,8 +112,8 @@ void showClayMoviePreviewSheet(BuildContext context, MovieItem movie) {
                               movie.genre,
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                color: ClayPalette.textSecondary,
+                              style: TextStyle(
+                                color: clay.textSecondary,
                                 fontSize: 12,
                               ),
                             ),
@@ -123,8 +129,8 @@ void showClayMoviePreviewSheet(BuildContext context, MovieItem movie) {
                     movie.description,
                     maxLines: 4,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: ClayPalette.textSecondary,
+                    style: TextStyle(
+                      color: clay.textSecondary,
                       fontSize: 13,
                       height: 1.4,
                     ),
@@ -134,17 +140,20 @@ void showClayMoviePreviewSheet(BuildContext context, MovieItem movie) {
                 Container(
                   width: double.infinity,
                   padding: const EdgeInsets.all(12),
-                  decoration: ClayDecorations.inset(radius: 14),
-                  child: const Row(
+                  decoration: ClayDecorations.inset(clay, radius: 14),
+                  child: Row(
                     children: [
-                      Icon(Icons.auto_awesome_rounded,
-                          size: 16, color: ClayPalette.amber),
-                      SizedBox(width: 8),
+                      const Icon(
+                        Icons.auto_awesome_rounded,
+                        size: 16,
+                        color: ClayPalette.amber,
+                      ),
+                      const SizedBox(width: 8),
                       Expanded(
                         child: Text(
                           'Claymorphism Homepage Preview — Full detail & player screens will connect next.',
                           style: TextStyle(
-                            color: ClayPalette.textSecondary,
+                            color: clay.textSecondary,
                             fontSize: 12,
                           ),
                         ),
@@ -191,71 +200,75 @@ void showClayHomepageNoticeSheet(
   showModalBottomSheet<void>(
     context: context,
     backgroundColor: Colors.transparent,
+    isScrollControlled: true,
+    useSafeArea: true,
     builder: (ctx) {
+      final clay = ctx.clay;
       return Padding(
         padding: const EdgeInsets.fromLTRB(14, 0, 14, 18),
         child: ClayContainer(
-          radius: 26,
+          radius: 28,
           depth: 1.15,
-          color: ClayPalette.claySurfaceElevated,
+          color: clay.surfaceElevated,
           padding: const EdgeInsets.all(20),
-          child: SafeArea(
-            top: false,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  width: 52,
-                  height: 52,
-                  decoration: ClayDecorations.puffy(
-                    color: Color.lerp(
-                        ClayPalette.claySurface, accentColor, 0.25)!,
-                    radius: 16,
-                    depth: 0.8,
-                  ),
-                  child: Icon(icon, color: accentColor, size: 26),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 54,
+                height: 54,
+                decoration: ClayDecorations.puffy(
+                  clay,
+                  color: Color.lerp(
+                    clay.surface,
+                    accentColor,
+                    clay.isDark ? 0.28 : 0.16,
+                  )!,
+                  radius: 18,
+                  depth: 0.8,
                 ),
-                const SizedBox(height: 14),
-                Text(
-                  title,
-                  style: const TextStyle(
-                    color: ClayPalette.textPrimary,
-                    fontSize: 17,
-                    fontWeight: FontWeight.w800,
-                  ),
+                child: Icon(icon, color: accentColor, size: 26),
+              ),
+              const SizedBox(height: 14),
+              Text(
+                title,
+                style: TextStyle(
+                  color: clay.textPrimary,
+                  fontSize: 17,
+                  fontWeight: FontWeight.w800,
                 ),
-                const SizedBox(height: 8),
-                Text(
-                  message,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    color: ClayPalette.textSecondary,
-                    fontSize: 13.5,
-                    height: 1.4,
-                  ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                message,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: clay.textSecondary,
+                  fontSize: 13.5,
+                  height: 1.4,
                 ),
-                const SizedBox(height: 18),
-                SizedBox(
-                  width: double.infinity,
-                  child: ClayTapScale(
-                    onTap: () => Navigator.of(ctx).pop(),
-                    child: Container(
-                      height: 46,
-                      alignment: Alignment.center,
-                      decoration: ClayDecorations.crimsonOrb(radius: 15),
-                      child: const Text(
-                        'Got It',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 14,
-                          fontWeight: FontWeight.w800,
-                        ),
+              ),
+              const SizedBox(height: 18),
+              SizedBox(
+                width: double.infinity,
+                child: ClayTapScale(
+                  onTap: () => Navigator.of(ctx).pop(),
+                  child: Container(
+                    height: 46,
+                    alignment: Alignment.center,
+                    decoration: ClayDecorations.crimsonOrb(radius: 15),
+                    child: const Text(
+                      'Got It',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w800,
                       ),
                     ),
                   ),
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       );
@@ -276,10 +289,12 @@ class _MetaClayTag extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final clay = context.clay;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       decoration: ClayDecorations.puffy(
-        color: ClayPalette.claySurface,
+        clay,
+        color: clay.surface,
         radius: 10,
         depth: 0.45,
       ),
@@ -290,8 +305,8 @@ class _MetaClayTag extends StatelessWidget {
           const SizedBox(width: 4),
           Text(
             label,
-            style: const TextStyle(
-              color: ClayPalette.textPrimary,
+            style: TextStyle(
+              color: clay.textPrimary,
               fontSize: 11,
               fontWeight: FontWeight.w700,
             ),

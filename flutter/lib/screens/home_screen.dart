@@ -5,22 +5,27 @@ import '../services/jiosaavn_api_service.dart';
 import '../services/lookr_api_service.dart';
 import '../services/moviebox_api_service.dart';
 import '../services/storytv_api_service.dart';
-import '../services/vskit_api_service.dart';
 import '../theme/clay_theme.dart';
 import '../widgets/clay_hero_carousel.dart';
 import '../widgets/clay_jiosaavn_view.dart';
 import '../widgets/clay_movie_grid.dart';
 import '../widgets/clay_movie_row.dart';
 import '../widgets/clay_preview_sheet.dart';
-import '../widgets/clay_server_drawer.dart';
+import '../widgets/clay_server_bottom_sheet.dart';
 import '../widgets/clay_widgets.dart';
-
-enum MovieBoxFilter { all, movies, series, shorts, anime }
+import 'view_more_screen.dart';
 
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key, this.autoLoadOnInit = true});
+  const HomeScreen({
+    super.key,
+    this.autoLoadOnInit = true,
+    this.isDarkMode = false,
+    this.onToggleTheme,
+  });
 
   final bool autoLoadOnInit;
+  final bool isDarkMode;
+  final VoidCallback? onToggleTheme;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -30,20 +35,10 @@ class _HomeScreenState extends State<HomeScreen> {
   final ScrollController _scrollController = ScrollController();
 
   AppServer _activeServer = AppServer.server1;
-  bool _isServerDrawerOpen = false;
-  MovieBoxFilter _movieBoxFilter = MovieBoxFilter.all;
 
   // Server 1: MovieBox
   HomeFeedData _movieBoxFeed = const HomeFeedData();
   bool _isMovieBoxLoading = true;
-
-  // Server 2: VSKit
-  HomeFeedData _vskitFeed = const HomeFeedData();
-  List<MovieItem> _vskitFilterItems = [];
-  int _vskitFilterPage = 1;
-  bool _vskitFilterHasMore = true;
-  bool _isVskitLoading = false;
-  bool _isVskitLoadingMore = false;
 
   // Server 3: Lookr
   LookrCategory _selectedLookrCategory = LookrApiService.categories.first;
@@ -96,25 +91,23 @@ class _HomeScreenState extends State<HomeScreen> {
   void _handleScrollPagination() {
     if (!_scrollController.hasClients) return;
     final pos = _scrollController.position;
-    if (pos.pixels < pos.maxScrollExtent - 320) return;
+    if (pos.pixels < pos.maxScrollExtent - 340) return;
 
     switch (_activeServer) {
-      case AppServer.server2:
-        _loadMoreVskit();
       case AppServer.server3:
         _loadMoreLookr();
       case AppServer.server4:
         _loadMoreStoryTv();
       case AppServer.server5:
         _loadMoreFreeReels();
-      default:
+      case AppServer.server1:
+      case AppServer.server6:
         break;
     }
   }
 
   Future<void> _loadMovieBoxHome() async {
     setState(() => _isMovieBoxLoading = true);
-    // Render instant bundled cache first if feed is still empty
     if (_movieBoxFeed.sections.isEmpty) {
       final bundled = await MovieBoxApiService.loadBundledHomeFeed();
       if (mounted && bundled.sections.isNotEmpty) {
@@ -133,44 +126,6 @@ class _HomeScreenState extends State<HomeScreen> {
         _isMovieBoxLoading = false;
       });
     }
-  }
-
-  Future<void> _loadVskitHome() async {
-    if (_isVskitLoading) return;
-    setState(() => _isVskitLoading = true);
-    final results = await Future.wait([
-      VskitApiService.fetchHomepage(),
-      VskitApiService.fetchFilterShortsList(page: 1),
-    ]);
-    if (!mounted) return;
-    final feed = results[0] as HomeFeedData;
-    final filterPair = results[1] as (List<MovieItem>, bool);
-    setState(() {
-      _vskitFeed = feed;
-      _vskitFilterItems = filterPair.$1;
-      _vskitFilterHasMore = filterPair.$2;
-      _vskitFilterPage = 1;
-      _isVskitLoading = false;
-    });
-  }
-
-  Future<void> _loadMoreVskit() async {
-    if (_isVskitLoadingMore || !_vskitFilterHasMore) return;
-    setState(() => _isVskitLoadingMore = true);
-    final nextPage = _vskitFilterPage + 1;
-    final (items, hasMore) =
-        await VskitApiService.fetchFilterShortsList(page: nextPage);
-    if (!mounted) return;
-    setState(() {
-      final existingIds = _vskitFilterItems.map((e) => e.id).toSet();
-      _vskitFilterItems = [
-        ..._vskitFilterItems,
-        ...items.where((e) => !existingIds.contains(e.id)),
-      ];
-      _vskitFilterPage = nextPage;
-      _vskitFilterHasMore = hasMore;
-      _isVskitLoadingMore = false;
-    });
   }
 
   Future<void> _loadLookrHome() async {
@@ -304,10 +259,8 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _switchServer(AppServer server) {
-    setState(() {
-      _activeServer = server;
-      _isServerDrawerOpen = false;
-    });
+    if (_activeServer == server) return;
+    setState(() => _activeServer = server);
     if (_scrollController.hasClients) {
       _scrollController.jumpTo(0);
     }
@@ -315,10 +268,6 @@ class _HomeScreenState extends State<HomeScreen> {
     switch (server) {
       case AppServer.server1:
         if (_movieBoxFeed.sections.isEmpty) _loadMovieBoxHome();
-      case AppServer.server2:
-        if (_vskitFeed.sections.isEmpty && _vskitFilterItems.isEmpty) {
-          _loadVskitHome();
-        }
       case AppServer.server3:
         if (_lookrItems.isEmpty) _loadLookrHome();
       case AppServer.server4:
@@ -330,133 +279,108 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  List<CategorySection> _filteredMovieBoxSections() {
-    if (_movieBoxFilter == MovieBoxFilter.all) {
-      return _movieBoxFeed.sections;
-    }
-    final filtered = <CategorySection>[];
-    for (final sec in _movieBoxFeed.sections) {
-      final matching = sec.items.where((m) {
-        switch (_movieBoxFilter) {
-          case MovieBoxFilter.all:
-            return true;
-          case MovieBoxFilter.movies:
-            return m.subjectType == 1 && !m.isSeries && !m.isShortsContent;
-          case MovieBoxFilter.series:
-            return m.subjectType == 2 || m.isSeries;
-          case MovieBoxFilter.shorts:
-            return m.subjectType == 7 || m.isShortsContent;
-          case MovieBoxFilter.anime:
-            return m.genre.toLowerCase().contains('anime') ||
-                sec.title.toLowerCase().contains('anime');
-        }
-      }).toList();
-      if (matching.isNotEmpty) {
-        filtered.add(
-          CategorySection(
-            id: sec.id,
-            title: sec.title,
-            type: sec.type,
-            items: matching,
-            genreTopId: sec.genreTopId,
-            detailPath: sec.detailPath,
-            opId: sec.opId,
-            isVskitSection: sec.isVskitSection,
-          ),
-        );
-      }
-    }
-    return filtered;
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return PopScope(
-      canPop: !_isServerDrawerOpen,
-      onPopInvokedWithResult: (didPop, _) {
-        if (!didPop && _isServerDrawerOpen) {
-          setState(() => _isServerDrawerOpen = false);
-        }
-      },
-      child: Scaffold(
-        backgroundColor: ClayPalette.canvas,
-        body: Stack(
-          children: [
-            Column(
-              children: [
-                _buildClayHeaderBar(context),
-                Expanded(
-                  child: _buildActiveServerBody(context),
-                ),
-              ],
-            ),
-            ClayServerDrawer(
-              isOpen: _isServerDrawerOpen,
-              activeServer: _activeServer,
-              onSelectServer: _switchServer,
-              onDismiss: () => setState(() => _isServerDrawerOpen = false),
-            ),
-          ],
+  void _openViewMoreScreen(CategorySection section) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ViewMoreScreen(
+          section: section,
+          accentColor: _activeServer.accentColor,
         ),
       ),
     );
   }
 
-  Widget _buildClayHeaderBar(BuildContext context) {
+  @override
+  Widget build(BuildContext context) {
+    final clay = context.clay;
+
+    return Scaffold(
+      backgroundColor: clay.canvas,
+      body: Column(
+        children: [
+          _buildClayHeaderBar(context, clay),
+          Expanded(
+            child: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 220),
+              switchInCurve: Curves.easeOutCubic,
+              switchOutCurve: Curves.easeInCubic,
+              child: KeyedSubtree(
+                key: ValueKey(_activeServer),
+                child: _buildActiveServerBody(context, clay),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildClayHeaderBar(BuildContext context, ClayColors clay) {
     return SafeArea(
       bottom: false,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 10, 12, 8),
+        padding: const EdgeInsets.fromLTRB(14, 10, 10, 8),
         child: Row(
           children: [
-            // Tactile Clay Brand & Server Switcher Pill
-            ClayTapScale(
-              onTap: () => setState(() => _isServerDrawerOpen = true),
-              child: ClayContainer(
-                radius: 20,
-                depth: 0.85,
-                color: ClayPalette.claySurfaceElevated,
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    ClayServerBadgeIcon(server: _activeServer, size: 34),
-                    const SizedBox(width: 10),
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          _activeServer.title,
-                          style: const TextStyle(
-                            color: ClayPalette.textPrimary,
-                            fontSize: 16.5,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: -0.3,
-                          ),
+            Flexible(
+              child: ClayTapScale(
+                onTap: () => showClayServerBottomSheet(
+                  context,
+                  activeServer: _activeServer,
+                  onSelectServer: _switchServer,
+                ),
+                child: ClayContainer(
+                  radius: 20,
+                  depth: 0.85,
+                  color: clay.surfaceElevated,
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      ClayServerBadgeIcon(server: _activeServer, size: 34),
+                      const SizedBox(width: 9),
+                      Flexible(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              _activeServer.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: clay.textPrimary,
+                                fontSize: 16,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: -0.3,
+                              ),
+                            ),
+                            Text(
+                              'Switch Server',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: _activeServer.accentColor,
+                                fontSize: 10,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ],
                         ),
-                        Text(
-                          'Switch Server',
-                          style: TextStyle(
-                            color: _activeServer.accentColor,
-                            fontSize: 10,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(width: 6),
-                    const Icon(
-                      Icons.keyboard_arrow_down_rounded,
-                      color: ClayPalette.textSecondary,
-                      size: 18,
-                    ),
-                  ],
+                      ),
+                      const SizedBox(width: 4),
+                      Icon(
+                        Icons.keyboard_arrow_up_rounded,
+                        color: clay.textSecondary,
+                        size: 18,
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
-            const Spacer(),
+            const SizedBox(width: 6),
             ClayIconButton(
               icon: Icons.search_rounded,
               tooltip: 'Search',
@@ -464,7 +388,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 context,
                 title: 'Search Screen',
                 message:
-                    'Abhi sirf Claymorphism Homepage ready kiya gaya hai. Next step me Search, Detail aur Player pages add honge.',
+                    'Abhi Claymorphism Homepage ready hai. Next step me Search, Detail aur Player pages connect honge.',
                 icon: Icons.search_rounded,
                 accentColor: ClayPalette.cyan,
               ),
@@ -476,7 +400,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 context,
                 title: 'Downloads',
                 message:
-                    'Homepage build complete hai — offline downloads manager agle phase me connect kiya jayega.',
+                    'Offline downloads manager agle phase me connect kiya jayega.',
                 icon: Icons.download_rounded,
                 accentColor: ClayPalette.purple,
               ),
@@ -493,24 +417,31 @@ class _HomeScreenState extends State<HomeScreen> {
                 accentColor: ClayPalette.amber,
               ),
             ),
+            ClayIconButton(
+              icon: widget.isDarkMode
+                  ? Icons.light_mode_rounded
+                  : Icons.dark_mode_rounded,
+              tooltip: 'Toggle Theme',
+              iconColor:
+                  widget.isDarkMode ? ClayPalette.gold : ClayPalette.purple,
+              onTap: () => widget.onToggleTheme?.call(),
+            ),
           ],
         ),
       ),
     );
   }
 
-  Widget _buildActiveServerBody(BuildContext context) {
+  Widget _buildActiveServerBody(BuildContext context, ClayColors clay) {
     switch (_activeServer) {
       case AppServer.server1:
-        return _buildMovieBoxView(context);
-      case AppServer.server2:
-        return _buildVskitView(context);
+        return _buildMovieBoxView(context, clay);
       case AppServer.server3:
-        return _buildLookrView(context);
+        return _buildLookrView(context, clay);
       case AppServer.server4:
-        return _buildStoryTvView(context);
+        return _buildStoryTvView(context, clay);
       case AppServer.server5:
-        return _buildFreeReelsView(context);
+        return _buildFreeReelsView(context, clay);
       case AppServer.server6:
         return ClayJioSaavnView(
           data: _saavnData,
@@ -528,313 +459,207 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  Widget _buildMovieBoxView(BuildContext context) {
+  Widget _buildMovieBoxView(BuildContext context, ClayColors clay) {
     if (_isMovieBoxLoading && _movieBoxFeed.sections.isEmpty) {
       return _buildClaySkeleton();
     }
-    final sections = _filteredMovieBoxSections();
+    final sections = _movieBoxFeed.sections;
 
     return RefreshIndicator(
       color: ClayPalette.movieBoxRed,
-      backgroundColor: ClayPalette.claySurface,
+      backgroundColor: clay.surfaceElevated,
       onRefresh: _loadMovieBoxHome,
-      child: ListView(
+      child: CustomScrollView(
         controller: _scrollController,
-        padding: const EdgeInsets.only(bottom: 48),
-        children: [
-          // Clay Category Filter Pills
-          SizedBox(
-            height: 50,
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-              children: [
-                ClayPillChip(
-                  label: 'All',
-                  icon: Icons.auto_awesome_mosaic_rounded,
-                  selected: _movieBoxFilter == MovieBoxFilter.all,
-                  onTap: () =>
-                      setState(() => _movieBoxFilter = MovieBoxFilter.all),
-                ),
-                const SizedBox(width: 10),
-                ClayPillChip(
-                  label: 'Movies',
-                  icon: Icons.movie_rounded,
-                  selected: _movieBoxFilter == MovieBoxFilter.movies,
-                  onTap: () =>
-                      setState(() => _movieBoxFilter = MovieBoxFilter.movies),
-                ),
-                const SizedBox(width: 10),
-                ClayPillChip(
-                  label: 'Series',
-                  icon: Icons.tv_rounded,
-                  selected: _movieBoxFilter == MovieBoxFilter.series,
-                  accentColor: ClayPalette.blue,
-                  onTap: () =>
-                      setState(() => _movieBoxFilter = MovieBoxFilter.series),
-                ),
-                const SizedBox(width: 10),
-                ClayPillChip(
-                  label: 'Shorts',
-                  icon: Icons.bolt_rounded,
-                  selected: _movieBoxFilter == MovieBoxFilter.shorts,
-                  accentColor: ClayPalette.amber,
-                  onTap: () =>
-                      setState(() => _movieBoxFilter = MovieBoxFilter.shorts),
-                ),
-                const SizedBox(width: 10),
-                ClayPillChip(
-                  label: 'Anime',
-                  icon: Icons.animation_rounded,
-                  selected: _movieBoxFilter == MovieBoxFilter.anime,
-                  accentColor: ClayPalette.purple,
-                  onTap: () =>
-                      setState(() => _movieBoxFilter = MovieBoxFilter.anime),
-                ),
-              ],
-            ),
-          ),
-
+        cacheExtent: 750,
+        physics: const AlwaysScrollableScrollPhysics(),
+        slivers: [
           if (_movieBoxFeed.heroBanners.isNotEmpty)
-            ClayHeroCarousel(
-              banners: _movieBoxFeed.heroBanners,
-              onBannerTap: (b) =>
-                  showClayMoviePreviewSheet(context, b.toMovieItem()),
-              onPlayTap: (b) =>
-                  showClayMoviePreviewSheet(context, b.toMovieItem()),
-            ),
-
-          if (_movieBoxFeed.platforms.isNotEmpty) _buildPlatformsRow(),
-
-          ...sections.map(
-            (sec) => ClayMovieRow(
-              section: sec,
-              isLandscape: sec.isLandscapeDetected,
-              onMovieTap: (movie) => showClayMoviePreviewSheet(context, movie),
-              onViewMoreTap: (section) => showClayHomepageNoticeSheet(
-                context,
-                title: section.title,
-                message:
-                    '${section.items.length} featured titles loaded on Homepage. Full View More catalog screen next phase me aayega.',
-                icon: Icons.grid_view_rounded,
+            SliverToBoxAdapter(
+              child: ClayHeroCarousel(
+                banners: _movieBoxFeed.heroBanners,
+                onBannerTap: (b) =>
+                    showClayMoviePreviewSheet(context, b.toMovieItem()),
+                onPlayTap: (b) =>
+                    showClayMoviePreviewSheet(context, b.toMovieItem()),
               ),
             ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildPlatformsRow() {
-    return SizedBox(
-      height: 54,
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-        itemCount: _movieBoxFeed.platforms.length,
-        separatorBuilder: (_, __) => const SizedBox(width: 10),
-        itemBuilder: (context, index) {
-          final p = _movieBoxFeed.platforms[index];
-          return ClayContainer(
-            radius: 14,
-            depth: 0.55,
-            color: ClayPalette.claySurface,
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-            child: Center(
-              child: Text(
-                p.name,
-                style: const TextStyle(
-                  color: ClayPalette.textSecondary,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ),
-          );
-        },
-      ),
-    );
-  }
-
-  Widget _buildVskitView(BuildContext context) {
-    if (_isVskitLoading &&
-        _vskitFeed.sections.isEmpty &&
-        _vskitFilterItems.isEmpty) {
-      return _buildClaySkeleton();
-    }
-
-    return RefreshIndicator(
-      color: ClayPalette.amber,
-      backgroundColor: ClayPalette.claySurface,
-      onRefresh: _loadVskitHome,
-      child: ListView(
-        controller: _scrollController,
-        padding: const EdgeInsets.only(bottom: 48),
-        children: [
-          if (_vskitFeed.heroBanners.isNotEmpty)
-            ClayHeroCarousel(
-              banners: _vskitFeed.heroBanners,
-              onBannerTap: (b) =>
-                  showClayMoviePreviewSheet(context, b.toMovieItem()),
-              onPlayTap: (b) =>
-                  showClayMoviePreviewSheet(context, b.toMovieItem()),
-            ),
-          ..._vskitFeed.sections.map(
-            (sec) => ClayMovieRow(
-              section: sec,
-              onMovieTap: (m) => showClayMoviePreviewSheet(context, m),
-              onViewMoreTap: (s) => showClayHomepageNoticeSheet(
-                context,
-                title: s.title,
-                message: '${s.items.length} VSKit shorts available.',
-                icon: Icons.bolt_rounded,
-                accentColor: ClayPalette.amber,
-              ),
-            ),
-          ),
-          if (_vskitFilterItems.isNotEmpty)
-            ClayMovieGridSection(
-              title: '⚡ All Quick Shorts',
-              items: _vskitFilterItems,
-              hasMore: _vskitFilterHasMore,
-              isLoadingMore: _isVskitLoadingMore,
-              onLoadMore: _loadMoreVskit,
-              onMovieTap: (m) => showClayMoviePreviewSheet(context, m),
-            ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildLookrView(BuildContext context) {
-    return RefreshIndicator(
-      color: ClayPalette.cyan,
-      backgroundColor: ClayPalette.claySurface,
-      onRefresh: _loadLookrHome,
-      child: ListView(
-        controller: _scrollController,
-        padding: const EdgeInsets.only(bottom: 48),
-        children: [
-          SizedBox(
-            height: 50,
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-              itemCount: LookrApiService.categories.length,
-              separatorBuilder: (_, __) => const SizedBox(width: 10),
-              itemBuilder: (context, i) {
-                final cat = LookrApiService.categories[i];
-                final selected = cat.tagName == _selectedLookrCategory.tagName;
-                return ClayPillChip(
-                  label: cat.tagDisplayName,
-                  selected: selected,
-                  accentColor: ClayPalette.cyan,
-                  onTap: () {
-                    setState(() {
-                      _selectedLookrCategory = cat;
-                      _selectedLookrSubTag =
-                          cat.subTags.isNotEmpty ? cat.subTags.first : null;
-                    });
-                    _loadLookrHome();
-                  },
+          SliverList(
+            delegate: SliverChildBuilderDelegate(
+              (context, index) {
+                final sec = sections[index];
+                return ClayMovieRow(
+                  section: sec,
+                  isLandscape: sec.isLandscapeDetected,
+                  onMovieTap: (movie) =>
+                      showClayMoviePreviewSheet(context, movie),
+                  onViewMoreTap: _openViewMoreScreen,
                 );
               },
+              childCount: sections.length,
             ),
           ),
-          if (_selectedLookrCategory.subTags.isNotEmpty)
-            SizedBox(
-              height: 46,
+          const SliverToBoxAdapter(child: SizedBox(height: 44)),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildLookrView(BuildContext context, ClayColors clay) {
+    final sectionTitle = _selectedLookrSubTag?.tagDisplayName ??
+        _selectedLookrCategory.tagDisplayName;
+
+    return RefreshIndicator(
+      color: ClayPalette.cyan,
+      backgroundColor: clay.surfaceElevated,
+      onRefresh: _loadLookrHome,
+      child: CustomScrollView(
+        controller: _scrollController,
+        cacheExtent: 700,
+        physics: const AlwaysScrollableScrollPhysics(),
+        slivers: [
+          SliverToBoxAdapter(
+            child: SizedBox(
+              height: 50,
               child: ListView.separated(
                 scrollDirection: Axis.horizontal,
                 padding:
                     const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-                itemCount: _selectedLookrCategory.subTags.length,
-                separatorBuilder: (_, __) => const SizedBox(width: 8),
+                itemCount: LookrApiService.categories.length,
+                separatorBuilder: (_, __) => const SizedBox(width: 10),
                 itemBuilder: (context, i) {
-                  final sub = _selectedLookrCategory.subTags[i];
-                  final selected = sub.tagName == _selectedLookrSubTag?.tagName;
+                  final cat = LookrApiService.categories[i];
+                  final selected = cat.tagName == _selectedLookrCategory.tagName;
                   return ClayPillChip(
-                    label: sub.tagDisplayName,
+                    label: cat.tagDisplayName,
                     selected: selected,
-                    accentColor: ClayPalette.purple,
+                    accentColor: ClayPalette.cyan,
                     onTap: () {
-                      setState(() => _selectedLookrSubTag = sub);
+                      setState(() {
+                        _selectedLookrCategory = cat;
+                        _selectedLookrSubTag =
+                            cat.subTags.isNotEmpty ? cat.subTags.first : null;
+                      });
                       _loadLookrHome();
                     },
                   );
                 },
               ),
             ),
+          ),
+          if (_selectedLookrCategory.subTags.isNotEmpty)
+            SliverToBoxAdapter(
+              child: SizedBox(
+                height: 46,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                  itemCount: _selectedLookrCategory.subTags.length,
+                  separatorBuilder: (_, __) => const SizedBox(width: 8),
+                  itemBuilder: (context, i) {
+                    final sub = _selectedLookrCategory.subTags[i];
+                    final selected =
+                        sub.tagName == _selectedLookrSubTag?.tagName;
+                    return ClayPillChip(
+                      label: sub.tagDisplayName,
+                      selected: selected,
+                      accentColor: ClayPalette.purple,
+                      onTap: () {
+                        setState(() => _selectedLookrSubTag = sub);
+                        _loadLookrHome();
+                      },
+                    );
+                  },
+                ),
+              ),
+            ),
           if (_isLookrLoading && _lookrItems.isEmpty)
-            _buildGridSkeleton()
-          else
-            ClayMovieGridSection(
-              title: _selectedLookrSubTag?.tagDisplayName ??
-                  _selectedLookrCategory.tagDisplayName,
+            _buildGridSkeletonSliver()
+          else ...[
+            SliverToBoxAdapter(
+              child: ClaySectionHeader(title: sectionTitle),
+            ),
+            ClayMovieSliverGrid(
               items: _lookrItems,
-              hasMore: _lookrHasMore,
-              isLoadingMore: _isLookrLoadingMore,
-              onLoadMore: _loadMoreLookr,
               onMovieTap: (m) => showClayMoviePreviewSheet(context, m),
             ),
+            ClayGridLoadMoreSliver(
+              isLoadingMore: _isLookrLoadingMore,
+              hasMore: _lookrHasMore,
+              accentColor: ClayPalette.cyan,
+              onLoadMore: _loadMoreLookr,
+            ),
+          ],
         ],
       ),
     );
   }
 
-  Widget _buildStoryTvView(BuildContext context) {
+  Widget _buildStoryTvView(BuildContext context, ClayColors clay) {
     return RefreshIndicator(
       color: ClayPalette.rose,
-      backgroundColor: ClayPalette.claySurface,
+      backgroundColor: clay.surfaceElevated,
       onRefresh: _loadStoryTvHome,
-      child: ListView(
+      child: CustomScrollView(
         controller: _scrollController,
-        padding: const EdgeInsets.only(bottom: 48),
-        children: [
+        cacheExtent: 700,
+        physics: const AlwaysScrollableScrollPhysics(),
+        slivers: [
           if (_storyTvLanguages.isNotEmpty)
-            SizedBox(
-              height: 50,
-              child: ListView.separated(
-                scrollDirection: Axis.horizontal,
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-                itemCount: _storyTvLanguages.length,
-                separatorBuilder: (_, __) => const SizedBox(width: 10),
-                itemBuilder: (context, i) {
-                  final lang = _storyTvLanguages[i];
-                  final selected = lang.langId == _selectedStoryTvLang?.langId;
-                  return ClayPillChip(
-                    label: lang.title,
-                    selected: selected,
-                    accentColor: ClayPalette.rose,
-                    onTap: () async {
-                      setState(() => _selectedStoryTvLang = lang);
-                      await StoryTvApiService.selectLanguage(lang.langId);
-                      _loadStoryTvHome();
-                    },
-                  );
-                },
+            SliverToBoxAdapter(
+              child: SizedBox(
+                height: 50,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                  itemCount: _storyTvLanguages.length,
+                  separatorBuilder: (_, __) => const SizedBox(width: 10),
+                  itemBuilder: (context, i) {
+                    final lang = _storyTvLanguages[i];
+                    final selected =
+                        lang.langId == _selectedStoryTvLang?.langId;
+                    return ClayPillChip(
+                      label: lang.title,
+                      selected: selected,
+                      accentColor: ClayPalette.rose,
+                      onTap: () async {
+                        setState(() => _selectedStoryTvLang = lang);
+                        await StoryTvApiService.selectLanguage(lang.langId);
+                        _loadStoryTvHome();
+                      },
+                    );
+                  },
+                ),
               ),
             ),
           if (_isStoryTvLoading && _storyTvItems.isEmpty)
-            _buildGridSkeleton()
-          else
-            ClayMovieGridSection(
-              title: 'Story TV Explore Dramas',
+            _buildGridSkeletonSliver()
+          else ...[
+            const SliverToBoxAdapter(
+              child: ClaySectionHeader(title: 'Story TV Explore Dramas'),
+            ),
+            ClayMovieSliverGrid(
               items: _storyTvItems,
-              hasMore: _storyTvHasMore,
-              isLoadingMore: _isStoryTvLoadingMore,
-              onLoadMore: _loadMoreStoryTv,
+              forceShortsTag: true,
               onMovieTap: (m) => showClayMoviePreviewSheet(context, m),
             ),
+            ClayGridLoadMoreSliver(
+              isLoadingMore: _isStoryTvLoadingMore,
+              hasMore: _storyTvHasMore,
+              accentColor: ClayPalette.rose,
+              onLoadMore: _loadMoreStoryTv,
+            ),
+          ],
         ],
       ),
     );
   }
 
-  Widget _buildFreeReelsView(BuildContext context) {
+  Widget _buildFreeReelsView(BuildContext context, ClayColors clay) {
     if (_isFreeReelsLoading && _freeReelsItems.isEmpty) {
-      return _buildGridSkeleton();
+      return CustomScrollView(slivers: [_buildGridSkeletonSliver()]);
     }
 
     final heroBanners = _freeReelsItems.take(5).map((m) {
@@ -854,27 +679,36 @@ class _HomeScreenState extends State<HomeScreen> {
 
     return RefreshIndicator(
       color: ClayPalette.purple,
-      backgroundColor: ClayPalette.claySurface,
+      backgroundColor: clay.surfaceElevated,
       onRefresh: _loadFreeReelsHome,
-      child: ListView(
+      child: CustomScrollView(
         controller: _scrollController,
-        padding: const EdgeInsets.only(bottom: 48),
-        children: [
+        cacheExtent: 700,
+        physics: const AlwaysScrollableScrollPhysics(),
+        slivers: [
           if (heroBanners.isNotEmpty)
-            ClayHeroCarousel(
-              banners: heroBanners,
-              onBannerTap: (b) =>
-                  showClayMoviePreviewSheet(context, b.toMovieItem()),
-              onPlayTap: (b) =>
-                  showClayMoviePreviewSheet(context, b.toMovieItem()),
+            SliverToBoxAdapter(
+              child: ClayHeroCarousel(
+                banners: heroBanners,
+                onBannerTap: (b) =>
+                    showClayMoviePreviewSheet(context, b.toMovieItem()),
+                onPlayTap: (b) =>
+                    showClayMoviePreviewSheet(context, b.toMovieItem()),
+              ),
             ),
-          ClayMovieGridSection(
-            title: 'FreeReels Short Dramas',
+          const SliverToBoxAdapter(
+            child: ClaySectionHeader(title: 'FreeReels Short Dramas'),
+          ),
+          ClayMovieSliverGrid(
             items: _freeReelsItems,
-            hasMore: _freeReelsHasMore,
-            isLoadingMore: _isFreeReelsLoadingMore,
-            onLoadMore: _loadMoreFreeReels,
+            forceShortsTag: true,
             onMovieTap: (m) => showClayMoviePreviewSheet(context, m),
+          ),
+          ClayGridLoadMoreSliver(
+            isLoadingMore: _isFreeReelsLoadingMore,
+            hasMore: _freeReelsHasMore,
+            accentColor: ClayPalette.purple,
+            onLoadMore: _loadMoreFreeReels,
           ),
         ],
       ),
@@ -916,20 +750,20 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _buildGridSkeleton() {
-    return Padding(
+  Widget _buildGridSkeletonSliver() {
+    return SliverPadding(
       padding: const EdgeInsets.all(16),
-      child: GridView.builder(
-        shrinkWrap: true,
-        physics: const NeverScrollableScrollPhysics(),
+      sliver: SliverGrid(
         gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
           crossAxisCount: 3,
           mainAxisSpacing: 12,
           crossAxisSpacing: 12,
           childAspectRatio: 0.62,
         ),
-        itemCount: 9,
-        itemBuilder: (_, __) => const ClayShimmerBox(radius: 18),
+        delegate: SliverChildBuilderDelegate(
+          (_, __) => const ClayShimmerBox(radius: 18),
+          childCount: 9,
+        ),
       ),
     );
   }

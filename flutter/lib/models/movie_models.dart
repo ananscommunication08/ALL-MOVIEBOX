@@ -10,14 +10,6 @@ enum AppServer {
     logoUrl: '',
     accentColor: ClayPalette.movieBoxRed,
   ),
-  server2(
-    id: 'server_2',
-    title: 'VSKit',
-    badge: 'VSKit',
-    description: 'VSKit Short Dramas',
-    logoUrl: 'https://vskit.online/logo.svg',
-    accentColor: ClayPalette.amber,
-  ),
   server3(
     id: 'server_3',
     title: 'Lookr',
@@ -30,7 +22,7 @@ enum AppServer {
   server4(
     id: 'server_4',
     title: 'Story TV',
-    badge: 'Story TV',
+    badge: 'Shorts',
     description: 'Story TV Short Dramas',
     logoUrl: 'https://cdn.storytv.asia/wa/prod/splash_logo.svg',
     accentColor: ClayPalette.rose,
@@ -38,7 +30,7 @@ enum AppServer {
   server5(
     id: 'server_5',
     title: 'FreeReels',
-    badge: 'FreeReels',
+    badge: 'Shorts',
     description: 'FreeReels Short Dramas',
     logoUrl:
         'https://play-lh.googleusercontent.com/4UD1HiZkmoTR3nzr5Z8qPvKzi7K1JptSmHPZtJ7MN7hi5WE8fNxHumvhRFHZS0r1SQ',
@@ -214,7 +206,6 @@ class MovieItem {
     this.coverHeight = 0,
     this.totalEpisodes = 0,
     this.isSeries = false,
-    this.isVskitServer = false,
     this.isStoryTvServer = false,
     this.isFreeReelsServer = false,
     this.subjectType = 1,
@@ -240,7 +231,6 @@ class MovieItem {
   final int coverHeight;
   final int totalEpisodes;
   final bool isSeries;
-  final bool isVskitServer;
   final bool isStoryTvServer;
   final bool isFreeReelsServer;
   final int subjectType;
@@ -251,7 +241,6 @@ class MovieItem {
   bool get isShortsContent =>
       isStoryTvServer ||
       isFreeReelsServer ||
-      isVskitServer ||
       subjectType == 7 ||
       isShort;
 
@@ -344,7 +333,6 @@ class CategorySection {
     this.genreTopId = '',
     this.detailPath = '',
     this.opId = '',
-    this.isVskitSection = false,
   });
 
   final String id;
@@ -354,7 +342,6 @@ class CategorySection {
   final String genreTopId;
   final String detailPath;
   final String opId;
-  final bool isVskitSection;
 
   bool get isLandscapeDetected {
     final withDims =
@@ -372,7 +359,7 @@ class CategorySection {
         title.toLowerCase().contains('hot short tv');
   }
 
-  bool get isShortsSection => isHotShortTvSection || isVskitSection;
+  bool get isShortsSection => isHotShortTvSection;
 }
 
 class HomeFeedData {

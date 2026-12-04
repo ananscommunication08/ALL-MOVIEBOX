@@ -1,0 +1,290 @@
+import 'package:flutter/material.dart';
+import '../models/movie_models.dart';
+import '../services/moviebox_api_service.dart';
+import '../theme/clay_theme.dart';
+import '../widgets/clay_movie_grid.dart';
+import '../widgets/clay_preview_sheet.dart';
+import '../widgets/clay_widgets.dart';
+
+class ViewMoreScreen extends StatefulWidget {
+  const ViewMoreScreen({
+    super.key,
+    required this.section,
+    this.accentColor = ClayPalette.movieBoxRed,
+  });
+
+  final CategorySection section;
+  final Color accentColor;
+
+  @override
+  State<ViewMoreScreen> createState() => _ViewMoreScreenState();
+}
+
+class _ViewMoreScreenState extends State<ViewMoreScreen> {
+  final ScrollController _scrollController = ScrollController();
+
+  late List<MovieItem> _items;
+  int _page = 1;
+  bool _isLoadingInitial = false;
+  bool _isLoadingMore = false;
+  bool _hasMore = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _items = List<MovieItem>.of(widget.section.items);
+    _hasMore = widget.section.genreTopId.trim().isNotEmpty;
+    _scrollController.addListener(_onScroll);
+    if (_hasMore) {
+      _loadInitialRanking();
+    }
+  }
+
+  @override
+  void dispose() {
+    _scrollController.removeListener(_onScroll);
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  void _onScroll() {
+    if (!_scrollController.hasClients) return;
+    final pos = _scrollController.position;
+    if (pos.pixels >= pos.maxScrollExtent - 360) {
+      _loadMore();
+    }
+  }
+
+  Future<void> _loadInitialRanking() async {
+    final topId = widget.section.genreTopId.trim();
+    if (topId.isEmpty) return;
+
+    setState(() => _isLoadingInitial = _items.isEmpty);
+
+    final (fetched, hasMore) = await MovieBoxApiService.fetchRankingList(
+      genreTopId: topId,
+      page: 1,
+      perPage: 20,
+      isShortCategory: widget.section.isShortsSection,
+    );
+
+    if (!mounted) return;
+    setState(() {
+      if (fetched.isNotEmpty) {
+        final seen = fetched.map((m) => m.id).toSet();
+        _items = [
+          ...fetched,
+          ...widget.section.items.where((m) => !seen.contains(m.id)),
+        ];
+      }
+      _page = 1;
+      _hasMore = hasMore;
+      _isLoadingInitial = false;
+    });
+  }
+
+  Future<void> _loadMore() async {
+    final topId = widget.section.genreTopId.trim();
+    if (topId.isEmpty || _isLoadingMore || !_hasMore) return;
+
+    setState(() => _isLoadingMore = true);
+    final nextPage = _page + 1;
+    final (fetched, hasMore) = await MovieBoxApiService.fetchRankingList(
+      genreTopId: topId,
+      page: nextPage,
+      perPage: 20,
+      isShortCategory: widget.section.isShortsSection,
+    );
+
+    if (!mounted) return;
+    setState(() {
+      final existing = _items.map((e) => e.id).toSet();
+      _items = [
+        ..._items,
+        ...fetched.where((e) => !existing.contains(e.id)),
+      ];
+      _page = nextPage;
+      _hasMore = hasMore && fetched.isNotEmpty;
+      _isLoadingMore = false;
+    });
+  }
+
+  Future<void> _handleRefresh() async {
+    if (widget.section.genreTopId.trim().isNotEmpty) {
+      await _loadInitialRanking();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final clay = context.clay;
+    final isLandscape = widget.section.isLandscapeDetected;
+    final forceShorts = widget.section.isHotShortTvSection;
+
+    return Scaffold(
+      backgroundColor: clay.canvas,
+      body: Column(
+        children: [
+          SafeArea(
+            bottom: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 10, 16, 10),
+              child: Row(
+                children: [
+                  ClayIconButton(
+                    icon: Icons.arrow_back_rounded,
+                    tooltip: 'Back',
+                    onTap: () => Navigator.of(context).pop(),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: ClayContainer(
+                      radius: 18,
+                      depth: 0.78,
+                      color: clay.surfaceElevated,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 10,
+                      ),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 5,
+                            height: 18,
+                            decoration: ClayDecorations.crimsonOrb(
+                              radius: 99,
+                              depth: 0.4,
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              widget.section.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: clay.textPrimary,
+                                fontSize: 16,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: -0.2,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          Expanded(
+            child: _isLoadingInitial && _items.isEmpty
+                ? _buildSkeletonGrid()
+                : _items.isEmpty
+                    ? _buildEmptyState(clay)
+                    : RefreshIndicator(
+                        color: widget.accentColor,
+                        backgroundColor: clay.surfaceElevated,
+                        onRefresh: _handleRefresh,
+                        child: CustomScrollView(
+                          controller: _scrollController,
+                          cacheExtent: 700,
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          slivers: [
+                            const SliverToBoxAdapter(child: SizedBox(height: 6)),
+                            ClayMovieSliverGrid(
+                              items: _items,
+                              isLandscape: isLandscape,
+                              forceShortsTag: forceShorts,
+                              onMovieTap: (movie) =>
+                                  showClayMoviePreviewSheet(context, movie),
+                            ),
+                            ClayGridLoadMoreSliver(
+                              isLoadingMore: _isLoadingMore,
+                              hasMore: _hasMore,
+                              accentColor: widget.accentColor,
+                              onLoadMore: _loadMore,
+                            ),
+                          ],
+                        ),
+                      ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSkeletonGrid() {
+    final screenWidth = MediaQuery.sizeOf(context).width;
+    final columns = screenWidth >= 820 ? 5 : (screenWidth >= 560 ? 4 : 3);
+
+    return CustomScrollView(
+      slivers: [
+        SliverPadding(
+          padding: const EdgeInsets.all(16),
+          sliver: SliverGrid(
+            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: columns,
+              mainAxisSpacing: 14,
+              crossAxisSpacing: 12,
+              childAspectRatio: 0.62,
+            ),
+            delegate: SliverChildBuilderDelegate(
+              (_, __) => const ClayShimmerBox(radius: 18),
+              childCount: 12,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildEmptyState(ClayColors clay) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: ClayContainer(
+          radius: 26,
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Icons.movie_filter_rounded,
+                size: 40,
+                color: widget.accentColor,
+              ),
+              const SizedBox(height: 12),
+              Text(
+                'No titles available yet',
+                style: TextStyle(
+                  color: clay.textPrimary,
+                  fontSize: 15.5,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Pull down or tap retry to reload this catalog.',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: clay.textSecondary,
+                  fontSize: 12.5,
+                ),
+              ),
+              const SizedBox(height: 16),
+              ClayPillChip(
+                label: 'Retry',
+                icon: Icons.refresh_rounded,
+                selected: true,
+                accentColor: widget.accentColor,
+                onTap: _loadInitialRanking,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

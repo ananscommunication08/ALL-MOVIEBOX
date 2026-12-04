@@ -50,7 +50,7 @@ class _ClayHeroCarouselState extends State<ClayHeroCarousel> {
       final next = (_currentIndex + 1) % widget.banners.length;
       _controller.animateToPage(
         next,
-        duration: const Duration(milliseconds: 580),
+        duration: const Duration(milliseconds: 520),
         curve: Curves.easeInOutCubic,
       );
     });
@@ -66,130 +66,133 @@ class _ClayHeroCarouselState extends State<ClayHeroCarousel> {
   @override
   Widget build(BuildContext context) {
     if (widget.banners.isEmpty) return const SizedBox.shrink();
+    final clay = context.clay;
     final currentBanner =
         widget.banners[_currentIndex.clamp(0, widget.banners.length - 1)];
 
-    return Column(
-      children: [
-        // Sculpted Claymorphism Hero Frame
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 6),
-          child: AspectRatio(
-            aspectRatio: 16 / 9.8,
-            child: ClayContainer(
-              radius: 26,
-              depth: 1.15,
-              color: ClayPalette.claySurfaceElevated,
-              padding: const EdgeInsets.all(6),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(21),
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    // Animated Crossfade Backdrop
-                    AnimatedSwitcher(
-                      duration: const Duration(milliseconds: 350),
-                      child: CachedNetworkImage(
-                        key: ValueKey(currentBanner.id + currentBanner.backdropUrl),
-                        imageUrl: currentBanner.backdropUrl.isNotEmpty
-                            ? currentBanner.backdropUrl
-                            : currentBanner.posterUrl,
-                        fit: BoxFit.cover,
-                        width: double.infinity,
-                        height: double.infinity,
-                        placeholder: (_, __) => Container(
-                          color: ClayPalette.claySurface,
-                        ),
-                        errorWidget: (_, __, ___) => Container(
-                          color: ClayPalette.claySurface,
-                          child: const Icon(
-                            Icons.movie_filter_rounded,
-                            color: ClayPalette.textMuted,
-                            size: 40,
+    return RepaintBoundary(
+      child: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 6, 16, 6),
+            child: AspectRatio(
+              aspectRatio: 16 / 9.6,
+              child: ClayContainer(
+                radius: 26,
+                depth: 1.1,
+                color: clay.surfaceElevated,
+                padding: const EdgeInsets.all(6),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(21),
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      AnimatedSwitcher(
+                        duration: const Duration(milliseconds: 300),
+                        child: CachedNetworkImage(
+                          key: ValueKey(
+                              currentBanner.id + currentBanner.backdropUrl),
+                          imageUrl: currentBanner.backdropUrl.isNotEmpty
+                              ? currentBanner.backdropUrl
+                              : currentBanner.posterUrl,
+                          memCacheWidth: 900,
+                          fadeInDuration: const Duration(milliseconds: 160),
+                          fit: BoxFit.cover,
+                          width: double.infinity,
+                          height: double.infinity,
+                          placeholder: (_, __) => Container(
+                            color: clay.canvasDeep,
                           ),
-                        ),
-                      ),
-                    ),
-
-                    // Subtle bottom gradient only at very bottom edge for legibility
-                    Positioned.fill(
-                      child: IgnorePointer(
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            gradient: LinearGradient(
-                              begin: Alignment.topCenter,
-                              end: Alignment.bottomCenter,
-                              colors: [
-                                Colors.transparent,
-                                Colors.transparent,
-                                ClayPalette.canvasDeep.withValues(alpha: 0.72),
-                              ],
-                              stops: const [0.0, 0.45, 1.0],
+                          errorWidget: (_, __, ___) => Container(
+                            color: clay.surface,
+                            child: Icon(
+                              Icons.movie_filter_rounded,
+                              color: clay.textMuted,
+                              size: 40,
                             ),
                           ),
                         ),
                       ),
-                    ),
-
-                    // Paged Tactile Clay Floating Banner Cards
-                    Positioned(
-                      left: 0,
-                      right: 0,
-                      bottom: 8,
-                      height: 82,
-                      child: PageView.builder(
-                        controller: _controller,
-                        itemCount: widget.banners.length,
-                        onPageChanged: (idx) {
-                          setState(() => _currentIndex = idx);
-                        },
-                        itemBuilder: (context, index) {
-                          final banner = widget.banners[index];
-                          return Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 5),
-                            child: _HeroClayOverlayCard(
-                              banner: banner,
-                              onTap: () => widget.onBannerTap(banner),
-                              onPlayTap: () => widget.onPlayTap(banner),
+                      Positioned.fill(
+                        child: IgnorePointer(
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                begin: Alignment.topCenter,
+                                end: Alignment.bottomCenter,
+                                colors: [
+                                  Colors.transparent,
+                                  Colors.transparent,
+                                  Colors.black.withValues(alpha: 0.45),
+                                ],
+                                stops: const [0.0, 0.48, 1.0],
+                              ),
                             ),
-                          );
-                        },
+                          ),
+                        ),
                       ),
-                    ),
-                  ],
+                      Positioned(
+                        left: 0,
+                        right: 0,
+                        bottom: 8,
+                        height: 82,
+                        child: PageView.builder(
+                          controller: _controller,
+                          itemCount: widget.banners.length,
+                          onPageChanged: (idx) {
+                            setState(() => _currentIndex = idx);
+                          },
+                          itemBuilder: (context, index) {
+                            final banner = widget.banners[index];
+                            return Padding(
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 5),
+                              child: _HeroClayOverlayCard(
+                                banner: banner,
+                                onTap: () => widget.onBannerTap(banner),
+                                onPlayTap: () => widget.onPlayTap(banner),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
           ),
-        ),
-
-        // Clay Dot Indicators
-        if (widget.banners.length > 1)
-          Padding(
-            padding: const EdgeInsets.only(top: 6, bottom: 4),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: List.generate(
-                widget.banners.length.clamp(0, 12),
-                (i) {
-                  final active = i == _currentIndex;
-                  return AnimatedContainer(
-                    duration: const Duration(milliseconds: 220),
-                    margin: const EdgeInsets.symmetric(horizontal: 3),
-                    width: active ? 20 : 7,
-                    height: 7,
-                    decoration: active
-                        ? ClayDecorations.crimsonOrb(radius: 99, depth: 0.4)
-                        : BoxDecoration(
-                            borderRadius: BorderRadius.circular(99),
-                            color: ClayPalette.claySurfaceBright,
-                          ),
-                  );
-                },
+          if (widget.banners.length > 1)
+            Padding(
+              padding: const EdgeInsets.only(top: 6, bottom: 4),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: List.generate(
+                  widget.banners.length.clamp(0, 12),
+                  (i) {
+                    final active = i == _currentIndex;
+                    return AnimatedContainer(
+                      duration: const Duration(milliseconds: 220),
+                      margin: const EdgeInsets.symmetric(horizontal: 3),
+                      width: active ? 20 : 7,
+                      height: 7,
+                      decoration: active
+                          ? ClayDecorations.crimsonOrb(radius: 99, depth: 0.4)
+                          : BoxDecoration(
+                              borderRadius: BorderRadius.circular(99),
+                              color: clay.surfaceBright,
+                              border: Border.all(
+                                color: clay.insetBorder,
+                                width: 0.7,
+                              ),
+                            ),
+                    );
+                  },
+                ),
               ),
             ),
-          ),
-      ],
+        ],
+      ),
     );
   }
 }
@@ -207,6 +210,7 @@ class _HeroClayOverlayCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final clay = context.clay;
     final primaryGenre = banner.genre
         .split(',')
         .firstWhere((e) => e.trim().isNotEmpty, orElse: () => 'Action')
@@ -222,7 +226,8 @@ class _HeroClayOverlayCard extends StatelessWidget {
             height: 66,
             padding: const EdgeInsets.only(left: 62, right: 10),
             decoration: ClayDecorations.puffy(
-              color: ClayPalette.claySurfaceElevated.withValues(alpha: 0.94),
+              clay,
+              color: clay.surfaceElevated.withValues(alpha: 0.95),
               radius: 18,
               depth: 0.75,
             ),
@@ -237,8 +242,8 @@ class _HeroClayOverlayCard extends StatelessWidget {
                         banner.title,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: ClayPalette.textPrimary,
+                        style: TextStyle(
+                          color: clay.textPrimary,
                           fontSize: 13.5,
                           fontWeight: FontWeight.w800,
                         ),
@@ -251,7 +256,7 @@ class _HeroClayOverlayCard extends StatelessWidget {
                                 ? Icons.tv_rounded
                                 : Icons.movie_rounded,
                             size: 13,
-                            color: ClayPalette.textSecondary,
+                            color: clay.textSecondary,
                           ),
                           const SizedBox(width: 4),
                           Flexible(
@@ -259,8 +264,8 @@ class _HeroClayOverlayCard extends StatelessWidget {
                               '${banner.releaseYear.isNotEmpty ? banner.releaseYear : "2026"} • $primaryGenre',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                color: ClayPalette.textSecondary,
+                              style: TextStyle(
+                                color: clay.textSecondary,
                                 fontSize: 11.5,
                                 fontWeight: FontWeight.w500,
                               ),
@@ -289,8 +294,6 @@ class _HeroClayOverlayCard extends StatelessWidget {
               ],
             ),
           ),
-
-          // Overhanging Clay-Framed Poster on Left
           Positioned(
             left: 8,
             bottom: 6,
@@ -298,7 +301,8 @@ class _HeroClayOverlayCard extends StatelessWidget {
               width: 46,
               height: 68,
               decoration: ClayDecorations.puffy(
-                color: ClayPalette.claySurfaceBright,
+                clay,
+                color: clay.surfaceBright,
                 radius: 11,
                 depth: 0.65,
               ),
@@ -309,9 +313,11 @@ class _HeroClayOverlayCard extends StatelessWidget {
                   imageUrl: banner.posterUrl.isNotEmpty
                       ? banner.posterUrl
                       : banner.backdropUrl,
+                  memCacheWidth: 180,
+                  fadeInDuration: const Duration(milliseconds: 140),
                   fit: BoxFit.cover,
                   errorWidget: (_, __, ___) => Container(
-                    color: ClayPalette.claySurface,
+                    color: clay.surface,
                   ),
                 ),
               ),

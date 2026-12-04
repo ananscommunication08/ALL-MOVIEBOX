@@ -4,118 +4,165 @@ import '../theme/clay_theme.dart';
 import 'clay_movie_row.dart';
 import 'clay_widgets.dart';
 
-class ClayMovieGridSection extends StatelessWidget {
-  const ClayMovieGridSection({
+class ClaySectionHeader extends StatelessWidget {
+  const ClaySectionHeader({
     super.key,
     required this.title,
-    required this.items,
-    required this.onMovieTap,
-    this.hasMore = false,
-    this.isLoadingMore = false,
-    this.onLoadMore,
-    this.subtitleBadge,
+    this.padding = const EdgeInsets.fromLTRB(16, 14, 16, 10),
   });
 
   final String title;
+  final EdgeInsetsGeometry padding;
+
+  @override
+  Widget build(BuildContext context) {
+    final clay = context.clay;
+    return Padding(
+      padding: padding,
+      child: Row(
+        children: [
+          Container(
+            width: 5,
+            height: 20,
+            decoration: ClayDecorations.crimsonOrb(radius: 99, depth: 0.4),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: clay.textPrimary,
+                fontSize: 16.5,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class ClayMovieSliverGrid extends StatelessWidget {
+  const ClayMovieSliverGrid({
+    super.key,
+    required this.items,
+    required this.onMovieTap,
+    this.isLandscape = false,
+    this.forceShortsTag = false,
+  });
+
   final List<MovieItem> items;
   final ValueChanged<MovieItem> onMovieTap;
-  final bool hasMore;
-  final bool isLoadingMore;
-  final VoidCallback? onLoadMore;
-  final String? subtitleBadge;
+  final bool isLandscape;
+  final bool forceShortsTag;
 
   @override
   Widget build(BuildContext context) {
     final screenWidth = MediaQuery.sizeOf(context).width;
-    final columns = screenWidth >= 820 ? 5 : (screenWidth >= 560 ? 4 : 3);
+    final int columns;
+    final double childAspectRatio;
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 10),
-          child: Row(
-            children: [
-              Container(
-                width: 5,
-                height: 20,
-                decoration: ClayDecorations.crimsonOrb(radius: 99, depth: 0.4),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: ClayPalette.textPrimary,
-                    fontSize: 16.5,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-              ),
-              ClayContainer(
-                radius: 999,
-                depth: 0.5,
-                color: ClayPalette.claySurface,
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                child: Text(
-                  subtitleBadge ?? '${items.length} loaded',
-                  style: const TextStyle(
-                    color: ClayPalette.textSecondary,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-            ],
-          ),
+    if (isLandscape) {
+      columns = screenWidth >= 820 ? 3 : 2;
+      childAspectRatio = 1.14;
+    } else {
+      columns = screenWidth >= 820 ? 5 : (screenWidth >= 560 ? 4 : 3);
+      childAspectRatio = 0.50;
+    }
+
+    return SliverPadding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+      sliver: SliverGrid(
+        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount: columns,
+          mainAxisSpacing: 14,
+          crossAxisSpacing: 12,
+          childAspectRatio: childAspectRatio,
         ),
-        GridView.builder(
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: columns,
-            mainAxisSpacing: 14,
-            crossAxisSpacing: 12,
-            childAspectRatio: 0.50,
-          ),
-          itemCount: items.length,
-          itemBuilder: (context, index) {
+        delegate: SliverChildBuilderDelegate(
+          (context, index) {
             final movie = items[index];
+            if (isLandscape) {
+              return ClayLandscapeMovieCard(
+                movie: movie,
+                width: null,
+                frameHeight: null,
+                forceShortsTag: forceShortsTag,
+                onTap: () => onMovieTap(movie),
+              );
+            }
             return ClayPortraitMovieCard(
               movie: movie,
               width: null,
               posterHeight: null,
+              forceShortsTag: forceShortsTag,
               onTap: () => onMovieTap(movie),
             );
           },
+          childCount: items.length,
         ),
-        if (isLoadingMore)
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 20),
-            child: Center(
+      ),
+    );
+  }
+}
+
+class ClayGridLoadMoreSliver extends StatelessWidget {
+  const ClayGridLoadMoreSliver({
+    super.key,
+    required this.isLoadingMore,
+    required this.hasMore,
+    this.onLoadMore,
+    this.accentColor = ClayPalette.movieBoxRed,
+  });
+
+  final bool isLoadingMore;
+  final bool hasMore;
+  final VoidCallback? onLoadMore;
+  final Color accentColor;
+
+  @override
+  Widget build(BuildContext context) {
+    if (isLoadingMore) {
+      return SliverToBoxAdapter(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 22),
+          child: Center(
+            child: ClayContainer(
+              width: 48,
+              height: 48,
+              radius: 999,
+              depth: 0.75,
+              padding: const EdgeInsets.all(11),
               child: CircularProgressIndicator(
-                color: ClayPalette.movieBoxRed,
-                strokeWidth: 3,
-              ),
-            ),
-          )
-        else if (hasMore && onLoadMore != null)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 16),
-            child: Center(
-              child: ClayPillChip(
-                label: 'Load More Titles',
-                icon: Icons.refresh_rounded,
-                selected: true,
-                onTap: onLoadMore!,
+                color: accentColor,
+                strokeWidth: 2.8,
               ),
             ),
           ),
-      ],
-    );
+        ),
+      );
+    }
+
+    if (hasMore && onLoadMore != null) {
+      return SliverToBoxAdapter(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 18),
+          child: Center(
+            child: ClayPillChip(
+              label: 'Load More Titles',
+              icon: Icons.refresh_rounded,
+              selected: true,
+              accentColor: accentColor,
+              onTap: onLoadMore!,
+            ),
+          ),
+        ),
+      );
+    }
+
+    return const SliverToBoxAdapter(child: SizedBox(height: 28));
   }
 }

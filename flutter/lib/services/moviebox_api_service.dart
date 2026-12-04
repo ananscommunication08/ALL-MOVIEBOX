@@ -11,6 +11,10 @@ class MovieBoxApiService {
       'https://h5-api.aoneroom.com/wefeed-h5api-bff/home';
   static const String _homeFallbackUrl =
       'https://movieboxph.org/wefeed-h5api-bff/home';
+  static const String _rankingUrl =
+      'https://h5-api.aoneroom.com/wefeed-h5api-bff/ranking-list/content';
+  static const String _rankingFallbackUrl =
+      'https://movieboxph.org/wefeed-h5api-bff/ranking-list/content';
   static const String _suggestUrl =
       'https://h5-api.aoneroom.com/wefeed-h5api-bff/subject/search-suggest';
 
@@ -129,6 +133,52 @@ class MovieBoxApiService {
     }
 
     return loadBundledHomeFeed();
+  }
+
+  static Future<(List<MovieItem>, bool)> fetchRankingList({
+    required String genreTopId,
+    int page = 1,
+    int perPage = 20,
+    bool isShortCategory = false,
+  }) async {
+    final cleanId = genreTopId.trim();
+    if (cleanId.isEmpty) return (<MovieItem>[], false);
+    await _ensureFreshToken();
+
+    final endpoints = [
+      '$_rankingUrl?id=$cleanId&page=$page&perPage=$perPage',
+      '$_rankingFallbackUrl?id=$cleanId&page=$page&perPage=$perPage',
+    ];
+
+    for (final url in endpoints) {
+      try {
+        final response = await http
+            .get(Uri.parse(url), headers: _buildHeaders())
+            .timeout(const Duration(seconds: 12));
+        if (response.statusCode == 200 && response.body.isNotEmpty) {
+          final root = jsonDecode(response.body);
+          if (root is Map<String, dynamic>) {
+            final dataObj = _asMap(root['data']);
+            if (dataObj != null) {
+              final subjectList = dataObj['subjectList'] ?? dataObj['items'];
+              final movies = _parseSubjectList(
+                subjectList,
+                isShortCategory: isShortCategory,
+              );
+              final pager = _asMap(dataObj['pager']);
+              final hasMore = pager?['hasMore'] == true ||
+                  (pager == null && movies.length >= perPage);
+              if (movies.isNotEmpty) {
+                return (movies, hasMore);
+              }
+            }
+          }
+        }
+      } catch (_) {
+        // Try fallback mirror
+      }
+    }
+    return (<MovieItem>[], false);
   }
 
   static Future<HomeFeedData> loadBundledHomeFeed() async {

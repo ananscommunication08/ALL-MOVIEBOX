@@ -20,6 +20,8 @@ class ClayJioSaavnView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final clay = context.clay;
+
     if (isLoading && data.isEmpty) {
       return const Center(
         child: CircularProgressIndicator(color: ClayPalette.emerald),
@@ -34,13 +36,16 @@ class ClayJioSaavnView extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(Icons.music_off_rounded,
-                  size: 40, color: ClayPalette.emerald),
+              const Icon(
+                Icons.music_off_rounded,
+                size: 40,
+                color: ClayPalette.emerald,
+              ),
               const SizedBox(height: 12),
-              const Text(
+              Text(
                 'Could not reach JioSaavn right now',
                 style: TextStyle(
-                  color: ClayPalette.textPrimary,
+                  color: clay.textPrimary,
                   fontSize: 15,
                   fontWeight: FontWeight.w700,
                 ),
@@ -61,9 +66,10 @@ class ClayJioSaavnView extends StatelessWidget {
 
     return RefreshIndicator(
       color: ClayPalette.emerald,
-      backgroundColor: ClayPalette.claySurface,
+      backgroundColor: clay.surfaceElevated,
       onRefresh: onRefresh,
       child: ListView(
+        cacheExtent: 600,
         padding: const EdgeInsets.only(top: 10, bottom: 96),
         children: [
           if (data.trendingNow.isNotEmpty)
@@ -122,6 +128,8 @@ class _SaavnSectionRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final clay = context.clay;
+
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 8),
       child: Column(
@@ -148,8 +156,8 @@ class _SaavnSectionRow extends StatelessWidget {
                 const SizedBox(width: 10),
                 Text(
                   title,
-                  style: const TextStyle(
-                    color: ClayPalette.textPrimary,
+                  style: TextStyle(
+                    color: clay.textPrimary,
                     fontSize: 16.5,
                     fontWeight: FontWeight.w800,
                   ),
@@ -162,126 +170,131 @@ class _SaavnSectionRow extends StatelessWidget {
             child: ListView.separated(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
               scrollDirection: Axis.horizontal,
+              cacheExtent: 550,
               itemCount: items.length,
               separatorBuilder: (_, __) => const SizedBox(width: 14),
               itemBuilder: (context, index) {
                 final item = items[index];
-                return ClayTapScale(
-                  onTap: () => onItemTap(item),
-                  child: SizedBox(
-                    width: 138,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        SizedBox(
-                          width: 138,
-                          height: 138,
-                          child: ClayContainer(
-                            radius: 20,
-                            depth: 0.85,
-                            padding: const EdgeInsets.all(4),
-                            child: ClipRRect(
-                              borderRadius: BorderRadius.circular(16),
-                              child: Stack(
-                                fit: StackFit.expand,
-                                children: [
-                                  CachedNetworkImage(
-                                    imageUrl: item.imageUrl,
-                                    fit: BoxFit.cover,
-                                    placeholder: (_, __) => Container(
-                                      color: ClayPalette.canvasDeep,
-                                    ),
-                                    errorWidget: (_, __, ___) => Container(
-                                      color: ClayPalette.claySurfaceElevated,
-                                      child: const Icon(
-                                        Icons.music_note_rounded,
-                                        color: ClayPalette.emerald,
-                                        size: 32,
+                return RepaintBoundary(
+                  child: ClayTapScale(
+                    onTap: () => onItemTap(item),
+                    child: SizedBox(
+                      width: 138,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          SizedBox(
+                            width: 138,
+                            height: 138,
+                            child: ClayContainer(
+                              radius: 20,
+                              depth: 0.85,
+                              color: clay.surface,
+                              padding: const EdgeInsets.all(4),
+                              child: ClipRRect(
+                                borderRadius: BorderRadius.circular(16),
+                                child: Stack(
+                                  fit: StackFit.expand,
+                                  children: [
+                                    CachedNetworkImage(
+                                      imageUrl: item.imageUrl,
+                                      memCacheWidth: 340,
+                                      fadeInDuration:
+                                          const Duration(milliseconds: 140),
+                                      fit: BoxFit.cover,
+                                      placeholder: (_, __) =>
+                                          Container(color: clay.canvasDeep),
+                                      errorWidget: (_, __, ___) => Container(
+                                        color: clay.surfaceElevated,
+                                        child: const Icon(
+                                          Icons.music_note_rounded,
+                                          color: ClayPalette.emerald,
+                                          size: 32,
+                                        ),
                                       ),
                                     ),
-                                  ),
-                                  if (item.badge.isNotEmpty)
-                                    Positioned(
-                                      top: 6,
-                                      left: 6,
-                                      child: Container(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 6,
-                                          vertical: 2,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          color: ClayPalette.canvasDeep
-                                              .withValues(alpha: 0.85),
-                                          borderRadius:
-                                              BorderRadius.circular(8),
-                                          border: Border.all(
-                                            color: accentColor.withValues(
-                                              alpha: 0.6,
+                                    if (item.badge.isNotEmpty)
+                                      Positioned(
+                                        top: 6,
+                                        left: 6,
+                                        child: Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 6,
+                                            vertical: 2,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: clay.badgeFill,
+                                            borderRadius:
+                                                BorderRadius.circular(8),
+                                            border: Border.all(
+                                              color: accentColor.withValues(
+                                                alpha: 0.6,
+                                              ),
+                                            ),
+                                          ),
+                                          child: Text(
+                                            item.badge,
+                                            style: TextStyle(
+                                              color: clay.badgeText,
+                                              fontSize: 8.5,
+                                              fontWeight: FontWeight.w800,
                                             ),
                                           ),
                                         ),
-                                        child: Text(
-                                          item.badge,
-                                          style: const TextStyle(
-                                            color: Colors.white,
-                                            fontSize: 8.5,
-                                            fontWeight: FontWeight.w800,
-                                          ),
+                                      ),
+                                    Positioned(
+                                      right: 6,
+                                      bottom: 6,
+                                      child: Container(
+                                        width: 28,
+                                        height: 28,
+                                        decoration: BoxDecoration(
+                                          color: ClayPalette.emerald,
+                                          shape: BoxShape.circle,
+                                          boxShadow: [
+                                            BoxShadow(
+                                              color: Colors.black
+                                                  .withValues(alpha: 0.35),
+                                              blurRadius: 6,
+                                            ),
+                                          ],
+                                        ),
+                                        child: const Icon(
+                                          Icons.play_arrow_rounded,
+                                          color: Colors.white,
+                                          size: 18,
                                         ),
                                       ),
                                     ),
-                                  Positioned(
-                                    right: 6,
-                                    bottom: 6,
-                                    child: Container(
-                                      width: 28,
-                                      height: 28,
-                                      decoration: BoxDecoration(
-                                        color: ClayPalette.emerald,
-                                        shape: BoxShape.circle,
-                                        boxShadow: [
-                                          BoxShadow(
-                                            color: Colors.black
-                                                .withValues(alpha: 0.45),
-                                            blurRadius: 6,
-                                          ),
-                                        ],
-                                      ),
-                                      child: const Icon(
-                                        Icons.play_arrow_rounded,
-                                        color: Colors.white,
-                                        size: 18,
-                                      ),
-                                    ),
-                                  ),
-                                ],
+                                  ],
+                                ),
                               ),
                             ),
                           ),
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          item.title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: ClayPalette.textPrimary,
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w700,
+                          const SizedBox(height: 6),
+                          Text(
+                            item.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: clay.textPrimary,
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                            ),
                           ),
-                        ),
-                        Text(
-                          item.subtitle.isNotEmpty
-                              ? item.subtitle
-                              : item.type.name.toUpperCase(),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: ClayPalette.textSecondary,
-                            fontSize: 10.5,
+                          Text(
+                            item.subtitle.isNotEmpty
+                                ? item.subtitle
+                                : item.type.name.toUpperCase(),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: clay.textSecondary,
+                              fontSize: 10.5,
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                 );

@@ -9,7 +9,7 @@ class ClayTapScale extends StatefulWidget {
     super.key,
     required this.child,
     this.onTap,
-    this.pressedScale = 0.96,
+    this.pressedScale = 0.95,
   });
 
   final Widget child;
@@ -33,7 +33,7 @@ class _ClayTapScaleState extends State<ClayTapScale> {
       onTap: widget.onTap,
       child: AnimatedScale(
         scale: _pressed ? widget.pressedScale : 1.0,
-        duration: const Duration(milliseconds: 120),
+        duration: const Duration(milliseconds: 110),
         curve: Curves.easeOutCubic,
         child: widget.child,
       ),
@@ -45,7 +45,7 @@ class ClayContainer extends StatelessWidget {
   const ClayContainer({
     super.key,
     required this.child,
-    this.color = ClayPalette.claySurface,
+    this.color,
     this.radius = 20,
     this.depth = 1.0,
     this.padding,
@@ -56,7 +56,7 @@ class ClayContainer extends StatelessWidget {
   });
 
   final Widget child;
-  final Color color;
+  final Color? color;
   final double radius;
   final double depth;
   final EdgeInsetsGeometry? padding;
@@ -67,12 +67,14 @@ class ClayContainer extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final clay = context.clay;
     return Container(
       width: width,
       height: height,
       padding: padding,
       decoration: ClayDecorations.puffy(
-        color: color,
+        clay,
+        color: color ?? clay.surface,
         radius: radius,
         depth: depth,
         borderColor: borderColor,
@@ -89,8 +91,9 @@ class ClayIconButton extends StatelessWidget {
     required this.icon,
     required this.tooltip,
     required this.onTap,
-    this.size = 42,
+    this.size = 40,
     this.badgeCount = 0,
+    this.iconColor,
   });
 
   final IconData icon;
@@ -98,17 +101,19 @@ class ClayIconButton extends StatelessWidget {
   final VoidCallback onTap;
   final double size;
   final int badgeCount;
+  final Color? iconColor;
 
   @override
   Widget build(BuildContext context) {
+    final clay = context.clay;
     return Tooltip(
       message: tooltip,
       child: ClayTapScale(
         onTap: onTap,
-        pressedScale: 0.91,
+        pressedScale: 0.90,
         child: SizedBox(
-          width: 48,
-          height: 48,
+          width: 44,
+          height: 46,
           child: Center(
             child: Stack(
               clipBehavior: Clip.none,
@@ -118,11 +123,11 @@ class ClayIconButton extends StatelessWidget {
                   height: size,
                   radius: 14,
                   depth: 0.72,
-                  color: ClayPalette.claySurfaceElevated,
+                  color: clay.surfaceElevated,
                   child: Icon(
                     icon,
-                    color: ClayPalette.textPrimary,
-                    size: 20,
+                    color: iconColor ?? clay.textPrimary,
+                    size: 19,
                   ),
                 ),
                 if (badgeCount > 0)
@@ -165,6 +170,7 @@ class ClayPillChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final clay = context.clay;
     return ClayTapScale(
       onTap: onTap,
       pressedScale: 0.94,
@@ -180,28 +186,29 @@ class ClayPillChip extends StatelessWidget {
                   colors: [
                     Color.lerp(accentColor, Colors.white, 0.24)!,
                     accentColor,
-                    Color.lerp(accentColor, Colors.black, 0.22)!,
+                    Color.lerp(accentColor, Colors.black, 0.20)!,
                   ],
                 ),
                 border: Border.all(
-                  color: Colors.white.withValues(alpha: 0.30),
+                  color: Colors.white.withValues(alpha: 0.34),
                   width: 1.1,
                 ),
                 boxShadow: [
                   BoxShadow(
-                    color: accentColor.withValues(alpha: 0.42),
+                    color: accentColor.withValues(alpha: 0.38),
                     offset: const Offset(3, 5),
                     blurRadius: 12,
                   ),
                   BoxShadow(
-                    color: Colors.white.withValues(alpha: 0.14),
+                    color: clay.highlightShadow,
                     offset: const Offset(-2, -2),
                     blurRadius: 6,
                   ),
                 ],
               )
             : ClayDecorations.puffy(
-                color: ClayPalette.claySurface,
+                clay,
+                color: clay.surface,
                 radius: 999,
                 depth: 0.65,
               ),
@@ -212,14 +219,14 @@ class ClayPillChip extends StatelessWidget {
               Icon(
                 icon,
                 size: 14,
-                color: selected ? Colors.white : ClayPalette.textSecondary,
+                color: selected ? Colors.white : clay.textSecondary,
               ),
               const SizedBox(width: 6),
             ],
             Text(
               label,
               style: TextStyle(
-                color: selected ? Colors.white : ClayPalette.textSecondary,
+                color: selected ? Colors.white : clay.textSecondary,
                 fontSize: 12.5,
                 fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
               ),
@@ -241,18 +248,19 @@ class ClaySubjectBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final clay = context.clay;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(9),
-        color: ClayPalette.canvasDeep.withValues(alpha: 0.84),
+        color: clay.badgeFill,
         border: Border.all(
           color: info.primaryColor.withValues(alpha: 0.55),
           width: 1,
         ),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.45),
+            color: clay.deepShadow,
             offset: const Offset(2, 2),
             blurRadius: 5,
           ),
@@ -269,8 +277,8 @@ class ClaySubjectBadge extends StatelessWidget {
           const SizedBox(width: 3),
           Text(
             info.shortBadge,
-            style: const TextStyle(
-              color: Colors.white,
+            style: TextStyle(
+              color: clay.badgeText,
               fontSize: 9.5,
               fontWeight: FontWeight.w700,
             ),
@@ -282,7 +290,7 @@ class ClaySubjectBadge extends StatelessWidget {
 }
 
 class ClayMovieBoxLogo extends StatelessWidget {
-  const ClayMovieBoxLogo({super.key, this.size = 38});
+  const ClayMovieBoxLogo({super.key, this.size = 36});
 
   final double size;
 
@@ -324,7 +332,7 @@ class ClayServerBadgeIcon extends StatelessWidget {
   const ClayServerBadgeIcon({
     super.key,
     required this.server,
-    this.size = 38,
+    this.size = 36,
   });
 
   final AppServer server;
@@ -336,12 +344,13 @@ class ClayServerBadgeIcon extends StatelessWidget {
       return ClayMovieBoxLogo(size: size);
     }
 
+    final clay = context.clay;
     return ClayContainer(
       width: size,
       height: size,
       radius: size * 0.32,
       depth: 0.7,
-      color: ClayPalette.claySurfaceElevated,
+      color: clay.surfaceElevated,
       padding: const EdgeInsets.all(5),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(size * 0.2),
@@ -357,6 +366,7 @@ class ClayServerBadgeIcon extends StatelessWidget {
               )
             : CachedNetworkImage(
                 imageUrl: server.logoUrl,
+                memCacheWidth: 160,
                 fit: BoxFit.contain,
                 errorWidget: (_, __, ___) => Icon(
                   Icons.dns_rounded,
@@ -389,7 +399,7 @@ class _ClayShimmerBoxState extends State<ClayShimmerBox>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 1200),
+    duration: const Duration(milliseconds: 1100),
   )..repeat(reverse: true);
 
   @override
@@ -400,24 +410,28 @@ class _ClayShimmerBoxState extends State<ClayShimmerBox>
 
   @override
   Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: _controller,
-      builder: (_, __) {
-        final color = Color.lerp(
-          ClayPalette.claySurface,
-          ClayPalette.claySurfaceBright,
-          _controller.value * 0.6,
-        )!;
-        return Container(
-          width: widget.width,
-          height: widget.height,
-          decoration: ClayDecorations.puffy(
-            color: color,
-            radius: widget.radius,
-            depth: 0.75,
-          ),
-        );
-      },
+    final clay = context.clay;
+    return RepaintBoundary(
+      child: AnimatedBuilder(
+        animation: _controller,
+        builder: (_, __) {
+          final color = Color.lerp(
+            clay.surface,
+            clay.surfaceBright,
+            _controller.value * 0.7,
+          )!;
+          return Container(
+            width: widget.width,
+            height: widget.height,
+            decoration: ClayDecorations.puffy(
+              clay,
+              color: color,
+              radius: widget.radius,
+              depth: 0.75,
+            ),
+          );
+        },
+      ),
     );
   }
 }
