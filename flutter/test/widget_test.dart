@@ -49,11 +49,14 @@ void main() {
     await tester.tap(find.byTooltip('Switch Server'));
     await tester.pumpAndSettle();
     expect(find.text('Choose Server'), findsOneWidget);
+    expect(find.text('MovieBox'), findsOneWidget);
     expect(find.text('Lookr'), findsWidgets);
     expect(find.text('Story TV'), findsOneWidget);
     expect(find.text('FreeReels'), findsOneWidget);
     expect(find.text('JioSaavn'), findsOneWidget);
     expect(find.text('VSKit'), findsNothing);
+    expect(find.text('Shorts'), findsNothing);
+    expect(find.text('Music'), findsNothing);
     expect(find.byIcon(Icons.check_rounded), findsNothing);
 
     // Close bottom sheet cleanly
@@ -379,10 +382,60 @@ void main() {
     );
     await tester.pump();
 
-    // No play icon on shorts hero carousel; tapping center hits initial page index 1
+    // No play icon on shorts hero carousel; starts on first card (s1) with s3 before it and loops infinitely
     expect(find.byIcon(Icons.play_arrow_rounded), findsNothing);
     await tester.tap(find.byType(ClayShortsHeroCarousel));
-    expect(tappedShort?.id, 's2');
+    expect(tappedShort?.id, 's1');
+
+    // Drag right from start card wraps smoothly to last card (s3), drag left wraps forward back to s1
+    await tester.drag(
+      find.byType(ClayShortsHeroCarousel),
+      const Offset(432, 0),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(ClayShortsHeroCarousel));
+    expect(tappedShort?.id, 's3');
+
+    await tester.drag(
+      find.byType(ClayShortsHeroCarousel),
+      const Offset(-432, 0),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(ClayShortsHeroCarousel));
+    expect(tappedShort?.id, 's1');
+
+    // MovieBox ClayHeroCarousel continuously loops (b1 <-> b3) without reversing
+    HeroBanner? tappedBanner;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildMovieBoxClayLightTheme(),
+        home: Scaffold(
+          body: ClayHeroCarousel(
+            banners: const [
+              HeroBanner(id: 'b1', title: 'Banner One'),
+              HeroBanner(id: 'b2', title: 'Banner Two'),
+              HeroBanner(id: 'b3', title: 'Banner Three'),
+            ],
+            onBannerTap: (b) => tappedBanner = b,
+            onPlayTap: _noopBanner,
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    await tester.tap(find.text('Banner One').first);
+    expect(tappedBanner?.id, 'b1');
+
+    await tester.drag(find.byType(PageView), const Offset(600, 0));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Banner Three').first);
+    expect(tappedBanner?.id, 'b3');
+
+    await tester.drag(find.byType(PageView), const Offset(-600, 0));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Banner One').first);
+    expect(tappedBanner?.id, 'b1');
 
     // MovieBox & Lookr Movie opens Portrait Detail Page with Full-Width Mini-Player (no rounded ClayContainer),
     // split genre tags, Download button only (no Episodes button), Languages chips, and Cast Grid (no ClipOval)

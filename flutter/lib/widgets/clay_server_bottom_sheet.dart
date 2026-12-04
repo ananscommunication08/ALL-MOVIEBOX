@@ -152,8 +152,8 @@ class _ClayServerGridTile extends StatelessWidget {
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  ClayServerBadgeIcon(server: server, size: 40),
-                  const SizedBox(height: 8),
+                  ClayServerBadgeIcon(server: server, size: 42),
+                  const SizedBox(height: 10),
                   Text(
                     server.title,
                     maxLines: 1,
@@ -161,19 +161,8 @@ class _ClayServerGridTile extends StatelessWidget {
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       color: clay.textPrimary,
-                      fontSize: 12,
+                      fontSize: 12.5,
                       fontWeight: selected ? FontWeight.w800 : FontWeight.w700,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    server.badge,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: selected ? server.accentColor : clay.textMuted,
-                      fontSize: 9.5,
-                      fontWeight: FontWeight.w700,
                     ),
                   ),
                 ],

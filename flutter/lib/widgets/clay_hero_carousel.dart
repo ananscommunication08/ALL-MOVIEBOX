@@ -23,13 +23,22 @@ class ClayHeroCarousel extends StatefulWidget {
 }
 
 class _ClayHeroCarouselState extends State<ClayHeroCarousel> {
-  late final PageController _controller = PageController(viewportFraction: 0.78);
+  static const int _loopMultiplier = 2000;
+  late final PageController _controller;
   int _currentIndex = 0;
   Timer? _autoTimer;
+
+  int get _initialVirtualPage => widget.banners.length > 1
+      ? widget.banners.length * (_loopMultiplier ~/ 2)
+      : 0;
 
   @override
   void initState() {
     super.initState();
+    _controller = PageController(
+      viewportFraction: 0.78,
+      initialPage: _initialVirtualPage,
+    );
     _startAutoScroll();
   }
 
@@ -38,6 +47,9 @@ class _ClayHeroCarouselState extends State<ClayHeroCarousel> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.banners.length != widget.banners.length) {
       _currentIndex = 0;
+      if (_controller.hasClients && widget.banners.isNotEmpty) {
+        _controller.jumpToPage(_initialVirtualPage);
+      }
       _startAutoScroll();
     }
   }
@@ -47,9 +59,7 @@ class _ClayHeroCarouselState extends State<ClayHeroCarousel> {
     if (widget.banners.length <= 1) return;
     _autoTimer = Timer.periodic(const Duration(seconds: 5), (_) {
       if (!mounted || !_controller.hasClients) return;
-      final next = (_currentIndex + 1) % widget.banners.length;
-      _controller.animateToPage(
-        next,
+      _controller.nextPage(
         duration: const Duration(milliseconds: 520),
         curve: Curves.easeInOutCubic,
       );
@@ -67,8 +77,9 @@ class _ClayHeroCarouselState extends State<ClayHeroCarousel> {
   Widget build(BuildContext context) {
     if (widget.banners.isEmpty) return const SizedBox.shrink();
     final clay = context.clay;
-    final currentBanner =
-        widget.banners[_currentIndex.clamp(0, widget.banners.length - 1)];
+    final len = widget.banners.length;
+    final currentBanner = widget.banners[_currentIndex.clamp(0, len - 1)];
+    final totalPages = len > 1 ? len * _loopMultiplier : len;
 
     return RepaintBoundary(
       child: SizedBox(
@@ -141,12 +152,12 @@ class _ClayHeroCarouselState extends State<ClayHeroCarousel> {
                 child: PageView.builder(
                   controller: _controller,
                   padEnds: false,
-                  itemCount: widget.banners.length,
-                  onPageChanged: (idx) {
-                    setState(() => _currentIndex = idx);
+                  itemCount: totalPages,
+                  onPageChanged: (virtualIdx) {
+                    setState(() => _currentIndex = virtualIdx % len);
                   },
-                  itemBuilder: (context, index) {
-                    final banner = widget.banners[index];
+                  itemBuilder: (context, virtualIndex) {
+                    final banner = widget.banners[virtualIndex % len];
                     return Padding(
                       padding: const EdgeInsets.only(left: 12, right: 6),
                       child: _HeroClayOverlayCard(
@@ -286,17 +297,21 @@ class ClayShortsHeroCarousel extends StatefulWidget {
 }
 
 class _ClayShortsHeroCarouselState extends State<ClayShortsHeroCarousel> {
+  static const int _loopMultiplier = 2000;
   late PageController _controller;
-  late int _currentIndex;
+  late int _virtualIndex;
   Timer? _autoTimer;
+
+  int get _initialVirtualPage =>
+      widget.items.length > 1 ? widget.items.length * (_loopMultiplier ~/ 2) : 0;
 
   @override
   void initState() {
     super.initState();
-    _currentIndex = widget.items.length >= 3 ? 1 : 0;
+    _virtualIndex = _initialVirtualPage;
     _controller = PageController(
       viewportFraction: 0.54,
-      initialPage: _currentIndex,
+      initialPage: _virtualIndex,
     );
     _startAutoScroll();
   }
@@ -305,8 +320,8 @@ class _ClayShortsHeroCarouselState extends State<ClayShortsHeroCarousel> {
   void didUpdateWidget(covariant ClayShortsHeroCarousel oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.items.length != widget.items.length) {
-      final safeTarget = widget.items.length >= 3 ? 1 : 0;
-      _currentIndex = safeTarget;
+      final safeTarget = _initialVirtualPage;
+      _virtualIndex = safeTarget;
       if (_controller.hasClients && widget.items.isNotEmpty) {
         _controller.jumpToPage(safeTarget);
       }
@@ -319,9 +334,7 @@ class _ClayShortsHeroCarouselState extends State<ClayShortsHeroCarousel> {
     if (widget.items.length <= 1) return;
     _autoTimer = Timer.periodic(const Duration(seconds: 5), (_) {
       if (!mounted || !_controller.hasClients) return;
-      final next = (_currentIndex + 1) % widget.items.length;
-      _controller.animateToPage(
-        next,
+      _controller.nextPage(
         duration: const Duration(milliseconds: 480),
         curve: Curves.easeInOutCubic,
       );
@@ -339,6 +352,8 @@ class _ClayShortsHeroCarouselState extends State<ClayShortsHeroCarousel> {
   Widget build(BuildContext context) {
     if (widget.items.isEmpty) return const SizedBox.shrink();
     final clay = context.clay;
+    final len = widget.items.length;
+    final totalPages = len > 1 ? len * _loopMultiplier : len;
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -356,18 +371,23 @@ class _ClayShortsHeroCarouselState extends State<ClayShortsHeroCarousel> {
                 AnimatedBuilder(
                   animation: _controller,
                   builder: (context, _) {
-                    var page = _currentIndex.toDouble();
+                    var page = _virtualIndex.toDouble();
                     if (_controller.hasClients &&
                         _controller.position.haveDimensions) {
-                      page = _controller.page ?? _currentIndex.toDouble();
+                      page = _controller.page ?? _virtualIndex.toDouble();
                     }
 
-                    final entries = <({int index, double diff, double absDiff})>[];
-                    for (var i = 0; i < widget.items.length; i++) {
-                      final diff = page - i;
+                    final base = page.round();
+                    final entries =
+                        <({int virtualIndex, double diff, double absDiff})>[];
+                    for (var v = base - 2; v <= base + 2; v++) {
+                      if (v < 0 || v >= totalPages) continue;
+                      final diff = page - v;
                       final absDiff = diff.abs();
                       if (absDiff <= 1.65) {
-                        entries.add((index: i, diff: diff, absDiff: absDiff));
+                        entries.add(
+                          (virtualIndex: v, diff: diff, absDiff: absDiff),
+                        );
                       }
                     }
                     // Paint furthest side cards FIRST, center card LAST (always on top).
@@ -379,7 +399,7 @@ class _ClayShortsHeroCarouselState extends State<ClayShortsHeroCarousel> {
                       children: [
                         for (final e in entries)
                           _buildZCard(
-                            item: widget.items[e.index],
+                            item: widget.items[e.virtualIndex % len],
                             diff: e.diff,
                             absDiff: e.absDiff,
                             cardWidth: cardWidth,
@@ -393,17 +413,16 @@ class _ClayShortsHeroCarouselState extends State<ClayShortsHeroCarousel> {
                 PageView.builder(
                   controller: _controller,
                   clipBehavior: Clip.none,
-                  itemCount: widget.items.length,
+                  itemCount: totalPages,
                   onPageChanged: (idx) {
-                    setState(() => _currentIndex = idx);
+                    setState(() => _virtualIndex = idx);
                   },
                   itemBuilder: (context, index) {
                     return GestureDetector(
                       behavior: HitTestBehavior.opaque,
                       onTap: () {
-                        if (index == _currentIndex ||
-                            widget.items.length == 1) {
-                          widget.onItemTap(widget.items[index]);
+                        if (index == _virtualIndex || len == 1) {
+                          widget.onItemTap(widget.items[index % len]);
                         } else {
                           _controller.animateToPage(
                             index,
