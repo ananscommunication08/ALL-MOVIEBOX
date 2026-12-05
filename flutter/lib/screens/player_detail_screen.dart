@@ -109,7 +109,9 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
 
     _applyOrientationForCurrentMode();
     if (widget.autoLoad) {
-      _recordWatchHistory();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _recordWatchHistory();
+      });
       _loadDetailAndInitialStream();
     } else {
       _isLoadingStream = false;

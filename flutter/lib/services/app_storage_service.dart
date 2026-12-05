@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:path_provider/path_provider.dart';
 import '../models/movie_models.dart';
 
@@ -185,6 +186,20 @@ class AppStorageService extends ChangeNotifier {
     return _loadFuture ??= _readFromDisk();
   }
 
+  void _safeNotify() {
+    try {
+      final phase = SchedulerBinding.instance.schedulerPhase;
+      if (phase == SchedulerPhase.persistentCallbacks ||
+          phase == SchedulerPhase.midFrameMicrotasks) {
+        SchedulerBinding.instance.addPostFrameCallback((_) {
+          notifyListeners();
+        });
+        return;
+      }
+    } catch (_) {}
+    notifyListeners();
+  }
+
   @visibleForTesting
   void configureForTest(Directory? tempDir) {
     _overrideDir = tempDir;
@@ -194,7 +209,7 @@ class AppStorageService extends ChangeNotifier {
     _loadFuture = null;
     _recentByServer.clear();
     _history.clear();
-    notifyListeners();
+    _safeNotify();
   }
 
   Future<void> reloadFromDiskForTest() async {
@@ -286,7 +301,7 @@ class AppStorageService extends ChangeNotifier {
       }
     } catch (_) {}
     _loaded = true;
-    notifyListeners();
+    _safeNotify();
   }
 
   Future<void> _writeToDisk() async {
@@ -316,7 +331,7 @@ class AppStorageService extends ChangeNotifier {
       list.removeRange(15, list.length);
     }
     _recentByServer[server.id] = list;
-    notifyListeners();
+    _safeNotify();
 
     await ensureLoaded();
     await _writeToDisk();
@@ -327,7 +342,7 @@ class AppStorageService extends ChangeNotifier {
       _clearedServersBeforeLoad.add(server.id);
     }
     _recentByServer.remove(server.id);
-    notifyListeners();
+    _safeNotify();
 
     await ensureLoaded();
     await _writeToDisk();
@@ -375,7 +390,7 @@ class AppStorageService extends ChangeNotifier {
     if (_history.length > 100) {
       _history.removeRange(100, _history.length);
     }
-    notifyListeners();
+    _safeNotify();
 
     await ensureLoaded();
     await _writeToDisk();
@@ -405,7 +420,7 @@ class AppStorageService extends ChangeNotifier {
     if (_history.length > 100) {
       _history.removeRange(100, _history.length);
     }
-    notifyListeners();
+    _safeNotify();
 
     await ensureLoaded();
     await _writeToDisk();
@@ -418,7 +433,7 @@ class AppStorageService extends ChangeNotifier {
           h.serverId == entry.serverId &&
           h.isAudio == entry.isAudio,
     );
-    notifyListeners();
+    _safeNotify();
 
     await ensureLoaded();
     await _writeToDisk();
@@ -429,7 +444,7 @@ class AppStorageService extends ChangeNotifier {
       _clearedHistoryBeforeLoad = true;
     }
     _history.clear();
-    notifyListeners();
+    _safeNotify();
 
     await ensureLoaded();
     await _writeToDisk();

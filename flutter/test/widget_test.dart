@@ -848,6 +848,7 @@ void main() {
 
     await tester.pumpWidget(
       MaterialApp(
+        key: const ValueKey('lookr_search_app'),
         theme: buildMovieBoxClayLightTheme(),
         home: SearchScreen(
           initialServer: AppServer.server3,
@@ -893,6 +894,7 @@ void main() {
     // JioSaavn search uses ClayMovieSliverGrid and NOT SliverList
     await tester.pumpWidget(
       MaterialApp(
+        key: const ValueKey('saavn_search_app'),
         theme: buildMovieBoxClayLightTheme(),
         home: SearchScreen(
           key: const ValueKey('saavn_search'),
