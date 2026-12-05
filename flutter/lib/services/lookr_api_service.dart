@@ -365,6 +365,11 @@ class LookrApiService {
         final durSec = subj['durationSeconds'] is int
             ? subj['durationSeconds'] as int
             : 0;
+        final searchDubs = _parseLookrDubs(
+          subj['dubs'],
+          fallbackSubjectId: id,
+          fallbackDetailPath: (subj['detailPath'] ?? '').toString(),
+        );
 
         results.add(
           MovieItem(
@@ -386,6 +391,7 @@ class LookrApiService {
             corner: rawCorner,
             customHeaders: videoHeaders,
             subjectType: effectiveType,
+            dubs: searchDubs,
           ),
         );
       }
@@ -472,17 +478,25 @@ class LookrApiService {
             ? ((subj['stills'] as Map<String, dynamic>)['url'] ?? '').toString()
             : coverUrl;
 
-        final dubsList = <DubLanguage>[];
-        if (subj['dubs'] is List) {
-          for (final d in subj['dubs'] as List) {
-            if (d is Map<String, dynamic>) {
-              dubsList.add(
-                DubLanguage(
-                  subjectId: (d['subjectId'] ?? '').toString(),
-                  lanName: (d['lanName'] ?? '').toString(),
-                  lanCode: (d['lanCode'] ?? '').toString(),
-                  original: d['original'] == true,
-                  detailPath: (d['detailPath'] ?? '').toString(),
+        final dubsList = _parseLookrDubs(
+          subj['dubs'] ?? data['dubs'],
+          fallbackSubjectId: realId,
+          fallbackDetailPath: realPath,
+        );
+
+        final castList = <CastActor>[];
+        final starsArr = data['stars'];
+        if (starsArr is List) {
+          for (final cRaw in starsArr) {
+            if (cRaw is! Map<String, dynamic>) continue;
+            final name = (cRaw['name'] ?? '').toString().trim();
+            if (name.isNotEmpty) {
+              castList.add(
+                CastActor(
+                  staffId: (cRaw['staffId'] ?? '').toString(),
+                  name: name,
+                  character: (cRaw['character'] ?? '').toString(),
+                  avatarUrl: (cRaw['avatarUrl'] ?? '').toString(),
                 ),
               );
             }
@@ -574,6 +588,7 @@ class LookrApiService {
               ? finalSeasons.fold<int>(0, (sum, s) => sum + s.maxEp)
               : 0,
           seasons: finalSeasons,
+          cast: castList,
           detailPath: realPath,
           hasResource: subj['hasResource'] != false,
           source: 'lookr',
@@ -590,6 +605,46 @@ class LookrApiService {
       res ??= await runCall(detailPath.trim(), '');
     }
     return res;
+  }
+
+  static List<DubLanguage> _parseLookrDubs(
+    dynamic rawDubs, {
+    String fallbackSubjectId = '',
+    String fallbackDetailPath = '',
+  }) {
+    if (rawDubs is! List) return const [];
+    final out = <DubLanguage>[];
+    for (final d in rawDubs) {
+      if (d is! Map<String, dynamic>) continue;
+      final original = d['original'] == true;
+      final subCandidates = [
+        (d['subjectId'] ?? '').toString().trim(),
+        (d['id'] ?? '').toString().trim(),
+        (d['targetId'] ?? '').toString().trim(),
+        if (original) fallbackSubjectId,
+      ];
+      final subId = subCandidates.firstWhere(
+        (s) => s.isNotEmpty && s != '0',
+        orElse: () => '',
+      );
+      final rawPath = (d['detailPath'] ?? '').toString().trim();
+      final effectivePath =
+          rawPath.isNotEmpty ? rawPath : (original ? fallbackDetailPath : '');
+      final lanName = (d['lanName'] ?? '').toString().trim();
+      final lanCode = (d['lanCode'] ?? '').toString().trim();
+      if (lanName.isNotEmpty || lanCode.isNotEmpty || subId.isNotEmpty) {
+        out.add(
+          DubLanguage(
+            subjectId: subId,
+            lanName: lanName,
+            lanCode: lanCode,
+            original: original,
+            detailPath: effectivePath,
+          ),
+        );
+      }
+    }
+    return out;
   }
 
   static Future<List<MovieStream>> fetchStreams({

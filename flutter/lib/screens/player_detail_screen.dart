@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:video_player/video_player.dart';
 import '../models/movie_models.dart';
+import '../services/app_storage_service.dart';
 import '../services/freereels_api_service.dart';
 import '../services/lookr_api_service.dart';
 import '../services/moviebox_api_service.dart';
@@ -25,6 +26,8 @@ class PlayerDetailScreen extends StatefulWidget {
     this.autoLoad = true,
     this.initialSeasons = const [],
     this.initialCast = const [],
+    this.initialSeason = 1,
+    this.initialEpisode = 1,
   });
 
   final MovieItem movie;
@@ -34,6 +37,8 @@ class PlayerDetailScreen extends StatefulWidget {
   final bool autoLoad;
   final List<SeasonInfo> initialSeasons;
   final List<CastActor> initialCast;
+  final int initialSeason;
+  final int initialEpisode;
 
   @override
   State<PlayerDetailScreen> createState() => _PlayerDetailScreenState();
@@ -81,8 +86,8 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
   List<DubLanguage> _dubs = [];
   List<DramaEpisodeItem> _dramaEpisodes = [];
 
-  int _selectedSeason = 1;
-  int _selectedEpisode = 1;
+  late int _selectedSeason = widget.initialSeason;
+  late int _selectedEpisode = widget.initialEpisode;
   int _selectedDubIndex = 0;
 
   List<MovieStream> _streams = [];
@@ -92,7 +97,8 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
   void initState() {
     super.initState();
     _syncFieldsFromMovie(_currentMovie);
-    if (_seasons.isNotEmpty) {
+    if (_seasons.isNotEmpty &&
+        !_seasons.any((s) => s.seasonNumber == _selectedSeason)) {
       _selectedSeason = _seasons.first.seasonNumber;
     }
     if (_isShortsMode) {
@@ -103,10 +109,40 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
 
     _applyOrientationForCurrentMode();
     if (widget.autoLoad) {
+      _recordWatchHistory();
       _loadDetailAndInitialStream();
     } else {
       _isLoadingStream = false;
     }
+  }
+
+  void _recordWatchHistory() {
+    if (!widget.autoLoad) return;
+    final snapshot = MovieItem(
+      id: _activeSubjectId,
+      title: _activeTitle,
+      description: _activeDescription,
+      coverUrl: _activeCoverUrl,
+      backdropUrl: _activeBackdrop,
+      rating: _activeRating,
+      releaseYear: _activeYear,
+      genre: _activeGenre,
+      country: _activeCountry,
+      detailPath: _activeDetailPath,
+      directUrl: _currentMovie.directUrl,
+      subjectType: _currentMovie.subjectType,
+      isSeries: _isSeries,
+      isShort: _isShortsMode,
+      isStoryTvServer: _isStoryTv,
+      isFreeReelsServer: _isFreeReels,
+      source: _currentMovie.source,
+    );
+    AppStorageService.instance.recordVideoHistory(
+      snapshot,
+      widget.server,
+      season: _selectedSeason,
+      episode: _selectedEpisode,
+    );
   }
 
   void _syncFieldsFromMovie(MovieItem movie) {
@@ -126,6 +162,27 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
     _activeDuration = movie.duration;
     _isSeries = movie.isSeries || _isShortsMode || _seasons.isNotEmpty;
     _dubs = movie.dubs;
+    if (_dubs.isNotEmpty) {
+      var idx = _dubs.indexWhere(
+        (d) =>
+            (d.subjectId.isNotEmpty && d.subjectId == _activeSubjectId) ||
+            (d.detailPath.isNotEmpty && d.detailPath == _activeDetailPath),
+      );
+      if (idx < 0) {
+        idx = _dubs.indexWhere((d) => d.original);
+      }
+      if (idx < 0) {
+        final badge = movie.movieLanguageBadge?.toLowerCase() ?? '';
+        if (badge.isNotEmpty) {
+          idx = _dubs.indexWhere(
+            (d) => d.displayName.toLowerCase().contains(badge),
+          );
+        }
+      }
+      _selectedDubIndex = idx >= 0 ? idx : 0;
+    } else {
+      _selectedDubIndex = 0;
+    }
   }
 
   @override
@@ -310,7 +367,11 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
 
     if (!mounted) return;
     if (detail != null) {
-      _applySubjectDetail(detail, resetSeasonSelection: true);
+      _applySubjectDetail(
+        detail,
+        resetSeasonSelection: widget.initialEpisode == 1 && widget.initialSeason == 1,
+      );
+      _recordWatchHistory();
       if (mounted) setState(() {});
     }
 
@@ -351,19 +412,38 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
     _seasons = detail.seasons;
     if (detail.dubs.isNotEmpty) {
       _dubs = detail.dubs;
-      final origIdx = _dubs.indexWhere(
+      var origIdx = _dubs.indexWhere(
         (d) =>
-            d.subjectId == _activeSubjectId ||
+            (d.subjectId.isNotEmpty && d.subjectId == _activeSubjectId) ||
             (d.detailPath.isNotEmpty && d.detailPath == _activeDetailPath),
       );
-      if (origIdx >= 0) {
-        _selectedDubIndex = origIdx;
-      } else if (preserveSelectedDubIndex != null) {
-        _selectedDubIndex =
-            preserveSelectedDubIndex.clamp(0, _dubs.length - 1);
+      if (origIdx < 0 && preserveSelectedDubIndex != null) {
+        origIdx = preserveSelectedDubIndex.clamp(0, _dubs.length - 1);
       }
-    } else if (preserveSelectedDubIndex != null && _dubs.isNotEmpty) {
-      _selectedDubIndex = preserveSelectedDubIndex.clamp(0, _dubs.length - 1);
+      if (origIdx < 0) {
+        origIdx = _dubs.indexWhere((d) => d.original);
+      }
+      if (origIdx < 0) {
+        final badge = _currentMovie.movieLanguageBadge?.toLowerCase() ?? '';
+        if (badge.isNotEmpty) {
+          origIdx = _dubs.indexWhere(
+            (d) => d.displayName.toLowerCase().contains(badge),
+          );
+        }
+      }
+      _selectedDubIndex = origIdx >= 0 ? origIdx : 0;
+    } else if (_dubs.isNotEmpty) {
+      if (preserveSelectedDubIndex != null) {
+        _selectedDubIndex = preserveSelectedDubIndex.clamp(0, _dubs.length - 1);
+      } else {
+        final origIdx = _dubs.indexWhere(
+          (d) =>
+              (d.subjectId.isNotEmpty && d.subjectId == _activeSubjectId) ||
+              (d.detailPath.isNotEmpty && d.detailPath == _activeDetailPath) ||
+              d.original,
+        );
+        if (origIdx >= 0) _selectedDubIndex = origIdx;
+      }
     }
     if (_seasons.isNotEmpty) {
       if (resetSeasonSelection ||
@@ -539,6 +619,7 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
       _streamError = null;
     });
 
+    _recordWatchHistory();
     final se = _isSeries ? _selectedSeason : 0;
     final ep = _isSeries ? _selectedEpisode : 0;
 
@@ -809,8 +890,15 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
     final pos = _controller?.value.position ?? Duration.zero;
     setState(() {
       _selectedDubIndex = idx;
-      if (dub.subjectId.isNotEmpty) _activeSubjectId = dub.subjectId;
-      if (dub.detailPath.isNotEmpty) _activeDetailPath = dub.detailPath;
+      if (dub.subjectId.isNotEmpty && dub.subjectId != _activeSubjectId) {
+        _activeSubjectId = dub.subjectId;
+        _activeDetailPath =
+            dub.detailPath.isNotEmpty ? dub.detailPath : '';
+      } else if (dub.detailPath.isNotEmpty &&
+          dub.detailPath != _activeDetailPath) {
+        _activeDetailPath = dub.detailPath;
+        _activeSubjectId = dub.subjectId.isNotEmpty ? dub.subjectId : '';
+      }
       if (widget.autoLoad) {
         _isLoadingStream = true;
         _streamError = null;
@@ -830,9 +918,27 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
     if (!mounted) return;
     if (detail != null) {
       _applySubjectDetail(detail, preserveSelectedDubIndex: idx);
+      _recordWatchHistory();
       setState(() {});
     }
     await _loadVideoStreamsForCurrentSelection(seekTo: pos);
+  }
+
+  void _openShortsAspectSheet() {
+    _hideControlsTimer?.cancel();
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => ClayShortsAspectSheet(
+        activeMode: _aspectMode,
+        onSelectMode: (mode) {
+          setState(() => _aspectMode = mode);
+          _scheduleHideControls();
+        },
+      ),
+    );
   }
 
   void _openShortsSettingsSheet() {
@@ -872,80 +978,83 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
                   _totalEpisodesCount > 0 ? _totalEpisodesCount : 1,
                   (i) => i + 1,
                 );
-          return Padding(
-            padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
-            child: ConstrainedBox(
-              constraints: BoxConstraints(
-                maxHeight: MediaQuery.sizeOf(ctx).height * 0.78,
-              ),
-              child: Container(
-                decoration: BoxDecoration(
-                  color: ClayPalette.playerLavender,
-                  borderRadius: BorderRadius.circular(10),
+          return SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxHeight: MediaQuery.sizeOf(ctx).height * 0.78,
                 ),
-                padding: const EdgeInsets.fromLTRB(14, 10, 14, 14),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(
-                      width: 44,
-                      height: 5,
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFB7AEDF),
-                        borderRadius: BorderRadius.circular(999),
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: ClayPalette.playerLavender,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  padding: const EdgeInsets.fromLTRB(14, 10, 14, 14),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 44,
+                        height: 5,
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFB7AEDF),
+                          borderRadius: BorderRadius.circular(999),
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 10),
-                    Flexible(
-                      child: ClayEpisodesPickerContent(
-                        seasons: _seasons,
-                        selectedSeason: _selectedSeason,
-                        onSelectSeason: (se) {
-                          setState(() {
-                            _selectedSeason = se;
-                            _selectedEpisode = 1;
-                          });
-                          setSheetState(() {});
-                          if (_isShortsMode &&
-                              _reelPageController != null &&
-                              _reelPageController!.hasClients) {
-                            _reelPageController!.jumpToPage(0);
-                          }
-                          if (widget.autoLoad) {
-                            _loadVideoStreamsForCurrentSelection();
-                          }
-                        },
-                        episodeNumbers: epNums,
-                        selectedEpisode: _selectedEpisode,
-                        crossAxisCount: 5,
-                        onSelectEpisode: (ep) {
-                          Navigator.of(ctx).pop();
-                          if (_isShortsMode &&
-                              _reelPageController != null &&
-                              _reelPageController!.hasClients &&
-                              !_usePlaylistForReels) {
-                            final targetPage = (_isStoryTv || _isFreeReels)
-                                ? _dramaEpisodes
-                                    .indexWhere((e) => e.index == ep)
-                                    .clamp(0, _reelItemCount - 1)
-                                : (ep - 1).clamp(0, _reelItemCount - 1);
-                            if (targetPage != _currentReelIndex) {
-                              _reelPageController!.jumpToPage(targetPage);
-                              return;
+                      const SizedBox(height: 10),
+                      Flexible(
+                        child: ClayEpisodesPickerContent(
+                          seasons: _seasons,
+                          selectedSeason: _selectedSeason,
+                          onSelectSeason: (se) {
+                            setState(() {
+                              _selectedSeason = se;
+                              _selectedEpisode = 1;
+                            });
+                            setSheetState(() {});
+                            if (_isShortsMode &&
+                                _reelPageController != null &&
+                                _reelPageController!.hasClients) {
+                              _reelPageController!.jumpToPage(0);
                             }
-                          }
-                          if (_isStoryTv || _isFreeReels) {
-                            _loadDramaEpisodeStream(ep);
-                          } else {
-                            setState(() => _selectedEpisode = ep);
                             if (widget.autoLoad) {
                               _loadVideoStreamsForCurrentSelection();
                             }
-                          }
-                        },
+                          },
+                          episodeNumbers: epNums,
+                          selectedEpisode: _selectedEpisode,
+                          crossAxisCount: 5,
+                          onSelectEpisode: (ep) {
+                            Navigator.of(ctx).pop();
+                            if (_isShortsMode &&
+                                _reelPageController != null &&
+                                _reelPageController!.hasClients &&
+                                !_usePlaylistForReels) {
+                              final targetPage = (_isStoryTv || _isFreeReels)
+                                  ? _dramaEpisodes
+                                      .indexWhere((e) => e.index == ep)
+                                      .clamp(0, _reelItemCount - 1)
+                                  : (ep - 1).clamp(0, _reelItemCount - 1);
+                              if (targetPage != _currentReelIndex) {
+                                _reelPageController!.jumpToPage(targetPage);
+                                return;
+                              }
+                            }
+                            if (_isStoryTv || _isFreeReels) {
+                              _loadDramaEpisodeStream(ep);
+                            } else {
+                              setState(() => _selectedEpisode = ep);
+                              if (widget.autoLoad) {
+                                _loadVideoStreamsForCurrentSelection();
+                              }
+                            }
+                          },
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -1138,7 +1247,6 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
     return Scaffold(
       backgroundColor: clay.canvas,
       body: SafeArea(
-        bottom: false,
         child: Column(
           children: [
             // Full-width edge-to-edge Mini-Player without rounded container
@@ -1763,7 +1871,7 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
     );
   }
 
-  /// Vertical Shorts Full-Screen Player Overlay (Screenshot 1)
+  /// Vertical Shorts Full-Screen Player Overlay
   Widget _buildShortsPlayerOverlay({
     required bool initialized,
     required bool isPlaying,
@@ -1787,7 +1895,7 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
                   colors: [
-                    Colors.black.withValues(alpha: 0.35),
+                    Colors.black.withValues(alpha: 0.25),
                     Colors.transparent,
                     Colors.black.withValues(alpha: 0.58),
                   ],
@@ -1796,144 +1904,164 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
               ),
             ),
           ),
-          // Top-left white puffy Back button
-          Positioned(
-            top: 12,
-            left: 14,
-            child: ClayPlayerCircleButton(
-              icon: Icons.arrow_back_ios_new_rounded,
-              tooltip: 'Back',
-              iconSize: 19,
-              onTap: () => Navigator.of(context).pop(),
-            ),
-          ),
-          // Center Coral-Pink Clay Play/Pause Squircle
-          if (initialized && !_isLoadingStream)
+          // Normal Center Play/Pause Icon (no clay box)
+          if (!_isLoadingStream)
             Center(
-              child: ClayPlayPauseSquircle(
-                isPlaying: isPlaying,
-                onTap: _togglePlayPause,
-                size: 68,
-                radius: 22,
+              child: Tooltip(
+                message: isPlaying ? 'Pause' : 'Play',
+                child: InkWell(
+                  onTap: initialized ? _togglePlayPause : null,
+                  borderRadius: BorderRadius.circular(999),
+                  child: Padding(
+                    padding: const EdgeInsets.all(10),
+                    child: Icon(
+                      isPlaying
+                          ? Icons.pause_rounded
+                          : Icons.play_arrow_rounded,
+                      color: Colors.white,
+                      size: 56,
+                      shadows: const [
+                        Shadow(color: Colors.black54, blurRadius: 10),
+                      ],
+                    ),
+                  ),
+                ),
               ),
             ),
-          // Bottom-left info + bottom-right action stack + bottom progress bar
+          // Vertically Centered Right Action Rail (Save, Episodes, Download, Aspect, Settings as normal icons)
           Positioned(
-            left: 16,
-            right: 16,
-            bottom: 10,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.end,
+            right: 10,
+            top: 0,
+            bottom: 0,
+            child: Center(
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    Expanded(
-                      child: Padding(
-                        padding: const EdgeInsets.only(right: 12, bottom: 8),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              _activeTitle,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 17,
-                                fontWeight: FontWeight.w800,
-                                shadows: [
-                                  Shadow(color: Colors.black54, blurRadius: 6),
-                                ],
-                              ),
-                            ),
-                            const SizedBox(height: 3),
-                            Text(
-                              epSubtitle,
-                              style: TextStyle(
-                                color: Colors.white.withValues(alpha: 0.9),
-                                fontSize: 13,
-                                fontWeight: FontWeight.w600,
-                                shadows: const [
-                                  Shadow(color: Colors.black54, blurRadius: 4),
-                                ],
-                              ),
-                            ),
-                            if (_activeDescription.isNotEmpty) ...[
-                              const SizedBox(height: 4),
-                              Text(
-                                _activeDescription,
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  color: Colors.white.withValues(alpha: 0.82),
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w500,
-                                ),
-                              ),
-                            ],
-                          ],
-                        ),
-                      ),
+                    ClayShortsActionButton(
+                      icon: _isSaved
+                          ? Icons.bookmark_rounded
+                          : Icons.bookmark_outline_rounded,
+                      label: 'Save',
+                      isActive: _isSaved,
+                      onTap: () => setState(() => _isSaved = !_isSaved),
                     ),
-                    Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        ClayLabeledPlayerButton(
-                          icon: _isSaved
-                              ? Icons.bookmark_rounded
-                              : Icons.bookmark_outline_rounded,
-                          label: 'Save',
-                          isActive: _isSaved,
-                          onTap: () => setState(() => _isSaved = !_isSaved),
-                        ),
-                        const SizedBox(height: 12),
-                        ClayLabeledPlayerButton(
-                          icon: Icons.format_list_bulleted_rounded,
-                          label: 'Episodes',
-                          onTap: _openShortsEpisodesSheet,
-                        ),
-                        const SizedBox(height: 12),
-                        ClayLabeledPlayerButton(
-                          icon: Icons.settings_outlined,
-                          label: 'Settings',
-                          onTap: _openShortsSettingsSheet,
-                        ),
-                        const SizedBox(height: 6),
-                      ],
+                    const SizedBox(height: 10),
+                    ClayShortsActionButton(
+                      icon: Icons.format_list_bulleted_rounded,
+                      label: 'Episodes',
+                      onTap: _openShortsEpisodesSheet,
+                    ),
+                    const SizedBox(height: 10),
+                    ClayShortsActionButton(
+                      icon: Icons.download_rounded,
+                      label: 'Download',
+                      onTap: _openDownloadSheet,
+                    ),
+                    const SizedBox(height: 10),
+                    ClayShortsActionButton(
+                      icon: Icons.aspect_ratio_rounded,
+                      label: 'Aspect',
+                      onTap: _openShortsAspectSheet,
+                    ),
+                    const SizedBox(height: 10),
+                    ClayShortsActionButton(
+                      icon: Icons.settings_outlined,
+                      label: 'Settings',
+                      onTap: _openShortsSettingsSheet,
                     ),
                   ],
                 ),
-                ClayPlayerProgressBar(
+              ),
+            ),
+          ),
+          // Bottom Info + Normal Thin Seekbar + Time Labels
+          Positioned(
+            left: 16,
+            right: 16,
+            bottom: 8,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(right: 68, bottom: 4),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        _activeTitle,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 17,
+                          fontWeight: FontWeight.w800,
+                          shadows: [
+                            Shadow(color: Colors.black54, blurRadius: 6),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        epSubtitle,
+                        style: TextStyle(
+                          color: Colors.white.withValues(alpha: 0.9),
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          shadows: const [
+                            Shadow(color: Colors.black54, blurRadius: 4),
+                          ],
+                        ),
+                      ),
+                      if (_activeDescription.isNotEmpty) ...[
+                        const SizedBox(height: 4),
+                        Text(
+                          _activeDescription,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: Colors.white.withValues(alpha: 0.82),
+                            fontSize: 12,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                ClayThinSeekBar(
                   position: pos,
                   duration: dur,
-                  height: 9,
                   onSeek: (target) {
                     _controller?.seekTo(target);
                     _scheduleHideControls();
                   },
                 ),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(
-                      _formatDuration(pos),
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w700,
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        _formatDuration(pos),
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
-                    ),
-                    Text(
-                      _formatDuration(dur),
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w700,
+                      Text(
+                        _formatDuration(dur),
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ],
             ),

@@ -4,6 +4,7 @@ import '../services/moviebox_api_service.dart';
 import '../theme/clay_theme.dart';
 import '../widgets/clay_movie_grid.dart';
 import '../widgets/clay_widgets.dart';
+import 'music_player_screen.dart';
 import 'player_detail_screen.dart';
 
 class ViewMoreScreen extends StatefulWidget {
@@ -124,11 +125,10 @@ class _ViewMoreScreenState extends State<ViewMoreScreen> {
 
     return Scaffold(
       backgroundColor: clay.canvas,
-      body: Column(
-        children: [
-          SafeArea(
-            bottom: false,
-            child: Padding(
+      body: SafeArea(
+        child: Column(
+          children: [
+            Padding(
               padding: const EdgeInsets.fromLTRB(12, 10, 16, 10),
               child: Row(
                 children: [
@@ -177,7 +177,6 @@ class _ViewMoreScreenState extends State<ViewMoreScreen> {
                   ),
                 ],
               ),
-            ),
           ),
           Expanded(
             child: _isLoadingInitial && _items.isEmpty
@@ -198,6 +197,17 @@ class _ViewMoreScreenState extends State<ViewMoreScreen> {
                               items: _items,
                               isLandscape: isLandscape,
                               onMovieTap: (movie) {
+                                if (widget.server == AppServer.server6 &&
+                                    movie.saavnMediaItem != null) {
+                                  Navigator.of(context).push(
+                                    MaterialPageRoute<void>(
+                                      builder: (_) => MusicPlayerScreen(
+                                        mediaItem: movie.saavnMediaItem,
+                                      ),
+                                    ),
+                                  );
+                                  return;
+                                }
                                 final idx =
                                     _items.indexWhere((m) => m.id == movie.id);
                                 Navigator.of(context).push(
@@ -223,6 +233,7 @@ class _ViewMoreScreenState extends State<ViewMoreScreen> {
                       ),
           ),
         ],
+      ),
       ),
     );
   }

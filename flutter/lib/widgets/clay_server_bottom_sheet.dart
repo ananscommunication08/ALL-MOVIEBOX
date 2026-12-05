@@ -18,13 +18,15 @@ Future<void> showClayServerBottomSheet(
       final width = MediaQuery.sizeOf(ctx).width;
       final columns = width >= 680 ? 5 : 3;
 
-      return Padding(
-        padding: const EdgeInsets.fromLTRB(12, 0, 12, 14),
-        child: ClayContainer(
-          radius: 10,
-          depth: 1.2,
-          color: clay.surface,
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 18),
+      return SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 0, 12, 14),
+          child: ClayContainer(
+            radius: 10,
+            depth: 1.2,
+            color: clay.surface,
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 18),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -78,6 +80,7 @@ Future<void> showClayServerBottomSheet(
               ),
             ],
           ),
+        ),
         ),
       );
     },

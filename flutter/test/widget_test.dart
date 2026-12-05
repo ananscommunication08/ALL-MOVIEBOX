@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -7,6 +8,9 @@ import 'package:moviebox_clay/screens/download_picker_screen.dart';
 import 'package:moviebox_clay/screens/downloads_screen.dart';
 import 'package:moviebox_clay/screens/music_player_screen.dart';
 import 'package:moviebox_clay/screens/player_detail_screen.dart';
+import 'package:moviebox_clay/screens/search_screen.dart';
+import 'package:moviebox_clay/screens/watch_history_screen.dart';
+import 'package:moviebox_clay/services/app_storage_service.dart';
 import 'package:moviebox_clay/services/download_manager.dart';
 import 'package:moviebox_clay/services/jiosaavn_api_service.dart';
 import 'package:moviebox_clay/theme/clay_theme.dart';
@@ -79,6 +83,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(TextField), findsOneWidget);
     expect(find.text('Recent Searches'), findsOneWidget);
+    expect(find.text('Clear All'), findsOneWidget);
     expect(find.text('Popular Searches'), findsNothing);
     expect(find.byIcon(Icons.search_rounded), findsNothing);
     expect(find.text('Go'), findsOneWidget);
@@ -642,7 +647,7 @@ void main() {
     );
     final safeAreas =
         tester.widgetList<SafeArea>(find.byType(SafeArea)).toList();
-    expect(safeAreas.any((s) => s.top && !s.bottom), isTrue);
+    expect(safeAreas.any((s) => s.top && s.bottom), isTrue);
   });
 
   testWidgets(
@@ -776,6 +781,231 @@ void main() {
     expect(find.text('Jua Ka Master • 2 episodes'), findsOneWidget);
 
     DownloadManager.instance.clearForTest();
+  });
+
+  testWidgets(
+      'AppStorageService persists per-server recent searches across restarts and SearchScreen Clear All clears active server only',
+      (WidgetTester tester) async {
+    final tempDir =
+        Directory.systemTemp.createTempSync('clay_recent_search_test_');
+    try {
+      await tester.runAsync(() async {
+        AppStorageService.instance.configureForTest(tempDir);
+        await AppStorageService.instance
+            .addRecentSearch(AppServer.server1, 'Avatar');
+        await AppStorageService.instance
+            .addRecentSearch(AppServer.server3, 'Pushpa');
+        await AppStorageService.instance.reloadFromDiskForTest();
+      });
+
+      expect(
+        AppStorageService.instance.recentSearchesFor(AppServer.server1),
+        ['Avatar'],
+      );
+      expect(
+        AppStorageService.instance.recentSearchesFor(AppServer.server3),
+        ['Pushpa'],
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildMovieBoxClayLightTheme(),
+          home: const SearchScreen(initialServer: AppServer.server1),
+        ),
+      );
+      await tester.pump();
+
+      expect(find.text('Recent Searches'), findsOneWidget);
+      expect(find.text('Clear All'), findsOneWidget);
+      expect(find.text('Avatar'), findsOneWidget);
+      expect(find.text('Pushpa'), findsNothing);
+
+      final titleRect = tester.getRect(find.text('Recent Searches'));
+      final clearRect = tester.getRect(find.text('Clear All'));
+      expect(clearRect.left, greaterThan(titleRect.left));
+
+      await tester.tap(find.text('Clear All'));
+      await tester.pump();
+
+      expect(find.text('Avatar'), findsNothing);
+      expect(find.text('No recent searches yet.'), findsOneWidget);
+      expect(
+        AppStorageService.instance.recentSearchesFor(AppServer.server3),
+        ['Pushpa'],
+      );
+    } finally {
+      AppStorageService.instance.configureForTest(null);
+      if (tempDir.existsSync()) {
+        tempDir.deleteSync(recursive: true);
+      }
+    }
+  });
+
+  testWidgets(
+      'Lookr single-result search auto-opens PlayerDetailScreen, Lookr matches default language chip, and JioSaavn uses unified card grid',
+      (WidgetTester tester) async {
+    AppStorageService.instance.configureForTest(null);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildMovieBoxClayLightTheme(),
+        home: SearchScreen(
+          initialServer: AppServer.server3,
+          lookrSearchOverride: (q, p) async => (
+            const [
+              MovieItem(
+                id: 'lk_hi',
+                title: 'Lookr Single Hit',
+                source: 'lookr',
+                detailPath: 'lookr-single-hit',
+                dubs: [
+                  DubLanguage(subjectId: 'lk_en', lanName: 'English'),
+                  DubLanguage(subjectId: 'lk_hi', lanName: 'Hindi Dub'),
+                ],
+              ),
+            ],
+            false,
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    await tester.enterText(find.byType(TextField), 'Single');
+    await tester.tap(find.text('Go'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(PlayerDetailScreen), findsOneWidget);
+    expect(find.text('Lookr Single Hit'), findsOneWidget);
+
+    await tester.drag(find.byType(ListView), const Offset(0, -140));
+    await tester.pump();
+    expect(find.text('Languages'), findsOneWidget);
+    expect(find.text('English'), findsOneWidget);
+    expect(find.text('Hindi Dub'), findsOneWidget);
+
+    // Selected language matches lk_hi (Hindi Dub -> white text inside selected pill)
+    final hindiStyle = tester.widget<Text>(find.text('Hindi Dub')).style;
+    final englishStyle = tester.widget<Text>(find.text('English')).style;
+    expect(hindiStyle?.color, Colors.white);
+    expect(englishStyle?.color, isNot(Colors.white));
+
+    // JioSaavn search uses ClayMovieSliverGrid and NOT SliverList
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildMovieBoxClayLightTheme(),
+        home: SearchScreen(
+          key: const ValueKey('saavn_search'),
+          initialServer: AppServer.server6,
+          saavnSearchOverride: (q, p) async => const [
+            SaavnSongTrack(id: 's1', title: 'Kesariya'),
+            SaavnSongTrack(id: 's2', title: 'Apna Bana Le'),
+          ],
+        ),
+      ),
+    );
+    await tester.pump();
+
+    await tester.enterText(find.byType(TextField), 'Arijit');
+    await tester.tap(find.text('Go'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(ClayMovieSliverGrid), findsOneWidget);
+    expect(find.byType(SliverList), findsNothing);
+    expect(find.text('Kesariya'), findsOneWidget);
+    expect(find.text('Apna Bana Le'), findsOneWidget);
+  });
+
+  testWidgets(
+      'WatchHistoryScreen persists played video/audio and Shorts player renders clean right-rail controls and thin seekbar without back icon',
+      (WidgetTester tester) async {
+    final tempDir =
+        Directory.systemTemp.createTempSync('clay_watch_history_test_');
+    try {
+      await tester.runAsync(() async {
+        AppStorageService.instance.configureForTest(tempDir);
+        await AppStorageService.instance.recordVideoHistory(
+          const MovieItem(id: 'vh1', title: 'History Film'),
+          AppServer.server1,
+        );
+        await AppStorageService.instance.recordAudioHistory(
+          const SaavnSongTrack(id: 'ah1', title: 'History Song'),
+        );
+        await AppStorageService.instance.reloadFromDiskForTest();
+      });
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildMovieBoxClayLightTheme(),
+          home: const WatchHistoryScreen(),
+        ),
+      );
+      await tester.pump();
+
+      expect(find.text('Watch History'), findsOneWidget);
+      expect(find.text('Clear All'), findsOneWidget);
+      expect(find.text('History Film'), findsOneWidget);
+      expect(find.text('History Song'), findsOneWidget);
+      expect(find.byType(GridView), findsOneWidget);
+
+      await tester.tap(find.text('Clear All'));
+      await tester.pump();
+      expect(find.text('No watch history yet'), findsOneWidget);
+
+      // Shorts player layout: no back button, plain play icon, centered right rail with Save/Episodes/Download/Aspect/Settings, thin Slider seekbar
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildMovieBoxClayLightTheme(),
+          home: const PlayerDetailScreen(
+            autoLoad: false,
+            server: AppServer.server4,
+            movie: MovieItem(
+              id: 'st_short',
+              title: 'Shorts Hero',
+              description: 'Short description.',
+              isShort: true,
+              isSeries: true,
+              isStoryTvServer: true,
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      expect(find.byIcon(Icons.arrow_back_ios_new_rounded), findsNothing);
+      expect(find.byTooltip('Back'), findsNothing);
+      expect(find.byType(ClayPlayPauseSquircle), findsNothing);
+      expect(find.byIcon(Icons.play_arrow_rounded), findsOneWidget);
+      expect(find.byType(ClayThinSeekBar), findsOneWidget);
+      expect(find.byType(Slider), findsOneWidget);
+      expect(find.byType(ClayPlayerProgressBar), findsNothing);
+      expect(find.byType(ClayShortsActionButton), findsNWidgets(5));
+      expect(find.text('Save'), findsOneWidget);
+      expect(find.text('Episodes'), findsOneWidget);
+      expect(find.text('Download'), findsOneWidget);
+      expect(find.text('Aspect'), findsOneWidget);
+      expect(find.text('Settings'), findsOneWidget);
+
+      // Center-aligned vertically on the right edge
+      final saveRect = tester.getRect(find.text('Save'));
+      final settingsRect = tester.getRect(find.text('Settings'));
+      final screenRect = tester.getRect(find.byType(PlayerDetailScreen));
+      expect(saveRect.left, greaterThan(screenRect.center.dx));
+      expect(
+        (saveRect.top + settingsRect.bottom) / 2,
+        closeTo(screenRect.center.dy, 80),
+      );
+
+      await tester.tap(find.text('Aspect'));
+      await tester.pumpAndSettle();
+      expect(find.byType(ClayShortsAspectSheet), findsOneWidget);
+      expect(find.text('Aspect ratio'), findsOneWidget);
+    } finally {
+      AppStorageService.instance.configureForTest(null);
+      if (tempDir.existsSync()) {
+        tempDir.deleteSync(recursive: true);
+      }
+    }
   });
 }
 

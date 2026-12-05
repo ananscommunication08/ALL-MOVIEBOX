@@ -391,6 +391,8 @@ class MovieItem {
     this.dubs = const [],
     this.customHeaders = const {},
     this.language = '',
+    this.saavnMediaItem,
+    this.saavnTrack,
   });
 
   final String id;
@@ -420,6 +422,8 @@ class MovieItem {
   final List<DubLanguage> dubs;
   final Map<String, String> customHeaders;
   final String language;
+  final SaavnMediaItem? saavnMediaItem;
+  final SaavnSongTrack? saavnTrack;
 
   bool get isLandscapeCover =>
       coverWidth > 0 && coverHeight > 0 && coverWidth > coverHeight;
@@ -779,6 +783,19 @@ class SaavnMediaItem {
   final String badge;
   final String encryptedMediaUrl;
   final int durationSec;
+
+  MovieItem toMovieItem() => MovieItem(
+        id: id,
+        title: title,
+        description: subtitle,
+        coverUrl: imageUrl,
+        backdropUrl: imageUrl,
+        genre: subtitle.isNotEmpty ? subtitle : 'Music',
+        source: 'jiosaavn',
+        subjectType: 6,
+        language: language,
+        saavnMediaItem: this,
+      );
 }
 
 class SaavnSongTrack {
@@ -803,6 +820,19 @@ class SaavnSongTrack {
   final String encryptedMediaUrl;
   final String streamUrl;
   final String language;
+
+  MovieItem toMovieItem() => MovieItem(
+        id: id,
+        title: title,
+        description: artist.isNotEmpty ? artist : album,
+        coverUrl: imageUrl,
+        backdropUrl: imageUrl,
+        genre: album.isNotEmpty ? album : 'Music',
+        source: 'jiosaavn',
+        subjectType: 6,
+        language: language,
+        saavnTrack: this,
+      );
 }
 
 class SaavnHomeData {

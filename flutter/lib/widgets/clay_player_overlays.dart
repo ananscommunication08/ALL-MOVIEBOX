@@ -112,6 +112,103 @@ class ClayLabeledPlayerButton extends StatelessWidget {
   }
 }
 
+/// Normal crisp labeled icon button (no puffy clay container) for Shorts Player.
+class ClayShortsActionButton extends StatelessWidget {
+  const ClayShortsActionButton({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.onTap,
+    this.isActive = false,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+  final bool isActive;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: label,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(8),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                icon,
+                size: 27,
+                color: isActive ? ClayPalette.coralPink : Colors.white,
+                shadows: const [
+                  Shadow(color: Colors.black54, blurRadius: 6),
+                ],
+              ),
+              const SizedBox(height: 2),
+              Text(
+                label,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w700,
+                  shadows: [
+                    Shadow(color: Colors.black54, blurRadius: 4),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Normal thin video seekbar for Shorts Player.
+class ClayThinSeekBar extends StatelessWidget {
+  const ClayThinSeekBar({
+    super.key,
+    required this.position,
+    required this.duration,
+    required this.onSeek,
+  });
+
+  final Duration position;
+  final Duration duration;
+  final ValueChanged<Duration> onSeek;
+
+  @override
+  Widget build(BuildContext context) {
+    final totalMs = duration.inMilliseconds;
+    final posMs = totalMs > 0
+        ? position.inMilliseconds.clamp(0, totalMs).toDouble()
+        : 0.0;
+
+    return SliderTheme(
+      data: SliderTheme.of(context).copyWith(
+        trackHeight: 2.5,
+        thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 5.5),
+        overlayShape: const RoundSliderOverlayShape(overlayRadius: 12),
+        activeTrackColor: ClayPalette.coralPink,
+        inactiveTrackColor: Colors.white.withValues(alpha: 0.35),
+        thumbColor: Colors.white,
+        overlayColor: ClayPalette.coralPink.withValues(alpha: 0.2),
+      ),
+      child: Slider(
+        min: 0,
+        max: totalMs > 0 ? totalMs.toDouble() : 1.0,
+        value: posMs,
+        onChanged: totalMs > 0
+            ? (v) => onSeek(Duration(milliseconds: v.round()))
+            : null,
+      ),
+    );
+  }
+}
+
 class ClayPlayPauseSquircle extends StatelessWidget {
   const ClayPlayPauseSquircle({
     super.key,
@@ -253,79 +350,83 @@ class _ClayShortsSettingsSheetState extends State<ClayShortsSettingsSheet> {
         ? widget.dubs.map((d) => d.displayName).toList()
         : const ['Original'];
 
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
-      child: Container(
-        decoration: BoxDecoration(
-          color: ClayPalette.playerLavender,
-          borderRadius: BorderRadius.circular(10),
-          boxShadow: [
-            BoxShadow(
-              color: ClayPalette.playerPlum.withValues(alpha: 0.28),
-              offset: const Offset(0, 10),
-              blurRadius: 24,
-            ),
-          ],
-        ),
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 18),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 44,
-              height: 5,
-              decoration: BoxDecoration(
-                color: const Color(0xFFB7AEDF),
-                borderRadius: BorderRadius.circular(999),
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
+        child: Container(
+          decoration: BoxDecoration(
+            color: ClayPalette.playerLavender,
+            borderRadius: BorderRadius.circular(10),
+            boxShadow: [
+              BoxShadow(
+                color: ClayPalette.playerPlum.withValues(alpha: 0.28),
+                offset: const Offset(0, 10),
+                blurRadius: 24,
               ),
-            ),
-            const SizedBox(height: 16),
-            _ClayInsetTabPair(
-              leftLabel: 'Quality',
-              leftIcon: Icons.hd_outlined,
-              rightLabel: 'Audio',
-              rightIcon: Icons.volume_up_rounded,
-              activeIndex: _tabIndex,
-              onChanged: (idx) => setState(() => _tabIndex = idx),
-            ),
-            const SizedBox(height: 14),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(6),
-              decoration: BoxDecoration(
-                color: ClayPalette.playerLavenderDeep,
-                borderRadius: BorderRadius.circular(8),
+            ],
+          ),
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 18),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 44,
+                height: 5,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFB7AEDF),
+                  borderRadius: BorderRadius.circular(999),
+                ),
               ),
-              child: _tabIndex == 0
-                  ? _buildOptionsPillRow(
-                      labels: widget.streams.isNotEmpty
-                          ? widget.streams.map((s) => s.displayLabel).toList()
-                          : const ['720p'],
-                      selectedIndex: widget.streams.isNotEmpty
-                          ? widget.streams
-                              .indexWhere((s) => s.url == widget.selectedStream?.url)
-                              .clamp(0, widget.streams.length - 1)
-                          : 0,
-                      onTapIndex: (idx) {
-                        if (idx < widget.streams.length) {
-                          widget.onSelectStream(widget.streams[idx]);
-                        }
-                        Navigator.of(context).pop();
-                      },
-                    )
-                  : _buildOptionsPillRow(
-                      labels: dubLabels,
-                      selectedIndex:
-                          widget.selectedDubIndex.clamp(0, dubLabels.length - 1),
-                      onTapIndex: (idx) {
-                        if (widget.dubs.isNotEmpty) {
-                          widget.onSelectDub(idx);
-                        }
-                        Navigator.of(context).pop();
-                      },
-                    ),
-            ),
-          ],
+              const SizedBox(height: 16),
+              _ClayInsetTabPair(
+                leftLabel: 'Quality',
+                leftIcon: Icons.hd_outlined,
+                rightLabel: 'Audio',
+                rightIcon: Icons.volume_up_rounded,
+                activeIndex: _tabIndex,
+                onChanged: (idx) => setState(() => _tabIndex = idx),
+              ),
+              const SizedBox(height: 14),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(6),
+                decoration: BoxDecoration(
+                  color: ClayPalette.playerLavenderDeep,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: _tabIndex == 0
+                    ? _buildOptionsPillRow(
+                        labels: widget.streams.isNotEmpty
+                            ? widget.streams.map((s) => s.displayLabel).toList()
+                            : const ['720p'],
+                        selectedIndex: widget.streams.isNotEmpty
+                            ? widget.streams
+                                .indexWhere(
+                                    (s) => s.url == widget.selectedStream?.url)
+                                .clamp(0, widget.streams.length - 1)
+                            : 0,
+                        onTapIndex: (idx) {
+                          if (idx < widget.streams.length) {
+                            widget.onSelectStream(widget.streams[idx]);
+                          }
+                          Navigator.of(context).pop();
+                        },
+                      )
+                    : _buildOptionsPillRow(
+                        labels: dubLabels,
+                        selectedIndex: widget.selectedDubIndex
+                            .clamp(0, dubLabels.length - 1),
+                        onTapIndex: (idx) {
+                          if (widget.dubs.isNotEmpty) {
+                            widget.onSelectDub(idx);
+                          }
+                          Navigator.of(context).pop();
+                        },
+                      ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -363,6 +464,106 @@ class _ClayShortsSettingsSheetState extends State<ClayShortsSettingsSheet> {
           ),
         );
       }),
+    );
+  }
+}
+
+/// Bottom Aspect Ratio Sheet for Shorts Player.
+class ClayShortsAspectSheet extends StatelessWidget {
+  const ClayShortsAspectSheet({
+    super.key,
+    required this.activeMode,
+    required this.onSelectMode,
+  });
+
+  final VideoAspectMode activeMode;
+  final ValueChanged<VideoAspectMode> onSelectMode;
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
+        child: Container(
+          decoration: BoxDecoration(
+            color: ClayPalette.playerLavender,
+            borderRadius: BorderRadius.circular(10),
+          ),
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 18),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 44,
+                height: 5,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFB7AEDF),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+              ),
+              const SizedBox(height: 12),
+              const Text(
+                'Aspect ratio',
+                style: TextStyle(
+                  color: ClayPalette.playerPlum,
+                  fontSize: 15.5,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const SizedBox(height: 14),
+              GridView.builder(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                itemCount: VideoAspectMode.values.length,
+                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: 3,
+                  mainAxisSpacing: 10,
+                  crossAxisSpacing: 10,
+                  childAspectRatio: 1.15,
+                ),
+                itemBuilder: (context, idx) {
+                  final mode = VideoAspectMode.values[idx];
+                  final selected = mode == activeMode;
+                  return ClayTapScale(
+                    onTap: () {
+                      onSelectMode(mode);
+                      Navigator.of(context).pop();
+                    },
+                    child: Container(
+                      decoration: selected
+                          ? ClayDecorations.coralOrb(radius: 8, depth: 0.85)
+                          : ClayDecorations.playerWhiteTile(
+                              radius: 8,
+                              depth: 0.75,
+                            ),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(
+                            mode.icon,
+                            size: 20,
+                            color: ClayPalette.playerPlum,
+                          ),
+                          const SizedBox(height: 5),
+                          Text(
+                            mode.label,
+                            style: const TextStyle(
+                              color: ClayPalette.playerPlum,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

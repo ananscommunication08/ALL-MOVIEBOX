@@ -2,6 +2,7 @@ import 'dart:ui' show ImageFilter;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../models/movie_models.dart';
+import '../services/app_storage_service.dart';
 import '../services/freereels_api_service.dart';
 import '../services/jiosaavn_api_service.dart';
 import '../services/lookr_api_service.dart';
@@ -9,9 +10,7 @@ import '../services/moviebox_api_service.dart';
 import '../services/storytv_api_service.dart';
 import '../theme/clay_theme.dart';
 import '../widgets/clay_hero_carousel.dart';
-import '../widgets/clay_jiosaavn_view.dart';
 import '../widgets/clay_movie_grid.dart';
-import '../widgets/clay_preview_sheet.dart';
 import '../widgets/clay_server_bottom_sheet.dart';
 import '../widgets/clay_widgets.dart';
 import 'downloads_screen.dart';
@@ -19,6 +18,7 @@ import 'music_player_screen.dart';
 import 'player_detail_screen.dart';
 import 'search_screen.dart';
 import 'view_more_screen.dart';
+import 'watch_history_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({
@@ -78,6 +78,7 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState();
+    AppStorageService.instance.ensureLoaded();
     _scrollController.addListener(_handleScrollPagination);
     if (widget.autoLoadOnInit) {
       _loadMovieBoxHome();
@@ -327,7 +328,7 @@ class _HomeScreenState extends State<HomeScreen> {
         backgroundColor: clay.canvas,
         body: SafeArea(
           top: true,
-          bottom: false,
+          bottom: true,
           child: Stack(
             fit: StackFit.expand,
             children: [
@@ -344,11 +345,8 @@ class _HomeScreenState extends State<HomeScreen> {
                 left: 0,
                 right: 0,
                 bottom: 10,
-                child: SafeArea(
-                  top: false,
-                  child: Center(
-                    child: _buildClayFloatingBottomNav(context, clay),
-                  ),
+                child: Center(
+                  child: _buildClayFloatingBottomNav(context, clay),
                 ),
               ),
             ],
@@ -384,14 +382,13 @@ class _HomeScreenState extends State<HomeScreen> {
                 icon: Icons.history_rounded,
                 tooltip: 'Watch History',
                 size: 38,
-                onTap: () => showClayHomepageNoticeSheet(
-                  context,
-                  title: 'Watch History',
-                  message:
-                      'Watch history page next milestone me Claymorphism style ke saath joda jayega.',
-                  icon: Icons.history_rounded,
-                  accentColor: ClayPalette.amber,
-                ),
+                onTap: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const WatchHistoryScreen(),
+                    ),
+                  );
+                },
               ),
               const SizedBox(width: 8),
               Tooltip(
@@ -458,19 +455,135 @@ class _HomeScreenState extends State<HomeScreen> {
       case AppServer.server5:
         return _buildFreeReelsView(context, clay);
       case AppServer.server6:
-        return ClayJioSaavnView(
-          data: _saavnData,
-          isLoading: _isSaavnLoading,
-          onRefresh: _loadSaavnHome,
-          onItemTap: (item) {
-            Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => MusicPlayerScreen(mediaItem: item),
-              ),
-            );
-          },
-        );
+        return _buildSaavnView(context, clay);
     }
+  }
+
+  Widget _buildSaavnView(BuildContext context, ClayColors clay) {
+    if (_isSaavnLoading && _saavnData.isEmpty) {
+      return CustomScrollView(
+        slivers: [
+          const SliverToBoxAdapter(child: SizedBox(height: 8)),
+          _buildGridSkeletonSliver(),
+        ],
+      );
+    }
+
+    if (_saavnData.isEmpty) {
+      return RefreshIndicator(
+        color: ClayPalette.emerald,
+        backgroundColor: clay.surfaceElevated,
+        onRefresh: _loadSaavnHome,
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.fromLTRB(24, 24, 24, 110),
+          children: [
+            const SizedBox(height: 80),
+            ClayContainer(
+              radius: 20,
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(
+                    Icons.music_off_rounded,
+                    size: 42,
+                    color: ClayPalette.emerald,
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    'Could not reach JioSaavn right now',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: clay.textPrimary,
+                      fontSize: 15.5,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  ClayPillChip(
+                    label: 'Retry',
+                    icon: Icons.refresh_rounded,
+                    selected: true,
+                    accentColor: ClayPalette.emerald,
+                    onTap: _loadSaavnHome,
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    final saavnSections = <({String title, List<MovieItem> items})>[
+      if (_saavnData.trendingNow.isNotEmpty)
+        (
+          title: 'Trending Now',
+          items: _saavnData.trendingNow.map((e) => e.toMovieItem()).toList(),
+        ),
+      if (_saavnData.editorialPicks.isNotEmpty)
+        (
+          title: 'Editorial Picks',
+          items: _saavnData.editorialPicks.map((e) => e.toMovieItem()).toList(),
+        ),
+      if (_saavnData.newTrendingAlbums.isNotEmpty)
+        (
+          title: 'New & Trending Albums',
+          items:
+              _saavnData.newTrendingAlbums.map((e) => e.toMovieItem()).toList(),
+        ),
+      if (_saavnData.topCharts.isNotEmpty)
+        (
+          title: 'Top Charts',
+          items: _saavnData.topCharts.map((e) => e.toMovieItem()).toList(),
+        ),
+      if (_saavnData.genresAndMoods.isNotEmpty)
+        (
+          title: 'Genres & Moods',
+          items: _saavnData.genresAndMoods.map((e) => e.toMovieItem()).toList(),
+        ),
+    ];
+
+    return RefreshIndicator(
+      color: ClayPalette.emerald,
+      backgroundColor: clay.surfaceElevated,
+      onRefresh: _loadSaavnHome,
+      child: CustomScrollView(
+        controller: _scrollController,
+        cacheExtent: 700,
+        physics: const AlwaysScrollableScrollPhysics(),
+        slivers: [
+          const SliverToBoxAdapter(child: SizedBox(height: 8)),
+          for (final sec in saavnSections) ...[
+            SliverToBoxAdapter(
+              child: ClaySectionHeader(
+                title: sec.title,
+                onViewMoreTap: () => _openViewMoreScreen(
+                  CategorySection(
+                    title: sec.title,
+                    items: sec.items,
+                  ),
+                ),
+              ),
+            ),
+            ClayMovieSliverGrid(
+              items: sec.items,
+              onMovieTap: (movie) {
+                Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => MusicPlayerScreen(
+                      mediaItem: movie.saavnMediaItem,
+                    ),
+                  ),
+                );
+              },
+            ),
+          ],
+          const SliverToBoxAdapter(child: SizedBox(height: 108)),
+        ],
+      ),
+    );
   }
 
   Widget _buildMovieBoxView(BuildContext context, ClayColors clay) {

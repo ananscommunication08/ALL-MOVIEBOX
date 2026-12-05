@@ -2,6 +2,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:video_player/video_player.dart';
 import '../models/movie_models.dart';
+import '../services/app_storage_service.dart';
 import '../services/jiosaavn_api_service.dart';
 import '../theme/clay_theme.dart';
 import '../widgets/clay_player_overlays.dart';
@@ -157,6 +158,9 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
     }
 
     var track = _tracks[index];
+    if (widget.autoStart) {
+      AppStorageService.instance.recordAudioHistory(track);
+    }
     var streamUrl = track.streamUrl;
     if (streamUrl.isEmpty && track.encryptedMediaUrl.isNotEmpty) {
       streamUrl =
@@ -212,10 +216,12 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
       isScrollControlled: true,
       useSafeArea: true,
       builder: (ctx) {
-        return Padding(
-          padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
-          child: Container(
-            height: MediaQuery.sizeOf(ctx).height * 0.56,
+        return SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
+            child: Container(
+              height: MediaQuery.sizeOf(ctx).height * 0.56,
             decoration: BoxDecoration(
               color: ClayPalette.playerLavender,
               borderRadius: BorderRadius.circular(10),
@@ -312,6 +318,7 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
                 ),
               ],
             ),
+          ),
           ),
         );
       },
