@@ -561,7 +561,9 @@ class _HomeScreenState extends State<HomeScreen> {
                 title: sec.title,
                 onViewMoreTap: () => _openViewMoreScreen(
                   CategorySection(
+                    id: 'saavn_${sec.title.toLowerCase()}',
                     title: sec.title,
+                    type: 'MUSIC',
                     items: sec.items,
                   ),
                 ),
