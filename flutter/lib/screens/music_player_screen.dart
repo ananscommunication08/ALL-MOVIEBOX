@@ -285,7 +285,7 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
                                               memCacheWidth: 200,
                                               fit: BoxFit.cover,
                                               placeholder: (_, __) => Container(
-                                                color: clay.surfacePressed,
+                                                color: clay.canvasDeep,
                                               ),
                                               errorWidget: (_, __, ___) =>
                                                   _queueArtFallback(clay),
@@ -354,7 +354,7 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
 
   Widget _queueArtFallback(ClayColors clay) {
     return Container(
-      color: clay.surfacePressed,
+      color: clay.canvasDeep,
       alignment: Alignment.center,
       child: const Icon(
         Icons.music_note_rounded,

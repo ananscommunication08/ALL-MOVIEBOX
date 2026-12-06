@@ -1042,7 +1042,7 @@ void main() {
             title: 'Lookr Hindi Home Card',
             source: 'lookr',
             corner: 'Hindi',
-            genre: 'Hindi, Action',
+            genre: 'Action, Drama',
             detailPath: 'lookr-hindi-home',
             dubs: [
               DubLanguage(subjectId: 'lk_shared', lanName: 'Original'),
@@ -1055,8 +1055,8 @@ void main() {
     await tester.pump();
     await tester.drag(find.byType(ListView), const Offset(0, -140));
     await tester.pump();
-    expect(find.text('Hindi'), findsWidgets);
-    final lookrHindiStyle = tester.widget<Text>(find.text('Hindi').last).style;
+    expect(find.text('Hindi'), findsOneWidget);
+    final lookrHindiStyle = tester.widget<Text>(find.text('Hindi')).style;
     final lookrOrigStyle = tester.widget<Text>(find.text('Original')).style;
     expect(lookrHindiStyle?.color, Colors.white);
     expect(lookrOrigStyle?.color, isNot(Colors.white));

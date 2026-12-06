@@ -19,6 +19,7 @@ class SearchScreen extends StatefulWidget {
     super.key,
     this.initialServer = AppServer.server1,
     this.lookrSearchOverride,
+    this.storyTvSearchOverride,
     this.saavnSearchOverride,
     this.saavnMediaSearchOverride,
   });
@@ -26,6 +27,8 @@ class SearchScreen extends StatefulWidget {
   final AppServer initialServer;
   final Future<(List<MovieItem>, bool)> Function(String query, int page)?
       lookrSearchOverride;
+  final Future<(List<MovieItem>, bool)> Function(String query, int page)?
+      storyTvSearchOverride;
   final Future<List<SaavnSongTrack>> Function(String query, int page)?
       saavnSearchOverride;
   final Future<List<SaavnMediaItem>> Function(
@@ -322,8 +325,9 @@ class _SearchScreenState extends State<SearchScreen> {
         results = items;
         hasMore = more;
       case AppServer.server4:
-        final (items, more) =
-            await StoryTvApiService.searchShowsPage(trimmed, page: 0);
+        final (items, more) = widget.storyTvSearchOverride != null
+            ? await widget.storyTvSearchOverride!(trimmed, 0)
+            : await StoryTvApiService.searchShowsPage(trimmed, page: 0);
         results = items;
         hasMore = more;
       case AppServer.server5:
@@ -392,10 +396,12 @@ class _SearchScreenState extends State<SearchScreen> {
         fetched = items;
         more = m;
       case AppServer.server4:
-        final (items, m) = await StoryTvApiService.searchShowsPage(
-          _activeQuery,
-          page: nextPage,
-        );
+        final (items, m) = widget.storyTvSearchOverride != null
+            ? await widget.storyTvSearchOverride!(_activeQuery, nextPage)
+            : await StoryTvApiService.searchShowsPage(
+                _activeQuery,
+                page: nextPage,
+              );
         fetched = items;
         more = m;
       case AppServer.server5:
