@@ -357,7 +357,7 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
         season: season,
         episode: episode,
       );
-      if (res.httpCode == 0) return null;
+      if (res.httpCode != 200) return null;
       final list = List<MovieStream>.of(res.streams)
         ..sort((a, b) => b.numericResolution.compareTo(a.numericResolution));
       return list;

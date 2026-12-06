@@ -504,9 +504,15 @@ void main() {
     expect(find.text('Download'), findsOneWidget);
     expect(find.text('Episodes'), findsNothing);
     expect(find.text('Save'), findsNothing);
-    final downloadRect = tester.getRect(find.text('Download'));
+    final downloadBtnFinder = find.ancestor(
+      of: find.text('Download'),
+      matching: find.byType(ClayTapScale),
+    );
+    final downloadRect = tester.getRect(downloadBtnFinder);
     final titleRect = tester.getRect(find.text('Inception'));
-    expect(downloadRect.left, lessThan(titleRect.center.dx));
+    final screenWidth = tester.getSize(find.byType(PlayerDetailScreen)).width;
+    expect(downloadRect.left, closeTo(titleRect.left, 2.0));
+    expect(downloadRect.width, lessThan(screenWidth * 0.45));
     expect(find.byTooltip('Fullscreen'), findsOneWidget);
     expect(find.byTooltip('Exit Fullscreen'), findsNothing);
 
