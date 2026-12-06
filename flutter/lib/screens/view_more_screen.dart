@@ -34,14 +34,22 @@ class _ViewMoreScreenState extends State<ViewMoreScreen> {
   bool _isLoadingMore = false;
   bool _hasMore = false;
 
+  bool get _isSaavnSection => widget.server == AppServer.server6;
+
   @override
   void initState() {
     super.initState();
     _items = List<MovieItem>.of(widget.section.items);
-    _hasMore = widget.section.genreTopId.trim().isNotEmpty;
+    _hasMore =
+        _isSaavnSection || widget.section.genreTopId.trim().isNotEmpty;
+    if (_isSaavnSection) {
+      _page = 0;
+    }
     _scrollController.addListener(_onScroll);
-    if (_hasMore) {
+    if (widget.section.genreTopId.trim().isNotEmpty) {
       _loadInitialRanking();
+    } else if (_isSaavnSection && _items.isEmpty) {
+      _loadMore();
     }
   }
 
@@ -89,8 +97,40 @@ class _ViewMoreScreenState extends State<ViewMoreScreen> {
   }
 
   Future<void> _loadMore() async {
+    if (_isLoadingMore || !_hasMore) return;
+
+    if (_isSaavnSection) {
+      setState(() => _isLoadingMore = true);
+      var nextPage = _page + 1;
+      var fetched = await JioSaavnApiService.fetchSectionPage(
+        widget.section.title,
+        page: nextPage,
+      );
+      if (!mounted) return;
+      final existing = _items.map((e) => e.id).toSet();
+      var fresh = fetched.where((e) => !existing.contains(e.id)).toList();
+      if (fresh.isEmpty && fetched.isNotEmpty && nextPage == 1) {
+        nextPage = 2;
+        fetched = await JioSaavnApiService.fetchSectionPage(
+          widget.section.title,
+          page: nextPage,
+        );
+        if (!mounted) return;
+        fresh = fetched.where((e) => !existing.contains(e.id)).toList();
+      }
+      setState(() {
+        if (fresh.isNotEmpty) {
+          _items = [..._items, ...fresh];
+          _page = nextPage;
+        }
+        _hasMore = fresh.isNotEmpty;
+        _isLoadingMore = false;
+      });
+      return;
+    }
+
     final topId = widget.section.genreTopId.trim();
-    if (topId.isEmpty || _isLoadingMore || !_hasMore) return;
+    if (topId.isEmpty) return;
 
     setState(() => _isLoadingMore = true);
     final nextPage = _page + 1;
@@ -117,6 +157,21 @@ class _ViewMoreScreenState extends State<ViewMoreScreen> {
   Future<void> _handleRefresh() async {
     if (widget.section.genreTopId.trim().isNotEmpty) {
       await _loadInitialRanking();
+    } else if (_isSaavnSection) {
+      final fetched = await JioSaavnApiService.fetchSectionPage(
+        widget.section.title,
+        page: 1,
+      );
+      if (!mounted) return;
+      setState(() {
+        final seen = fetched.map((m) => m.id).toSet();
+        _items = [
+          ...fetched,
+          ...widget.section.items.where((m) => !seen.contains(m.id)),
+        ];
+        _page = 1;
+        _hasMore = fetched.isNotEmpty;
+      });
     }
   }
 

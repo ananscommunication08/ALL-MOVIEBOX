@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 import '../models/movie_models.dart';
+import 'storytv_api_service.dart';
 
 class LookrApiService {
   LookrApiService._();
@@ -199,10 +200,17 @@ class LookrApiService {
           fallbackSubjectId: effectiveId,
           fallbackDetailPath: detailPath,
         );
-        final rawLang =
-            (raw['language'] ?? raw['lanName'] ?? raw['audio'] ?? '')
-                .toString()
-                .trim();
+        var rawLang = (raw['language'] ??
+                raw['lanName'] ??
+                raw['lan'] ??
+                raw['audio'] ??
+                raw['dubLanguage'] ??
+                '')
+            .toString()
+            .trim();
+        if (rawLang.isEmpty && subTag.toLowerCase().contains('bollywood')) {
+          rawLang = 'Hindi';
+        }
 
         final isShortTv = tag.toLowerCase() == 'short tv' ||
             classification.toLowerCase() == 'short tv' ||
@@ -726,48 +734,67 @@ class LookrApiService {
         if (root is! Map<String, dynamic>) return [];
         final data = root['data'];
         if (data is! Map<String, dynamic>) return [];
-        final arr = data['streams'];
-        if (arr is! List) return [];
 
         final streams = <MovieStream>[];
-        for (final sRaw in arr) {
-          if (sRaw is! Map<String, dynamic>) continue;
-          final url = (sRaw['url'] ?? '').toString().trim();
-          if (url.isEmpty) continue;
-          final rawRes = (sRaw['resolutions'] ?? '720').toString();
-          final digits = RegExp(r'\d+').firstMatch(rawRes)?.group(0) ?? '720';
-          streams.add(
-            MovieStream(
-              id: (sRaw['id'] ?? '').toString(),
-              resolution: digits,
-              format: (sRaw['format'] ?? 'MP4').toString(),
-              url: url,
-              size: sRaw['size'] is int ? sRaw['size'] as int : 0,
-              duration: sRaw['duration'] is int ? sRaw['duration'] as int : 0,
-              codecName: (sRaw['codecName'] ?? '').toString(),
-            ),
-          );
+        void collectList(dynamic rawList, String defaultFormat) {
+          if (rawList is! List) return;
+          for (var i = 0; i < rawList.length; i++) {
+            final sRaw = rawList[i];
+            if (sRaw is! Map<String, dynamic>) continue;
+            final url = (sRaw['url'] ?? '').toString().trim();
+            if (url.isEmpty) continue;
+            final rawRes = (sRaw['resolutions'] ??
+                    sRaw['resolution'] ??
+                    sRaw['quality'] ??
+                    '720')
+                .toString();
+            final normRes = MovieStream.normalizeResolutionDigits(rawRes);
+            final sizeVal = sRaw['size'] is int
+                ? sRaw['size'] as int
+                : int.tryParse((sRaw['size'] ?? '').toString()) ?? 0;
+            final durVal = sRaw['duration'] is int
+                ? sRaw['duration'] as int
+                : int.tryParse((sRaw['duration'] ?? '').toString()) ?? 0;
+            streams.add(
+              MovieStream(
+                id: (sRaw['id'] ?? '${defaultFormat.toLowerCase()}_$i')
+                    .toString(),
+                resolution: normRes.isNotEmpty ? normRes : '720',
+                format: (sRaw['format'] ??
+                        (url.toLowerCase().contains('.m3u8')
+                            ? 'HLS'
+                            : defaultFormat))
+                    .toString(),
+                url: url,
+                size: sizeVal,
+                duration: durVal,
+                codecName: (sRaw['codecName'] ?? '').toString(),
+              ),
+            );
+          }
         }
-        streams.sort((a, b) {
-          final aIsDash = a.format.toUpperCase() == 'DASH' ? 1 : 0;
-          final bIsDash = b.format.toUpperCase() == 'DASH' ? 1 : 0;
-          if (aIsDash != bIsDash) return aIsDash.compareTo(bIsDash);
-          final resCmp = b.numericResolution.compareTo(a.numericResolution);
-          if (resCmp != 0) return resCmp;
-          final aMp4 = a.format.toUpperCase() == 'MP4' ? 0 : 1;
-          final bMp4 = b.format.toUpperCase() == 'MP4' ? 0 : 1;
-          if (aMp4 != bMp4) return aMp4.compareTo(bMp4);
-          final aHevc = a.codecName.toLowerCase().contains('hevc') ||
-                  a.codecName.toLowerCase().contains('265')
-              ? 1
-              : 0;
-          final bHevc = b.codecName.toLowerCase().contains('hevc') ||
-                  b.codecName.toLowerCase().contains('265')
-              ? 1
-              : 0;
-          return aHevc.compareTo(bHevc);
-        });
-        return streams;
+
+        collectList(data['streams'], 'MP4');
+        collectList(data['downloads'], 'MP4');
+        collectList(data['dash'], 'DASH');
+        collectList(data['hls'], 'HLS');
+
+        if (streams.isEmpty) return [];
+
+        final hlsCandidates = streams
+            .where((s) => s.url.toLowerCase().contains('.m3u8'))
+            .toList();
+        if (hlsCandidates.isNotEmpty && streams.length <= 2) {
+          final expanded = await StoryTvApiService.fetchHlsStreamQualities(
+            hlsCandidates.first.url,
+            headers: videoHeaders,
+          );
+          if (expanded.length > 1) {
+            streams.addAll(expanded);
+          }
+        }
+
+        return MovieStream.normalizeTopQualities(streams, maxCount: 3);
       } catch (_) {
         return [];
       }

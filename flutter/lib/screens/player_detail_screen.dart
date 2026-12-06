@@ -55,6 +55,8 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
   bool _isLoadingStream = true;
   String? _streamError;
   bool _didAutoAdvance = false;
+  bool _suppressReelPageChange = false;
+  double _verticalDragAccum = 0.0;
   int _streamLoadGeneration = 0;
 
   _LandscapePanel _activePanel = _LandscapePanel.none;
@@ -102,8 +104,14 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
       _selectedSeason = _seasons.first.seasonNumber;
     }
     if (_isShortsMode) {
+      final isEpisodicShort = _currentMovie.isStoryTvServer ||
+          _currentMovie.isFreeReelsServer ||
+          _currentMovie.totalEpisodes > 1 ||
+          _currentMovie.isSeries ||
+          _seasons.isNotEmpty;
       _reelPageController = PageController(
-        initialPage: widget.playlist.length > 1 ? _playlistIndex : 0,
+        initialPage:
+            (!isEpisodicShort && widget.playlist.length > 1) ? _playlistIndex : 0,
       );
     }
 
@@ -165,21 +173,29 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
     _isSeries = movie.isSeries || _isShortsMode || _seasons.isNotEmpty;
     _dubs = movie.dubs;
     if (_dubs.isNotEmpty) {
+      final hint = (movie.resolvedHintLanguage ?? '').trim().toLowerCase();
       var idx = _dubs.indexWhere(
         (d) =>
             (d.subjectId.isNotEmpty && d.subjectId == _activeSubjectId) ||
             (d.detailPath.isNotEmpty && d.detailPath == _activeDetailPath),
       );
+      if (hint.isNotEmpty && (idx < 0 || _dubs[idx].original)) {
+        final byHint = _dubs.indexWhere(
+          (d) =>
+              !d.original &&
+              d.displayName.toLowerCase().contains(hint),
+        );
+        if (byHint >= 0) {
+          idx = byHint;
+        }
+      }
       if (idx < 0) {
         idx = _dubs.indexWhere((d) => d.original);
       }
-      if (idx < 0) {
-        final badge = movie.movieLanguageBadge?.toLowerCase() ?? '';
-        if (badge.isNotEmpty) {
-          idx = _dubs.indexWhere(
-            (d) => d.displayName.toLowerCase().contains(badge),
-          );
-        }
+      if (idx < 0 && hint.isNotEmpty) {
+        idx = _dubs.indexWhere(
+          (d) => d.displayName.toLowerCase().contains(hint),
+        );
       }
       _selectedDubIndex = idx >= 0 ? idx : 0;
     } else {
@@ -306,8 +322,18 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
     }
   }
 
+  void _jumpReelToZeroSafely() {
+    if (_reelPageController != null &&
+        _reelPageController!.hasClients &&
+        _reelPageController!.page?.round() != 0) {
+      _suppressReelPageChange = true;
+      _reelPageController!.jumpToPage(0);
+      _suppressReelPageChange = false;
+    }
+  }
+
   Future<void> _onReelPageChanged(int index) async {
-    if (!_isShortsMode) return;
+    if (!_isShortsMode || _suppressReelPageChange) return;
     _streamLoadGeneration++;
     _stopCurrentVideoImmediately();
     if (_usePlaylistForReels) {
@@ -370,15 +396,24 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
               _currentMovie.detailPath.isNotEmpty &&
               d.detailPath == _currentMovie.detailPath),
     );
-    if (byId >= 0) return byId;
+    if (byId >= 0 && !detail.dubs[byId].original) {
+      return byId;
+    }
 
-    final hintLang = _currentMovie.movieLanguageBadge?.toLowerCase() ?? '';
+    final hintLang =
+        (_currentMovie.resolvedHintLanguage ?? '').trim().toLowerCase();
     if (hintLang.isNotEmpty) {
-      final byLang = detail.dubs.indexWhere(
+      final nonOrigByLang = detail.dubs.indexWhere(
+        (d) => !d.original && d.displayName.toLowerCase().contains(hintLang),
+      );
+      if (nonOrigByLang >= 0) return nonOrigByLang;
+      final anyByLang = detail.dubs.indexWhere(
         (d) => d.displayName.toLowerCase().contains(hintLang),
       );
-      if (byLang >= 0) return byLang;
+      if (anyByLang >= 0) return anyByLang;
     }
+
+    if (byId >= 0) return byId;
     final orig = detail.dubs.indexWhere((d) => d.original);
     return orig >= 0 ? orig : 0;
   }
@@ -437,24 +472,37 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
 
     var needReloadStreams = false;
     if (detail != null) {
+      final initialSid = _activeSubjectId;
+      final initialPath = _activeDetailPath;
       _applySubjectDetail(
         detail,
         resetSeasonSelection:
             widget.initialEpisode == 1 && widget.initialSeason == 1,
       );
       if (_isLookr && detail.dubs.isNotEmpty) {
-        final prefIdx = _resolveLookrPreferredDubIndex(detail);
-        if (prefIdx >= 0 && prefIdx != _selectedDubIndex) {
-          await _switchDub(prefIdx);
-          return;
-        }
         final activeDub = detail.dubs[_selectedDubIndex];
-        if (activeDub.subjectId.isNotEmpty &&
-            activeDub.subjectId != detail.subjectId) {
-          _activeSubjectId = activeDub.subjectId;
-          _activeDetailPath = activeDub.detailPath.isNotEmpty
-              ? activeDub.detailPath
-              : _activeDetailPath;
+        final dubSid = activeDub.subjectId.isNotEmpty
+            ? activeDub.subjectId
+            : _activeSubjectId;
+        final dubPath = activeDub.detailPath.isNotEmpty
+            ? activeDub.detailPath
+            : _activeDetailPath;
+        if (dubSid != initialSid ||
+            (dubPath.isNotEmpty && dubPath != initialPath)) {
+          final preserveIdx = _selectedDubIndex;
+          _activeSubjectId = dubSid;
+          _activeDetailPath = dubPath;
+          final dubDetail = await LookrApiService.fetchSubjectDetail(
+            detailPath: _activeDetailPath,
+            subjectId: _activeSubjectId,
+          );
+          if (!mounted || gen != _streamLoadGeneration) return;
+          if (dubDetail != null) {
+            _applySubjectDetail(
+              dubDetail,
+              preserveSelectedDubIndex: preserveIdx,
+            );
+          }
           needReloadStreams = true;
         }
       }
@@ -595,11 +643,7 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
       _dramaEpisodes = episodes;
       _selectedEpisode = episodes.first.index;
     });
-    if (_reelPageController != null &&
-        _reelPageController!.hasClients &&
-        _reelPageController!.page?.round() != 0) {
-      _reelPageController!.jumpToPage(0);
-    }
+    _jumpReelToZeroSafely();
 
     await _loadDramaEpisodeStream(
       _selectedEpisode,
@@ -643,11 +687,7 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
       _dramaEpisodes = list;
       _selectedEpisode = list.isNotEmpty ? list.first.index : 1;
     });
-    if (_reelPageController != null &&
-        _reelPageController!.hasClients &&
-        _reelPageController!.page?.round() != 0) {
-      _reelPageController!.jumpToPage(0);
-    }
+    _jumpReelToZeroSafely();
 
     if (list.isNotEmpty) {
       await _loadDramaEpisodeStream(list.first.index, generation: activeGen);
@@ -885,7 +925,7 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
         Uri.parse(url),
         httpHeaders: _playbackHeaders,
       );
-      await ctrl.initialize();
+      await ctrl.initialize().timeout(const Duration(seconds: 9));
       if (!mounted || activeGen != _streamLoadGeneration) {
         await ctrl.dispose();
         return;
@@ -1364,35 +1404,43 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
           fit: StackFit.expand,
           children: [
             if (_isShortsMode && _reelPageController != null)
-              PageView.builder(
-                controller: _reelPageController,
-                scrollDirection: Axis.vertical,
-                physics: _isLocked
-                    ? const NeverScrollableScrollPhysics()
-                    : const PageScrollPhysics(),
-                itemCount: _reelItemCount,
-                onPageChanged: _onReelPageChanged,
-                itemBuilder: (context, index) {
-                  final isActivePage = index == _currentReelIndex;
-                  final pageCover = _reelCoverForIndex(index);
-                  return Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      if (pageCover.isNotEmpty)
-                        Opacity(
-                          opacity: isActivePage && initialized ? 0.0 : 0.45,
-                          child: CachedNetworkImage(
-                            imageUrl: pageCover,
-                            fit: BoxFit.cover,
-                            errorWidget: (_, __, ___) =>
-                                const SizedBox.shrink(),
-                          ),
-                        ),
-                      if (isActivePage && initialized)
-                        _buildAspectAwareVideo(ctrl),
-                    ],
-                  );
+              NotificationListener<ScrollStartNotification>(
+                onNotification: (notification) {
+                  if (notification.dragDetails != null) {
+                    _stopCurrentVideoImmediately();
+                  }
+                  return false;
                 },
+                child: PageView.builder(
+                  controller: _reelPageController,
+                  scrollDirection: Axis.vertical,
+                  physics: _isLocked
+                      ? const NeverScrollableScrollPhysics()
+                      : const PageScrollPhysics(),
+                  itemCount: _reelItemCount,
+                  onPageChanged: _onReelPageChanged,
+                  itemBuilder: (context, index) {
+                    final isActivePage = index == _currentReelIndex;
+                    final pageCover = _reelCoverForIndex(index);
+                    return Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        if (pageCover.isNotEmpty)
+                          Opacity(
+                            opacity: isActivePage && initialized ? 0.0 : 0.45,
+                            child: CachedNetworkImage(
+                              imageUrl: pageCover,
+                              fit: BoxFit.cover,
+                              errorWidget: (_, __, ___) =>
+                                  const SizedBox.shrink(),
+                            ),
+                          ),
+                        if (isActivePage && initialized)
+                          _buildAspectAwareVideo(ctrl),
+                      ],
+                    );
+                  },
+                ),
               )
             else if (initialized)
               _buildAspectAwareVideo(ctrl)
@@ -1408,6 +1456,20 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
             GestureDetector(
               behavior: HitTestBehavior.translucent,
               onTap: _toggleControls,
+              onVerticalDragStart: (!_isShortsMode && !_isLocked)
+                  ? (_) => _verticalDragAccum = 0.0
+                  : null,
+              onVerticalDragUpdate: (!_isShortsMode && !_isLocked)
+                  ? (d) => _verticalDragAccum += d.delta.dy
+                  : null,
+              onVerticalDragEnd: (!_isShortsMode && !_isLocked)
+                  ? (d) {
+                      final vy = d.primaryVelocity ?? 0.0;
+                      if (_verticalDragAccum > 44 || vy > 360) {
+                        _exitFullscreen();
+                      }
+                    }
+                  : null,
               child: const SizedBox.expand(),
             ),
             if (_isLoadingStream || (initialized && ctrl.value.isBuffering))
@@ -1436,7 +1498,7 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
                 dur: dur,
               ),
             if (!_isShortsMode && _activePanel != _LandscapePanel.none)
-              _buildLandscapeRightPanel(),
+              _buildLandscapeBottomPanel(),
           ],
         ),
       ),
@@ -1495,6 +1557,15 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
                       GestureDetector(
                         behavior: HitTestBehavior.translucent,
                         onTap: _toggleControls,
+                        onVerticalDragStart: (_) => _verticalDragAccum = 0.0,
+                        onVerticalDragUpdate: (d) =>
+                            _verticalDragAccum += d.delta.dy,
+                        onVerticalDragEnd: (d) {
+                          final vy = d.primaryVelocity ?? 0.0;
+                          if (_verticalDragAccum < -34 || vy < -320) {
+                            _enterFullscreen();
+                          }
+                        },
                         child: const SizedBox.expand(),
                       ),
                       if (_showControls)
@@ -1548,16 +1619,6 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
                       if (_showControls) ...[
                         Positioned(
                           top: 6,
-                          left: 6,
-                          child: ClayCleanPlayerIconButton(
-                            icon: Icons.arrow_back_ios_new_rounded,
-                            tooltip: 'Back',
-                            iconSize: 20,
-                            onTap: () => Navigator.of(context).pop(),
-                          ),
-                        ),
-                        Positioned(
-                          top: 6,
                           right: 6,
                           child: ClayCleanPlayerIconButton(
                             icon: Icons.fullscreen_rounded,
@@ -1571,25 +1632,25 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Opacity(
-                                  opacity: (!_isSeries || _hasPrevEpisode)
-                                      ? 1.0
-                                      : 0.45,
-                                  child: ClayCleanPlayerIconButton(
-                                    icon: _isSeries
-                                        ? Icons.skip_previous_rounded
-                                        : Icons.replay_10_rounded,
-                                    tooltip: _isSeries
-                                        ? 'Previous Episode'
-                                        : 'Replay 10s',
-                                    iconSize: 30,
-                                    onTap: _isSeries
-                                        ? (_hasPrevEpisode
-                                            ? _goToPrevEpisode
-                                            : () {})
-                                        : () => _seekRelative(-10),
+                                if (_isSeries)
+                                  Opacity(
+                                    opacity: _hasPrevEpisode ? 1.0 : 0.45,
+                                    child: ClayCleanPlayerIconButton(
+                                      icon: Icons.skip_previous_rounded,
+                                      tooltip: 'Previous Episode',
+                                      iconSize: 30,
+                                      onTap: _hasPrevEpisode
+                                          ? _goToPrevEpisode
+                                          : () {},
+                                    ),
+                                  )
+                                else
+                                  ClayCleanDirectionButton(
+                                    isForward: false,
+                                    tooltip: 'Replay 10s',
+                                    iconSize: 28,
+                                    onTap: () => _seekRelative(-10),
                                   ),
-                                ),
                                 const SizedBox(width: 18),
                                 ClayCleanPlayerIconButton(
                                   icon: isPlaying
@@ -1600,35 +1661,36 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
                                   onTap: _togglePlayPause,
                                 ),
                                 const SizedBox(width: 18),
-                                Opacity(
-                                  opacity: (!_isSeries || _hasNextEpisode)
-                                      ? 1.0
-                                      : 0.45,
-                                  child: ClayCleanPlayerIconButton(
-                                    icon: _isSeries
-                                        ? Icons.skip_next_rounded
-                                        : Icons.forward_10_rounded,
-                                    tooltip: _isSeries
-                                        ? 'Next Episode'
-                                        : 'Forward 10s',
-                                    iconSize: 30,
-                                    onTap: _isSeries
-                                        ? (_hasNextEpisode
-                                            ? _goToNextEpisode
-                                            : () {})
-                                        : () => _seekRelative(10),
+                                if (_isSeries)
+                                  Opacity(
+                                    opacity: _hasNextEpisode ? 1.0 : 0.45,
+                                    child: ClayCleanPlayerIconButton(
+                                      icon: Icons.skip_next_rounded,
+                                      tooltip: 'Next Episode',
+                                      iconSize: 30,
+                                      onTap: _hasNextEpisode
+                                          ? _goToNextEpisode
+                                          : () {},
+                                    ),
+                                  )
+                                else
+                                  ClayCleanDirectionButton(
+                                    isForward: true,
+                                    tooltip: 'Forward 10s',
+                                    iconSize: 28,
+                                    onTap: () => _seekRelative(10),
                                   ),
-                                ),
                               ],
                             ),
                           ),
                         Positioned(
-                          left: 12,
-                          right: 12,
-                          bottom: 4,
+                          left: 0,
+                          right: 0,
+                          bottom: 0,
                           child: ClayThinSeekBar(
                             position: pos,
                             duration: dur,
+                            compact: true,
                             onSeek: (target) {
                               _controller?.seekTo(target);
                               _scheduleHideControls();
@@ -2132,7 +2194,7 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
                 ),
               ),
             ),
-          // Vertically Centered Right Action Rail (Episodes, Download, Aspect, Settings)
+          // Vertically Centered Right Action Rail (Settings at Top -> Download -> Aspect -> Episodes at Bottom)
           Positioned(
             right: 10,
             top: 0,
@@ -2143,9 +2205,9 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     ClayShortsActionButton(
-                      icon: Icons.format_list_bulleted_rounded,
-                      label: 'Episodes',
-                      onTap: _openShortsEpisodesSheet,
+                      icon: Icons.settings_outlined,
+                      label: 'Settings',
+                      onTap: _openShortsSettingsSheet,
                     ),
                     const SizedBox(height: 10),
                     ClayShortsActionButton(
@@ -2161,9 +2223,9 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
                     ),
                     const SizedBox(height: 10),
                     ClayShortsActionButton(
-                      icon: Icons.settings_outlined,
-                      label: 'Settings',
-                      onTap: _openShortsSettingsSheet,
+                      icon: Icons.format_list_bulleted_rounded,
+                      label: 'Episodes',
+                      onTap: _openShortsEpisodesSheet,
                     ),
                   ],
                 ),
@@ -2299,20 +2361,13 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
               ),
             ),
           ),
-          // Top Bar: Back + Title/Sub on left, clean control icons on right
+          // Top Bar: Title/Sub on left, clean control icons on right (No back button)
           Positioned(
             top: 10,
-            left: 12,
+            left: 16,
             right: 12,
             child: Row(
               children: [
-                ClayCleanPlayerIconButton(
-                  icon: Icons.arrow_back_ios_new_rounded,
-                  tooltip: 'Exit Fullscreen',
-                  iconSize: 20,
-                  onTap: _exitFullscreen,
-                ),
-                const SizedBox(width: 8),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -2426,10 +2481,10 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
                     ),
                     const SizedBox(width: 14),
                   ],
-                  ClayCleanPlayerIconButton(
-                    icon: Icons.replay_10_rounded,
+                  ClayCleanDirectionButton(
+                    isForward: false,
                     tooltip: 'Replay 10s',
-                    iconSize: 34,
+                    iconSize: 32,
                     onTap: () => _seekRelative(-10),
                   ),
                   const SizedBox(width: 20),
@@ -2442,10 +2497,10 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
                     onTap: _togglePlayPause,
                   ),
                   const SizedBox(width: 20),
-                  ClayCleanPlayerIconButton(
-                    icon: Icons.forward_10_rounded,
+                  ClayCleanDirectionButton(
+                    isForward: true,
                     tooltip: 'Forward 10s',
-                    iconSize: 34,
+                    iconSize: 32,
                     onTap: () => _seekRelative(10),
                   ),
                   if (_isSeries) ...[
@@ -2506,7 +2561,7 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
     );
   }
 
-  Widget _buildLandscapeRightPanel() {
+  Widget _buildLandscapeBottomPanel() {
     final epNums = _dramaEpisodes.isNotEmpty
         ? _dramaEpisodes.map((e) => e.index).toList()
         : List.generate(_totalEpisodesCount > 0 ? _totalEpisodesCount : 1,
@@ -2526,7 +2581,7 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
             ),
           ),
           Align(
-            alignment: Alignment.centerRight,
+            alignment: Alignment.bottomCenter,
             child: switch (_activePanel) {
               _LandscapePanel.settings => ClayLandscapeSettingsPanel(
                   streams: _streams,
@@ -2556,18 +2611,18 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
                     _scheduleHideControls();
                   },
                 ),
-                _LandscapePanel.episodes => Container(
-                  width: 288,
-                  margin: const EdgeInsets.fromLTRB(0, 12, 12, 12),
-                  padding: const EdgeInsets.all(14),
+              _LandscapePanel.episodes => Container(
+                  width: double.infinity,
+                  margin: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+                  padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
                   decoration: BoxDecoration(
                     color: ClayPalette.playerLavender,
                     borderRadius: BorderRadius.circular(10),
                     boxShadow: [
                       BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.32),
-                        offset: const Offset(-4, 6),
-                        blurRadius: 20,
+                        color: Colors.black.withValues(alpha: 0.34),
+                        offset: const Offset(0, -4),
+                        blurRadius: 18,
                       ),
                     ],
                   ),
@@ -2583,7 +2638,8 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
                     },
                     episodeNumbers: epNums,
                     selectedEpisode: _selectedEpisode,
-                    crossAxisCount: 4,
+                    pageSize: 50,
+                    crossAxisCount: 25,
                     onSelectEpisode: (ep) {
                       setState(() => _activePanel = _LandscapePanel.none);
                       if (_isStoryTv || _isFreeReels) {

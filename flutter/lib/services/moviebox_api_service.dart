@@ -690,14 +690,18 @@ class MovieBoxApiService {
           return aHevc.compareTo(bHevc);
         });
 
-        final hasRes = dataObj['hasResource'] == true || streams.isNotEmpty;
+        final normalizedStreams =
+            MovieStream.normalizeTopQualities(streams, maxCount: 3);
+        final hasRes =
+            dataObj['hasResource'] == true || normalizedStreams.isNotEmpty;
         final res = StreamPlayResult(
-          streams: streams,
+          streams: normalizedStreams,
           hasResource: hasRes,
-          defaultStream: streams.isNotEmpty ? streams.first : null,
+          defaultStream:
+              normalizedStreams.isNotEmpty ? normalizedStreams.first : null,
           httpCode: resp.statusCode,
         );
-        if (streams.isNotEmpty) return res;
+        if (normalizedStreams.isNotEmpty) return res;
         lastResult = res;
       } catch (e) {
         lastResult = StreamPlayResult(errorMessage: e.toString());
@@ -724,11 +728,13 @@ class MovieBoxApiService {
         _str(item['resolution']),
         _str(item['resolutions']),
       ]);
-      final digits = RegExp(r'\d+').firstMatch(rawRes)?.group(0) ?? defaultRes;
+      final digits = MovieStream.normalizeResolutionDigits(
+        rawRes.isNotEmpty ? rawRes : defaultRes,
+      );
       out.add(
         MovieStream(
           id: _str(item['id'], fallback: '${prefix}_$i'),
-          resolution: digits,
+          resolution: digits.isNotEmpty ? digits : defaultRes,
           format: _str(item['format'], fallback: defaultFormat),
           url: url,
           size: _int(item['size']),

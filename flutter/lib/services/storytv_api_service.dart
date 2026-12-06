@@ -407,7 +407,9 @@ class StoryTvApiService {
   }
 
   static Future<List<MovieStream>> fetchHlsStreamQualities(
-      String masterUrl) async {
+    String masterUrl, {
+    Map<String, String>? headers,
+  }) async {
     final trimmedMaster = masterUrl.trim();
     if (trimmedMaster.isEmpty) return [];
     final masterFallback = MovieStream(
@@ -423,7 +425,7 @@ class StoryTvApiService {
     try {
       final masterUri = Uri.parse(trimmedMaster);
       final resp = await http
-          .get(masterUri, headers: playbackHeaders)
+          .get(masterUri, headers: headers ?? playbackHeaders)
           .timeout(const Duration(seconds: 10));
       if (resp.statusCode != 200 ||
           !resp.body.contains('#EXT-X-STREAM-INF')) {
@@ -437,14 +439,27 @@ class StoryTvApiService {
       for (final rawLine in lines) {
         final line = rawLine.trim();
         if (line.startsWith('#EXT-X-STREAM-INF:')) {
-          final resM = RegExp(r'RESOLUTION=(\d+)[xX](\d+)').firstMatch(line);
+          final resM = RegExp(r'RESOLUTION=(\d+)[xX×](\d+)').firstMatch(line);
           if (resM != null) {
-            currentRes = '${resM.group(1)} × ${resM.group(2)}';
+            currentRes = MovieStream.normalizeResolutionDigits(
+              '${resM.group(1)}x${resM.group(2)}',
+            );
           } else {
             currentRes = '';
           }
           final bwM = RegExp(r'BANDWIDTH=(\d+)').firstMatch(line);
           currentBw = int.tryParse(bwM?.group(1) ?? '') ?? 0;
+          if (currentRes.isEmpty && currentBw > 0) {
+            if (currentBw >= 2800000) {
+              currentRes = '1080';
+            } else if (currentBw >= 1400000) {
+              currentRes = '720';
+            } else if (currentBw >= 700000) {
+              currentRes = '540';
+            } else {
+              currentRes = '480';
+            }
+          }
         } else if (line.isNotEmpty && !line.startsWith('#')) {
           if (currentRes.isNotEmpty) {
             var resolvedUri = (line.startsWith('http://') ||
@@ -456,11 +471,11 @@ class StoryTvApiService {
             }
             streams.add(
               MovieStream(
-                id: 'storytv_hls_${currentRes.replaceAll(' ', '')}',
+                id: 'storytv_hls_${currentRes}_${streams.length}',
                 resolution: currentRes,
                 format: 'HLS',
                 url: resolvedUri.toString(),
-                size: currentBw,
+                bandwidth: currentBw,
               ),
             );
           }
@@ -469,12 +484,10 @@ class StoryTvApiService {
         }
       }
 
-      streams.sort(
-          (a, b) => b.numericResolution.compareTo(a.numericResolution));
-      if (!streams.any((s) => s.url == trimmedMaster)) {
-        streams.add(masterFallback);
+      if (streams.isEmpty) {
+        return [masterFallback];
       }
-      return streams;
+      return MovieStream.normalizeTopQualities(streams, maxCount: 3);
     } catch (_) {
       return [masterFallback];
     }

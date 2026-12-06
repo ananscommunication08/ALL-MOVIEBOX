@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import '../models/movie_models.dart';
@@ -452,6 +453,18 @@ class DownloadManager extends ChangeNotifier {
     IOSink? sink;
 
     try {
+      if (url.toLowerCase().contains('.m3u8')) {
+        await _downloadHlsAsMp4(
+          client: client,
+          task: task,
+          playlistUri: uri,
+          targetFile: targetFile,
+          append: append,
+          onFractionProgress: onFractionProgress,
+        );
+        return;
+      }
+
       final req = await client.getUrl(uri);
       _effectiveHeaders(task).forEach((k, v) => req.headers.set(k, v));
       final resp = await req.close();
@@ -495,6 +508,164 @@ class DownloadManager extends ChangeNotifier {
       await sink?.close();
       _activeClients.remove(task.id);
       client.close();
+    }
+  }
+
+  Future<String> _fetchHlsPlaylistBody(
+    HttpClient client,
+    Uri uri,
+    Map<String, String> headers,
+  ) async {
+    final req = await client.getUrl(uri);
+    headers.forEach((k, v) => req.headers.set(k, v));
+    final resp = await req.close().timeout(const Duration(seconds: 12));
+    if (resp.statusCode < 200 || resp.statusCode >= 400) {
+      await resp.drain<void>();
+      throw HttpException('HTTP ${resp.statusCode}');
+    }
+    return utf8.decodeStream(resp).timeout(const Duration(seconds: 12));
+  }
+
+  Future<void> _downloadHlsAsMp4({
+    required HttpClient client,
+    required DownloadTask task,
+    required Uri playlistUri,
+    required File targetFile,
+    required bool append,
+    required ValueChanged<double> onFractionProgress,
+  }) async {
+    final headers = _effectiveHeaders(task);
+    var activeUri = playlistUri;
+    var body = await _fetchHlsPlaylistBody(client, activeUri, headers);
+    var selectedBw = 0;
+
+    if (body.contains('#EXT-X-STREAM-INF')) {
+      final targetRes = int.tryParse(
+            RegExp(r'\d+').firstMatch(task.resolution)?.group(0) ?? '',
+          ) ??
+          720;
+      Uri? bestUri;
+      var bestScore = 1 << 30;
+      var bestBw = 0;
+      var curRes = 0;
+      var curBw = 0;
+
+      for (final rawLine in body.split('\n')) {
+        final line = rawLine.trim();
+        if (line.startsWith('#EXT-X-STREAM-INF:')) {
+          final resM = RegExp(r'RESOLUTION=(\d+)[xX×](\d+)').firstMatch(line);
+          curRes = resM != null
+              ? (int.tryParse(
+                    MovieStream.normalizeResolutionDigits(
+                      '${resM.group(1)}x${resM.group(2)}',
+                    ),
+                  ) ??
+                  0)
+              : 0;
+          final bwM = RegExp(r'BANDWIDTH=(\d+)').firstMatch(line);
+          curBw = int.tryParse(bwM?.group(1) ?? '') ?? 0;
+        } else if (line.isNotEmpty && !line.startsWith('#')) {
+          var cand = (line.startsWith('http://') || line.startsWith('https://'))
+              ? Uri.parse(line)
+              : activeUri.resolve(line);
+          if (activeUri.hasQuery && !cand.hasQuery) {
+            cand = cand.replace(query: activeUri.query);
+          }
+          final diff = curRes > 0 ? (curRes - targetRes).abs() : 5000;
+          if (bestUri == null ||
+              diff < bestScore ||
+              (diff == bestScore && curBw > bestBw)) {
+            bestScore = diff;
+            bestBw = curBw;
+            bestUri = cand;
+          }
+          curRes = 0;
+          curBw = 0;
+        }
+      }
+      if (bestUri != null) {
+        activeUri = bestUri;
+        selectedBw = bestBw;
+        body = await _fetchHlsPlaylistBody(client, activeUri, headers);
+      }
+    }
+
+    final segmentUris = <Uri>[];
+    var totalSeconds = 0.0;
+    for (final rawLine in body.split('\n')) {
+      final line = rawLine.trim();
+      if (line.startsWith('#EXT-X-MAP:')) {
+        final mapM = RegExp(r'URI="([^"]+)"').firstMatch(line);
+        if (mapM != null) {
+          final rawMap = mapM.group(1) ?? '';
+          if (rawMap.isNotEmpty) {
+            var mapUri = (rawMap.startsWith('http://') ||
+                    rawMap.startsWith('https://'))
+                ? Uri.parse(rawMap)
+                : activeUri.resolve(rawMap);
+            if (activeUri.hasQuery && !mapUri.hasQuery) {
+              mapUri = mapUri.replace(query: activeUri.query);
+            }
+            segmentUris.add(mapUri);
+          }
+        }
+      } else if (line.startsWith('#EXTINF:')) {
+        final durStr =
+            line.substring('#EXTINF:'.length).split(',').first.trim();
+        totalSeconds += double.tryParse(durStr) ?? 0.0;
+      } else if (line.isNotEmpty && !line.startsWith('#')) {
+        var seg = (line.startsWith('http://') || line.startsWith('https://'))
+            ? Uri.parse(line)
+            : activeUri.resolve(line);
+        if (activeUri.hasQuery && !seg.hasQuery) {
+          seg = seg.replace(query: activeUri.query);
+        }
+        segmentUris.add(seg);
+      }
+    }
+
+    if (segmentUris.isEmpty) {
+      throw const HttpException('Empty HLS segment playlist');
+    }
+
+    if (!task.isMultiEpisode && task.totalBytes <= 0 && totalSeconds > 0) {
+      final bw = selectedBw > 0 ? selectedBw : 1200000;
+      task.totalBytes = (totalSeconds * bw / 8.0).round();
+    }
+
+    IOSink? sink = targetFile.openWrite(
+      mode: append ? FileMode.append : FileMode.write,
+    );
+    var received = 0;
+    try {
+      for (var i = 0; i < segmentUris.length; i++) {
+        if (_cancelledIds.contains(task.id)) break;
+        final segReq = await client.getUrl(segmentUris[i]);
+        headers.forEach((k, v) => segReq.headers.set(k, v));
+        final segResp =
+            await segReq.close().timeout(const Duration(seconds: 15));
+        if (segResp.statusCode < 200 || segResp.statusCode >= 400) {
+          await segResp.drain<void>();
+          throw HttpException('HTTP ${segResp.statusCode}');
+        }
+        await for (final chunk in segResp) {
+          if (_cancelledIds.contains(task.id)) break;
+          sink.add(chunk);
+          received += chunk.length;
+        }
+        if (!task.isMultiEpisode) {
+          task.downloadedBytes = received;
+        }
+        onFractionProgress(((i + 1) / segmentUris.length).clamp(0.0, 0.99));
+      }
+      await sink.flush();
+      await sink.close();
+      sink = null;
+      if (!task.isMultiEpisode && received > 0) {
+        task.totalBytes = received;
+      }
+    } finally {
+      await sink?.close();
     }
   }
 }

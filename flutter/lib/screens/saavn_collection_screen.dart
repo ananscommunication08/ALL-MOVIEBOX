@@ -24,15 +24,26 @@ class SaavnCollectionScreen extends StatefulWidget {
 }
 
 class _SaavnCollectionScreenState extends State<SaavnCollectionScreen> {
+  final ScrollController _scrollController = ScrollController();
+
   List<SaavnSongTrack> _tracks = [];
   bool _isLoading = true;
+  bool _isLoadingMore = false;
+  bool _hasMore = false;
+  int _page = 1;
+
+  bool get _canPaginateCollection =>
+      widget.mediaItem.type == SaavnMediaType.playlist ||
+      widget.mediaItem.type == SaavnMediaType.artist;
 
   @override
   void initState() {
     super.initState();
+    _scrollController.addListener(_onScroll);
     if (widget.initialTracks != null) {
       _tracks = List<SaavnSongTrack>.of(widget.initialTracks!);
       _isLoading = false;
+      _hasMore = false;
     } else if (widget.autoLoad) {
       _loadTracks();
     } else {
@@ -40,8 +51,26 @@ class _SaavnCollectionScreenState extends State<SaavnCollectionScreen> {
     }
   }
 
+  @override
+  void dispose() {
+    _scrollController.removeListener(_onScroll);
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  void _onScroll() {
+    if (!_scrollController.hasClients) return;
+    final pos = _scrollController.position;
+    if (pos.pixels >= pos.maxScrollExtent - 340) {
+      _loadMoreTracks();
+    }
+  }
+
   Future<void> _loadTracks() async {
-    setState(() => _isLoading = true);
+    setState(() {
+      _isLoading = true;
+      _page = 1;
+    });
     final tracks = await JioSaavnApiService.resolveTracksForMediaItem(
       widget.mediaItem,
     );
@@ -49,6 +78,35 @@ class _SaavnCollectionScreenState extends State<SaavnCollectionScreen> {
     setState(() {
       _tracks = tracks;
       _isLoading = false;
+      _hasMore = _canPaginateCollection && tracks.isNotEmpty;
+    });
+  }
+
+  Future<void> _loadMoreTracks() async {
+    if (!_canPaginateCollection || _isLoadingMore || !_hasMore) return;
+    setState(() => _isLoadingMore = true);
+    final nextPage = _page + 1;
+    final fetched = await JioSaavnApiService.fetchCollectionTracksPage(
+      widget.mediaItem,
+      page: nextPage,
+    );
+    if (!mounted) return;
+    setState(() {
+      final seenIds = _tracks.map((t) => t.id).toSet();
+      final seenTitles = _tracks.map((t) => t.title.toLowerCase()).toSet();
+      final fresh = fetched.where((t) {
+        if (t.id.isNotEmpty && seenIds.contains(t.id)) return false;
+        if (t.id.isEmpty && seenTitles.contains(t.title.toLowerCase())) {
+          return false;
+        }
+        return true;
+      }).toList();
+      if (fresh.isNotEmpty) {
+        _tracks = [..._tracks, ...fresh];
+        _page = nextPage;
+      }
+      _hasMore = fresh.isNotEmpty;
+      _isLoadingMore = false;
     });
   }
 
@@ -121,6 +179,7 @@ class _SaavnCollectionScreenState extends State<SaavnCollectionScreen> {
                           backgroundColor: clay.surfaceElevated,
                           onRefresh: _loadTracks,
                           child: CustomScrollView(
+                            controller: _scrollController,
                             cacheExtent: 650,
                             physics: const AlwaysScrollableScrollPhysics(),
                             slivers: [
@@ -136,16 +195,16 @@ class _SaavnCollectionScreenState extends State<SaavnCollectionScreen> {
                                       children: [
                                         ClipRRect(
                                           borderRadius:
-                                              BorderRadius.circular(10),
+                                              BorderRadius.circular(6),
                                           child: widget.mediaItem.imageUrl
                                                   .isNotEmpty
                                               ? CachedNetworkImage(
                                                   imageUrl:
                                                       widget.mediaItem.imageUrl,
-                                                  width: 84,
-                                                  height: 84,
-                                                  memCacheWidth: 260,
-                                                  fit: BoxFit.cover,
+                                                  width: 58,
+                                                  height: 88,
+                                                  memCacheWidth: 220,
+                                                  fit: BoxFit.fill,
                                                   errorWidget: (_, __, ___) =>
                                                       _artFallback(),
                                                 )
@@ -211,6 +270,12 @@ class _SaavnCollectionScreenState extends State<SaavnCollectionScreen> {
                                   _openPlayerAt(idx >= 0 ? idx : 0);
                                 },
                               ),
+                              ClayGridLoadMoreSliver(
+                                isLoadingMore: _isLoadingMore,
+                                hasMore: _hasMore,
+                                accentColor: ClayPalette.emerald,
+                                onLoadMore: _loadMoreTracks,
+                              ),
                               const SliverToBoxAdapter(
                                 child: SizedBox(height: 28),
                               ),
@@ -226,13 +291,13 @@ class _SaavnCollectionScreenState extends State<SaavnCollectionScreen> {
 
   Widget _artFallback() {
     return Container(
-      width: 84,
-      height: 84,
+      width: 58,
+      height: 88,
       color: ClayPalette.emerald.withValues(alpha: 0.14),
       alignment: Alignment.center,
       child: const Icon(
         Icons.music_note_rounded,
-        size: 32,
+        size: 28,
         color: ClayPalette.emerald,
       ),
     );

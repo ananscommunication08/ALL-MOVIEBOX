@@ -167,6 +167,143 @@ class ClayShortsActionButton extends StatelessWidget {
   }
 }
 
+/// Custom seek forward / backward vector icon matching the sharp two-step + bar silhouette.
+class ClayFastDirectionIcon extends StatelessWidget {
+  const ClayFastDirectionIcon({
+    super.key,
+    required this.isForward,
+    this.size = 28,
+    this.color = Colors.white,
+  });
+
+  final bool isForward;
+  final double size;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: size,
+      height: size,
+      child: CustomPaint(
+        painter: _ClayFastDirectionPainter(
+          isForward: isForward,
+          color: color,
+        ),
+      ),
+    );
+  }
+}
+
+class _ClayFastDirectionPainter extends CustomPainter {
+  const _ClayFastDirectionPainter({
+    required this.isForward,
+    required this.color,
+  });
+
+  final bool isForward;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.save();
+    if (!isForward) {
+      canvas.translate(size.width, 0);
+      canvas.scale(-1, 1);
+    }
+
+    final w = size.width;
+    final h = size.height;
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.fill
+      ..isAntiAlias = true;
+
+    // 1. Left solid rounded triangle
+    final tri1 = Path()
+      ..moveTo(w * 0.08, h * 0.19)
+      ..quadraticBezierTo(w * 0.00, h * 0.19, w * 0.00, h * 0.28)
+      ..lineTo(w * 0.00, h * 0.72)
+      ..quadraticBezierTo(w * 0.00, h * 0.81, w * 0.08, h * 0.81)
+      ..quadraticBezierTo(w * 0.11, h * 0.81, w * 0.15, h * 0.79)
+      ..lineTo(w * 0.51, h * 0.56)
+      ..quadraticBezierTo(w * 0.58, h * 0.50, w * 0.51, h * 0.44)
+      ..lineTo(w * 0.15, h * 0.21)
+      ..quadraticBezierTo(w * 0.11, h * 0.19, w * 0.08, h * 0.19)
+      ..close();
+
+    // 2. Right chevron triangle (with curved crescent gap separating from left triangle)
+    final tri2 = Path()
+      ..moveTo(w * 0.41, h * 0.19)
+      ..quadraticBezierTo(w * 0.34, h * 0.19, w * 0.35, h * 0.27)
+      ..lineTo(w * 0.56, h * 0.41)
+      ..quadraticBezierTo(w * 0.67, h * 0.50, w * 0.56, h * 0.59)
+      ..lineTo(w * 0.35, h * 0.73)
+      ..quadraticBezierTo(w * 0.34, h * 0.81, w * 0.41, h * 0.81)
+      ..quadraticBezierTo(w * 0.45, h * 0.81, w * 0.49, h * 0.78)
+      ..lineTo(w * 0.84, h * 0.57)
+      ..lineTo(w * 0.84, h * 0.43)
+      ..lineTo(w * 0.49, h * 0.22)
+      ..quadraticBezierTo(w * 0.45, h * 0.19, w * 0.41, h * 0.19)
+      ..close();
+
+    // 3. Tall vertical rounded pill bar on the right
+    final bar = RRect.fromLTRBR(
+      w * 0.81,
+      h * 0.15,
+      w * 1.00,
+      h * 0.85,
+      Radius.circular(w * 0.095),
+    );
+
+    canvas.drawPath(tri1, paint);
+    canvas.drawPath(tri2, paint);
+    canvas.drawRRect(bar, paint);
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(covariant _ClayFastDirectionPainter oldDelegate) =>
+      oldDelegate.isForward != isForward || oldDelegate.color != color;
+}
+
+class ClayCleanDirectionButton extends StatelessWidget {
+  const ClayCleanDirectionButton({
+    super.key,
+    required this.isForward,
+    required this.onTap,
+    required this.tooltip,
+    this.iconSize = 28,
+  });
+
+  final bool isForward;
+  final VoidCallback onTap;
+  final String tooltip;
+  final double iconSize;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tooltip,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(999),
+        child: SizedBox(
+          width: 48,
+          height: 48,
+          child: Center(
+            child: ClayFastDirectionIcon(
+              isForward: isForward,
+              size: iconSize,
+              color: Colors.white,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// Normal crisp icon button without clay circle background for Mini-Player & Fullscreen.
 class ClayCleanPlayerIconButton extends StatelessWidget {
   const ClayCleanPlayerIconButton({
@@ -210,18 +347,20 @@ class ClayCleanPlayerIconButton extends StatelessWidget {
   }
 }
 
-/// Normal thin video seekbar for Shorts Player.
+/// Normal thin video seekbar for Mini-Player, Shorts Player, and Fullscreen Player.
 class ClayThinSeekBar extends StatelessWidget {
   const ClayThinSeekBar({
     super.key,
     required this.position,
     required this.duration,
     required this.onSeek,
+    this.compact = false,
   });
 
   final Duration position;
   final Duration duration;
   final ValueChanged<Duration> onSeek;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
@@ -230,11 +369,16 @@ class ClayThinSeekBar extends StatelessWidget {
         ? position.inMilliseconds.clamp(0, totalMs).toDouble()
         : 0.0;
 
-    return SliderTheme(
+    final slider = SliderTheme(
       data: SliderTheme.of(context).copyWith(
-        trackHeight: 2.5,
-        thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 5.5),
-        overlayShape: const RoundSliderOverlayShape(overlayRadius: 12),
+        trackHeight: compact ? 3.0 : 2.5,
+        trackShape: compact ? const RectangularSliderTrackShape() : null,
+        thumbShape: RoundSliderThumbShape(
+          enabledThumbRadius: compact ? 5.0 : 5.5,
+        ),
+        overlayShape: compact
+            ? const RoundSliderOverlayShape(overlayRadius: 6)
+            : const RoundSliderOverlayShape(overlayRadius: 12),
         activeTrackColor: ClayPalette.coralPink,
         inactiveTrackColor: Colors.white.withValues(alpha: 0.35),
         thumbColor: Colors.white,
@@ -249,6 +393,14 @@ class ClayThinSeekBar extends StatelessWidget {
             : null,
       ),
     );
+
+    if (compact) {
+      return SizedBox(
+        height: 12,
+        child: slider,
+      );
+    }
+    return slider;
   }
 }
 
@@ -456,7 +608,7 @@ class _ClayShortsSettingsSheetState extends State<ClayShortsSettingsSheet> {
                           Navigator.of(context).pop();
                         },
                       )
-                    : _buildOptionsPillRow(
+                    : _ClayMultiRowEqualGrid(
                         labels: dubLabels,
                         selectedIndex: widget.selectedDubIndex
                             .clamp(0, dubLabels.length - 1),
@@ -611,7 +763,7 @@ class ClayShortsAspectSheet extends StatelessWidget {
   }
 }
 
-/// Right-Side Clay Settings Panel for Landscape Movie & Series Player (Screenshot 2)
+/// Full-Width Bottom Clay Settings Panel for Landscape Movie & Series Player.
 class ClayLandscapeSettingsPanel extends StatefulWidget {
   const ClayLandscapeSettingsPanel({
     super.key,
@@ -642,26 +794,35 @@ class _ClayLandscapeSettingsPanelState
   @override
   Widget build(BuildContext context) {
     final qualityList = widget.streams;
+    final qualityLabels = qualityList.isNotEmpty
+        ? qualityList.map((s) => s.displayLabel).toList()
+        : const ['720p'];
+    final selectedQualityIdx = qualityList.isNotEmpty
+        ? qualityList
+            .indexWhere((s) => s.url == widget.selectedStream?.url)
+            .clamp(0, qualityList.length - 1)
+        : 0;
     final dubLabels = widget.dubs.isNotEmpty
         ? widget.dubs.map((d) => d.displayName).toList()
         : const ['Original'];
 
     return Container(
-      width: 274,
-      margin: const EdgeInsets.fromLTRB(0, 12, 12, 12),
-      padding: const EdgeInsets.all(14),
+      width: double.infinity,
+      margin: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
       decoration: BoxDecoration(
         color: ClayPalette.playerLavender,
         borderRadius: BorderRadius.circular(10),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.32),
-            offset: const Offset(-4, 6),
-            blurRadius: 20,
+            color: Colors.black.withValues(alpha: 0.34),
+            offset: const Offset(0, -4),
+            blurRadius: 18,
           ),
         ],
       ),
       child: Column(
+        mainAxisSize: MainAxisSize.min,
         children: [
           _ClayInsetTabPair(
             leftLabel: 'Quality',
@@ -669,58 +830,55 @@ class _ClayLandscapeSettingsPanelState
             activeIndex: _tabIndex,
             onChanged: (idx) => setState(() => _tabIndex = idx),
           ),
-          const SizedBox(height: 14),
-          Expanded(
+          const SizedBox(height: 10),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(5),
+            decoration: BoxDecoration(
+              color: ClayPalette.playerLavenderDeep,
+              borderRadius: BorderRadius.circular(8),
+            ),
             child: _tabIndex == 0
-                ? GridView.builder(
-                    itemCount: qualityList.isNotEmpty ? qualityList.length : 1,
-                    gridDelegate:
-                        const SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: 2,
-                      mainAxisSpacing: 12,
-                      crossAxisSpacing: 12,
-                      childAspectRatio: 1.15,
-                    ),
-                    itemBuilder: (context, idx) {
-                      if (qualityList.isEmpty) {
-                        return const _SquareClayTile(
-                          label: '720p',
-                          selected: true,
-                        );
-                      }
-                      final s = qualityList[idx];
-                      final active = widget.selectedStream?.url == s.url;
-                      return ClayTapScale(
-                        onTap: () => widget.onSelectStream(s),
-                        child: _SquareClayTile(
-                          label: s.displayLabel,
-                          selected: active,
+                ? Row(
+                    children: List.generate(qualityLabels.length, (idx) {
+                      final active = idx == selectedQualityIdx;
+                      return Expanded(
+                        child: ClayTapScale(
+                          onTap: () {
+                            if (idx < qualityList.length) {
+                              widget.onSelectStream(qualityList[idx]);
+                            }
+                          },
+                          child: AnimatedContainer(
+                            duration: const Duration(milliseconds: 160),
+                            height: 42,
+                            alignment: Alignment.center,
+                            decoration: active
+                                ? ClayDecorations.coralOrb(radius: 6, depth: 0.75)
+                                : null,
+                            child: Text(
+                              qualityLabels[idx],
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: ClayPalette.playerPlum,
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
                         ),
                       );
-                    },
+                    }),
                   )
-                : GridView.builder(
-                    itemCount: dubLabels.length,
-                    gridDelegate:
-                        const SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: 2,
-                      mainAxisSpacing: 12,
-                      crossAxisSpacing: 12,
-                      childAspectRatio: 1.15,
-                    ),
-                    itemBuilder: (context, idx) {
-                      final active = idx == widget.selectedDubIndex;
-                      return ClayTapScale(
-                        onTap: () {
-                          if (widget.dubs.isNotEmpty) {
-                            widget.onSelectDub(idx);
-                          }
-                        },
-                        child: _SquareClayTile(
-                          label: dubLabels[idx],
-                          selected: active,
-                        ),
-                      );
+                : _ClayMultiRowEqualGrid(
+                    labels: dubLabels,
+                    selectedIndex:
+                        widget.selectedDubIndex.clamp(0, dubLabels.length - 1),
+                    onTapIndex: (idx) {
+                      if (widget.dubs.isNotEmpty) {
+                        widget.onSelectDub(idx);
+                      }
                     },
                   ),
           ),
@@ -730,7 +888,7 @@ class _ClayLandscapeSettingsPanelState
   }
 }
 
-/// Right-Side Clay Aspect Ratio Panel for Landscape Player (Screenshot 4)
+/// Full-Width Bottom Clay Aspect Ratio Panel for Landscape Player (Single justified text row, no icons).
 class ClayLandscapeAspectPanel extends StatelessWidget {
   const ClayLandscapeAspectPanel({
     super.key,
@@ -744,18 +902,17 @@ class ClayLandscapeAspectPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      width: 288,
-      constraints: const BoxConstraints(maxHeight: 288),
-      margin: const EdgeInsets.fromLTRB(0, 12, 12, 12),
-      padding: const EdgeInsets.all(14),
+      width: double.infinity,
+      margin: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
       decoration: BoxDecoration(
         color: ClayPalette.playerLavender,
         borderRadius: BorderRadius.circular(10),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.32),
-            offset: const Offset(-4, 6),
-            blurRadius: 20,
+            color: Colors.black.withValues(alpha: 0.34),
+            offset: const Offset(0, -4),
+            blurRadius: 18,
           ),
         ],
       ),
@@ -763,7 +920,7 @@ class ClayLandscapeAspectPanel extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           const Padding(
-            padding: EdgeInsets.only(top: 2, bottom: 14),
+            padding: EdgeInsets.only(bottom: 10),
             child: Text(
               'Aspect ratio',
               style: TextStyle(
@@ -773,49 +930,41 @@ class ClayLandscapeAspectPanel extends StatelessWidget {
               ),
             ),
           ),
-          Expanded(
-            child: GridView.builder(
-              itemCount: VideoAspectMode.values.length,
-              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: 3,
-                mainAxisSpacing: 10,
-                crossAxisSpacing: 10,
-                childAspectRatio: 0.96,
-              ),
-              itemBuilder: (context, idx) {
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(5),
+            decoration: BoxDecoration(
+              color: ClayPalette.playerLavenderDeep,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Row(
+              children: List.generate(VideoAspectMode.values.length, (idx) {
                 final mode = VideoAspectMode.values[idx];
                 final selected = mode == activeMode;
-                return ClayTapScale(
-                  onTap: () => onSelectMode(mode),
-                  child: Container(
-                    decoration: selected
-                        ? ClayDecorations.coralOrb(radius: 8, depth: 0.85)
-                        : ClayDecorations.playerWhiteTile(
-                            radius: 8,
-                            depth: 0.75,
-                          ),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(
-                          mode.icon,
-                          size: 21,
+                return Expanded(
+                  child: ClayTapScale(
+                    onTap: () => onSelectMode(mode),
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 160),
+                      height: 42,
+                      alignment: Alignment.center,
+                      decoration: selected
+                          ? ClayDecorations.coralOrb(radius: 6, depth: 0.75)
+                          : null,
+                      child: Text(
+                        mode.label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
                           color: ClayPalette.playerPlum,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w800,
                         ),
-                        const SizedBox(height: 6),
-                        Text(
-                          mode.label,
-                          style: const TextStyle(
-                            color: ClayPalette.playerPlum,
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ],
+                      ),
                     ),
                   ),
                 );
-              },
+              }),
             ),
           ),
         ],
@@ -824,7 +973,7 @@ class ClayLandscapeAspectPanel extends StatelessWidget {
   }
 }
 
-/// Episodes Picker (Used in Right Panel for Series & Bottom Sheet for Shorts/Detail)
+/// Episodes Picker (Used in Bottom Landscape Panel 1-50/25cols & Portrait Bottom Sheet 1-25/5cols)
 class ClayEpisodesPickerContent extends StatefulWidget {
   const ClayEpisodesPickerContent({
     super.key,
@@ -835,6 +984,7 @@ class ClayEpisodesPickerContent extends StatefulWidget {
     required this.selectedEpisode,
     required this.onSelectEpisode,
     this.crossAxisCount = 5,
+    this.pageSize = 25,
   });
 
   final List<SeasonInfo> seasons;
@@ -844,6 +994,7 @@ class ClayEpisodesPickerContent extends StatefulWidget {
   final int selectedEpisode;
   final ValueChanged<int> onSelectEpisode;
   final int crossAxisCount;
+  final int pageSize;
 
   @override
   State<ClayEpisodesPickerContent> createState() =>
@@ -851,7 +1002,6 @@ class ClayEpisodesPickerContent extends StatefulWidget {
 }
 
 class _ClayEpisodesPickerContentState extends State<ClayEpisodesPickerContent> {
-  static const int _pageSize = 25;
   int _selectedRangeIndex = 0;
 
   @override
@@ -864,18 +1014,19 @@ class _ClayEpisodesPickerContentState extends State<ClayEpisodesPickerContent> {
   void didUpdateWidget(covariant ClayEpisodesPickerContent oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.selectedSeason != widget.selectedSeason ||
-        oldWidget.episodeNumbers.length != widget.episodeNumbers.length) {
+        oldWidget.episodeNumbers.length != widget.episodeNumbers.length ||
+        oldWidget.pageSize != widget.pageSize) {
       _syncRangeWithSelectedEpisode();
     }
   }
 
   void _syncRangeWithSelectedEpisode() {
-    if (widget.episodeNumbers.length <= _pageSize) {
+    if (widget.episodeNumbers.length <= widget.pageSize) {
       _selectedRangeIndex = 0;
       return;
     }
     final idx = widget.episodeNumbers.indexOf(widget.selectedEpisode);
-    _selectedRangeIndex = idx >= 0 ? idx ~/ _pageSize : 0;
+    _selectedRangeIndex = idx >= 0 ? idx ~/ widget.pageSize : 0;
   }
 
   String _rangeLabel(int startIdx, int endIdx) {
@@ -887,18 +1038,21 @@ class _ClayEpisodesPickerContentState extends State<ClayEpisodesPickerContent> {
   @override
   Widget build(BuildContext context) {
     final total = widget.episodeNumbers.length;
-    final showRangeTabs = total > _pageSize;
-    final totalChunks = showRangeTabs ? (total / _pageSize).ceil() : 1;
+    final pageSize = widget.pageSize;
+    final showRangeTabs = total > pageSize;
+    final totalChunks = showRangeTabs ? (total / pageSize).ceil() : 1;
     final safeChunk = _selectedRangeIndex.clamp(0, totalChunks - 1);
 
     final List<int> visibleEpisodes;
     if (showRangeTabs) {
-      final start = safeChunk * _pageSize;
-      final end = (start + _pageSize).clamp(0, total);
+      final start = safeChunk * pageSize;
+      final end = (start + pageSize).clamp(0, total);
       visibleEpisodes = widget.episodeNumbers.sublist(start, end);
     } else {
       visibleEpisodes = widget.episodeNumbers;
     }
+
+    final isDenseRow = widget.crossAxisCount >= 20;
 
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -909,15 +1063,15 @@ class _ClayEpisodesPickerContentState extends State<ClayEpisodesPickerContent> {
             'Episodes',
             style: TextStyle(
               color: ClayPalette.playerPlum,
-              fontSize: 16,
+              fontSize: 15.5,
               fontWeight: FontWeight.w800,
             ),
           ),
         ),
         if (widget.seasons.length > 1) ...[
-          const SizedBox(height: 10),
+          const SizedBox(height: 8),
           SizedBox(
-            height: 34,
+            height: 32,
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
               itemCount: widget.seasons.length,
@@ -953,14 +1107,14 @@ class _ClayEpisodesPickerContentState extends State<ClayEpisodesPickerContent> {
         if (showRangeTabs) ...[
           const SizedBox(height: 8),
           SizedBox(
-            height: 32,
+            height: 30,
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
               itemCount: totalChunks,
               separatorBuilder: (_, __) => const SizedBox(width: 8),
               itemBuilder: (context, chunkIdx) {
-                final start = chunkIdx * _pageSize;
-                final end = (start + _pageSize).clamp(0, total);
+                final start = chunkIdx * pageSize;
+                final end = (start + pageSize).clamp(0, total);
                 final active = chunkIdx == safeChunk;
                 return ClayTapScale(
                   onTap: () => setState(() => _selectedRangeIndex = chunkIdx),
@@ -987,12 +1141,12 @@ class _ClayEpisodesPickerContentState extends State<ClayEpisodesPickerContent> {
             ),
           ),
         ],
-        const SizedBox(height: 10),
+        const SizedBox(height: 8),
         Flexible(
           fit: FlexFit.loose,
           child: LayoutBuilder(
             builder: (context, constraints) {
-              const spacing = 6.0;
+              final spacing = isDenseRow ? 4.0 : 6.0;
               final gridW =
                   constraints.maxWidth > 0 ? constraints.maxWidth : 320.0;
               final tileW =
@@ -1002,16 +1156,17 @@ class _ClayEpisodesPickerContentState extends State<ClayEpisodesPickerContent> {
                   ? 5
                   : (visibleEpisodes.length / widget.crossAxisCount)
                       .ceil()
-                      .clamp(1, 7);
+                      .clamp(1, isDenseRow ? 2 : 7);
+              final defaultRowH = isDenseRow ? 34.0 : 44.0;
               final availH = constraints.maxHeight.isFinite
                   ? constraints.maxHeight
-                  : (fixedRows * 46.0 + spacing * (fixedRows - 1));
+                  : (fixedRows * defaultRowH + spacing * (fixedRows - 1));
               final rowH =
                   ((availH - spacing * (fixedRows - 1)) / fixedRows)
-                      .clamp(34.0, 46.0);
+                      .clamp(isDenseRow ? 28.0 : 34.0, isDenseRow ? 38.0 : 46.0);
               final totalGridHeight =
                   (rowH * fixedRows) + (spacing * (fixedRows - 1));
-              final childRatio = (tileW / rowH).clamp(0.75, 3.2);
+              final childRatio = (tileW / rowH).clamp(0.45, 3.2);
               final fitsWithoutScroll = totalGridHeight <= availH + 0.5;
 
               return SizedBox(
@@ -1036,16 +1191,19 @@ class _ClayEpisodesPickerContentState extends State<ClayEpisodesPickerContent> {
                       child: Container(
                         alignment: Alignment.center,
                         decoration: active
-                            ? ClayDecorations.coralOrb(radius: 6, depth: 0.7)
+                            ? ClayDecorations.coralOrb(
+                                radius: isDenseRow ? 4 : 6,
+                                depth: 0.7,
+                              )
                             : ClayDecorations.playerWhiteTile(
-                                radius: 6,
+                                radius: isDenseRow ? 4 : 6,
                                 depth: 0.65,
                               ),
                         child: Text(
                           '$ep',
-                          style: const TextStyle(
+                          style: TextStyle(
                             color: ClayPalette.playerPlum,
-                            fontSize: 18,
+                            fontSize: isDenseRow ? 12 : 18,
                             fontWeight: FontWeight.w900,
                           ),
                         ),
@@ -1157,34 +1315,64 @@ class _TabPill extends StatelessWidget {
   }
 }
 
-class _SquareClayTile extends StatelessWidget {
-  const _SquareClayTile({
-    required this.label,
-    required this.selected,
+class _ClayMultiRowEqualGrid extends StatelessWidget {
+  const _ClayMultiRowEqualGrid({
+    required this.labels,
+    required this.selectedIndex,
+    required this.onTapIndex,
   });
 
-  final String label;
-  final bool selected;
+  final List<String> labels;
+  final int selectedIndex;
+  final ValueChanged<int> onTapIndex;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8),
-      alignment: Alignment.center,
-      decoration: selected
-          ? ClayDecorations.coralOrb(radius: 8, depth: 0.85)
-          : ClayDecorations.playerWhiteTile(radius: 8, depth: 0.75),
-      child: Text(
-        label,
-        maxLines: 2,
-        textAlign: TextAlign.center,
-        overflow: TextOverflow.ellipsis,
-        style: const TextStyle(
-          color: ClayPalette.playerPlum,
-          fontSize: 14,
-          fontWeight: FontWeight.w800,
-        ),
-      ),
+    if (labels.isEmpty) return const SizedBox.shrink();
+    final perRow = labels.length <= 4
+        ? labels.length
+        : (labels.length / 2).ceil().clamp(3, 5);
+    final rows = <List<int>>[];
+    for (var i = 0; i < labels.length; i += perRow) {
+      final end = (i + perRow).clamp(0, labels.length);
+      rows.add(List.generate(end - i, (j) => i + j));
+    }
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (var r = 0; r < rows.length; r++) ...[
+          if (r > 0) const SizedBox(height: 6),
+          Row(
+            children: rows[r].map((idx) {
+              final active = idx == selectedIndex;
+              return Expanded(
+                child: ClayTapScale(
+                  onTap: () => onTapIndex(idx),
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 160),
+                    height: 40,
+                    alignment: Alignment.center,
+                    decoration: active
+                        ? ClayDecorations.coralOrb(radius: 6, depth: 0.75)
+                        : null,
+                    child: Text(
+                      labels[idx],
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: ClayPalette.playerPlum,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            }).toList(),
+          ),
+        ],
+      ],
     );
   }
 }

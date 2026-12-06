@@ -220,17 +220,19 @@ class _SearchScreenState extends State<SearchScreen> {
         return;
       }
       setState(() {
+        var added = 0;
         if (page == 1) {
           _saavnResults = songs;
+          added = songs.length;
         } else {
           final existing = _saavnResults.map((e) => e.id).toSet();
-          _saavnResults = [
-            ..._saavnResults,
-            ...songs.where((e) => !existing.contains(e.id)),
-          ];
+          final fresh =
+              songs.where((e) => !existing.contains(e.id)).toList();
+          added = fresh.length;
+          _saavnResults = [..._saavnResults, ...fresh];
         }
         _page = page;
-        _hasMore = songs.length >= 20;
+        _hasMore = added > 0;
         _isSearching = false;
         _isLoadingMore = false;
       });
@@ -255,17 +257,19 @@ class _SearchScreenState extends State<SearchScreen> {
       return;
     }
     setState(() {
+      var added = 0;
       if (page == 1) {
         _saavnMediaResults = mediaItems;
+        added = mediaItems.length;
       } else {
         final existing = _saavnMediaResults.map((e) => e.id).toSet();
-        _saavnMediaResults = [
-          ..._saavnMediaResults,
-          ...mediaItems.where((e) => !existing.contains(e.id)),
-        ];
+        final fresh =
+            mediaItems.where((e) => !existing.contains(e.id)).toList();
+        added = fresh.length;
+        _saavnMediaResults = [..._saavnMediaResults, ...fresh];
       }
       _page = page;
-      _hasMore = mediaItems.length >= 15;
+      _hasMore = added > 0;
       _isSearching = false;
       _isLoadingMore = false;
     });
@@ -466,7 +470,10 @@ class _SearchScreenState extends State<SearchScreen> {
   @override
   Widget build(BuildContext context) {
     final clay = context.clay;
-    final showFilterTabs = _hasSearched && _suggestions.isEmpty;
+    final showFilterTabs = _hasSearched &&
+        _suggestions.isEmpty &&
+        (_selectedServer == AppServer.server1 ||
+            _selectedServer == AppServer.server6);
 
     return Scaffold(
       backgroundColor: clay.canvas,

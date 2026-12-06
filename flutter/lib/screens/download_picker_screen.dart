@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import '../models/movie_models.dart';
@@ -369,42 +370,175 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
   void _probeSelectedQualitySizes() {
     for (final ep in _episodeNumbers) {
       final st = _matchStreamForEpisode(ep).stream;
-      if (st != null &&
-          st.size <= 0 &&
-          !st.url.toLowerCase().contains('.m3u8') &&
-          st.url.isNotEmpty) {
-        _probeSingleSize(st.url);
+      if (st != null && st.size <= 0 && st.url.isNotEmpty) {
+        _probeSingleSize(
+          st.url,
+          bandwidth: st.bandwidth,
+          resolution: st.numericResolution,
+        );
       }
     }
   }
 
   void _probeStreamSizes(List<MovieStream> list) {
     for (final st in list) {
-      if (st.size <= 0 &&
-          !st.url.toLowerCase().contains('.m3u8') &&
-          st.url.isNotEmpty) {
-        _probeSingleSize(st.url);
+      if (st.size <= 0 && st.url.isNotEmpty) {
+        _probeSingleSize(
+          st.url,
+          bandwidth: st.bandwidth,
+          resolution: st.numericResolution,
+        );
       }
     }
   }
 
-  Future<void> _probeSingleSize(String url) async {
+  Future<String?> _fetchUrlText(HttpClient client, Uri uri) async {
+    final req = await client.getUrl(uri);
+    widget.headers.forEach((k, v) => req.headers.set(k, v));
+    final resp = await req.close().timeout(const Duration(seconds: 7));
+    if (resp.statusCode < 200 || resp.statusCode >= 300) {
+      await resp.drain<void>();
+      return null;
+    }
+    return utf8.decodeStream(resp).timeout(const Duration(seconds: 7));
+  }
+
+  Future<void> _probeSingleSize(
+    String url, {
+    int bandwidth = 0,
+    int resolution = 720,
+  }) async {
     if (_probedSizeUrls.contains(url) || _resolvedByteSizes.containsKey(url)) {
       return;
     }
     _probedSizeUrls.add(url);
     final gen = _fetchGeneration;
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 6);
     try {
-      final client = HttpClient()..connectionTimeout = const Duration(seconds: 6);
+      if (url.toLowerCase().contains('.m3u8')) {
+        var mediaUri = Uri.parse(url);
+        var body = await _fetchUrlText(client, mediaUri);
+        if (body == null || body.isEmpty) return;
+        var bw = bandwidth;
+
+        if (body.contains('#EXT-X-STREAM-INF')) {
+          final lines = body.split('\n');
+          Uri? pickedUri;
+          var bestBw = -1;
+          var curRes = 0;
+          var curBw = 0;
+          for (final rawLine in lines) {
+            final line = rawLine.trim();
+            if (line.startsWith('#EXT-X-STREAM-INF:')) {
+              final resM =
+                  RegExp(r'RESOLUTION=(\d+)[xX×](\d+)').firstMatch(line);
+              if (resM != null) {
+                curRes = int.tryParse(
+                      MovieStream.normalizeResolutionDigits(
+                        '${resM.group(1)}x${resM.group(2)}',
+                      ),
+                    ) ??
+                    0;
+              }
+              final bwM = RegExp(r'BANDWIDTH=(\d+)').firstMatch(line);
+              curBw = int.tryParse(bwM?.group(1) ?? '') ?? 0;
+            } else if (line.isNotEmpty && !line.startsWith('#')) {
+              var candidate = (line.startsWith('http://') ||
+                      line.startsWith('https://'))
+                  ? Uri.parse(line)
+                  : mediaUri.resolve(line);
+              if (mediaUri.hasQuery && !candidate.hasQuery) {
+                candidate = candidate.replace(query: mediaUri.query);
+              }
+              if (resolution > 0 && curRes == resolution) {
+                pickedUri = candidate;
+                bw = curBw > 0 ? curBw : bw;
+                break;
+              }
+              if (curBw > bestBw) {
+                bestBw = curBw;
+                pickedUri = candidate;
+                if (curBw > 0) bw = curBw;
+              }
+              curRes = 0;
+              curBw = 0;
+            }
+          }
+          if (pickedUri != null) {
+            mediaUri = pickedUri;
+            final subBody = await _fetchUrlText(client, mediaUri);
+            if (subBody != null && subBody.isNotEmpty) {
+              body = subBody;
+            }
+          }
+        }
+
+        var totalSeconds = 0.0;
+        final segments = <Uri>[];
+        for (final rawLine in body.split('\n')) {
+          final line = rawLine.trim();
+          if (line.startsWith('#EXTINF:')) {
+            final durStr = line
+                .substring('#EXTINF:'.length)
+                .split(',')
+                .first
+                .trim();
+            totalSeconds += double.tryParse(durStr) ?? 0.0;
+          } else if (line.isNotEmpty && !line.startsWith('#')) {
+            var segUri = (line.startsWith('http://') ||
+                    line.startsWith('https://'))
+                ? Uri.parse(line)
+                : mediaUri.resolve(line);
+            if (mediaUri.hasQuery && !segUri.hasQuery) {
+              segUri = segUri.replace(query: mediaUri.query);
+            }
+            segments.add(segUri);
+          }
+        }
+
+        var estBytes = 0;
+        if (bw > 0 && totalSeconds > 0) {
+          estBytes = (totalSeconds * bw / 8.0).round();
+        } else if (segments.isNotEmpty) {
+          try {
+            final headReq = await client.headUrl(segments.first);
+            widget.headers.forEach((k, v) => headReq.headers.set(k, v));
+            final headResp =
+                await headReq.close().timeout(const Duration(seconds: 5));
+            final segLen = headResp.contentLength;
+            await headResp.drain<void>();
+            if (segLen > 0) {
+              estBytes = segLen * segments.length;
+            }
+          } catch (_) {}
+        }
+        if (estBytes <= 0 && totalSeconds > 0) {
+          final fallbackBps = resolution >= 1080
+              ? 2000000
+              : (resolution >= 720
+                  ? 1150000
+                  : (resolution >= 540 ? 750000 : 500000));
+          estBytes = (totalSeconds * fallbackBps / 8.0).round();
+        }
+
+        if (estBytes > 0 && mounted && gen == _fetchGeneration) {
+          setState(() => _resolvedByteSizes[url] = estBytes);
+        }
+        return;
+      }
+
       final req = await client.headUrl(Uri.parse(url));
       widget.headers.forEach((k, v) => req.headers.set(k, v));
       final resp = await req.close().timeout(const Duration(seconds: 6));
       final len = resp.contentLength;
-      client.close(force: true);
+      await resp.drain<void>();
       if (len > 0 && mounted && gen == _fetchGeneration) {
         setState(() => _resolvedByteSizes[url] = len);
       }
-    } catch (_) {}
+    } catch (_) {
+    } finally {
+      client.close(force: true);
+    }
   }
 
   List<MovieStream> get _aggregatedQualityStreams {
@@ -435,6 +569,9 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
 
     final result = byKey.values.toList()
       ..sort((a, b) => b.numericResolution.compareTo(a.numericResolution));
+    if (result.length > 3) {
+      return result.sublist(0, 3);
+    }
     return result;
   }
 
@@ -536,17 +673,13 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
     final st = match.stream;
     if (st == null) return 'Unavailable';
 
-    final isHls = st.url.toLowerCase().contains('.m3u8') ||
-        st.format.toUpperCase() == 'HLS';
-    if (widget.server == AppServer.server4 && isHls) {
-      return 'HLS';
-    }
-
     final bytes = st.size > 0 ? st.size : (_resolvedByteSizes[st.url] ?? 0);
     if (bytes > 0) {
       return DownloadTask.formatBytes(bytes);
     }
-    if (isHls) return 'HLS';
+    final isHls = st.url.toLowerCase().contains('.m3u8') ||
+        st.format.toUpperCase() == 'HLS';
+    if (isHls) return 'MP4';
     return st.format.isNotEmpty ? st.format.toUpperCase() : 'MP4';
   }
 
@@ -944,9 +1077,14 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
             ? stream.size
             : (_resolvedByteSizes[stream.url] ?? 0))
         : 0;
+    final rawFmt = stream?.format.toUpperCase() ?? 'MP4';
+    final safeFmt =
+        (rawFmt == 'HLS' || (stream?.url.toLowerCase().contains('.m3u8') ?? false))
+            ? 'MP4'
+            : (rawFmt.isNotEmpty ? rawFmt : 'MP4');
     final sizeText = bytes > 0
         ? DownloadTask.formatBytes(bytes)
-        : (stream != null ? '${stream.format} Ready' : 'MP4 • Ready');
+        : (stream != null ? '$safeFmt Ready' : 'MP4 • Ready');
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),

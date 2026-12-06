@@ -219,7 +219,8 @@ class FreeReelsApiService {
             title: rawName.isNotEmpty ? rawName : 'Episode $idx',
             url: playUrl,
             durationSec: ep['duration'] is int ? ep['duration'] as int : 0,
-            qualities: qualities,
+            qualities:
+                MovieStream.normalizeTopQualities(qualities, maxCount: 3),
           ),
         );
       }

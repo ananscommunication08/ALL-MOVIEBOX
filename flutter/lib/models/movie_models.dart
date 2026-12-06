@@ -245,6 +245,7 @@ class MovieStream {
     this.size = 0,
     this.duration = 0,
     this.codecName = '',
+    this.bandwidth = 0,
   });
 
   final String id;
@@ -254,19 +255,40 @@ class MovieStream {
   final int size;
   final int duration;
   final String codecName;
+  final int bandwidth;
+
+  static String normalizeResolutionDigits(String raw) {
+    final clean = raw.trim();
+    if (clean.isEmpty) return '';
+    final dimMatch =
+        RegExp(r'(\d+)\s*[xX×]\s*(\d+)').firstMatch(clean);
+    if (dimMatch != null) {
+      final w = int.tryParse(dimMatch.group(1) ?? '') ?? 0;
+      final h = int.tryParse(dimMatch.group(2) ?? '') ?? 0;
+      if (w > 0 && h > 0) {
+        return (w < h ? w : h).toString();
+      }
+    }
+    final single = RegExp(r'\d+').firstMatch(clean)?.group(0);
+    return single ?? clean;
+  }
 
   String get displayLabel {
+    final n = numericResolution;
+    if (n > 0) return '${n}p';
     final clean = resolution.trim();
-    if (clean.isEmpty) return 'Auto';
-    if (clean.contains('×') ||
-        clean.toLowerCase().endsWith('p') ||
-        clean.toLowerCase() == 'auto') {
-      return clean;
-    }
-    return '${clean}p';
+    if (clean.isEmpty || clean.toLowerCase() == 'auto') return 'Auto';
+    return clean;
   }
 
   int get numericResolution {
+    final dimMatch =
+        RegExp(r'(\d+)\s*[xX×]\s*(\d+)').firstMatch(resolution);
+    if (dimMatch != null) {
+      final w = int.tryParse(dimMatch.group(1) ?? '') ?? 0;
+      final h = int.tryParse(dimMatch.group(2) ?? '') ?? 0;
+      if (w > 0 && h > 0) return w < h ? w : h;
+    }
     final matches = RegExp(r'\d+').allMatches(resolution);
     var best = 0;
     for (final m in matches) {
@@ -274,6 +296,63 @@ class MovieStream {
       if (v > best) best = v;
     }
     return best;
+  }
+
+  static List<MovieStream> normalizeTopQualities(
+    List<MovieStream> raw, {
+    int maxCount = 3,
+  }) {
+    if (raw.isEmpty) return const [];
+    final normalized = raw
+        .where((s) => s.url.trim().isNotEmpty)
+        .map((s) {
+          final normRes = normalizeResolutionDigits(s.resolution);
+          return MovieStream(
+            id: s.id,
+            resolution: normRes.isNotEmpty ? normRes : s.resolution,
+            format: s.format,
+            url: s.url.trim(),
+            size: s.size,
+            duration: s.duration,
+            codecName: s.codecName,
+            bandwidth: s.bandwidth,
+          );
+        })
+        .toList();
+
+    normalized.sort((a, b) {
+      final resCmp = b.numericResolution.compareTo(a.numericResolution);
+      if (resCmp != 0) return resCmp;
+      final aIsDash = a.format.toUpperCase() == 'DASH' ? 1 : 0;
+      final bIsDash = b.format.toUpperCase() == 'DASH' ? 1 : 0;
+      if (aIsDash != bIsDash) return aIsDash.compareTo(bIsDash);
+      final aMp4 = a.format.toUpperCase() == 'MP4' ? 0 : 1;
+      final bMp4 = b.format.toUpperCase() == 'MP4' ? 0 : 1;
+      if (aMp4 != bMp4) return aMp4.compareTo(bMp4);
+      final aHevc = a.codecName.toLowerCase().contains('hevc') ||
+              a.codecName.toLowerCase().contains('265')
+          ? 1
+          : 0;
+      final bHevc = b.codecName.toLowerCase().contains('hevc') ||
+              b.codecName.toLowerCase().contains('265')
+          ? 1
+          : 0;
+      return aHevc.compareTo(bHevc);
+    });
+
+    final unique = <MovieStream>[];
+    final seenRes = <int>{};
+    final seenUrls = <String>{};
+    for (final s in normalized) {
+      if (!seenUrls.add(s.url)) continue;
+      final res = s.numericResolution;
+      if (res > 0) {
+        if (!seenRes.add(res)) continue;
+      }
+      unique.add(s);
+      if (unique.length >= maxCount) break;
+    }
+    return unique;
   }
 }
 
@@ -470,6 +549,34 @@ class MovieItem {
 
     final fromText =
         _extractLanguageFromText('$title $corner $genre');
+    if (fromText != null) return fromText;
+
+    return _languageFromCountry(country);
+  }
+
+  /// Resolves language hint regardless of whether the card is a Movie or Series,
+  /// matching whatever language badge or metadata the user saw on the card.
+  String? get resolvedHintLanguage {
+    final badge = movieLanguageBadge;
+    if (badge != null && badge.isNotEmpty) return badge;
+
+    if (language.trim().isNotEmpty) {
+      final norm = _normalizeLanguage(language);
+      if (norm != null) return norm;
+    }
+
+    if (dubs.isNotEmpty) {
+      for (final d in dubs) {
+        if (!d.original) {
+          final norm = _normalizeLanguage(d.lanName) ??
+              _languageFromCode(d.lanCode);
+          if (norm != null) return norm;
+        }
+      }
+    }
+
+    final fromText =
+        _extractLanguageFromText('$corner $title $genre');
     if (fromText != null) return fromText;
 
     return _languageFromCountry(country);

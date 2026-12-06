@@ -413,20 +413,28 @@ class JioSaavnApiService {
     return _parseTracklistBody(body);
   }
 
-  static Future<List<SaavnSongTrack>> getPlaylistDetails(String listId) async {
+  static Future<List<SaavnSongTrack>> getPlaylistDetails(
+    String listId, {
+    int page = 1,
+    int limit = 20,
+  }) async {
     final cleanId = listId.trim();
     if (cleanId.isEmpty) return [];
     final body = await _executeWithFailover(
-      '__call=playlist.getDetails&listid=${Uri.encodeQueryComponent(cleanId)}',
+      '__call=playlist.getDetails&listid=${Uri.encodeQueryComponent(cleanId)}&p=$page&n=$limit',
     );
     return _parseTracklistBody(body);
   }
 
-  static Future<List<SaavnSongTrack>> getArtistDetails(String artistId) async {
+  static Future<List<SaavnSongTrack>> getArtistDetails(
+    String artistId, {
+    int page = 1,
+    int limit = 20,
+  }) async {
     final cleanId = artistId.trim();
     if (cleanId.isEmpty) return [];
     final body = await _executeWithFailover(
-      '__call=artist.getArtistPageDetails&artistId=${Uri.encodeQueryComponent(cleanId)}',
+      '__call=artist.getArtistPageDetails&artistId=${Uri.encodeQueryComponent(cleanId)}&n_song=$limit&page=${page - 1}',
     );
     if (body == null || body.isEmpty) return [];
     try {
@@ -453,6 +461,115 @@ class JioSaavnApiService {
     } catch (_) {
       return [];
     }
+  }
+
+  static Future<List<SaavnSongTrack>> fetchCollectionTracksPage(
+    SaavnMediaItem item, {
+    required int page,
+    int limit = 20,
+  }) async {
+    if (page <= 1) {
+      return resolveTracksForMediaItem(item);
+    }
+    if (item.type == SaavnMediaType.playlist) {
+      return getPlaylistDetails(item.id, page: page, limit: limit);
+    }
+    if (item.type == SaavnMediaType.artist) {
+      final fromArtist = await getArtistDetails(
+        item.id,
+        page: page,
+        limit: limit,
+      );
+      if (fromArtist.isNotEmpty) return fromArtist;
+      return searchSongs(item.title, page: page - 1, limit: limit);
+    }
+    if (item.type == SaavnMediaType.song) {
+      return [];
+    }
+    return [];
+  }
+
+  static Future<List<MovieItem>> fetchSectionPage(
+    String sectionTitle, {
+    required int page,
+    int limit = 20,
+  }) async {
+    final lower = sectionTitle.toLowerCase();
+    if (lower.contains('new & trending albums') ||
+        lower == 'new & trending albums') {
+      final body = await _executeWithFailover(
+        '__call=content.getAlbums&_format=json&_marker=0&ctx=web6dot0&api_version=4&n=$limit&p=$page',
+      );
+      if (body != null && body.isNotEmpty) {
+        try {
+          final decoded = jsonDecode(body);
+          List<dynamic>? arr;
+          if (decoded is List) {
+            arr = decoded;
+          } else if (decoded is Map<String, dynamic>) {
+            arr = decoded['data'] as List? ??
+                decoded['albums'] as List? ??
+                decoded['list'] as List?;
+          }
+          final out = <SaavnMediaItem>[];
+          _parseMediaArray(
+            arr,
+            out,
+            defaultType: SaavnMediaType.album,
+          );
+          if (out.isNotEmpty) {
+            return out.map((e) => e.toMovieItem()).toList();
+          }
+        } catch (_) {}
+      }
+      final fallback = await searchAlbums(
+        'Trending Hindi',
+        page: page,
+        limit: limit,
+      );
+      return fallback.map((e) => e.toMovieItem()).toList();
+    }
+    if (lower.contains('pop hindi albums')) {
+      final list = await searchAlbums('Pop Hindi', page: page, limit: limit);
+      return list.map((e) => e.toMovieItem()).toList();
+    }
+    if (lower.contains('new releases')) {
+      final tracks = await searchSongs('Pop Hindi', page: page, limit: limit);
+      return tracks.map((t) => t.toMovieItem()).toList();
+    }
+    if (lower.contains('trending now')) {
+      final tracks =
+          await searchSongs('Trending Hindi', page: page, limit: limit);
+      return tracks.map((t) => t.toMovieItem()).toList();
+    }
+    if (lower.contains('editorial')) {
+      final list = await searchPlaylists('Bollywood', page: page, limit: limit);
+      return list.map((e) => e.toMovieItem()).toList();
+    }
+    if (lower.contains('top charts')) {
+      final list =
+          await searchPlaylists('Top Charts', page: page, limit: limit);
+      return list.map((e) => e.toMovieItem()).toList();
+    }
+    if (lower.contains('genre') || lower.contains('mood')) {
+      final list = await searchPlaylists('Mood', page: page, limit: limit);
+      return list.map((e) => e.toMovieItem()).toList();
+    }
+    if (lower.contains('artist')) {
+      final list = await searchArtists('Hindi', page: page, limit: limit);
+      return list.map((e) => e.toMovieItem()).toList();
+    }
+    if (lower.contains('free hits')) {
+      final list =
+          await searchPlaylists('Hindi Hits', page: page, limit: limit);
+      return list.map((e) => e.toMovieItem()).toList();
+    }
+    if (lower.contains('90s')) {
+      final list = await searchPlaylists('90s Hindi', page: page, limit: limit);
+      return list.map((e) => e.toMovieItem()).toList();
+    }
+    final fallback = await searchSongs(sectionTitle, page: page, limit: limit);
+    return fallback.map((t) => t.toMovieItem()).toList();
   }
 
   static Future<SaavnSongTrack?> getSongDetails(String songId) async {

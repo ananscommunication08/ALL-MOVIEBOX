@@ -216,112 +216,151 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
       isScrollControlled: true,
       useSafeArea: true,
       builder: (ctx) {
+        final clay = context.clay;
+        final sheetWidth = MediaQuery.sizeOf(ctx).width;
+        final crossAxisCount = sheetWidth >= 600 ? 6 : 4;
         return SafeArea(
           top: false,
           child: Padding(
             padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
             child: Container(
-              height: MediaQuery.sizeOf(ctx).height * 0.56,
-            decoration: BoxDecoration(
-              color: ClayPalette.playerLavender,
-              borderRadius: BorderRadius.circular(10),
-            ),
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
-            child: Column(
-              children: [
-                Container(
-                  width: 44,
-                  height: 5,
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFB7AEDF),
-                    borderRadius: BorderRadius.circular(999),
+              height: MediaQuery.sizeOf(ctx).height * 0.58,
+              decoration: BoxDecoration(
+                color: clay.isDark
+                    ? clay.surfaceElevated
+                    : ClayPalette.playerLavender,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+              child: Column(
+                children: [
+                  Container(
+                    width: 44,
+                    height: 5,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFB7AEDF),
+                      borderRadius: BorderRadius.circular(999),
+                    ),
                   ),
-                ),
-                const SizedBox(height: 12),
-                const Text(
-                  'Up Next Queue',
-                  style: TextStyle(
-                    color: ClayPalette.playerPlum,
-                    fontSize: 16,
-                    fontWeight: FontWeight.w800,
+                  const SizedBox(height: 12),
+                  Text(
+                    'Up Next Queue',
+                    style: TextStyle(
+                      color: clay.isDark
+                          ? clay.textPrimary
+                          : ClayPalette.playerPlum,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w800,
+                    ),
                   ),
-                ),
-                const SizedBox(height: 12),
-                Expanded(
-                  child: ListView.separated(
-                    itemCount: _tracks.length,
-                    separatorBuilder: (_, __) => const SizedBox(height: 10),
-                    itemBuilder: (_, idx) {
-                      final t = _tracks[idx];
-                      final active = idx == _currentIndex;
-                      return ClayTapScale(
-                        onTap: () {
-                          Navigator.of(ctx).pop();
-                          _playTrackAt(idx);
-                        },
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 14,
-                            vertical: 11,
-                          ),
-                          decoration: active
-                              ? ClayDecorations.coralOrb(radius: 16, depth: 0.7)
-                              : ClayDecorations.playerWhiteTile(
-                                  radius: 16,
-                                  depth: 0.65,
-                                ),
-                          child: Row(
+                  const SizedBox(height: 12),
+                  Expanded(
+                    child: GridView.builder(
+                      itemCount: _tracks.length,
+                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: crossAxisCount,
+                        mainAxisSpacing: 12,
+                        crossAxisSpacing: 8,
+                        childAspectRatio: 0.60,
+                      ),
+                      itemBuilder: (_, idx) {
+                        final t = _tracks[idx];
+                        final active = idx == _currentIndex;
+                        return ClayTapScale(
+                          onTap: () {
+                            Navigator.of(ctx).pop();
+                            _playTrackAt(idx);
+                          },
+                          child: Column(
                             children: [
-                              Icon(
-                                active
-                                    ? Icons.graphic_eq_rounded
-                                    : Icons.music_note_rounded,
-                                size: 18,
-                                color: ClayPalette.playerPlum,
-                              ),
-                              const SizedBox(width: 10),
                               Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                child: Stack(
+                                  fit: StackFit.expand,
                                   children: [
-                                    Text(
-                                      t.title,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        color: ClayPalette.playerPlum,
-                                        fontSize: 13.5,
-                                        fontWeight: FontWeight.w800,
-                                      ),
+                                    ClipRRect(
+                                      borderRadius: BorderRadius.circular(6),
+                                      child: t.imageUrl.isNotEmpty
+                                          ? CachedNetworkImage(
+                                              imageUrl: t.imageUrl,
+                                              memCacheWidth: 200,
+                                              fit: BoxFit.cover,
+                                              placeholder: (_, __) => Container(
+                                                color: clay.surfacePressed,
+                                              ),
+                                              errorWidget: (_, __, ___) =>
+                                                  _queueArtFallback(clay),
+                                            )
+                                          : _queueArtFallback(clay),
                                     ),
-                                    if (t.artist.isNotEmpty)
-                                      Text(
-                                        t.artist,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(
-                                          color: ClayPalette.playerPlum
-                                              .withValues(alpha: 0.7),
-                                          fontSize: 11.5,
-                                          fontWeight: FontWeight.w600,
+                                    if (active)
+                                      Container(
+                                        decoration: BoxDecoration(
+                                          color: ClayPalette.coralPink
+                                              .withValues(alpha: 0.34),
+                                          borderRadius:
+                                              BorderRadius.circular(6),
+                                        ),
+                                        alignment: Alignment.center,
+                                        child: Container(
+                                          width: 30,
+                                          height: 30,
+                                          decoration: const BoxDecoration(
+                                            color: ClayPalette.coralPink,
+                                            shape: BoxShape.circle,
+                                          ),
+                                          child: const Icon(
+                                            Icons.graphic_eq_rounded,
+                                            size: 18,
+                                            color: Colors.white,
+                                          ),
                                         ),
                                       ),
                                   ],
                                 ),
                               ),
+                              const SizedBox(height: 5),
+                              Text(
+                                t.title,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  color: active
+                                      ? ClayPalette.coralPinkDark
+                                      : (clay.isDark
+                                          ? clay.textPrimary
+                                          : ClayPalette.playerPlum),
+                                  fontSize: 11,
+                                  fontWeight: active
+                                      ? FontWeight.w800
+                                      : FontWeight.w700,
+                                  height: 1.15,
+                                ),
+                              ),
                             ],
                           ),
-                        ),
-                      );
-                    },
+                        );
+                      },
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
           ),
         );
       },
+    );
+  }
+
+  Widget _queueArtFallback(ClayColors clay) {
+    return Container(
+      color: clay.surfacePressed,
+      alignment: Alignment.center,
+      child: const Icon(
+        Icons.music_note_rounded,
+        color: ClayPalette.emerald,
+        size: 24,
+      ),
     );
   }
 

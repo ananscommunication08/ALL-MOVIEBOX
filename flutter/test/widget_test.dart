@@ -11,6 +11,7 @@ import 'package:moviebox_clay/screens/music_player_screen.dart';
 import 'package:moviebox_clay/screens/player_detail_screen.dart';
 import 'package:moviebox_clay/screens/saavn_collection_screen.dart';
 import 'package:moviebox_clay/screens/search_screen.dart';
+import 'package:moviebox_clay/screens/view_more_screen.dart';
 import 'package:moviebox_clay/screens/watch_history_screen.dart';
 import 'package:moviebox_clay/services/app_storage_service.dart';
 import 'package:moviebox_clay/services/download_manager.dart';
@@ -216,6 +217,8 @@ void main() {
     const dubs = [
       DubLanguage(subjectId: '1', lanName: 'Hindi'),
       DubLanguage(subjectId: '2', lanName: 'English'),
+      DubLanguage(subjectId: '3', lanName: 'Tamil'),
+      DubLanguage(subjectId: '4', lanName: 'Telugu'),
     ];
 
     await tester.pumpWidget(
@@ -248,6 +251,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Hindi'), findsOneWidget);
     expect(find.text('English'), findsOneWidget);
+    expect(find.text('Tamil'), findsOneWidget);
+    expect(find.text('Telugu'), findsOneWidget);
 
     await tester.pumpWidget(
       MaterialApp(
@@ -271,6 +276,13 @@ void main() {
     expect(find.text('Zoom'), findsOneWidget);
     expect(find.text('16:9'), findsOneWidget);
     expect(find.text('4:3'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(ClayLandscapeAspectPanel),
+        matching: find.byType(Icon),
+      ),
+      findsNothing,
+    );
 
     await tester.pumpWidget(
       MaterialApp(
@@ -284,6 +296,12 @@ void main() {
               artist: 'Arijit Singh',
               durationSec: 222,
             ),
+            SaavnSongTrack(
+              id: 't2',
+              title: 'Tum Hi Ho',
+              artist: 'Arijit Singh',
+              durationSec: 262,
+            ),
           ],
         ),
       ),
@@ -296,6 +314,26 @@ void main() {
     expect(find.byTooltip('Previous'), findsOneWidget);
     expect(find.byTooltip('Next'), findsOneWidget);
     expect(find.byTooltip('Repeat'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Queue'));
+    await tester.pumpAndSettle();
+    expect(find.text('Up Next Queue'), findsOneWidget);
+    expect(find.byType(GridView), findsOneWidget);
+    expect(find.text('Tum Hi Ho'), findsOneWidget);
+  });
+
+  test('MovieStream normalizes WxH dimensions and caps to top 3 highest qualities', () {
+    final normalized = MovieStream.normalizeTopQualities(
+      const [
+        MovieStream(id: '1', resolution: '1080x1920', url: 'https://v/1080.m3u8'),
+        MovieStream(id: '2', resolution: '720x1280', url: 'https://v/720.m3u8'),
+        MovieStream(id: '3', resolution: '540x960', url: 'https://v/540.m3u8'),
+        MovieStream(id: '4', resolution: '360x640', url: 'https://v/360.m3u8'),
+        MovieStream(id: '5', resolution: '720', url: 'https://v/720b.m3u8'),
+      ],
+      maxCount: 3,
+    );
+    expect(normalized.map((e) => e.displayLabel).toList(), ['1080p', '720p', '540p']);
   });
 
   test('JioSaavnApiService.decryptMediaUrl handles invalid inputs gracefully',
@@ -513,8 +551,14 @@ void main() {
     final screenWidth = tester.getSize(find.byType(PlayerDetailScreen)).width;
     expect(downloadRect.left, closeTo(titleRect.left, 2.0));
     expect(downloadRect.width, lessThan(screenWidth * 0.45));
+    expect(find.byTooltip('Back'), findsNothing);
     expect(find.byTooltip('Fullscreen'), findsOneWidget);
     expect(find.byTooltip('Exit Fullscreen'), findsNothing);
+    expect(find.byType(ClayCleanDirectionButton), findsNWidgets(2));
+
+    final miniPlayerRect = tester.getRect(find.byType(AspectRatio).first);
+    final seekBarRect = tester.getRect(find.byType(ClayThinSeekBar).first);
+    expect(seekBarRect.bottom, closeTo(miniPlayerRect.bottom, 1.5));
 
     // Scroll ListView to inspect Languages, Overview, and uniform rectangular Cast Grid
     await tester.drag(find.byType(ListView), const Offset(0, -120));
@@ -542,10 +586,11 @@ void main() {
       tester.getSize(castImages.at(1)),
     );
 
-    // Tapping Fullscreen switches to Landscape Fullscreen overlay
-    await tester.tap(find.byTooltip('Fullscreen'));
+    // Swiping UP on Mini-Player enters Fullscreen without back icon
+    await tester.drag(find.byType(AspectRatio).first, const Offset(0, -100));
     await tester.pump();
     expect(find.byTooltip('Exit Fullscreen'), findsWidgets);
+    expect(find.byTooltip('Back'), findsNothing);
 
     // Tapping Exit Fullscreen returns seamlessly to Portrait Detail Page
     await tester.tap(find.byTooltip('Exit Fullscreen').first);
@@ -984,11 +1029,76 @@ void main() {
     expect(find.text('English'), findsOneWidget);
     expect(find.text('Hindi Dub'), findsOneWidget);
 
-    // Selected language matches lk_hi (Hindi Dub -> white text inside selected pill)
-    final hindiStyle = tester.widget<Text>(find.text('Hindi Dub')).style;
-    final englishStyle = tester.widget<Text>(find.text('English')).style;
-    expect(hindiStyle?.color, Colors.white);
-    expect(englishStyle?.color, isNot(Colors.white));
+    // Lookr homepage Hindi card pre-selects Hindi chip over Original even on same subjectId
+    await tester.pumpWidget(
+      MaterialApp(
+        key: const ValueKey('lookr_home_hindi_app'),
+        theme: buildMovieBoxClayLightTheme(),
+        home: const PlayerDetailScreen(
+          autoLoad: false,
+          server: AppServer.server3,
+          movie: MovieItem(
+            id: 'lk_shared',
+            title: 'Lookr Hindi Home Card',
+            source: 'lookr',
+            corner: 'Hindi',
+            genre: 'Hindi, Action',
+            detailPath: 'lookr-hindi-home',
+            dubs: [
+              DubLanguage(subjectId: 'lk_shared', lanName: 'Original'),
+              DubLanguage(subjectId: 'lk_hi_dub', lanName: 'Hindi'),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.drag(find.byType(ListView), const Offset(0, -140));
+    await tester.pump();
+    expect(find.text('Hindi'), findsWidgets);
+    final lookrHindiStyle = tester.widget<Text>(find.text('Hindi').last).style;
+    final lookrOrigStyle = tester.widget<Text>(find.text('Original')).style;
+    expect(lookrHindiStyle?.color, Colors.white);
+    expect(lookrOrigStyle?.color, isNot(Colors.white));
+
+    // Story TV / Lookr SearchScreen must NOT show filter tabs even after searching
+    await tester.pumpWidget(
+      MaterialApp(
+        key: const ValueKey('story_search_app'),
+        theme: buildMovieBoxClayLightTheme(),
+        home: SearchScreen(
+          initialServer: AppServer.server4,
+          storyTvSearchOverride: (q, p) async => const (
+            [
+              MovieItem(
+                id: 'st_res_1',
+                title: 'Story Hit One',
+                isShort: true,
+                isSeries: true,
+                isStoryTvServer: true,
+              ),
+              MovieItem(
+                id: 'st_res_2',
+                title: 'Story Hit Two',
+                isShort: true,
+                isSeries: true,
+                isStoryTvServer: true,
+              ),
+            ],
+            false,
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.enterText(find.byType(TextField), 'Story');
+    await tester.tap(find.text('Go'));
+    await tester.pumpAndSettle();
+    expect(find.text('Story Hit One'), findsOneWidget);
+    expect(find.text('All'), findsNothing);
+    expect(find.text('Movies'), findsNothing);
+    expect(find.text('Series'), findsNothing);
+    expect(find.text('Music'), findsNothing);
 
     // JioSaavn search uses ClayMovieSliverGrid and shows 4 equal-width tabs (Music, Album, Playlist, Artist)
     await tester.pumpWidget(
@@ -1122,13 +1232,14 @@ void main() {
       expect(find.text('Aspect'), findsOneWidget);
       expect(find.text('Settings'), findsOneWidget);
 
-      // Center-aligned vertically on the right edge
-      final episodesRect = tester.getRect(find.text('Episodes'));
+      // Center-aligned vertically on the right edge: Settings at top -> Episodes at bottom
       final settingsRect = tester.getRect(find.text('Settings'));
+      final episodesRect = tester.getRect(find.text('Episodes'));
       final screenRect = tester.getRect(find.byType(PlayerDetailScreen));
+      expect(settingsRect.bottom, lessThan(episodesRect.top));
       expect(episodesRect.left, greaterThan(screenRect.center.dx));
       expect(
-        (episodesRect.top + settingsRect.bottom) / 2,
+        (settingsRect.top + episodesRect.bottom) / 2,
         closeTo(screenRect.center.dy, 80),
       );
 
@@ -1244,6 +1355,38 @@ void main() {
     expect(find.text('Tracks'), findsOneWidget);
     expect(find.text('Pehla Nasha'), findsOneWidget);
     expect(find.text('Tujhe Dekha'), findsOneWidget);
+
+    // SaavnCollectionScreen top-left thumbnail is compact portrait (58x88), not square
+    final bannerArtFinder = find
+        .descendant(
+          of: find.byType(ClayContainer).first,
+          matching: find.byType(ClipRRect),
+        )
+        .first;
+    final bannerArtSize = tester.getSize(bannerArtFinder);
+    expect(bannerArtSize.width, 58);
+    expect(bannerArtSize.height, 88);
+
+    // ViewMoreScreen enables scroll load-more for JioSaavn sections
+    await tester.pumpWidget(
+      MaterialApp(
+        key: const ValueKey('saavn_view_more_test'),
+        theme: buildMovieBoxClayLightTheme(),
+        home: const ViewMoreScreen(
+          server: AppServer.server6,
+          section: CategorySection(
+            id: 'saavn_trending',
+            title: 'Trending Now',
+            type: 'MUSIC',
+            items: [
+              MovieItem(id: 'tr1', title: 'Trending Track'),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.byType(ClayGridLoadMoreSliver), findsOneWidget);
   });
 }
 
