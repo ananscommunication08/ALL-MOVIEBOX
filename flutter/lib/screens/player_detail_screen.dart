@@ -179,10 +179,10 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
             (d.subjectId.isNotEmpty && d.subjectId == _activeSubjectId) ||
             (d.detailPath.isNotEmpty && d.detailPath == _activeDetailPath),
       );
-      if (hint.isNotEmpty && (idx < 0 || _dubs[idx].original)) {
+      if (hint.isNotEmpty && (idx < 0 || _dubs[idx].isOriginalLabel)) {
         final byHint = _dubs.indexWhere(
           (d) =>
-              !d.original &&
+              !d.isOriginalLabel &&
               d.displayName.toLowerCase().contains(hint),
         );
         if (byHint >= 0) {
@@ -396,7 +396,7 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
               _currentMovie.detailPath.isNotEmpty &&
               d.detailPath == _currentMovie.detailPath),
     );
-    if (byId >= 0 && !detail.dubs[byId].original) {
+    if (byId >= 0 && !detail.dubs[byId].isOriginalLabel) {
       return byId;
     }
 
@@ -404,7 +404,9 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
         (_currentMovie.resolvedHintLanguage ?? '').trim().toLowerCase();
     if (hintLang.isNotEmpty) {
       final nonOrigByLang = detail.dubs.indexWhere(
-        (d) => !d.original && d.displayName.toLowerCase().contains(hintLang),
+        (d) =>
+            !d.isOriginalLabel &&
+            d.displayName.toLowerCase().contains(hintLang),
       );
       if (nonOrigByLang >= 0) return nonOrigByLang;
       final anyByLang = detail.dubs.indexWhere(
@@ -414,7 +416,7 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
     }
 
     if (byId >= 0) return byId;
-    final orig = detail.dubs.indexWhere((d) => d.original);
+    final orig = detail.dubs.indexWhere((d) => d.isOriginalLabel);
     return orig >= 0 ? orig : 0;
   }
 
@@ -1400,106 +1402,109 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
       },
       child: Scaffold(
         backgroundColor: Colors.black,
-        body: Stack(
-          fit: StackFit.expand,
-          children: [
-            if (_isShortsMode && _reelPageController != null)
-              NotificationListener<ScrollStartNotification>(
-                onNotification: (notification) {
-                  if (notification.dragDetails != null) {
-                    _stopCurrentVideoImmediately();
+        body: GestureDetector(
+          behavior: HitTestBehavior.translucent,
+          onVerticalDragStart: (!_isShortsMode && !_isLocked)
+              ? (_) => _verticalDragAccum = 0.0
+              : null,
+          onVerticalDragUpdate: (!_isShortsMode && !_isLocked)
+              ? (d) => _verticalDragAccum += d.delta.dy
+              : null,
+          onVerticalDragEnd: (!_isShortsMode && !_isLocked)
+              ? (d) {
+                  final vy = d.primaryVelocity ?? 0.0;
+                  if (_verticalDragAccum > 44 || vy > 360) {
+                    _exitFullscreen();
                   }
-                  return false;
-                },
-                child: PageView.builder(
-                  controller: _reelPageController,
-                  scrollDirection: Axis.vertical,
-                  physics: _isLocked
-                      ? const NeverScrollableScrollPhysics()
-                      : const PageScrollPhysics(),
-                  itemCount: _reelItemCount,
-                  onPageChanged: _onReelPageChanged,
-                  itemBuilder: (context, index) {
-                    final isActivePage = index == _currentReelIndex;
-                    final pageCover = _reelCoverForIndex(index);
-                    return Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        if (pageCover.isNotEmpty)
-                          Opacity(
-                            opacity: isActivePage && initialized ? 0.0 : 0.45,
-                            child: CachedNetworkImage(
-                              imageUrl: pageCover,
-                              fit: BoxFit.cover,
-                              errorWidget: (_, __, ___) =>
-                                  const SizedBox.shrink(),
-                            ),
-                          ),
-                        if (isActivePage && initialized)
-                          _buildAspectAwareVideo(ctrl),
-                      ],
-                    );
-                  },
-                ),
-              )
-            else if (initialized)
-              _buildAspectAwareVideo(ctrl)
-            else if (_activeBackdrop.isNotEmpty)
-              Opacity(
-                opacity: 0.45,
-                child: CachedNetworkImage(
-                  imageUrl: _activeBackdrop,
-                  fit: BoxFit.cover,
-                  errorWidget: (_, __, ___) => const SizedBox.shrink(),
-                ),
-              ),
-            GestureDetector(
-              behavior: HitTestBehavior.translucent,
-              onTap: _toggleControls,
-              onVerticalDragStart: (!_isShortsMode && !_isLocked)
-                  ? (_) => _verticalDragAccum = 0.0
-                  : null,
-              onVerticalDragUpdate: (!_isShortsMode && !_isLocked)
-                  ? (d) => _verticalDragAccum += d.delta.dy
-                  : null,
-              onVerticalDragEnd: (!_isShortsMode && !_isLocked)
-                  ? (d) {
-                      final vy = d.primaryVelocity ?? 0.0;
-                      if (_verticalDragAccum > 44 || vy > 360) {
-                        _exitFullscreen();
-                      }
+                }
+              : null,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              if (_isShortsMode && _reelPageController != null)
+                NotificationListener<ScrollStartNotification>(
+                  onNotification: (notification) {
+                    if (notification.dragDetails != null) {
+                      _stopCurrentVideoImmediately();
                     }
-                  : null,
-              child: const SizedBox.expand(),
-            ),
-            if (_isLoadingStream || (initialized && ctrl.value.isBuffering))
-              const Center(
-                child: CircularProgressIndicator(
-                  color: ClayPalette.coralPink,
-                  strokeWidth: 3.4,
+                    return false;
+                  },
+                  child: PageView.builder(
+                    controller: _reelPageController,
+                    scrollDirection: Axis.vertical,
+                    physics: _isLocked
+                        ? const NeverScrollableScrollPhysics()
+                        : const PageScrollPhysics(),
+                    itemCount: _reelItemCount,
+                    onPageChanged: _onReelPageChanged,
+                    itemBuilder: (context, index) {
+                      final isActivePage = index == _currentReelIndex;
+                      final pageCover = _reelCoverForIndex(index);
+                      return Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          if (pageCover.isNotEmpty)
+                            Opacity(
+                              opacity: isActivePage && initialized ? 0.0 : 0.45,
+                              child: CachedNetworkImage(
+                                imageUrl: pageCover,
+                                fit: BoxFit.cover,
+                                errorWidget: (_, __, ___) =>
+                                    const SizedBox.shrink(),
+                              ),
+                            ),
+                          if (isActivePage && initialized)
+                            _buildAspectAwareVideo(ctrl),
+                        ],
+                      );
+                    },
+                  ),
+                )
+              else if (initialized)
+                _buildAspectAwareVideo(ctrl)
+              else if (_activeBackdrop.isNotEmpty)
+                Opacity(
+                  opacity: 0.45,
+                  child: CachedNetworkImage(
+                    imageUrl: _activeBackdrop,
+                    fit: BoxFit.cover,
+                    errorWidget: (_, __, ___) => const SizedBox.shrink(),
+                  ),
                 ),
+              GestureDetector(
+                behavior: HitTestBehavior.translucent,
+                onTap: _toggleControls,
+                child: const SizedBox.expand(),
               ),
-            if (_streamError != null && !_isLoadingStream)
-              _buildErrorOverlay(),
-            if (_isLocked)
-              _buildLockedOverlay()
-            else if (_isShortsMode)
-              _buildShortsPlayerOverlay(
-                initialized: initialized,
-                isPlaying: ctrl?.value.isPlaying ?? false,
-                pos: pos,
-                dur: dur,
-              )
-            else
-              _buildLandscapePlayerOverlay(
-                initialized: initialized,
-                isPlaying: ctrl?.value.isPlaying ?? false,
-                pos: pos,
-                dur: dur,
-              ),
-            if (!_isShortsMode && _activePanel != _LandscapePanel.none)
-              _buildLandscapeBottomPanel(),
-          ],
+              if (_isLoadingStream || (initialized && ctrl.value.isBuffering))
+                const Center(
+                  child: CircularProgressIndicator(
+                    color: ClayPalette.coralPink,
+                    strokeWidth: 3.4,
+                  ),
+                ),
+              if (_streamError != null && !_isLoadingStream)
+                _buildErrorOverlay(),
+              if (_isLocked)
+                _buildLockedOverlay()
+              else if (_isShortsMode)
+                _buildShortsPlayerOverlay(
+                  initialized: initialized,
+                  isPlaying: ctrl?.value.isPlaying ?? false,
+                  pos: pos,
+                  dur: dur,
+                )
+              else
+                _buildLandscapePlayerOverlay(
+                  initialized: initialized,
+                  isPlaying: ctrl?.value.isPlaying ?? false,
+                  pos: pos,
+                  dur: dur,
+                ),
+              if (!_isShortsMode && _activePanel != _LandscapePanel.none)
+                _buildLandscapeBottomPanel(),
+            ],
+          ),
         ),
       ),
     );
@@ -1537,37 +1542,39 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
         child: Column(
           children: [
             // Full-width edge-to-edge Mini-Player without rounded container
-            SizedBox(
-              width: double.infinity,
-              child: AspectRatio(
-                aspectRatio: 16 / 9,
-                child: Container(
-                  color: const Color(0xFF194B5A),
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      if (initialized)
-                        _buildAspectAwareVideo(ctrl!)
-                      else if (_activeBackdrop.isNotEmpty)
-                        CachedNetworkImage(
-                          imageUrl: _activeBackdrop,
-                          fit: BoxFit.fill,
-                          errorWidget: (_, __, ___) => const SizedBox.shrink(),
+            GestureDetector(
+              behavior: HitTestBehavior.translucent,
+              onVerticalDragStart: (_) => _verticalDragAccum = 0.0,
+              onVerticalDragUpdate: (d) => _verticalDragAccum += d.delta.dy,
+              onVerticalDragEnd: (d) {
+                final vy = d.primaryVelocity ?? 0.0;
+                if (_verticalDragAccum < -34 || vy < -320) {
+                  _enterFullscreen();
+                }
+              },
+              child: SizedBox(
+                width: double.infinity,
+                child: AspectRatio(
+                  aspectRatio: 16 / 9,
+                  child: Container(
+                    color: const Color(0xFF194B5A),
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        if (initialized)
+                          _buildAspectAwareVideo(ctrl!)
+                        else if (_activeBackdrop.isNotEmpty)
+                          CachedNetworkImage(
+                            imageUrl: _activeBackdrop,
+                            fit: BoxFit.fill,
+                            errorWidget: (_, __, ___) =>
+                                const SizedBox.shrink(),
+                          ),
+                        GestureDetector(
+                          behavior: HitTestBehavior.translucent,
+                          onTap: _toggleControls,
+                          child: const SizedBox.expand(),
                         ),
-                      GestureDetector(
-                        behavior: HitTestBehavior.translucent,
-                        onTap: _toggleControls,
-                        onVerticalDragStart: (_) => _verticalDragAccum = 0.0,
-                        onVerticalDragUpdate: (d) =>
-                            _verticalDragAccum += d.delta.dy,
-                        onVerticalDragEnd: (d) {
-                          final vy = d.primaryVelocity ?? 0.0;
-                          if (_verticalDragAccum < -34 || vy < -320) {
-                            _enterFullscreen();
-                          }
-                        },
-                        child: const SizedBox.expand(),
-                      ),
                       if (_showControls)
                         IgnorePointer(
                           child: DecoratedBox(
@@ -1702,6 +1709,7 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
                   ),
                 ),
               ),
+            ),
             ),
             // Scrollable Detail Content Below Mini-Player
             Expanded(

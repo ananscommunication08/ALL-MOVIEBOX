@@ -208,6 +208,12 @@ class DubLanguage {
     if (code.isNotEmpty) return code;
     return original ? 'Original' : 'Audio';
   }
+
+  bool get isOriginalLabel {
+    if (original) return true;
+    final lower = displayName.trim().toLowerCase();
+    return lower == 'original' || lower.contains('original');
+  }
 }
 
 class SeasonInfo {

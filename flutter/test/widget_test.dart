@@ -1359,7 +1359,7 @@ void main() {
     // SaavnCollectionScreen top-left thumbnail is compact portrait (58x88), not square
     final bannerArtFinder = find
         .descendant(
-          of: find.byType(ClayContainer).first,
+          of: find.byType(CustomScrollView),
           matching: find.byType(ClipRRect),
         )
         .first;
