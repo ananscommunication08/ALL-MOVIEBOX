@@ -368,7 +368,7 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
 
   void _probeSelectedQualitySizes() {
     for (final ep in _episodeNumbers) {
-      final (_, st) = _matchStreamForEpisode(ep);
+      final st = _matchStreamForEpisode(ep).stream;
       if (st != null &&
           st.size <= 0 &&
           !st.url.toLowerCase().contains('.m3u8') &&
@@ -726,7 +726,7 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
     if (!widget.isSeries) {
       final stream = _activeStream ??
           MovieStream(
-            id: 'auto_${_activeQualityLabel}',
+            id: 'auto_$_activeQualityLabel',
             resolution: _activeQualityLabel,
             format: 'MP4',
             url: '',
