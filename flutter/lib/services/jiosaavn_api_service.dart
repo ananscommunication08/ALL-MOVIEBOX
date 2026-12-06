@@ -60,24 +60,32 @@ class JioSaavnApiService {
             '__call=webapi.getLaunchData&api_version=4&_format=json&_marker=0&ctx=web6dot0'),
         _executeWithFailover(
             '__call=content.getCharts&_format=json&_marker=0&ctx=web6dot0&api_version=4'),
+        _executeWithFailover(
+            '__call=content.getAlbums&_format=json&_marker=0&ctx=web6dot0&api_version=4&n=20&p=1'),
+        _executeWithFailover(
+            '__call=social.getTopArtists&_format=json&_marker=0&ctx=web6dot0&api_version=4'),
       ]);
 
       final launchBody = results[0];
       final chartsBody = results[1];
+      final albumsBody = results[2];
+      final artistsBody = results[3];
 
       final trendingNow = <SaavnMediaItem>[];
       final editorialPicks = <SaavnMediaItem>[];
+      final newReleasesPopHindi = <SaavnMediaItem>[];
       final newTrendingAlbums = <SaavnMediaItem>[];
+      final popHindiAlbums = <SaavnMediaItem>[];
       final topCharts = <SaavnMediaItem>[];
       final genresAndMoods = <SaavnMediaItem>[];
+      final topArtists = <SaavnMediaItem>[];
+      final freeHits = <SaavnMediaItem>[];
+      final bestOf90s = <SaavnMediaItem>[];
 
       if (launchBody != null && launchBody.trim().startsWith('{')) {
         final root = jsonDecode(launchBody);
         if (root is Map<String, dynamic>) {
-          _parseMediaArray(
-            _extractArray(root, 'new_trending'),
-            trendingNow,
-          );
+          _parseMediaArray(_extractArray(root, 'new_trending'), trendingNow);
           _parseMediaArray(
             _extractArray(root, 'top_playlists'),
             editorialPicks,
@@ -98,6 +106,106 @@ class JioSaavnApiService {
             genresAndMoods,
             defaultType: SaavnMediaType.playlist,
           );
+          _parseMediaArray(
+            _extractArray(root, 'artist_recos') ??
+                _extractArray(root, 'top_artists'),
+            topArtists,
+            defaultType: SaavnMediaType.artist,
+          );
+          _parseMediaArray(
+            _extractArray(root, 'tag_mixes') ?? _extractArray(root, 'radio'),
+            genresAndMoods,
+            defaultType: SaavnMediaType.playlist,
+          );
+
+          // Scan dynamic promo/module blocks by title and key
+          final modules = root['modules'];
+          void scanPromoList(dynamic container) {
+            if (container is Map<String, dynamic>) {
+              for (final entry in container.entries) {
+                final val = entry.value;
+                final keyLower = entry.key.toLowerCase();
+                final modTitle = val is Map<String, dynamic>
+                    ? (val['title'] ?? '').toString().toLowerCase()
+                    : '';
+                final listData = val is List
+                    ? val
+                    : (val is Map<String, dynamic>
+                        ? (val['data'] as List? ??
+                            val['list'] as List? ??
+                            val['items'] as List?)
+                        : null);
+                if (listData == null || listData.isEmpty) continue;
+
+                final combined = '$keyLower $modTitle';
+                if (combined.contains('90s') || combined.contains('retro')) {
+                  _parseMediaArray(
+                    listData,
+                    bestOf90s,
+                    defaultType: SaavnMediaType.playlist,
+                  );
+                } else if (combined.contains('free') ||
+                    combined.contains('hits')) {
+                  _parseMediaArray(
+                    listData,
+                    freeHits,
+                    defaultType: SaavnMediaType.playlist,
+                  );
+                } else if (combined.contains('pop') &&
+                    combined.contains('album')) {
+                  _parseMediaArray(
+                    listData,
+                    popHindiAlbums,
+                    defaultType: SaavnMediaType.album,
+                  );
+                } else if (combined.contains('pop') ||
+                    combined.contains('new release')) {
+                  _parseMediaArray(
+                    listData,
+                    newReleasesPopHindi,
+                    defaultType: SaavnMediaType.song,
+                  );
+                } else if (combined.contains('artist')) {
+                  _parseMediaArray(
+                    listData,
+                    topArtists,
+                    defaultType: SaavnMediaType.artist,
+                  );
+                } else if (combined.contains('genre') ||
+                    combined.contains('mood') ||
+                    combined.contains('discover')) {
+                  _parseMediaArray(
+                    listData,
+                    genresAndMoods,
+                    defaultType: SaavnMediaType.playlist,
+                  );
+                } else if (combined.contains('editorial') ||
+                    combined.contains('pick') ||
+                    combined.contains('playlist')) {
+                  _parseMediaArray(
+                    listData,
+                    editorialPicks,
+                    defaultType: SaavnMediaType.playlist,
+                  );
+                } else if (combined.contains('chart')) {
+                  _parseMediaArray(
+                    listData,
+                    topCharts,
+                    defaultType: SaavnMediaType.playlist,
+                  );
+                } else if (combined.contains('album')) {
+                  _parseMediaArray(
+                    listData,
+                    newTrendingAlbums,
+                    defaultType: SaavnMediaType.album,
+                  );
+                }
+              }
+            }
+          }
+
+          scanPromoList(modules);
+          scanPromoList(root);
         }
       }
 
@@ -118,12 +226,82 @@ class JioSaavnApiService {
         );
       }
 
+      if (albumsBody != null && albumsBody.isNotEmpty) {
+        final decoded = jsonDecode(albumsBody);
+        List<dynamic>? arr;
+        if (decoded is List) {
+          arr = decoded;
+        } else if (decoded is Map<String, dynamic>) {
+          arr = decoded['data'] as List? ??
+              decoded['albums'] as List? ??
+              decoded['list'] as List?;
+        }
+        _parseMediaArray(
+          arr,
+          newTrendingAlbums,
+          defaultType: SaavnMediaType.album,
+        );
+      }
+
+      if (artistsBody != null && artistsBody.isNotEmpty) {
+        final decoded = jsonDecode(artistsBody);
+        List<dynamic>? arr;
+        if (decoded is List) {
+          arr = decoded;
+        } else if (decoded is Map<String, dynamic>) {
+          arr = decoded['top_artists'] as List? ??
+              decoded['data'] as List? ??
+              decoded['artists'] as List?;
+        }
+        _parseMediaArray(
+          arr,
+          topArtists,
+          defaultType: SaavnMediaType.artist,
+        );
+      }
+
+      // Parallel topic fill for missing curated Hindi/90s/Artist/Genre sections
+      await Future.wait([
+        if (newReleasesPopHindi.isEmpty)
+          searchSongs('Pop Hindi', limit: 15).then((tracks) {
+            for (final t in tracks) {
+              newReleasesPopHindi.add(
+                SaavnMediaItem(
+                  id: t.id,
+                  title: t.title,
+                  subtitle: t.artist,
+                  imageUrl: t.imageUrl,
+                  type: SaavnMediaType.song,
+                  language: t.language,
+                  encryptedMediaUrl: t.encryptedMediaUrl,
+                  durationSec: t.durationSec,
+                ),
+              );
+            }
+          }),
+        if (popHindiAlbums.isEmpty)
+          searchAlbums('Pop Hindi', limit: 15).then(popHindiAlbums.addAll),
+        if (topArtists.isEmpty)
+          searchArtists('Hindi', limit: 15).then(topArtists.addAll),
+        if (freeHits.isEmpty)
+          searchPlaylists('Hindi Hits', limit: 15).then(freeHits.addAll),
+        if (bestOf90s.isEmpty)
+          searchPlaylists('90s Hindi', limit: 15).then(bestOf90s.addAll),
+        if (genresAndMoods.isEmpty)
+          searchPlaylists('Mood', limit: 15).then(genresAndMoods.addAll),
+      ]);
+
       return SaavnHomeData(
         trendingNow: trendingNow,
         editorialPicks: editorialPicks,
+        newReleasesPopHindi: newReleasesPopHindi,
         newTrendingAlbums: newTrendingAlbums,
+        popHindiAlbums: popHindiAlbums,
         topCharts: topCharts,
         genresAndMoods: genresAndMoods,
+        topArtists: topArtists,
+        freeHits: freeHits,
+        bestOf90s: bestOf90s,
       );
     } catch (_) {
       return const SaavnHomeData();
@@ -160,6 +338,72 @@ class JioSaavnApiService {
     }
   }
 
+  static Future<List<SaavnMediaItem>> searchAlbums(
+    String query, {
+    int page = 1,
+    int limit = 20,
+  }) =>
+      _searchTypedEntities(
+        callName: 'search.getAlbumResults',
+        query: query,
+        page: page,
+        limit: limit,
+        type: SaavnMediaType.album,
+      );
+
+  static Future<List<SaavnMediaItem>> searchPlaylists(
+    String query, {
+    int page = 1,
+    int limit = 20,
+  }) =>
+      _searchTypedEntities(
+        callName: 'search.getPlaylistResults',
+        query: query,
+        page: page,
+        limit: limit,
+        type: SaavnMediaType.playlist,
+      );
+
+  static Future<List<SaavnMediaItem>> searchArtists(
+    String query, {
+    int page = 1,
+    int limit = 20,
+  }) =>
+      _searchTypedEntities(
+        callName: 'search.getArtistResults',
+        query: query,
+        page: page,
+        limit: limit,
+        type: SaavnMediaType.artist,
+      );
+
+  static Future<List<SaavnMediaItem>> _searchTypedEntities({
+    required String callName,
+    required String query,
+    required int page,
+    required int limit,
+    required SaavnMediaType type,
+  }) async {
+    final trimmed = query.trim();
+    if (trimmed.isEmpty) return [];
+    final encoded = Uri.encodeQueryComponent(trimmed);
+    final body = await _executeWithFailover(
+      '__call=$callName&q=$encoded&p=$page&n=$limit',
+    );
+    if (body == null || body.isEmpty) return [];
+    try {
+      final root = jsonDecode(body);
+      if (root is! Map<String, dynamic>) return [];
+      final results = root['results'];
+      if (results is! List) return [];
+      final out = <SaavnMediaItem>[];
+      _parseMediaArray(results, out, defaultType: type);
+      return out;
+    } catch (_) {
+      return [];
+    }
+  }
+
   static Future<List<SaavnSongTrack>> getAlbumDetails(String albumId) async {
     final cleanId = albumId.trim();
     if (cleanId.isEmpty) return [];
@@ -176,6 +420,39 @@ class JioSaavnApiService {
       '__call=playlist.getDetails&listid=${Uri.encodeQueryComponent(cleanId)}',
     );
     return _parseTracklistBody(body);
+  }
+
+  static Future<List<SaavnSongTrack>> getArtistDetails(String artistId) async {
+    final cleanId = artistId.trim();
+    if (cleanId.isEmpty) return [];
+    final body = await _executeWithFailover(
+      '__call=artist.getArtistPageDetails&artistId=${Uri.encodeQueryComponent(cleanId)}',
+    );
+    if (body == null || body.isEmpty) return [];
+    try {
+      final root = jsonDecode(body);
+      if (root is! Map<String, dynamic>) return [];
+      final topSongs = root['topSongs'];
+      final List<dynamic>? arr;
+      if (topSongs is List) {
+        arr = topSongs;
+      } else if (topSongs is Map<String, dynamic>) {
+        arr = topSongs['songs'] as List? ?? topSongs['list'] as List?;
+      } else {
+        arr = root['songs'] as List? ?? root['list'] as List?;
+      }
+      if (arr == null) return [];
+      final out = <SaavnSongTrack>[];
+      for (final raw in arr) {
+        if (raw is Map<String, dynamic>) {
+          final track = _parseSongObject(raw);
+          if (track.title.isNotEmpty) out.add(track);
+        }
+      }
+      return out;
+    } catch (_) {
+      return [];
+    }
   }
 
   static Future<SaavnSongTrack?> getSongDetails(String songId) async {
@@ -232,6 +509,11 @@ class JioSaavnApiService {
       final tracks = await getPlaylistDetails(item.id);
       if (tracks.isNotEmpty) return tracks;
     }
+    if (item.type == SaavnMediaType.artist) {
+      final tracks = await getArtistDetails(item.id);
+      if (tracks.isNotEmpty) return tracks;
+      return searchSongs(item.title, limit: 20);
+    }
 
     final single = await getSongDetails(item.id);
     if (single != null && single.streamUrl.isNotEmpty) {
@@ -242,8 +524,10 @@ class JioSaavnApiService {
     if (fallbackAlbum.isNotEmpty) return fallbackAlbum;
     final fallbackPlaylist = await getPlaylistDetails(item.id);
     if (fallbackPlaylist.isNotEmpty) return fallbackPlaylist;
+    final fallbackArtist = await getArtistDetails(item.id);
+    if (fallbackArtist.isNotEmpty) return fallbackArtist;
 
-    return searchSongs(item.title, limit: 10);
+    return searchSongs(item.title, limit: 20);
   }
 
   static List<SaavnSongTrack> _parseTracklistBody(String? body) {
@@ -399,6 +683,9 @@ class JioSaavnApiService {
             obj['listid'] ??
             obj['songid'] ??
             obj['albumid'] ??
+            obj['artistid'] ??
+            obj['artistId'] ??
+            moreInfo?['listid'] ??
             obj['perma_url'] ??
             '')
         .toString();

@@ -9,11 +9,13 @@ class ClayTapScale extends StatefulWidget {
     super.key,
     required this.child,
     this.onTap,
+    this.onLongPress,
     this.pressedScale = 0.95,
   });
 
   final Widget child;
   final VoidCallback? onTap;
+  final VoidCallback? onLongPress;
   final double pressedScale;
 
   @override
@@ -31,6 +33,7 @@ class _ClayTapScaleState extends State<ClayTapScale> {
       onTapUp: (_) => setState(() => _pressed = false),
       onTapCancel: () => setState(() => _pressed = false),
       onTap: widget.onTap,
+      onLongPress: widget.onLongPress,
       child: AnimatedScale(
         scale: _pressed ? widget.pressedScale : 1.0,
         duration: const Duration(milliseconds: 110),
@@ -323,7 +326,7 @@ class ClayServerBadgeIcon extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (server == AppServer.server1) {
+    if (server.logoUrl.isEmpty) {
       if (circular) {
         return Container(
           width: size,
@@ -363,11 +366,13 @@ class ClayServerBadgeIcon extends StatelessWidget {
                 imageUrl: server.logoUrl,
                 memCacheWidth: 160,
                 fit: circular ? BoxFit.cover : BoxFit.contain,
-                errorWidget: (_, __, ___) => Icon(
-                  Icons.dns_rounded,
-                  color: server.accentColor,
-                  size: size * 0.52,
-                ),
+                errorWidget: (_, __, ___) => server == AppServer.server1
+                    ? ClayMovieBoxLogo(size: size * 0.72)
+                    : Icon(
+                        Icons.dns_rounded,
+                        color: server.accentColor,
+                        size: size * 0.52,
+                      ),
               ),
       ),
     );

@@ -45,6 +45,109 @@ class _WatchHistoryScreenState extends State<WatchHistoryScreen> {
     );
   }
 
+  Future<void> _confirmClearAll(BuildContext context) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) {
+        final clay = ctx.clay;
+        return AlertDialog(
+          backgroundColor: clay.surfaceElevated,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(10),
+          ),
+          title: Text(
+            'Clear Watch History',
+            style: TextStyle(
+              color: clay.textPrimary,
+              fontSize: 16,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+          content: Text(
+            'Do you want to clear all watch history?',
+            style: TextStyle(
+              color: clay.textSecondary,
+              fontSize: 13.5,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('No'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: const Text(
+                'Yes',
+                style: TextStyle(
+                  color: ClayPalette.movieBoxRed,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+    if (confirmed == true) {
+      await AppStorageService.instance.clearWatchHistory();
+    }
+  }
+
+  Future<void> _confirmRemoveEntry(
+    BuildContext context,
+    WatchHistoryEntry entry,
+  ) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) {
+        final clay = ctx.clay;
+        return AlertDialog(
+          backgroundColor: clay.surfaceElevated,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(10),
+          ),
+          title: Text(
+            'Remove from Watch History',
+            style: TextStyle(
+              color: clay.textPrimary,
+              fontSize: 16,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+          content: Text(
+            'Remove "${entry.title}" from your watch history?',
+            style: TextStyle(
+              color: clay.textSecondary,
+              fontSize: 13.5,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('No'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: const Text(
+                'Remove',
+                style: TextStyle(
+                  color: ClayPalette.movieBoxRed,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+    if (confirmed == true) {
+      await AppStorageService.instance.removeHistoryEntry(entry);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final clay = context.clay;
@@ -82,8 +185,7 @@ class _WatchHistoryScreenState extends State<WatchHistoryScreen> {
                       ),
                       if (entries.isNotEmpty)
                         ClayTapScale(
-                          onTap: () =>
-                              AppStorageService.instance.clearWatchHistory(),
+                          onTap: () => _confirmClearAll(context),
                           child: const Padding(
                             padding: EdgeInsets.symmetric(
                               horizontal: 8,
@@ -162,8 +264,8 @@ class _WatchHistoryScreenState extends State<WatchHistoryScreen> {
                                 return _HistoryGridCard(
                                   entry: entry,
                                   onTap: () => _openEntry(entry),
-                                  onDelete: () => AppStorageService.instance
-                                      .removeHistoryEntry(entry),
+                                  onLongPress: () =>
+                                      _confirmRemoveEntry(context, entry),
                                 );
                               },
                             );
@@ -183,12 +285,12 @@ class _HistoryGridCard extends StatelessWidget {
   const _HistoryGridCard({
     required this.entry,
     required this.onTap,
-    required this.onDelete,
+    required this.onLongPress,
   });
 
   final WatchHistoryEntry entry;
   final VoidCallback onTap;
-  final VoidCallback onDelete;
+  final VoidCallback onLongPress;
 
   @override
   Widget build(BuildContext context) {
@@ -197,6 +299,7 @@ class _HistoryGridCard extends StatelessWidget {
     return RepaintBoundary(
       child: ClayTapScale(
         onTap: onTap,
+        onLongPress: onLongPress,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
@@ -209,11 +312,8 @@ class _HistoryGridCard extends StatelessWidget {
                 padding: EdgeInsets.zero,
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(5.5),
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      if (entry.coverUrl.isNotEmpty)
-                        CachedNetworkImage(
+                  child: entry.coverUrl.isNotEmpty
+                      ? CachedNetworkImage(
                           imageUrl: entry.coverUrl,
                           memCacheWidth: 360,
                           fit: BoxFit.fill,
@@ -229,8 +329,7 @@ class _HistoryGridCard extends StatelessWidget {
                             ),
                           ),
                         )
-                      else
-                        Container(
+                      : Container(
                           color: clay.surfaceElevated,
                           child: Icon(
                             entry.isAudio
@@ -239,28 +338,6 @@ class _HistoryGridCard extends StatelessWidget {
                             color: clay.textMuted,
                           ),
                         ),
-                      Positioned(
-                        top: 4,
-                        right: 4,
-                        child: GestureDetector(
-                          onTap: onDelete,
-                          child: Container(
-                            width: 24,
-                            height: 24,
-                            decoration: BoxDecoration(
-                              color: Colors.black.withValues(alpha: 0.58),
-                              shape: BoxShape.circle,
-                            ),
-                            child: const Icon(
-                              Icons.close_rounded,
-                              color: Colors.white,
-                              size: 14,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
                 ),
               ),
             ),

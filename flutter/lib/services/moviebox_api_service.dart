@@ -32,6 +32,7 @@ class MovieBoxApiService {
 
   static String _cachedSessionToken = '';
   static DateTime? _tokenUpdatedAt;
+  static final Map<String, StreamPlayResult> _playCache = {};
 
   static String _generateClientToken() {
     final nowSec = DateTime.now().millisecondsSinceEpoch ~/ 1000;
@@ -511,6 +512,12 @@ class MovieBoxApiService {
       }
     }
 
+    final cacheKey = '${realId}_${effectivePath}_${isShort ? 1 : 0}_${season ?? -1}_${episode ?? -1}';
+    final cached = _playCache[cacheKey];
+    if (cached != null && cached.streams.isNotEmpty) {
+      return cached;
+    }
+
     final reqSeason = season ?? (isShort ? 1 : 0);
     final reqEpisode = episode ?? (isShort ? 1 : 0);
 
@@ -521,6 +528,7 @@ class MovieBoxApiService {
       episode: reqEpisode,
     );
     if (first.hasResource && first.streams.isNotEmpty) {
+      _playCache[cacheKey] = first;
       return first;
     }
 
@@ -532,6 +540,7 @@ class MovieBoxApiService {
         episode: 0,
       );
       if (movieAttempt.hasResource && movieAttempt.streams.isNotEmpty) {
+        _playCache[cacheKey] = movieAttempt;
         return movieAttempt;
       }
     } else {
@@ -542,11 +551,29 @@ class MovieBoxApiService {
         episode: 1,
       );
       if (seriesAttempt.hasResource && seriesAttempt.streams.isNotEmpty) {
+        _playCache[cacheKey] = seriesAttempt;
         return seriesAttempt;
       }
     }
 
     return first;
+  }
+
+  static void prefetchPlayStreams({
+    required String subjectId,
+    String detailPath = '',
+    bool isShort = false,
+    int? season,
+    int? episode,
+  }) {
+    if (subjectId.trim().isEmpty && detailPath.trim().isEmpty) return;
+    fetchPlayStreams(
+      subjectId: subjectId,
+      detailPath: detailPath,
+      isShort: isShort,
+      season: season,
+      episode: episode,
+    );
   }
 
   static Future<StreamPlayResult> _executePlayRequest({
@@ -644,11 +671,23 @@ class MovieBoxApiService {
         );
 
         streams.sort((a, b) {
+          final aIsDash = a.format.toUpperCase() == 'DASH' ? 1 : 0;
+          final bIsDash = b.format.toUpperCase() == 'DASH' ? 1 : 0;
+          if (aIsDash != bIsDash) return aIsDash.compareTo(bIsDash);
           final resCmp = b.numericResolution.compareTo(a.numericResolution);
           if (resCmp != 0) return resCmp;
           final aMp4 = a.format.toUpperCase() == 'MP4' ? 0 : 1;
           final bMp4 = b.format.toUpperCase() == 'MP4' ? 0 : 1;
-          return aMp4.compareTo(bMp4);
+          if (aMp4 != bMp4) return aMp4.compareTo(bMp4);
+          final aHevc = a.codecName.toLowerCase().contains('hevc') ||
+                  a.codecName.toLowerCase().contains('265')
+              ? 1
+              : 0;
+          final bHevc = b.codecName.toLowerCase().contains('hevc') ||
+                  b.codecName.toLowerCase().contains('265')
+              ? 1
+              : 0;
+          return aHevc.compareTo(bHevc);
         });
 
         final hasRes = dataObj['hasResource'] == true || streams.isNotEmpty;
@@ -1050,6 +1089,11 @@ class MovieBoxApiService {
       isSeries: isSeriesItem,
       subjectType: effectiveSubjectType,
       dubs: parsedDubs,
+      language: _firstNonEmpty([
+        _str(sObj['language']),
+        _str(sObj['lanName']),
+        _str(sObj['audio']),
+      ]),
     );
   }
 

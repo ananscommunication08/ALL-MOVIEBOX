@@ -167,6 +167,49 @@ class ClayShortsActionButton extends StatelessWidget {
   }
 }
 
+/// Normal crisp icon button without clay circle background for Mini-Player & Fullscreen.
+class ClayCleanPlayerIconButton extends StatelessWidget {
+  const ClayCleanPlayerIconButton({
+    super.key,
+    required this.icon,
+    required this.onTap,
+    required this.tooltip,
+    this.iconSize = 24,
+    this.isActive = false,
+  });
+
+  final IconData icon;
+  final VoidCallback onTap;
+  final String tooltip;
+  final double iconSize;
+  final bool isActive;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tooltip,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(999),
+        child: SizedBox(
+          width: 48,
+          height: 48,
+          child: Center(
+            child: Icon(
+              icon,
+              size: iconSize,
+              color: isActive ? ClayPalette.coralPink : Colors.white,
+              shadows: const [
+                Shadow(color: Colors.black54, blurRadius: 6),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// Normal thin video seekbar for Shorts Player.
 class ClayThinSeekBar extends StatelessWidget {
   const ClayThinSeekBar({

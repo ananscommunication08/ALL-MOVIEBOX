@@ -251,12 +251,23 @@ class DownloadManager extends ChangeNotifier {
     try {
       final dir = await _resolveDownloadDirectory();
       if (!task.isMultiEpisode) {
+        var movieUrl = task.directUrl;
+        if (movieUrl.isEmpty) {
+          final resolved = await _resolveMovieDownloadStream(task);
+          movieUrl = resolved?.url ?? '';
+          if (resolved != null && resolved.size > 0 && task.totalBytes == 0) {
+            task.totalBytes = resolved.size;
+          }
+        }
+        if (movieUrl.isEmpty) {
+          throw Exception('Stream unavailable');
+        }
         final safeName =
             task.title.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
         final outFile = File('${dir.path}/${task.id}_$safeName.mp4');
         await _downloadSingleUrl(
           task: task,
-          url: task.directUrl,
+          url: movieUrl,
           targetFile: outFile,
           onFractionProgress: (frac) {
             task.progress = frac;
@@ -328,14 +339,53 @@ class DownloadManager extends ChangeNotifier {
     }
   }
 
+  MovieStream? _pickBestMatchingStream(
+    List<MovieStream> streams,
+    String resolutionLabel,
+  ) {
+    if (streams.isEmpty) return null;
+    final targetDigits = RegExp(r'\d+').firstMatch(resolutionLabel)?.group(0);
+    final desiredRes = int.tryParse(targetDigits ?? '') ?? 720;
+    final sorted = List<MovieStream>.of(streams)
+      ..sort((a, b) {
+        final diffA = (a.numericResolution - desiredRes).abs();
+        final diffB = (b.numericResolution - desiredRes).abs();
+        if (diffA != diffB) return diffA.compareTo(diffB);
+        final aHls = a.url.toLowerCase().contains('.m3u8');
+        final bHls = b.url.toLowerCase().contains('.m3u8');
+        if (aHls != bHls) return aHls ? 1 : -1;
+        return b.numericResolution.compareTo(a.numericResolution);
+      });
+    return sorted.first;
+  }
+
+  Future<MovieStream?> _resolveMovieDownloadStream(DownloadTask task) async {
+    List<MovieStream> streams = [];
+    if (task.server == AppServer.server3) {
+      streams = await LookrApiService.fetchStreams(
+        subjectId: task.subjectId,
+        detailPath: task.detailPath,
+        se: 0,
+        ep: 0,
+      );
+    } else {
+      final res = await MovieBoxApiService.fetchPlayStreams(
+        subjectId: task.subjectId,
+        detailPath: task.detailPath,
+        isShort: false,
+        season: 0,
+        episode: 0,
+      );
+      streams = res.streams;
+    }
+    return _pickBestMatchingStream(streams, task.resolution);
+  }
+
   Future<String?> _resolveEpisodeDownloadUrl({
     required DownloadTask task,
     required int season,
     required int episode,
   }) async {
-    final targetDigits = RegExp(r'\d+').firstMatch(task.resolution)?.group(0);
-    final desiredRes = int.tryParse(targetDigits ?? '') ?? 720;
-
     List<MovieStream> streams = [];
     if (task.server == AppServer.server3) {
       streams = await LookrApiService.fetchStreams(
@@ -376,11 +426,17 @@ class DownloadManager extends ChangeNotifier {
       streams = res.streams;
     }
 
-    if (streams.isEmpty) return null;
-    streams.sort((a, b) => (a.numericResolution - desiredRes)
-        .abs()
-        .compareTo((b.numericResolution - desiredRes).abs()));
-    return streams.first.url;
+    return _pickBestMatchingStream(streams, task.resolution)?.url;
+  }
+
+  Map<String, String> _effectiveHeaders(DownloadTask task) {
+    if (task.headers.isNotEmpty) return task.headers;
+    return switch (task.server) {
+      AppServer.server1 => MovieBoxApiService.streamPlaybackHeaders,
+      AppServer.server3 => LookrApiService.videoHeaders,
+      AppServer.server4 => StoryTvApiService.playbackHeaders,
+      _ => const {},
+    };
   }
 
   Future<void> _downloadSingleUrl({
@@ -397,7 +453,7 @@ class DownloadManager extends ChangeNotifier {
 
     try {
       final req = await client.getUrl(uri);
-      task.headers.forEach((k, v) => req.headers.set(k, v));
+      _effectiveHeaders(task).forEach((k, v) => req.headers.set(k, v));
       final resp = await req.close();
       if (resp.statusCode < 200 || resp.statusCode >= 400) {
         throw HttpException('HTTP ${resp.statusCode}');

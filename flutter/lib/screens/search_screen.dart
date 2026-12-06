@@ -12,6 +12,7 @@ import '../widgets/clay_movie_grid.dart';
 import '../widgets/clay_widgets.dart';
 import 'music_player_screen.dart';
 import 'player_detail_screen.dart';
+import 'saavn_collection_screen.dart';
 
 class SearchScreen extends StatefulWidget {
   const SearchScreen({
@@ -19,6 +20,7 @@ class SearchScreen extends StatefulWidget {
     this.initialServer = AppServer.server1,
     this.lookrSearchOverride,
     this.saavnSearchOverride,
+    this.saavnMediaSearchOverride,
   });
 
   final AppServer initialServer;
@@ -26,12 +28,29 @@ class SearchScreen extends StatefulWidget {
       lookrSearchOverride;
   final Future<List<SaavnSongTrack>> Function(String query, int page)?
       saavnSearchOverride;
+  final Future<List<SaavnMediaItem>> Function(
+    String query,
+    SaavnMediaType type,
+    int page,
+  )? saavnMediaSearchOverride;
 
   @override
   State<SearchScreen> createState() => _SearchScreenState();
 }
 
 class _SearchScreenState extends State<SearchScreen> {
+  static const List<String> _videoFilterLabels = [
+    'All',
+    'Movies',
+    'Series',
+    'Music',
+  ];
+  static const List<String> _saavnFilterLabels = [
+    'Music',
+    'Album',
+    'Playlist',
+    'Artist',
+  ];
 
   final TextEditingController _queryController = TextEditingController();
   final FocusNode _focusNode = FocusNode();
@@ -46,10 +65,15 @@ class _SearchScreenState extends State<SearchScreen> {
   bool _hasMore = false;
   int _page = 1;
   String _activeQuery = '';
+  String? _freeReelsCursor;
+
+  int _selectedVideoFilter = 0;
+  int _selectedSaavnFilter = 0;
 
   List<String> _suggestions = [];
   List<MovieItem> _videoResults = [];
   List<SaavnSongTrack> _saavnResults = [];
+  List<SaavnMediaItem> _saavnMediaResults = [];
 
   @override
   void initState() {
@@ -90,9 +114,10 @@ class _SearchScreenState extends State<SearchScreen> {
           list = await MovieBoxApiService.fetchSearchSuggestions(trimmed);
         case AppServer.server3:
           list = await LookrApiService.fetchSearchSuggestions(trimmed);
+        case AppServer.server4:
+          list = await StoryTvApiService.fetchSearchSuggestions(trimmed);
         case AppServer.server5:
           list = await FreeReelsApiService.fetchSearchKeywords(trimmed);
-        case AppServer.server4:
         case AppServer.server6:
           list = [];
       }
@@ -100,6 +125,149 @@ class _SearchScreenState extends State<SearchScreen> {
       if (_queryController.text.trim() == trimmed) {
         setState(() => _suggestions = list);
       }
+    });
+  }
+
+  Future<void> _confirmClearRecentSearches(BuildContext context) async {
+    final recent =
+        AppStorageService.instance.recentSearchesFor(_selectedServer);
+    if (recent.isEmpty) return;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) {
+        final clay = ctx.clay;
+        return AlertDialog(
+          backgroundColor: clay.surfaceElevated,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(10),
+          ),
+          title: Text(
+            'Clear Recent Searches',
+            style: TextStyle(
+              color: clay.textPrimary,
+              fontSize: 16,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+          content: Text(
+            'Do you want to clear all recent searches?',
+            style: TextStyle(
+              color: clay.textSecondary,
+              fontSize: 13.5,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('No'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: const Text(
+                'Yes',
+                style: TextStyle(
+                  color: ClayPalette.movieBoxRed,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+    if (confirmed == true) {
+      await AppStorageService.instance.clearRecentSearches(_selectedServer);
+    }
+  }
+
+  SaavnMediaType get _activeSaavnMediaType {
+    switch (_selectedSaavnFilter) {
+      case 1:
+        return SaavnMediaType.album;
+      case 2:
+        return SaavnMediaType.playlist;
+      case 3:
+        return SaavnMediaType.artist;
+      case 0:
+      default:
+        return SaavnMediaType.song;
+    }
+  }
+
+  Future<void> _executeSaavnSearch(String query, {required int page}) async {
+    final filterTab = _selectedSaavnFilter;
+    final mediaType = _activeSaavnMediaType;
+
+    if (page == 1) {
+      setState(() {
+        _isSearching = true;
+        _page = 1;
+        _hasMore = false;
+        _saavnResults = [];
+        _saavnMediaResults = [];
+      });
+    }
+
+    if (filterTab == 0) {
+      final songs = widget.saavnSearchOverride != null
+          ? await widget.saavnSearchOverride!(query, page)
+          : await JioSaavnApiService.searchSongs(query, page: page);
+      if (!mounted ||
+          _activeQuery != query ||
+          _selectedSaavnFilter != filterTab) {
+        return;
+      }
+      setState(() {
+        if (page == 1) {
+          _saavnResults = songs;
+        } else {
+          final existing = _saavnResults.map((e) => e.id).toSet();
+          _saavnResults = [
+            ..._saavnResults,
+            ...songs.where((e) => !existing.contains(e.id)),
+          ];
+        }
+        _page = page;
+        _hasMore = songs.length >= 20;
+        _isSearching = false;
+        _isLoadingMore = false;
+      });
+      return;
+    }
+
+    final mediaItems = widget.saavnMediaSearchOverride != null
+        ? await widget.saavnMediaSearchOverride!(query, mediaType, page)
+        : switch (mediaType) {
+            SaavnMediaType.album =>
+              await JioSaavnApiService.searchAlbums(query, page: page),
+            SaavnMediaType.playlist =>
+              await JioSaavnApiService.searchPlaylists(query, page: page),
+            SaavnMediaType.artist =>
+              await JioSaavnApiService.searchArtists(query, page: page),
+            SaavnMediaType.song => <SaavnMediaItem>[],
+          };
+
+    if (!mounted ||
+        _activeQuery != query ||
+        _selectedSaavnFilter != filterTab) {
+      return;
+    }
+    setState(() {
+      if (page == 1) {
+        _saavnMediaResults = mediaItems;
+      } else {
+        final existing = _saavnMediaResults.map((e) => e.id).toSet();
+        _saavnMediaResults = [
+          ..._saavnMediaResults,
+          ...mediaItems.where((e) => !existing.contains(e.id)),
+        ];
+      }
+      _page = page;
+      _hasMore = mediaItems.length >= 15;
+      _isSearching = false;
+      _isLoadingMore = false;
     });
   }
 
@@ -118,29 +286,24 @@ class _SearchScreenState extends State<SearchScreen> {
       _hasSearched = true;
       _isSearching = true;
       _suggestions = [];
-      _page = 1;
+      _page = _selectedServer == AppServer.server4 ? 0 : 1;
       _hasMore = false;
+      _freeReelsCursor = null;
       _videoResults = [];
       _saavnResults = [];
+      _saavnMediaResults = [];
     });
 
     unawaited(AppStorageService.instance.addRecentSearch(_selectedServer, trimmed));
 
     if (_selectedServer == AppServer.server6) {
-      final songs = widget.saavnSearchOverride != null
-          ? await widget.saavnSearchOverride!(trimmed, 1)
-          : await JioSaavnApiService.searchSongs(trimmed, page: 1);
-      if (!mounted || _activeQuery != trimmed) return;
-      setState(() {
-        _saavnResults = songs;
-        _hasMore = songs.length >= 30;
-        _isSearching = false;
-      });
+      await _executeSaavnSearch(trimmed, page: 1);
       return;
     }
 
     var results = <MovieItem>[];
     var hasMore = false;
+    String? frCursor;
 
     switch (_selectedServer) {
       case AppServer.server1:
@@ -155,11 +318,16 @@ class _SearchScreenState extends State<SearchScreen> {
         results = items;
         hasMore = more;
       case AppServer.server4:
-        results = await StoryTvApiService.searchShows(trimmed);
-        hasMore = false;
+        final (items, more) =
+            await StoryTvApiService.searchShowsPage(trimmed, page: 0);
+        results = items;
+        hasMore = more;
       case AppServer.server5:
-        results = await FreeReelsApiService.searchDramas(trimmed);
-        hasMore = false;
+        final (items, cursor, more) =
+            await FreeReelsApiService.searchDramasPage(trimmed);
+        results = items;
+        frCursor = cursor;
+        hasMore = more && cursor != null && cursor.isNotEmpty;
       case AppServer.server6:
         break;
     }
@@ -167,6 +335,7 @@ class _SearchScreenState extends State<SearchScreen> {
     if (!mounted || _activeQuery != trimmed) return;
     setState(() {
       _videoResults = results;
+      _freeReelsCursor = frCursor;
       _hasMore = hasMore;
       _isSearching = false;
     });
@@ -193,28 +362,14 @@ class _SearchScreenState extends State<SearchScreen> {
     final nextPage = _page + 1;
 
     if (_selectedServer == AppServer.server6) {
-      final songs = widget.saavnSearchOverride != null
-          ? await widget.saavnSearchOverride!(_activeQuery, nextPage)
-          : await JioSaavnApiService.searchSongs(
-              _activeQuery,
-              page: nextPage,
-            );
-      if (!mounted) return;
-      setState(() {
-        final existing = _saavnResults.map((e) => e.id).toSet();
-        _saavnResults = [
-          ..._saavnResults,
-          ...songs.where((e) => !existing.contains(e.id)),
-        ];
-        _page = nextPage;
-        _hasMore = songs.length >= 30;
-        _isLoadingMore = false;
-      });
+      await _executeSaavnSearch(_activeQuery, page: nextPage);
       return;
     }
 
     var fetched = <MovieItem>[];
     var more = false;
+    String? nextFrCursor = _freeReelsCursor;
+
     switch (_selectedServer) {
       case AppServer.server1:
         final (items, m) = await MovieBoxApiService.searchMoviesPage(
@@ -224,14 +379,33 @@ class _SearchScreenState extends State<SearchScreen> {
         fetched = items;
         more = m;
       case AppServer.server3:
-        final (items, m) = await LookrApiService.searchMovies(
+        final (items, m) = widget.lookrSearchOverride != null
+            ? await widget.lookrSearchOverride!(_activeQuery, nextPage)
+            : await LookrApiService.searchMovies(
+                _activeQuery,
+                page: nextPage,
+              );
+        fetched = items;
+        more = m;
+      case AppServer.server4:
+        final (items, m) = await StoryTvApiService.searchShowsPage(
           _activeQuery,
           page: nextPage,
         );
         fetched = items;
         more = m;
-      case AppServer.server4:
       case AppServer.server5:
+        final cursor = _freeReelsCursor ?? '';
+        if (cursor.isNotEmpty) {
+          final (items, newCursor, m) =
+              await FreeReelsApiService.searchDramasPage(
+            _activeQuery,
+            nextCursor: cursor,
+          );
+          fetched = items;
+          nextFrCursor = newCursor;
+          more = m && newCursor != null && newCursor.isNotEmpty;
+        }
       case AppServer.server6:
         break;
     }
@@ -244,14 +418,55 @@ class _SearchScreenState extends State<SearchScreen> {
         ...fetched.where((e) => !existing.contains(e.id)),
       ];
       _page = nextPage;
+      _freeReelsCursor = nextFrCursor;
       _hasMore = more && fetched.isNotEmpty;
       _isLoadingMore = false;
     });
   }
 
+  List<MovieItem> get _filteredVideoResults {
+    switch (_selectedVideoFilter) {
+      case 1: // Movies
+        return _videoResults
+            .where(
+              (m) =>
+                  !m.isSeries &&
+                  !m.isShortsContent &&
+                  m.subjectType != 6 &&
+                  m.subjectType != 2 &&
+                  m.subjectType != 7,
+            )
+            .toList();
+      case 2: // Series
+        return _videoResults
+            .where(
+              (m) =>
+                  m.isSeries ||
+                  m.isShortsContent ||
+                  m.subjectType == 2 ||
+                  m.subjectType == 7,
+            )
+            .toList();
+      case 3: // Music
+        return _videoResults
+            .where(
+              (m) =>
+                  m.subjectType == 6 ||
+                  m.source == 'jiosaavn' ||
+                  m.genre.toLowerCase().contains('music') ||
+                  m.corner.toLowerCase().contains('music'),
+            )
+            .toList();
+      case 0: // All
+      default:
+        return _videoResults;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final clay = context.clay;
+    final showFilterTabs = _hasSearched && _suggestions.isEmpty;
 
     return Scaffold(
       backgroundColor: clay.canvas,
@@ -259,6 +474,7 @@ class _SearchScreenState extends State<SearchScreen> {
         child: Column(
           children: [
             _buildSearchHeader(context, clay),
+            if (showFilterTabs) _buildFilterTabs(),
             Expanded(
               child: _buildBody(context, clay),
             ),
@@ -271,90 +487,130 @@ class _SearchScreenState extends State<SearchScreen> {
   Widget _buildSearchHeader(BuildContext context, ClayColors clay) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 10, 14, 8),
-        child: Row(
-          children: [
-            ClayIconButton(
-              icon: Icons.arrow_back_rounded,
-              tooltip: 'Back',
-              onTap: () => Navigator.of(context).pop(),
-            ),
-            const SizedBox(width: 6),
-            Expanded(
-              child: Container(
-                height: 48,
-                decoration: ClayDecorations.inset(clay, radius: 18),
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: _queryController,
-                        focusNode: _focusNode,
-                        textInputAction: TextInputAction.search,
-                        style: TextStyle(
-                          color: clay.textPrimary,
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
+      child: Row(
+        children: [
+          ClayIconButton(
+            icon: Icons.arrow_back_rounded,
+            tooltip: 'Back',
+            onTap: () => Navigator.of(context).pop(),
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Container(
+              height: 48,
+              decoration: ClayDecorations.inset(clay, radius: 18),
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _queryController,
+                      focusNode: _focusNode,
+                      textInputAction: TextInputAction.search,
+                      style: TextStyle(
+                        color: clay.textPrimary,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                      ),
+                      decoration: InputDecoration(
+                        isDense: true,
+                        border: InputBorder.none,
+                        hintText: 'Search ${_selectedServer.title}...',
+                        hintStyle: TextStyle(
+                          color: clay.textMuted,
+                          fontSize: 13.5,
                         ),
-                        decoration: InputDecoration(
-                          isDense: true,
-                          border: InputBorder.none,
-                          hintText: 'Search ${_selectedServer.title}...',
-                          hintStyle: TextStyle(
-                            color: clay.textMuted,
-                            fontSize: 13.5,
-                          ),
+                      ),
+                      onChanged: _onQueryChanged,
+                      onSubmitted: _executeSearch,
+                    ),
+                  ),
+                  if (_queryController.text.isNotEmpty)
+                    GestureDetector(
+                      onTap: () {
+                        _queryController.clear();
+                        setState(() {
+                          _suggestions = [];
+                          _hasSearched = false;
+                          _videoResults = [];
+                          _saavnResults = [];
+                          _saavnMediaResults = [];
+                          _activeQuery = '';
+                          _freeReelsCursor = null;
+                          _hasMore = false;
+                        });
+                      },
+                      child: Padding(
+                        padding: const EdgeInsets.all(6),
+                        child: Icon(
+                          Icons.close_rounded,
+                          size: 18,
+                          color: clay.textSecondary,
                         ),
-                        onChanged: _onQueryChanged,
-                        onSubmitted: _executeSearch,
                       ),
                     ),
-                    if (_queryController.text.isNotEmpty)
-                      GestureDetector(
-                        onTap: () {
-                          _queryController.clear();
-                          setState(() {
-                            _suggestions = [];
-                            _hasSearched = false;
-                            _videoResults = [];
-                            _saavnResults = [];
-                            _activeQuery = '';
-                          });
-                        },
-                        child: Padding(
-                          padding: const EdgeInsets.all(6),
-                          child: Icon(
-                            Icons.close_rounded,
-                            size: 18,
-                            color: clay.textSecondary,
-                          ),
-                        ),
-                      ),
-                  ],
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          ClayTapScale(
+            onTap: () => _executeSearch(_queryController.text),
+            child: Container(
+              height: 44,
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              alignment: Alignment.center,
+              decoration: ClayDecorations.crimsonOrb(radius: 15, depth: 0.7),
+              child: const Text(
+                'Go',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w800,
                 ),
               ),
             ),
-            const SizedBox(width: 8),
-            ClayTapScale(
-              onTap: () => _executeSearch(_queryController.text),
-              child: Container(
-                height: 44,
-                padding: const EdgeInsets.symmetric(horizontal: 14),
-                alignment: Alignment.center,
-                decoration: ClayDecorations.crimsonOrb(radius: 15, depth: 0.7),
-                child: const Text(
-                  'Go',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildFilterTabs() {
+    final isSaavn = _selectedServer == AppServer.server6;
+    final labels = isSaavn ? _saavnFilterLabels : _videoFilterLabels;
+    final selectedIdx = isSaavn ? _selectedSaavnFilter : _selectedVideoFilter;
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
+      child: Row(
+        children: [
+          for (var i = 0; i < labels.length; i++) ...[
+            if (i > 0) const SizedBox(width: 8),
+            Expanded(
+              child: ClayPillChip(
+                label: labels[i],
+                selected: selectedIdx == i,
+                accentColor: _selectedServer.accentColor,
+                borderRadius: 8,
+                expand: true,
+                onTap: () {
+                  if (isSaavn) {
+                    if (_selectedSaavnFilter == i) return;
+                    setState(() => _selectedSaavnFilter = i);
+                    if (_activeQuery.isNotEmpty) {
+                      _executeSaavnSearch(_activeQuery, page: 1);
+                    }
+                  } else {
+                    setState(() => _selectedVideoFilter = i);
+                  }
+                },
               ),
             ),
           ],
-        ),
-      );
+        ],
+      ),
+    );
   }
 
   Widget _buildBody(BuildContext context, ClayColors clay) {
@@ -413,8 +669,7 @@ class _SearchScreenState extends State<SearchScreen> {
               ClaySectionHeader(
                 title: 'Recent Searches',
                 actionLabel: 'Clear All',
-                onViewMoreTap: () => AppStorageService.instance
-                    .clearRecentSearches(_selectedServer),
+                onViewMoreTap: () => _confirmClearRecentSearches(context),
                 padding: const EdgeInsets.only(bottom: 10),
               ),
               if (recent.isEmpty)
@@ -449,8 +704,10 @@ class _SearchScreenState extends State<SearchScreen> {
     }
 
     final items = _selectedServer == AppServer.server6
-        ? _saavnResults.map((t) => t.toMovieItem()).toList()
-        : _videoResults;
+        ? (_selectedSaavnFilter == 0
+            ? _saavnResults.map((t) => t.toMovieItem()).toList()
+            : _saavnMediaResults.map((e) => e.toMovieItem()).toList())
+        : _filteredVideoResults;
 
     if (items.isEmpty) {
       return _buildNoResults(clay);
@@ -460,29 +717,41 @@ class _SearchScreenState extends State<SearchScreen> {
       controller: _scrollController,
       cacheExtent: 650,
       slivers: [
-        const SliverToBoxAdapter(child: SizedBox(height: 8)),
+        const SliverToBoxAdapter(child: SizedBox(height: 4)),
         ClayMovieSliverGrid(
           items: items,
           onMovieTap: (movie) {
             if (_selectedServer == AppServer.server6) {
-              final idx = _saavnResults.indexWhere((t) => t.id == movie.id);
-              Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => MusicPlayerScreen(
-                    initialTracks: _saavnResults,
-                    initialIndex: idx >= 0 ? idx : 0,
+              if (_selectedSaavnFilter == 0) {
+                final idx = _saavnResults.indexWhere((t) => t.id == movie.id);
+                Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => MusicPlayerScreen(
+                      initialTracks: _saavnResults,
+                      initialIndex: idx >= 0 ? idx : 0,
+                    ),
                   ),
-                ),
-              );
+                );
+                return;
+              }
+              final media = movie.saavnMediaItem;
+              if (media != null) {
+                Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => SaavnCollectionScreen(mediaItem: media),
+                  ),
+                );
+              }
               return;
             }
-            final idx = _videoResults.indexWhere((m) => m.id == movie.id);
+            final idx =
+                _filteredVideoResults.indexWhere((m) => m.id == movie.id);
             Navigator.of(context).push(
               MaterialPageRoute<void>(
                 builder: (_) => PlayerDetailScreen(
                   movie: movie,
                   server: _selectedServer,
-                  playlist: _videoResults,
+                  playlist: _filteredVideoResults,
                   initialPlaylistIndex: idx >= 0 ? idx : 0,
                 ),
               ),
@@ -504,7 +773,7 @@ class _SearchScreenState extends State<SearchScreen> {
       child: Padding(
         padding: const EdgeInsets.all(24),
         child: ClayContainer(
-          radius: 26,
+          radius: 14,
           padding: const EdgeInsets.all(24),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -526,7 +795,7 @@ class _SearchScreenState extends State<SearchScreen> {
               ),
               const SizedBox(height: 6),
               Text(
-                'Try a shorter keyword or switch to another server above.',
+                'Try another tab, shorter keyword, or another server.',
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   color: clay.textSecondary,

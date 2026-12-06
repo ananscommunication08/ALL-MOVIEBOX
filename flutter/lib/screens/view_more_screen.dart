@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 import '../models/movie_models.dart';
+import '../services/jiosaavn_api_service.dart';
 import '../services/moviebox_api_service.dart';
 import '../theme/clay_theme.dart';
 import '../widgets/clay_movie_grid.dart';
 import '../widgets/clay_widgets.dart';
 import 'music_player_screen.dart';
 import 'player_detail_screen.dart';
+import 'saavn_collection_screen.dart';
 
 class ViewMoreScreen extends StatefulWidget {
   const ViewMoreScreen({
@@ -197,16 +199,79 @@ class _ViewMoreScreenState extends State<ViewMoreScreen> {
                               items: _items,
                               isLandscape: isLandscape,
                               onMovieTap: (movie) {
-                                if (widget.server == AppServer.server6 &&
-                                    movie.saavnMediaItem != null) {
-                                  Navigator.of(context).push(
-                                    MaterialPageRoute<void>(
-                                      builder: (_) => MusicPlayerScreen(
-                                        mediaItem: movie.saavnMediaItem,
+                                if (widget.server == AppServer.server6) {
+                                  final media = movie.saavnMediaItem;
+                                  final track = movie.saavnTrack;
+                                  if (track != null ||
+                                      (media != null &&
+                                          media.type == SaavnMediaType.song)) {
+                                    final playableTracks = <SaavnSongTrack>[];
+                                    var initialIdx = 0;
+                                    for (final m in _items) {
+                                      final t = m.saavnTrack ??
+                                          (m.saavnMediaItem != null &&
+                                                  m.saavnMediaItem!.type ==
+                                                      SaavnMediaType.song &&
+                                                  m.saavnMediaItem!
+                                                      .encryptedMediaUrl
+                                                      .isNotEmpty
+                                              ? SaavnSongTrack(
+                                                  id: m.saavnMediaItem!.id,
+                                                  title:
+                                                      m.saavnMediaItem!.title,
+                                                  artist: m.saavnMediaItem!
+                                                      .subtitle,
+                                                  durationSec: m
+                                                      .saavnMediaItem!
+                                                      .durationSec,
+                                                  imageUrl: m
+                                                      .saavnMediaItem!.imageUrl,
+                                                  encryptedMediaUrl: m
+                                                      .saavnMediaItem!
+                                                      .encryptedMediaUrl,
+                                                  streamUrl: JioSaavnApiService
+                                                          .decryptMediaUrl(
+                                                        m.saavnMediaItem!
+                                                            .encryptedMediaUrl,
+                                                      ) ??
+                                                      '',
+                                                  language: m
+                                                      .saavnMediaItem!.language,
+                                                )
+                                              : null);
+                                      if (t != null) {
+                                        if (m.id == movie.id) {
+                                          initialIdx = playableTracks.length;
+                                        }
+                                        playableTracks.add(t);
+                                      }
+                                    }
+                                    Navigator.of(context).push(
+                                      MaterialPageRoute<void>(
+                                        builder: (_) =>
+                                            playableTracks.isNotEmpty
+                                                ? MusicPlayerScreen(
+                                                    initialTracks:
+                                                        playableTracks,
+                                                    initialIndex: initialIdx,
+                                                  )
+                                                : MusicPlayerScreen(
+                                                    mediaItem: media,
+                                                  ),
                                       ),
-                                    ),
-                                  );
-                                  return;
+                                    );
+                                    return;
+                                  }
+                                  if (media != null) {
+                                    Navigator.of(context).push(
+                                      MaterialPageRoute<void>(
+                                        builder: (_) => SaavnCollectionScreen(
+                                          mediaItem: media,
+                                        ),
+                                      ),
+                                    );
+                                    return;
+                                  }
                                 }
                                 final idx =
                                     _items.indexWhere((m) => m.id == movie.id);

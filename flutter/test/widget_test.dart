@@ -6,8 +6,10 @@ import 'package:moviebox_clay/main.dart';
 import 'package:moviebox_clay/models/movie_models.dart';
 import 'package:moviebox_clay/screens/download_picker_screen.dart';
 import 'package:moviebox_clay/screens/downloads_screen.dart';
+import 'package:moviebox_clay/screens/home_screen.dart';
 import 'package:moviebox_clay/screens/music_player_screen.dart';
 import 'package:moviebox_clay/screens/player_detail_screen.dart';
+import 'package:moviebox_clay/screens/saavn_collection_screen.dart';
 import 'package:moviebox_clay/screens/search_screen.dart';
 import 'package:moviebox_clay/screens/watch_history_screen.dart';
 import 'package:moviebox_clay/services/app_storage_service.dart';
@@ -498,9 +500,10 @@ void main() {
     expect(find.text('Drama'), findsOneWidget);
     expect(find.text('Thriller'), findsOneWidget);
     expect(find.text('Comedy, Drama, Thriller'), findsNothing);
-    // Movie shows ONLY Download on the left 50% width, not Episodes
+    // Movie shows ONLY Download on the left 50% width, not Episodes or Save
     expect(find.text('Download'), findsOneWidget);
     expect(find.text('Episodes'), findsNothing);
+    expect(find.text('Save'), findsNothing);
     final downloadRect = tester.getRect(find.text('Download'));
     final titleRect = tester.getRect(find.text('Inception'));
     expect(downloadRect.left, lessThan(titleRect.center.dx));
@@ -599,8 +602,12 @@ void main() {
     expect(find.text('50'), findsOneWidget);
   });
 
-  testWidgets('Story TV logo URL and Lookr tab normal borderRadius 10',
+  testWidgets('Server logo URLs and Lookr tab normal borderRadius 10',
       (WidgetTester tester) async {
+    expect(
+      AppServer.server1.logoUrl,
+      'https://h5-static.aoneroom.com/ssrStatic/mbOfficial/public/_nuxt/qr-logo.C4FQ4H7K.png',
+    );
     expect(
       AppServer.server4.logoUrl,
       'https://th.bing.com/th/id/OIP.377J0ugZWaO9W5fXv5A7pAHaHa?w=108&h=108&c=1&bgcl=bde66a&r=0&o=7&dpr=2&pid=ImgRC&rm=3',
@@ -696,7 +703,22 @@ void main() {
     expect(find.text('61 selected'), findsOneWidget);
     expect(find.text('Clear All'), findsOneWidget);
 
-    // Movie mode
+    // Movie mode (immediate download even before stream loads, never "Waiting for stream")
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildMovieBoxClayLightTheme(),
+        home: const DownloadPickerScreen(
+          key: ValueKey('movie_download_picker_empty'),
+          title: 'Instant Film',
+          server: AppServer.server1,
+          subjectId: 'm_instant',
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('Waiting for stream'), findsNothing);
+    expect(find.text('MP4 • Ready'), findsOneWidget);
+
     await tester.pumpWidget(
       MaterialApp(
         theme: buildMovieBoxClayLightTheme(),
@@ -721,6 +743,68 @@ void main() {
     expect(find.text('Hindi dub'), findsOneWidget);
     expect(find.text('480P'), findsOneWidget);
     expect(find.text('Scene [Hindi] • 480p'), findsOneWidget);
+
+    // Custom Download episode grid shows file size instead of "Episode" and disables unavailable EPs
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildMovieBoxClayLightTheme(),
+        home: const DownloadPickerScreen(
+          key: ValueKey('series_size_availability'),
+          title: 'Size Check Series',
+          server: AppServer.server1,
+          subjectId: 'sz1',
+          isSeries: true,
+          seasons: [SeasonInfo(seasonNumber: 1, maxEp: 2)],
+          initialEpisodeStreams: {
+            1: [
+              MovieStream(
+                id: 'e1_1080',
+                resolution: '1080',
+                url: 'https://x/e1_1080.mp4',
+                size: 44564480,
+              ),
+              MovieStream(
+                id: 'e1_720',
+                resolution: '720',
+                url: 'https://x/e1_720.mp4',
+                size: 20971520,
+              ),
+            ],
+            2: [
+              MovieStream(
+                id: 'e2_720',
+                resolution: '720',
+                url: 'https://x/e2_720.mp4',
+                size: 22020096,
+              ),
+            ],
+          },
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.text('All episodes • 1 episodes'), findsOneWidget);
+    await tester.tap(find.text('Custom Download'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Episode'), findsNothing);
+    expect(find.text('42.5 MB'), findsOneWidget);
+    expect(find.text('Unavailable'), findsOneWidget);
+
+    await tester.tap(find.text('002'));
+    await tester.pump();
+    expect(find.text('0 selected'), findsOneWidget);
+
+    await tester.tap(find.text('Select All'));
+    await tester.pump();
+    expect(find.text('1 selected'), findsOneWidget);
+
+    await tester.tap(find.text('720P'));
+    await tester.pump();
+    await tester.tap(find.text('Select All'));
+    await tester.pump();
+    expect(find.text('2 selected'), findsOneWidget);
 
     // DownloadsScreen active & completed progress
     DownloadManager.instance.clearForTest();
@@ -825,7 +909,16 @@ void main() {
       expect(clearRect.left, greaterThan(titleRect.left));
 
       await tester.tap(find.text('Clear All'));
-      await tester.pump();
+      await tester.pumpAndSettle();
+      expect(find.text('Clear Recent Searches'), findsOneWidget);
+      await tester.tap(find.text('No'));
+      await tester.pumpAndSettle();
+      expect(find.text('Avatar'), findsOneWidget);
+
+      await tester.tap(find.text('Clear All'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Yes'));
+      await tester.pumpAndSettle();
 
       expect(find.text('Avatar'), findsNothing);
       expect(find.text('No recent searches yet.'), findsOneWidget);
@@ -891,7 +984,7 @@ void main() {
     expect(hindiStyle?.color, Colors.white);
     expect(englishStyle?.color, isNot(Colors.white));
 
-    // JioSaavn search uses ClayMovieSliverGrid and NOT SliverList
+    // JioSaavn search uses ClayMovieSliverGrid and shows 4 equal-width tabs (Music, Album, Playlist, Artist)
     await tester.pumpWidget(
       MaterialApp(
         key: const ValueKey('saavn_search_app'),
@@ -902,6 +995,13 @@ void main() {
           saavnSearchOverride: (q, p) async => const [
             SaavnSongTrack(id: 's1', title: 'Kesariya'),
             SaavnSongTrack(id: 's2', title: 'Apna Bana Le'),
+          ],
+          saavnMediaSearchOverride: (q, type, p) async => [
+            SaavnMediaItem(
+              id: 'alb1',
+              title: 'Aashiqui 2',
+              type: type,
+            ),
           ],
         ),
       ),
@@ -914,8 +1014,16 @@ void main() {
 
     expect(find.byType(ClayMovieSliverGrid), findsOneWidget);
     expect(find.byType(SliverList), findsNothing);
+    expect(find.text('Music'), findsOneWidget);
+    expect(find.text('Album'), findsOneWidget);
+    expect(find.text('Playlist'), findsOneWidget);
+    expect(find.text('Artist'), findsOneWidget);
     expect(find.text('Kesariya'), findsOneWidget);
     expect(find.text('Apna Bana Le'), findsOneWidget);
+
+    await tester.tap(find.text('Album'));
+    await tester.pumpAndSettle();
+    expect(find.text('Aashiqui 2'), findsOneWidget);
   });
 
   testWidgets(
@@ -948,13 +1056,33 @@ void main() {
       expect(find.text('Clear All'), findsOneWidget);
       expect(find.text('History Film'), findsOneWidget);
       expect(find.text('History Song'), findsOneWidget);
+      expect(find.byIcon(Icons.close_rounded), findsNothing);
       expect(find.byType(GridView), findsOneWidget);
 
+      // Long-press card opens confirmation dialog to remove entry
+      await tester.longPress(find.text('History Film'));
+      await tester.pumpAndSettle();
+      expect(find.text('Remove from Watch History'), findsOneWidget);
+      await tester.tap(find.text('Remove'));
+      await tester.pumpAndSettle();
+      expect(find.text('History Film'), findsNothing);
+      expect(find.text('History Song'), findsOneWidget);
+
+      // Clear All opens Yes/No confirmation dialog
       await tester.tap(find.text('Clear All'));
-      await tester.pump();
+      await tester.pumpAndSettle();
+      expect(find.text('Clear Watch History'), findsOneWidget);
+      await tester.tap(find.text('No'));
+      await tester.pumpAndSettle();
+      expect(find.text('History Song'), findsOneWidget);
+
+      await tester.tap(find.text('Clear All'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Yes'));
+      await tester.pumpAndSettle();
       expect(find.text('No watch history yet'), findsOneWidget);
 
-      // Shorts player layout: no back button, plain play icon, centered right rail with Save/Episodes/Download/Aspect/Settings, thin Slider seekbar
+      // Shorts player layout: no back button, no Save button, plain play icon, centered right rail with 4 buttons, thin Slider seekbar
       await tester.pumpWidget(
         MaterialApp(
           theme: buildMovieBoxClayLightTheme(),
@@ -981,20 +1109,20 @@ void main() {
       expect(find.byType(ClayThinSeekBar), findsOneWidget);
       expect(find.byType(Slider), findsOneWidget);
       expect(find.byType(ClayPlayerProgressBar), findsNothing);
-      expect(find.byType(ClayShortsActionButton), findsNWidgets(5));
-      expect(find.text('Save'), findsOneWidget);
+      expect(find.text('Save'), findsNothing);
+      expect(find.byType(ClayShortsActionButton), findsNWidgets(4));
       expect(find.text('Episodes'), findsOneWidget);
       expect(find.text('Download'), findsOneWidget);
       expect(find.text('Aspect'), findsOneWidget);
       expect(find.text('Settings'), findsOneWidget);
 
       // Center-aligned vertically on the right edge
-      final saveRect = tester.getRect(find.text('Save'));
+      final episodesRect = tester.getRect(find.text('Episodes'));
       final settingsRect = tester.getRect(find.text('Settings'));
       final screenRect = tester.getRect(find.byType(PlayerDetailScreen));
-      expect(saveRect.left, greaterThan(screenRect.center.dx));
+      expect(episodesRect.left, greaterThan(screenRect.center.dx));
       expect(
-        (saveRect.top + settingsRect.bottom) / 2,
+        (episodesRect.top + settingsRect.bottom) / 2,
         closeTo(screenRect.center.dy, 80),
       );
 
@@ -1008,6 +1136,108 @@ void main() {
         tempDir.deleteSync(recursive: true);
       }
     }
+  });
+
+  testWidgets(
+      'HomeScreen JioSaavn renders all 10 sections and SaavnCollectionScreen opens Album/Playlist tracks',
+      (WidgetTester tester) async {
+    const sampleData = SaavnHomeData(
+      trendingNow: [
+        SaavnMediaItem(id: 'tr1', title: 'Trending Track', type: SaavnMediaType.song),
+      ],
+      editorialPicks: [
+        SaavnMediaItem(id: 'ed1', title: 'Editorial Playlist', type: SaavnMediaType.playlist),
+      ],
+      newReleasesPopHindi: [
+        SaavnMediaItem(id: 'nr1', title: 'Pop Release', type: SaavnMediaType.song),
+      ],
+      newTrendingAlbums: [
+        SaavnMediaItem(id: 'na1', title: 'New Album', type: SaavnMediaType.album),
+      ],
+      popHindiAlbums: [
+        SaavnMediaItem(id: 'pa1', title: 'Pop Hindi Album', type: SaavnMediaType.album),
+      ],
+      topCharts: [
+        SaavnMediaItem(id: 'tc1', title: 'Chart Top 50', type: SaavnMediaType.playlist),
+      ],
+      genresAndMoods: [
+        SaavnMediaItem(id: 'gm1', title: 'Chill Mood', type: SaavnMediaType.playlist),
+      ],
+      topArtists: [
+        SaavnMediaItem(id: 'ar1', title: 'Arijit Artist', type: SaavnMediaType.artist),
+      ],
+      freeHits: [
+        SaavnMediaItem(id: 'fh1', title: 'Free Hit Mix', type: SaavnMediaType.playlist),
+      ],
+      bestOf90s: [
+        SaavnMediaItem(id: 'b90', title: '90s Classic Mix', type: SaavnMediaType.playlist),
+      ],
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildMovieBoxClayLightTheme(),
+        home: const HomeScreen(
+          autoLoadOnInit: false,
+          initialSaavnData: sampleData,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('Switch Server'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('JioSaavn'));
+    await tester.pumpAndSettle();
+
+    final expectedHeaders = [
+      'Trending Now',
+      'Editorial Picks',
+      'New Releases: Pop Hindi',
+      'New & Trending Albums',
+      'Pop Hindi Albums',
+      'Top Charts',
+      'Genres & Moods',
+      'Top Artists',
+      'Free Hits',
+      'Best of 90s',
+    ];
+
+    for (final header in expectedHeaders) {
+      await tester.scrollUntilVisible(
+        find.text(header),
+        250,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text(header), findsOneWidget);
+    }
+
+    await tester.pumpWidget(
+      MaterialApp(
+        key: const ValueKey('saavn_collection_test'),
+        theme: buildMovieBoxClayLightTheme(),
+        home: const SaavnCollectionScreen(
+          autoLoad: false,
+          mediaItem: SaavnMediaItem(
+            id: 'col1',
+            title: '90s Evergreen',
+            subtitle: 'Hindi Collection',
+            type: SaavnMediaType.playlist,
+          ),
+          initialTracks: [
+            SaavnSongTrack(id: 't1', title: 'Pehla Nasha', artist: 'Udit Narayan'),
+            SaavnSongTrack(id: 't2', title: 'Tujhe Dekha', artist: 'Kumar Sanu'),
+          ],
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.text('90s Evergreen'), findsNWidgets(2));
+    expect(find.text('Play All'), findsOneWidget);
+    expect(find.text('Tracks'), findsOneWidget);
+    expect(find.text('Pehla Nasha'), findsOneWidget);
+    expect(find.text('Tujhe Dekha'), findsOneWidget);
   });
 }
 

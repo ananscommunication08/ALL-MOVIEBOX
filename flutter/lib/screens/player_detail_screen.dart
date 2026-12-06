@@ -51,11 +51,11 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
 
   bool _showControls = true;
   bool _isLocked = false;
-  bool _isSaved = false;
   bool _isFullscreen = false;
   bool _isLoadingStream = true;
   String? _streamError;
   bool _didAutoAdvance = false;
+  int _streamLoadGeneration = 0;
 
   _LandscapePanel _activePanel = _LandscapePanel.none;
   late VideoAspectMode _aspectMode =
@@ -296,8 +296,20 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
     return _activeBackdrop;
   }
 
+  void _stopCurrentVideoImmediately() {
+    final old = _controller;
+    _controller = null;
+    if (old != null) {
+      old.removeListener(_onVideoTick);
+      unawaited(old.pause());
+      unawaited(old.dispose());
+    }
+  }
+
   Future<void> _onReelPageChanged(int index) async {
     if (!_isShortsMode) return;
+    _streamLoadGeneration++;
+    _stopCurrentVideoImmediately();
     if (_usePlaylistForReels) {
       if (index < 0 ||
           index >= widget.playlist.length ||
@@ -315,6 +327,8 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
         _selectedEpisode = 1;
         _streams = [];
         _selectedStream = null;
+        _isLoadingStream = true;
+        _streamError = null;
       });
       await _loadDetailAndInitialStream();
       return;
@@ -330,54 +344,136 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
 
     final targetEp = index + 1;
     if (targetEp == _selectedEpisode) return;
-    setState(() => _selectedEpisode = targetEp);
+    setState(() {
+      _selectedEpisode = targetEp;
+      _isLoadingStream = true;
+      _streamError = null;
+    });
     await _loadVideoStreamsForCurrentSelection();
   }
 
   Map<String, String> get _playbackHeaders {
     if (_isLookr) return LookrApiService.videoHeaders;
-    if (!_isStoryTv && !_isFreeReels) {
+    if (_isStoryTv) return StoryTvApiService.playbackHeaders;
+    if (!_isFreeReels) {
       return MovieBoxApiService.streamPlaybackHeaders;
     }
     return const {};
   }
 
+  int _resolveLookrPreferredDubIndex(SubjectDetailResult detail) {
+    if (detail.dubs.isEmpty) return -1;
+    final byId = detail.dubs.indexWhere(
+      (d) =>
+          (d.subjectId.isNotEmpty && d.subjectId == _currentMovie.id) ||
+          (d.detailPath.isNotEmpty &&
+              _currentMovie.detailPath.isNotEmpty &&
+              d.detailPath == _currentMovie.detailPath),
+    );
+    if (byId >= 0) return byId;
+
+    final hintLang = _currentMovie.movieLanguageBadge?.toLowerCase() ?? '';
+    if (hintLang.isNotEmpty) {
+      final byLang = detail.dubs.indexWhere(
+        (d) => d.displayName.toLowerCase().contains(hintLang),
+      );
+      if (byLang >= 0) return byLang;
+    }
+    final orig = detail.dubs.indexWhere((d) => d.original);
+    return orig >= 0 ? orig : 0;
+  }
+
   Future<void> _loadDetailAndInitialStream() async {
+    final gen = ++_streamLoadGeneration;
+    _stopCurrentVideoImmediately();
     setState(() {
       _isLoadingStream = true;
       _streamError = null;
     });
 
     if (_isStoryTv) {
-      await _loadStoryTvDetailAndPlay();
+      await _loadStoryTvDetailAndPlay(gen: gen);
       return;
     }
     if (_isFreeReels) {
-      await _loadFreeReelsDetailAndPlay();
+      await _loadFreeReelsDetailAndPlay(gen: gen);
       return;
     }
 
-    final detail = _isLookr
-        ? await LookrApiService.fetchSubjectDetail(
+    final initialIsSeries = _isSeries || _isShortsMode;
+    final initialSe = initialIsSeries ? _selectedSeason : 0;
+    final initialEp = initialIsSeries ? _selectedEpisode : 0;
+
+    final detailFuture = _isLookr
+        ? LookrApiService.fetchSubjectDetail(
             detailPath: _activeDetailPath,
             subjectId: _activeSubjectId,
           )
-        : await MovieBoxApiService.fetchSubjectDetail(
+        : MovieBoxApiService.fetchSubjectDetail(
             detailPath: _activeDetailPath,
             fallbackSubjectId: _activeSubjectId,
           );
 
-    if (!mounted) return;
+    final streamsFuture = _isLookr
+        ? LookrApiService.fetchStreams(
+            subjectId: _activeSubjectId,
+            detailPath: _activeDetailPath,
+            se: initialSe,
+            ep: initialEp,
+          )
+        : MovieBoxApiService.fetchPlayStreams(
+            subjectId: _activeSubjectId,
+            detailPath: _activeDetailPath,
+            isShort: initialIsSeries,
+            season: initialSe,
+            episode: initialEp,
+          ).then((r) => r.streams);
+
+    final results = await Future.wait<dynamic>([detailFuture, streamsFuture]);
+    if (!mounted || gen != _streamLoadGeneration) return;
+
+    final detail = results[0] as SubjectDetailResult?;
+    var prefetchedStreams = results[1] as List<MovieStream>;
+
+    var needReloadStreams = false;
     if (detail != null) {
       _applySubjectDetail(
         detail,
-        resetSeasonSelection: widget.initialEpisode == 1 && widget.initialSeason == 1,
+        resetSeasonSelection:
+            widget.initialEpisode == 1 && widget.initialSeason == 1,
       );
+      if (_isLookr && detail.dubs.isNotEmpty) {
+        final prefIdx = _resolveLookrPreferredDubIndex(detail);
+        if (prefIdx >= 0 && prefIdx != _selectedDubIndex) {
+          await _switchDub(prefIdx);
+          return;
+        }
+        final activeDub = detail.dubs[_selectedDubIndex];
+        if (activeDub.subjectId.isNotEmpty &&
+            activeDub.subjectId != detail.subjectId) {
+          _activeSubjectId = activeDub.subjectId;
+          _activeDetailPath = activeDub.detailPath.isNotEmpty
+              ? activeDub.detailPath
+              : _activeDetailPath;
+          needReloadStreams = true;
+        }
+      }
+      final postIsSeries = _isSeries || _isShortsMode;
+      if (postIsSeries != initialIsSeries ||
+          (postIsSeries &&
+              (_selectedSeason != initialSe || _selectedEpisode != initialEp))) {
+        needReloadStreams = true;
+      }
       _recordWatchHistory();
       if (mounted) setState(() {});
     }
 
-    await _loadVideoStreamsForCurrentSelection();
+    if (!needReloadStreams && prefetchedStreams.isNotEmpty) {
+      await _applyStreamsAndPlay(prefetchedStreams, generation: gen);
+      _prefetchNextEpisodeIfShorts();
+    } else {
+      await _loadVideoStreamsForCurrentSelection(generation: gen);
+    }
   }
 
   void _applySubjectDetail(
@@ -414,11 +510,16 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
     _seasons = detail.seasons;
     if (detail.dubs.isNotEmpty) {
       _dubs = detail.dubs;
-      var origIdx = _dubs.indexWhere(
-        (d) =>
-            (d.subjectId.isNotEmpty && d.subjectId == _activeSubjectId) ||
-            (d.detailPath.isNotEmpty && d.detailPath == _activeDetailPath),
-      );
+      var origIdx = -1;
+      if (_isLookr && preserveSelectedDubIndex == null) {
+        origIdx = _resolveLookrPreferredDubIndex(detail);
+      } else {
+        origIdx = _dubs.indexWhere(
+          (d) =>
+              (d.subjectId.isNotEmpty && d.subjectId == _activeSubjectId) ||
+              (d.detailPath.isNotEmpty && d.detailPath == _activeDetailPath),
+        );
+      }
       if (origIdx < 0 && preserveSelectedDubIndex != null) {
         origIdx = preserveSelectedDubIndex.clamp(0, _dubs.length - 1);
       }
@@ -463,12 +564,21 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
     }
   }
 
-  Future<void> _loadStoryTvDetailAndPlay() async {
+  Future<void> _loadStoryTvDetailAndPlay({int? generation, int? gen}) async {
+    final activeGen = gen ?? generation ?? ++_streamLoadGeneration;
     final showId = _activeSubjectId.isNotEmpty
         ? _activeSubjectId
         : _activeDetailPath;
-    final (epCount, list) = await StoryTvApiService.fetchEpisodeList(showId);
-    if (!mounted) return;
+    final listFuture = StoryTvApiService.fetchEpisodeList(showId);
+    final ep1Future = _currentMovie.directUrl.isNotEmpty
+        ? Future<String?>.value(_currentMovie.directUrl)
+        : StoryTvApiService.fetchEpisodeStream(showId, _selectedEpisode);
+
+    final results = await Future.wait<dynamic>([listFuture, ep1Future]);
+    if (!mounted || activeGen != _streamLoadGeneration) return;
+
+    final (epCount, list) = results[0] as (int, List<DramaEpisodeItem>);
+    final prefetchedEp1Url = results[1] as String?;
 
     final effectiveCount = epCount > 0
         ? epCount
@@ -491,14 +601,19 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
       _reelPageController!.jumpToPage(0);
     }
 
-    await _loadDramaEpisodeStream(_selectedEpisode);
+    await _loadDramaEpisodeStream(
+      _selectedEpisode,
+      generation: activeGen,
+      prefetchedUrl: prefetchedEp1Url,
+    );
   }
 
-  Future<void> _loadFreeReelsDetailAndPlay() async {
+  Future<void> _loadFreeReelsDetailAndPlay({int? generation, int? gen}) async {
+    final activeGen = gen ?? generation ?? ++_streamLoadGeneration;
     final seriesId =
         _activeSubjectId.isNotEmpty ? _activeSubjectId : _activeDetailPath;
     final list = await FreeReelsApiService.fetchEpisodes(seriesId);
-    if (!mounted) return;
+    if (!mounted || activeGen != _streamLoadGeneration) return;
 
     if (list.isEmpty && _currentMovie.directUrl.isNotEmpty) {
       final fallbackEp = DramaEpisodeItem(
@@ -519,7 +634,7 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
         _dramaEpisodes = [fallbackEp];
         _selectedEpisode = 1;
       });
-      await _applyStreamsAndPlay(fallbackEp.qualities);
+      await _applyStreamsAndPlay(fallbackEp.qualities, generation: activeGen);
       return;
     }
 
@@ -535,7 +650,7 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
     }
 
     if (list.isNotEmpty) {
-      await _loadDramaEpisodeStream(list.first.index);
+      await _loadDramaEpisodeStream(list.first.index, generation: activeGen);
     } else {
       setState(() {
         _isLoadingStream = false;
@@ -544,7 +659,13 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
     }
   }
 
-  Future<void> _loadDramaEpisodeStream(int epIndex) async {
+  Future<void> _loadDramaEpisodeStream(
+    int epIndex, {
+    int? generation,
+    String? prefetchedUrl,
+  }) async {
+    final activeGen = generation ?? ++_streamLoadGeneration;
+    _stopCurrentVideoImmediately();
     setState(() {
       _selectedEpisode = epIndex;
       _isLoadingStream = true;
@@ -556,6 +677,7 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
     if (_isFreeReels) {
       final ep = _dramaEpisodes.where((e) => e.index == epIndex).firstOrNull;
       if (ep == null) {
+        if (!mounted || activeGen != _streamLoadGeneration) return;
         setState(() {
           _isLoadingStream = false;
           _streamError = 'Episode stream unavailable';
@@ -574,22 +696,24 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
                   ),
                 ]
               : <MovieStream>[]);
-      await _applyStreamsAndPlay(candidates);
+      await _applyStreamsAndPlay(candidates, generation: activeGen);
       return;
     }
 
     final showId = _activeSubjectId.isNotEmpty
         ? _activeSubjectId
         : _activeDetailPath;
-    String? url = (epIndex == 1 && _currentMovie.directUrl.isNotEmpty)
-        ? _currentMovie.directUrl
-        : await StoryTvApiService.fetchEpisodeStream(showId, epIndex);
+    String? url = (prefetchedUrl != null && prefetchedUrl.isNotEmpty)
+        ? prefetchedUrl
+        : ((epIndex == 1 && _currentMovie.directUrl.isNotEmpty)
+            ? _currentMovie.directUrl
+            : await StoryTvApiService.fetchEpisodeStream(showId, epIndex));
     url ??= await StoryTvApiService.fetchEpisodeStream(
       showId,
       epIndex,
       forceRefresh: true,
     );
-    if (!mounted) return;
+    if (!mounted || activeGen != _streamLoadGeneration) return;
     if (url == null || url.isEmpty) {
       setState(() {
         _isLoadingStream = false;
@@ -599,6 +723,7 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
     }
 
     var qualities = await StoryTvApiService.fetchHlsStreamQualities(url);
+    if (!mounted || activeGen != _streamLoadGeneration) return;
     if (qualities.isEmpty) {
       qualities = [
         MovieStream(
@@ -609,13 +734,18 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
         ),
       ];
     }
-    if (!mounted) return;
-    await _applyStreamsAndPlay(qualities);
+    await _applyStreamsAndPlay(qualities, generation: activeGen);
+    if (mounted && activeGen == _streamLoadGeneration && epIndex + 1 <= _totalEpisodesCount) {
+      unawaited(StoryTvApiService.fetchEpisodeStream(showId, epIndex + 1));
+    }
   }
 
   Future<void> _loadVideoStreamsForCurrentSelection({
     Duration seekTo = Duration.zero,
+    int? generation,
   }) async {
+    final activeGen = generation ?? ++_streamLoadGeneration;
+    _stopCurrentVideoImmediately();
     setState(() {
       _isLoadingStream = true;
       _streamError = null;
@@ -644,14 +774,46 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
       fetched = res.streams;
     }
 
-    if (!mounted) return;
-    await _applyStreamsAndPlay(fetched, seekTo: seekTo);
+    if (!mounted || activeGen != _streamLoadGeneration) return;
+    await _applyStreamsAndPlay(
+      fetched,
+      seekTo: seekTo,
+      generation: activeGen,
+    );
+    _prefetchNextEpisodeIfShorts();
+  }
+
+  void _prefetchNextEpisodeIfShorts() {
+    if (!_isShortsMode || _usePlaylistForReels) return;
+    final nextEp = _selectedEpisode + 1;
+    final total = _totalEpisodesCount;
+    if (total > 0 && nextEp > total) return;
+    if (_isLookr) {
+      LookrApiService.prefetchStreams(
+        subjectId: _activeSubjectId,
+        detailPath: _activeDetailPath,
+        se: _selectedSeason,
+        ep: nextEp,
+      );
+    } else if (!_isStoryTv && !_isFreeReels) {
+      MovieBoxApiService.prefetchPlayStreams(
+        subjectId: _activeSubjectId,
+        detailPath: _activeDetailPath,
+        isShort: true,
+        season: _selectedSeason,
+        episode: nextEp,
+      );
+    }
   }
 
   Future<void> _applyStreamsAndPlay(
     List<MovieStream> candidates, {
     Duration seekTo = Duration.zero,
+    int? generation,
   }) async {
+    final activeGen = generation ?? _streamLoadGeneration;
+    if (!mounted || activeGen != _streamLoadGeneration) return;
+
     if (candidates.isEmpty) {
       setState(() {
         _streams = [];
@@ -662,9 +824,26 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
       return;
     }
 
-    // Sort highest numeric resolution first (NO Auto fallback; max quality default selected)
     final sorted = List<MovieStream>.of(candidates)
-      ..sort((a, b) => b.numericResolution.compareTo(a.numericResolution));
+      ..sort((a, b) {
+        final aDash = a.format.toUpperCase() == 'DASH' ? 1 : 0;
+        final bDash = b.format.toUpperCase() == 'DASH' ? 1 : 0;
+        if (aDash != bDash) return aDash.compareTo(bDash);
+        final resCmp = b.numericResolution.compareTo(a.numericResolution);
+        if (resCmp != 0) return resCmp;
+        final aMp4 = a.format.toUpperCase() == 'MP4' ? 0 : 1;
+        final bMp4 = b.format.toUpperCase() == 'MP4' ? 0 : 1;
+        if (aMp4 != bMp4) return aMp4.compareTo(bMp4);
+        final aHevc = a.codecName.toLowerCase().contains('hevc') ||
+                a.codecName.toLowerCase().contains('265')
+            ? 1
+            : 0;
+        final bHevc = b.codecName.toLowerCase().contains('hevc') ||
+                b.codecName.toLowerCase().contains('265')
+            ? 1
+            : 0;
+        return aHevc.compareTo(bHevc);
+      });
 
     MovieStream chosen = sorted.first;
     if (_selectedStream != null) {
@@ -679,26 +858,27 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
       _selectedStream = chosen;
     });
 
-    await _startStreamUrl(chosen.url, seekTo: seekTo, fallbackQueue: sorted);
+    await _startStreamUrl(
+      chosen.url,
+      seekTo: seekTo,
+      fallbackQueue: sorted,
+      generation: activeGen,
+    );
   }
 
   Future<void> _startStreamUrl(
     String url, {
     Duration seekTo = Duration.zero,
     List<MovieStream> fallbackQueue = const [],
+    int? generation,
   }) async {
+    final activeGen = generation ?? _streamLoadGeneration;
+    _stopCurrentVideoImmediately();
     setState(() {
       _isLoadingStream = true;
       _streamError = null;
       _didAutoAdvance = false;
     });
-
-    final old = _controller;
-    _controller = null;
-    if (old != null) {
-      old.removeListener(_onVideoTick);
-      await old.dispose();
-    }
 
     try {
       final ctrl = VideoPlayerController.networkUrl(
@@ -706,28 +886,67 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
         httpHeaders: _playbackHeaders,
       );
       await ctrl.initialize();
-      if (!mounted) {
+      if (!mounted || activeGen != _streamLoadGeneration) {
         await ctrl.dispose();
         return;
       }
+
+      // Guard against audio-only stream decoding (width/height == 0 on HEVC/DASH)
+      if (ctrl.value.size == Size.zero) {
+        await Future<void>.delayed(const Duration(milliseconds: 220));
+        if (!mounted || activeGen != _streamLoadGeneration) {
+          await ctrl.dispose();
+          return;
+        }
+        if (ctrl.value.size == Size.zero) {
+          final remaining =
+              fallbackQueue.where((s) => s.url != url).toList();
+          if (remaining.isNotEmpty) {
+            await ctrl.dispose();
+            setState(() => _selectedStream = remaining.first);
+            await _startStreamUrl(
+              remaining.first.url,
+              seekTo: seekTo,
+              fallbackQueue: remaining,
+              generation: activeGen,
+            );
+            return;
+          }
+        }
+      }
+
       if (seekTo > Duration.zero && seekTo < ctrl.value.duration) {
         await ctrl.seekTo(seekTo);
       }
+      if (!mounted || activeGen != _streamLoadGeneration) {
+        await ctrl.dispose();
+        return;
+      }
       ctrl.addListener(_onVideoTick);
       await ctrl.play();
+      if (!mounted || activeGen != _streamLoadGeneration) {
+        ctrl.removeListener(_onVideoTick);
+        await ctrl.dispose();
+        return;
+      }
       setState(() {
         _controller = ctrl;
         _isLoadingStream = false;
       });
       _scheduleHideControls();
     } catch (_) {
-      final alt = fallbackQueue.where((s) => s.url != url).firstOrNull;
-      if (alt != null && mounted) {
-        setState(() => _selectedStream = alt);
-        await _startStreamUrl(alt.url, seekTo: seekTo);
+      if (!mounted || activeGen != _streamLoadGeneration) return;
+      final remaining = fallbackQueue.where((s) => s.url != url).toList();
+      if (remaining.isNotEmpty) {
+        setState(() => _selectedStream = remaining.first);
+        await _startStreamUrl(
+          remaining.first.url,
+          seekTo: seekTo,
+          fallbackQueue: remaining,
+          generation: activeGen,
+        );
         return;
       }
-      if (!mounted) return;
       setState(() {
         _isLoadingStream = false;
         _streamError = 'Unable to play this video source. Tap retry.';
@@ -746,17 +965,20 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
         v.position >= v.duration - const Duration(milliseconds: 350) &&
         !_didAutoAdvance) {
       _didAutoAdvance = true;
+      _stopCurrentVideoImmediately();
       if (_isShortsMode &&
           _reelPageController != null &&
           _reelPageController!.hasClients &&
           _currentReelIndex + 1 < _reelItemCount) {
-        _reelPageController!.nextPage(
-          duration: const Duration(milliseconds: 300),
+        _reelPageController!.animateToPage(
+          _currentReelIndex + 1,
+          duration: const Duration(milliseconds: 280),
           curve: Curves.easeOutCubic,
         );
       } else if (_hasNextEpisode) {
         _goToNextEpisode();
       }
+      return;
     }
     setState(() {});
   }
@@ -1080,6 +1302,7 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
               _isSeries || _seasons.isNotEmpty || _totalEpisodesCount > 0,
           seasons: _seasons,
           initialSeason: _selectedSeason,
+          initialEpisode: _selectedEpisode,
           totalEpisodes: _totalEpisodesCount,
           dramaEpisodes: _dramaEpisodes,
           dubs: _dubs,
@@ -1324,24 +1547,22 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
                         ),
                       if (_showControls) ...[
                         Positioned(
-                          top: 8,
-                          left: 8,
-                          child: ClayPlayerCircleButton(
+                          top: 6,
+                          left: 6,
+                          child: ClayCleanPlayerIconButton(
                             icon: Icons.arrow_back_ios_new_rounded,
                             tooltip: 'Back',
-                            size: 38,
-                            iconSize: 17,
+                            iconSize: 20,
                             onTap: () => Navigator.of(context).pop(),
                           ),
                         ),
                         Positioned(
-                          top: 8,
-                          right: 8,
-                          child: ClayPlayerCircleButton(
+                          top: 6,
+                          right: 6,
+                          child: ClayCleanPlayerIconButton(
                             icon: Icons.fullscreen_rounded,
                             tooltip: 'Fullscreen',
-                            size: 38,
-                            iconSize: 20,
+                            iconSize: 24,
                             onTap: _enterFullscreen,
                           ),
                         ),
@@ -1354,15 +1575,14 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
                                   opacity: (!_isSeries || _hasPrevEpisode)
                                       ? 1.0
                                       : 0.45,
-                                  child: ClayPlayerCircleButton(
+                                  child: ClayCleanPlayerIconButton(
                                     icon: _isSeries
                                         ? Icons.skip_previous_rounded
                                         : Icons.replay_10_rounded,
                                     tooltip: _isSeries
                                         ? 'Previous Episode'
                                         : 'Replay 10s',
-                                    size: 40,
-                                    iconSize: 20,
+                                    iconSize: 30,
                                     onTap: _isSeries
                                         ? (_hasPrevEpisode
                                             ? _goToPrevEpisode
@@ -1370,27 +1590,28 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
                                         : () => _seekRelative(-10),
                                   ),
                                 ),
-                                const SizedBox(width: 14),
-                                ClayPlayPauseSquircle(
-                                  isPlaying: isPlaying,
+                                const SizedBox(width: 18),
+                                ClayCleanPlayerIconButton(
+                                  icon: isPlaying
+                                      ? Icons.pause_rounded
+                                      : Icons.play_arrow_rounded,
+                                  tooltip: isPlaying ? 'Pause' : 'Play',
+                                  iconSize: 48,
                                   onTap: _togglePlayPause,
-                                  size: 56,
-                                  radius: 20,
                                 ),
-                                const SizedBox(width: 14),
+                                const SizedBox(width: 18),
                                 Opacity(
                                   opacity: (!_isSeries || _hasNextEpisode)
                                       ? 1.0
                                       : 0.45,
-                                  child: ClayPlayerCircleButton(
+                                  child: ClayCleanPlayerIconButton(
                                     icon: _isSeries
                                         ? Icons.skip_next_rounded
                                         : Icons.forward_10_rounded,
                                     tooltip: _isSeries
                                         ? 'Next Episode'
                                         : 'Forward 10s',
-                                    size: 40,
-                                    iconSize: 20,
+                                    iconSize: 30,
                                     onTap: _isSeries
                                         ? (_hasNextEpisode
                                             ? _goToNextEpisode
@@ -1402,13 +1623,12 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
                             ),
                           ),
                         Positioned(
-                          left: 14,
-                          right: 14,
+                          left: 12,
+                          right: 12,
                           bottom: 4,
-                          child: ClayPlayerProgressBar(
+                          child: ClayThinSeekBar(
                             position: pos,
                             duration: dur,
-                            height: 8,
                             onSeek: (target) {
                               _controller?.seekTo(target);
                               _scheduleHideControls();
@@ -1461,36 +1681,16 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    _activeTitle,
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      color: clay.textPrimary,
-                                      fontSize: 17.5,
-                                      fontWeight: FontWeight.w900,
-                                      height: 1.2,
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: 6),
-                                ClayIconButton(
-                                  icon: _isSaved
-                                      ? Icons.bookmark_rounded
-                                      : Icons.bookmark_outline_rounded,
-                                  tooltip: 'Save',
-                                  size: 36,
-                                  iconColor: _isSaved
-                                      ? ClayPalette.coralPinkDark
-                                      : clay.textPrimary,
-                                  onTap: () =>
-                                      setState(() => _isSaved = !_isSaved),
-                                ),
-                              ],
+                            Text(
+                              _activeTitle,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: clay.textPrimary,
+                                fontSize: 17.5,
+                                fontWeight: FontWeight.w900,
+                                height: 1.2,
+                              ),
                             ),
                             if (metaParts.isNotEmpty) ...[
                               const SizedBox(height: 4),
@@ -1727,13 +1927,14 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
     final w = ctrl.value.size.width > 0 ? ctrl.value.size.width : 1280.0;
     final h = ctrl.value.size.height > 0 ? ctrl.value.size.height : 720.0;
     final ar = ctrl.value.aspectRatio > 0 ? ctrl.value.aspectRatio : (w / h);
+    final videoWidget = VideoPlayer(ctrl, key: ValueKey(ctrl));
 
     switch (_aspectMode) {
       case VideoAspectMode.fit:
         return Center(
           child: AspectRatio(
             aspectRatio: ar,
-            child: VideoPlayer(ctrl),
+            child: videoWidget,
           ),
         );
       case VideoAspectMode.fill:
@@ -1741,7 +1942,7 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
           child: ClipRect(
             child: FittedBox(
               fit: BoxFit.cover,
-              child: SizedBox(width: w, height: h, child: VideoPlayer(ctrl)),
+              child: SizedBox(width: w, height: h, child: videoWidget),
             ),
           ),
         );
@@ -1749,7 +1950,7 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
         return SizedBox.expand(
           child: FittedBox(
             fit: BoxFit.fill,
-            child: SizedBox(width: w, height: h, child: VideoPlayer(ctrl)),
+            child: SizedBox(width: w, height: h, child: videoWidget),
           ),
         );
       case VideoAspectMode.zoom:
@@ -1759,7 +1960,7 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
               scale: 1.24,
               child: FittedBox(
                 fit: BoxFit.cover,
-                child: SizedBox(width: w, height: h, child: VideoPlayer(ctrl)),
+                child: SizedBox(width: w, height: h, child: videoWidget),
               ),
             ),
           ),
@@ -1770,7 +1971,7 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
             aspectRatio: 16 / 9,
             child: FittedBox(
               fit: BoxFit.fill,
-              child: SizedBox(width: w, height: h, child: VideoPlayer(ctrl)),
+              child: SizedBox(width: w, height: h, child: videoWidget),
             ),
           ),
         );
@@ -1780,7 +1981,7 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
             aspectRatio: 4 / 3,
             child: FittedBox(
               fit: BoxFit.fill,
-              child: SizedBox(width: w, height: h, child: VideoPlayer(ctrl)),
+              child: SizedBox(width: w, height: h, child: videoWidget),
             ),
           ),
         );
@@ -1855,11 +2056,12 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
       child: Align(
         alignment: Alignment.topRight,
         child: Padding(
-          padding: const EdgeInsets.all(18),
-          child: ClayPlayerCircleButton(
+          padding: const EdgeInsets.all(14),
+          child: ClayCleanPlayerIconButton(
             icon: Icons.lock_open_rounded,
             tooltip: 'Unlock Controls',
             isActive: true,
+            iconSize: 24,
             onTap: () {
               setState(() {
                 _isLocked = false;
@@ -1930,7 +2132,7 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
                 ),
               ),
             ),
-          // Vertically Centered Right Action Rail (Save, Episodes, Download, Aspect, Settings as normal icons)
+          // Vertically Centered Right Action Rail (Episodes, Download, Aspect, Settings)
           Positioned(
             right: 10,
             top: 0,
@@ -1940,15 +2142,6 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    ClayShortsActionButton(
-                      icon: _isSaved
-                          ? Icons.bookmark_rounded
-                          : Icons.bookmark_outline_rounded,
-                      label: 'Save',
-                      isActive: _isSaved,
-                      onTap: () => setState(() => _isSaved = !_isSaved),
-                    ),
-                    const SizedBox(height: 10),
                     ClayShortsActionButton(
                       icon: Icons.format_list_bulleted_rounded,
                       label: 'Episodes',
@@ -2106,20 +2299,20 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
               ),
             ),
           ),
-          // Top Bar: Back + Title/Sub on left, Action Circles on right
+          // Top Bar: Back + Title/Sub on left, clean control icons on right
           Positioned(
-            top: 12,
-            left: 16,
-            right: 16,
+            top: 10,
+            left: 12,
+            right: 12,
             child: Row(
               children: [
-                ClayPlayerCircleButton(
+                ClayCleanPlayerIconButton(
                   icon: Icons.arrow_back_ios_new_rounded,
                   tooltip: 'Exit Fullscreen',
-                  iconSize: 19,
+                  iconSize: 20,
                   onTap: _exitFullscreen,
                 ),
-                const SizedBox(width: 12),
+                const SizedBox(width: 8),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -2149,10 +2342,11 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
                     ],
                   ),
                 ),
-                if (_isSeries) ...[
-                  ClayPlayerCircleButton(
+                if (_isSeries)
+                  ClayCleanPlayerIconButton(
                     icon: Icons.format_list_bulleted_rounded,
                     tooltip: 'Episodes',
+                    iconSize: 24,
                     isActive: _activePanel == _LandscapePanel.episodes,
                     onTap: () {
                       _hideControlsTimer?.cancel();
@@ -2164,11 +2358,10 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
                       });
                     },
                   ),
-                  const SizedBox(width: 6),
-                ],
-                ClayPlayerCircleButton(
+                ClayCleanPlayerIconButton(
                   icon: Icons.lock_outline_rounded,
                   tooltip: 'Lock Controls',
+                  iconSize: 22,
                   onTap: () {
                     setState(() {
                       _isLocked = true;
@@ -2178,10 +2371,10 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
                     _scheduleHideControls();
                   },
                 ),
-                const SizedBox(width: 6),
-                ClayPlayerCircleButton(
+                ClayCleanPlayerIconButton(
                   icon: Icons.aspect_ratio_rounded,
                   tooltip: 'Aspect Ratio',
+                  iconSize: 22,
                   isActive: _activePanel == _LandscapePanel.aspect,
                   onTap: () {
                     _hideControlsTimer?.cancel();
@@ -2192,10 +2385,10 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
                     });
                   },
                 ),
-                const SizedBox(width: 6),
-                ClayPlayerCircleButton(
+                ClayCleanPlayerIconButton(
                   icon: Icons.settings_outlined,
                   tooltip: 'Settings',
+                  iconSize: 22,
                   isActive: _activePanel == _LandscapePanel.settings,
                   onTap: () {
                     _hideControlsTimer?.cancel();
@@ -2206,10 +2399,10 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
                     });
                   },
                 ),
-                const SizedBox(width: 6),
-                ClayPlayerCircleButton(
+                ClayCleanPlayerIconButton(
                   icon: Icons.fullscreen_exit_rounded,
                   tooltip: 'Exit Fullscreen',
+                  iconSize: 24,
                   onTap: _exitFullscreen,
                 ),
               ],
@@ -2224,47 +2417,45 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
                   if (_isSeries) ...[
                     Opacity(
                       opacity: _hasPrevEpisode ? 1.0 : 0.45,
-                      child: ClayPlayerCircleButton(
+                      child: ClayCleanPlayerIconButton(
                         icon: Icons.skip_previous_rounded,
                         tooltip: 'Previous Episode',
-                        size: 46,
-                        iconSize: 24,
+                        iconSize: 34,
                         onTap: _hasPrevEpisode ? _goToPrevEpisode : () {},
                       ),
                     ),
                     const SizedBox(width: 14),
                   ],
-                  ClayPlayerCircleButton(
+                  ClayCleanPlayerIconButton(
                     icon: Icons.replay_10_rounded,
                     tooltip: 'Replay 10s',
-                    size: 46,
-                    iconSize: 24,
+                    iconSize: 34,
                     onTap: () => _seekRelative(-10),
                   ),
-                  const SizedBox(width: 18),
-                  ClayPlayPauseSquircle(
-                    isPlaying: isPlaying,
+                  const SizedBox(width: 20),
+                  ClayCleanPlayerIconButton(
+                    icon: isPlaying
+                        ? Icons.pause_rounded
+                        : Icons.play_arrow_rounded,
+                    tooltip: isPlaying ? 'Pause' : 'Play',
+                    iconSize: 56,
                     onTap: _togglePlayPause,
-                    size: 68,
-                    radius: 22,
                   ),
-                  const SizedBox(width: 18),
-                  ClayPlayerCircleButton(
+                  const SizedBox(width: 20),
+                  ClayCleanPlayerIconButton(
                     icon: Icons.forward_10_rounded,
                     tooltip: 'Forward 10s',
-                    size: 46,
-                    iconSize: 24,
+                    iconSize: 34,
                     onTap: () => _seekRelative(10),
                   ),
                   if (_isSeries) ...[
                     const SizedBox(width: 14),
                     Opacity(
                       opacity: _hasNextEpisode ? 1.0 : 0.45,
-                      child: ClayPlayerCircleButton(
+                      child: ClayCleanPlayerIconButton(
                         icon: Icons.skip_next_rounded,
                         tooltip: 'Next Episode',
-                        size: 46,
-                        iconSize: 24,
+                        iconSize: 34,
                         onTap: _hasNextEpisode ? _goToNextEpisode : () {},
                       ),
                     ),
@@ -2272,11 +2463,11 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
                 ],
               ),
             ),
-          // Bottom Single-Row Progress Bar with Time on Both Sides
+          // Bottom Single-Row Thin Progress Bar with Time on Both Sides
           Positioned(
             left: 18,
             right: 18,
-            bottom: 12,
+            bottom: 10,
             child: Row(
               children: [
                 Text(
@@ -2287,19 +2478,18 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
                     fontWeight: FontWeight.w700,
                   ),
                 ),
-                const SizedBox(width: 12),
+                const SizedBox(width: 10),
                 Expanded(
-                  child: ClayPlayerProgressBar(
+                  child: ClayThinSeekBar(
                     position: pos,
                     duration: dur,
-                    height: 9,
                     onSeek: (target) {
                       _controller?.seekTo(target);
                       _scheduleHideControls();
                     },
                   ),
                 ),
-                const SizedBox(width: 12),
+                const SizedBox(width: 10),
                 Text(
                   _formatDuration(dur),
                   style: const TextStyle(

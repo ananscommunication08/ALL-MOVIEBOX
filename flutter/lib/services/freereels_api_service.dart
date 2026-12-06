@@ -262,9 +262,12 @@ class FreeReelsApiService {
     }
   }
 
-  static Future<List<MovieItem>> searchDramas(String keyword) async {
+  static Future<(List<MovieItem>, String?, bool)> searchDramasPage(
+    String keyword, {
+    String nextCursor = '',
+  }) async {
     final trimmed = keyword.trim();
-    if (trimmed.isEmpty) return [];
+    if (trimmed.isEmpty) return (<MovieItem>[], null, false);
     const url = '$_baseUrl/frv2-api/search/drama';
     try {
       final resp = await http
@@ -274,29 +277,53 @@ class FreeReelsApiService {
             body: jsonEncode({
               'keyword': trimmed,
               'audio_tab_key': 'mix',
-              'next': '',
+              'next': nextCursor,
             }),
           )
           .timeout(const Duration(seconds: 12));
-      if (resp.statusCode != 200 || resp.body.isEmpty) return [];
+      if (resp.statusCode != 200 || resp.body.isEmpty) {
+        return (<MovieItem>[], null, false);
+      }
       final root = jsonDecode(resp.body);
-      if (root is! Map<String, dynamic>) return [];
+      if (root is! Map<String, dynamic>) {
+        return (<MovieItem>[], null, false);
+      }
       final data = root['data'];
-      if (data is! Map<String, dynamic>) return [];
+      if (data is! Map<String, dynamic>) {
+        return (<MovieItem>[], null, false);
+      }
       final arr =
           data['items'] ?? data['drama_list'] ?? data['search_items'];
-      if (arr is! List) return [];
+      final pageInfo = data['page_info'];
+      final newNext = pageInfo is Map<String, dynamic>
+          ? _nonEmpty(pageInfo['next'])
+          : null;
+      final explicitHasMore = pageInfo is Map<String, dynamic>
+          ? pageInfo['has_more'] == true
+          : false;
+
       final list = <MovieItem>[];
-      for (final item in arr) {
-        if (item is Map<String, dynamic>) {
-          final parsed = _parseDramaItem(item);
-          if (parsed != null) list.add(parsed);
+      if (arr is List) {
+        for (final item in arr) {
+          if (item is Map<String, dynamic>) {
+            final parsed = _parseDramaItem(item);
+            if (parsed != null) list.add(parsed);
+          }
         }
       }
-      return list;
+      final canContinue = newNext != null &&
+          newNext.isNotEmpty &&
+          newNext != nextCursor &&
+          (explicitHasMore || list.isNotEmpty);
+      return (list, newNext, canContinue);
     } catch (_) {
-      return [];
+      return (<MovieItem>[], null, false);
     }
+  }
+
+  static Future<List<MovieItem>> searchDramas(String keyword) async {
+    final (list, _, _) = await searchDramasPage(keyword);
+    return list;
   }
 
   static MovieItem? _parseDramaItem(Map<String, dynamic> item) {

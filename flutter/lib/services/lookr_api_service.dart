@@ -30,6 +30,8 @@ class LookrApiService {
     'x-source': 'lookr',
   };
 
+  static final Map<String, List<MovieStream>> _streamCache = {};
+
   static const List<LookrCategory> categories = [
     LookrCategory(
       tagName: 'Movies',
@@ -180,14 +182,31 @@ class LookrApiService {
             detailPath = Uri.decodeComponent(m.group(1) ?? '');
           }
         }
-        var effectiveId = id;
-        if (effectiveId.isEmpty && itemUrl.isNotEmpty) {
+        var itemSubjectId = '';
+        if (itemUrl.isNotEmpty) {
           final m = RegExp(r'[?&]subjectId=([^&]+)').firstMatch(itemUrl);
-          if (m != null) effectiveId = m.group(1) ?? '';
+          if (m != null) itemSubjectId = (m.group(1) ?? '').trim();
         }
+        final rawSubjectId = (raw['subjectId'] ?? '').toString().trim();
+        final effectiveId = rawSubjectId.isNotEmpty && rawSubjectId != '0'
+            ? rawSubjectId
+            : (itemSubjectId.isNotEmpty && itemSubjectId != '0'
+                ? itemSubjectId
+                : id);
+
+        final parsedDubs = _parseLookrDubs(
+          raw['dubs'],
+          fallbackSubjectId: effectiveId,
+          fallbackDetailPath: detailPath,
+        );
+        final rawLang =
+            (raw['language'] ?? raw['lanName'] ?? raw['audio'] ?? '')
+                .toString()
+                .trim();
 
         final isShortTv = tag.toLowerCase() == 'short tv' ||
-            classification.toLowerCase() == 'short tv';
+            classification.toLowerCase() == 'short tv' ||
+            rawCorner.toLowerCase().contains('short');
         final cornerEp = int.tryParse(
               RegExp(r'\b(\d+)\s*(?:EP|ep|Episodes|Ep)\b')
                       .firstMatch(rawCorner)
@@ -245,6 +264,8 @@ class LookrApiService {
               corner: rawCorner,
               customHeaders: videoHeaders,
               subjectType: effectiveSubjectType,
+              dubs: parsedDubs,
+              language: rawLang,
             ),
           );
         }
@@ -371,6 +392,11 @@ class LookrApiService {
           fallbackDetailPath: (subj['detailPath'] ?? '').toString(),
         );
 
+        final rawLang =
+            (subj['language'] ?? subj['lanName'] ?? subj['audio'] ?? '')
+                .toString()
+                .trim();
+
         results.add(
           MovieItem(
             id: id,
@@ -392,6 +418,7 @@ class LookrApiService {
             customHeaders: videoHeaders,
             subjectType: effectiveType,
             dubs: searchDubs,
+            language: rawLang,
           ),
         );
       }
@@ -657,6 +684,10 @@ class LookrApiService {
     final dpath = detailPath.trim();
     if (sid.isEmpty && dpath.isEmpty) return [];
 
+    final cacheKey = '${sid}_${dpath}_${se}_$ep';
+    final cached = _streamCache[cacheKey];
+    if (cached != null && cached.isNotEmpty) return cached;
+
     Future<List<MovieStream>> runPlay(
       String cSid,
       String cPath,
@@ -717,8 +748,25 @@ class LookrApiService {
             ),
           );
         }
-        streams.sort(
-            (a, b) => b.numericResolution.compareTo(a.numericResolution));
+        streams.sort((a, b) {
+          final aIsDash = a.format.toUpperCase() == 'DASH' ? 1 : 0;
+          final bIsDash = b.format.toUpperCase() == 'DASH' ? 1 : 0;
+          if (aIsDash != bIsDash) return aIsDash.compareTo(bIsDash);
+          final resCmp = b.numericResolution.compareTo(a.numericResolution);
+          if (resCmp != 0) return resCmp;
+          final aMp4 = a.format.toUpperCase() == 'MP4' ? 0 : 1;
+          final bMp4 = b.format.toUpperCase() == 'MP4' ? 0 : 1;
+          if (aMp4 != bMp4) return aMp4.compareTo(bMp4);
+          final aHevc = a.codecName.toLowerCase().contains('hevc') ||
+                  a.codecName.toLowerCase().contains('265')
+              ? 1
+              : 0;
+          final bHevc = b.codecName.toLowerCase().contains('hevc') ||
+                  b.codecName.toLowerCase().contains('265')
+              ? 1
+              : 0;
+          return aHevc.compareTo(bHevc);
+        });
         return streams;
       } catch (_) {
         return [];
@@ -754,6 +802,24 @@ class LookrApiService {
       results = await runPlay('', dpath, 0, 0);
       if (results.isEmpty) results = await runPlay('', dpath, 1, 1);
     }
+    if (results.isNotEmpty) {
+      _streamCache[cacheKey] = results;
+    }
     return results;
+  }
+
+  static void prefetchStreams({
+    required String subjectId,
+    String detailPath = '',
+    int se = 0,
+    int ep = 0,
+  }) {
+    if (subjectId.trim().isEmpty && detailPath.trim().isEmpty) return;
+    fetchStreams(
+      subjectId: subjectId,
+      detailPath: detailPath,
+      se: se,
+      ep: ep,
+    );
   }
 }

@@ -16,6 +16,7 @@ import '../widgets/clay_widgets.dart';
 import 'downloads_screen.dart';
 import 'music_player_screen.dart';
 import 'player_detail_screen.dart';
+import 'saavn_collection_screen.dart';
 import 'search_screen.dart';
 import 'view_more_screen.dart';
 import 'watch_history_screen.dart';
@@ -26,11 +27,13 @@ class HomeScreen extends StatefulWidget {
     this.autoLoadOnInit = true,
     this.isDarkMode = false,
     this.onToggleTheme,
+    this.initialSaavnData,
   });
 
   final bool autoLoadOnInit;
   final bool isDarkMode;
   final VoidCallback? onToggleTheme;
+  final SaavnHomeData? initialSaavnData;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -80,6 +83,9 @@ class _HomeScreenState extends State<HomeScreen> {
     super.initState();
     AppStorageService.instance.ensureLoaded();
     _scrollController.addListener(_handleScrollPagination);
+    if (widget.initialSaavnData != null) {
+      _saavnData = widget.initialSaavnData!;
+    }
     if (widget.autoLoadOnInit) {
       _loadMovieBoxHome();
     } else {
@@ -527,11 +533,23 @@ class _HomeScreenState extends State<HomeScreen> {
           title: 'Editorial Picks',
           items: _saavnData.editorialPicks.map((e) => e.toMovieItem()).toList(),
         ),
+      if (_saavnData.newReleasesPopHindi.isNotEmpty)
+        (
+          title: 'New Releases: Pop Hindi',
+          items: _saavnData.newReleasesPopHindi
+              .map((e) => e.toMovieItem())
+              .toList(),
+        ),
       if (_saavnData.newTrendingAlbums.isNotEmpty)
         (
           title: 'New & Trending Albums',
           items:
               _saavnData.newTrendingAlbums.map((e) => e.toMovieItem()).toList(),
+        ),
+      if (_saavnData.popHindiAlbums.isNotEmpty)
+        (
+          title: 'Pop Hindi Albums',
+          items: _saavnData.popHindiAlbums.map((e) => e.toMovieItem()).toList(),
         ),
       if (_saavnData.topCharts.isNotEmpty)
         (
@@ -542,6 +560,21 @@ class _HomeScreenState extends State<HomeScreen> {
         (
           title: 'Genres & Moods',
           items: _saavnData.genresAndMoods.map((e) => e.toMovieItem()).toList(),
+        ),
+      if (_saavnData.topArtists.isNotEmpty)
+        (
+          title: 'Top Artists',
+          items: _saavnData.topArtists.map((e) => e.toMovieItem()).toList(),
+        ),
+      if (_saavnData.freeHits.isNotEmpty)
+        (
+          title: 'Free Hits',
+          items: _saavnData.freeHits.map((e) => e.toMovieItem()).toList(),
+        ),
+      if (_saavnData.bestOf90s.isNotEmpty)
+        (
+          title: 'Best of 90s',
+          items: _saavnData.bestOf90s.map((e) => e.toMovieItem()).toList(),
         ),
     ];
 
@@ -571,21 +604,66 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
             ClayMovieSliverGrid(
               items: sec.items,
-              onMovieTap: (movie) {
-                Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) => MusicPlayerScreen(
-                      mediaItem: movie.saavnMediaItem,
-                    ),
-                  ),
-                );
-              },
+              onMovieTap: (movie) => _openSaavnMovie(movie, sec.items),
             ),
           ],
           const SliverToBoxAdapter(child: SizedBox(height: 108)),
         ],
       ),
     );
+  }
+
+  void _openSaavnMovie(MovieItem movie, List<MovieItem> sectionItems) {
+    final media = movie.saavnMediaItem;
+    final directTrack = movie.saavnTrack;
+    if (directTrack != null ||
+        (media != null && media.type == SaavnMediaType.song)) {
+      final playableTracks = <SaavnSongTrack>[];
+      var initialIndex = 0;
+      for (final m in sectionItems) {
+        final track = m.saavnTrack ??
+            (m.saavnMediaItem != null &&
+                    m.saavnMediaItem!.type == SaavnMediaType.song &&
+                    m.saavnMediaItem!.encryptedMediaUrl.isNotEmpty
+                ? SaavnSongTrack(
+                    id: m.saavnMediaItem!.id,
+                    title: m.saavnMediaItem!.title,
+                    artist: m.saavnMediaItem!.subtitle,
+                    durationSec: m.saavnMediaItem!.durationSec,
+                    imageUrl: m.saavnMediaItem!.imageUrl,
+                    encryptedMediaUrl: m.saavnMediaItem!.encryptedMediaUrl,
+                    streamUrl: JioSaavnApiService.decryptMediaUrl(
+                          m.saavnMediaItem!.encryptedMediaUrl,
+                        ) ??
+                        '',
+                    language: m.saavnMediaItem!.language,
+                  )
+                : null);
+        if (track != null) {
+          if (m.id == movie.id) initialIndex = playableTracks.length;
+          playableTracks.add(track);
+        }
+      }
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => playableTracks.isNotEmpty
+              ? MusicPlayerScreen(
+                  initialTracks: playableTracks,
+                  initialIndex: initialIndex,
+                )
+              : MusicPlayerScreen(mediaItem: media),
+        ),
+      );
+      return;
+    }
+
+    if (media != null) {
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => SaavnCollectionScreen(mediaItem: media),
+        ),
+      );
+    }
   }
 
   Widget _buildMovieBoxView(BuildContext context, ClayColors clay) {

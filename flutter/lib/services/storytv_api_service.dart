@@ -12,6 +12,11 @@ class StoryTvApiService {
   static int activeLanguageId = 2;
   static final Map<String, String> _episodeStreamCache = {};
   static final Map<int, bool> _initializedLangs = {};
+  static final List<String> _cachedExploreTitles = [];
+
+  static const Map<String, String> playbackHeaders = {
+    'User-Agent': 'okhttp/4.12.0',
+  };
 
   static Map<String, String> _headers({String deviceId = 'a6229bad5c179d51'}) {
     final ts = (DateTime.now().millisecondsSinceEpoch ~/ 1000).toString();
@@ -33,6 +38,26 @@ class StoryTvApiService {
   static String _cleanShowId(String showId) {
     final digits = showId.replaceAll(RegExp(r'[^0-9]'), '');
     return digits.isNotEmpty ? digits : showId.trim();
+  }
+
+  static String _pickFirstUrl(Map<String, dynamic>? map) {
+    if (map == null) return '';
+    const keys = [
+      'epsUrl',
+      'url',
+      'videoUrl',
+      'hlsUrl',
+      'm3u8Url',
+      'playUrl',
+      'streamUrl',
+    ];
+    for (final k in keys) {
+      final v = (map[k] ?? '').toString().trim();
+      if (v.isNotEmpty && (v.startsWith('http://') || v.startsWith('https://'))) {
+        return v;
+      }
+    }
+    return '';
   }
 
   static Future<List<StoryTvLanguage>> fetchLanguages() async {
@@ -81,7 +106,9 @@ class StoryTvApiService {
             body: jsonEncode({'langId': langId}),
           )
           .timeout(const Duration(seconds: 10));
-      return resp.statusCode >= 200 && resp.statusCode < 300;
+      final ok = resp.statusCode >= 200 && resp.statusCode < 300;
+      if (ok) _initializedLangs[langId] = true;
+      return ok;
     } catch (_) {
       return false;
     }
@@ -123,8 +150,11 @@ class StoryTvApiService {
             : null;
 
         final showId = (showInfo['id'] ?? '').toString();
-        final title = (showInfo['title'] ?? '').toString();
+        final title = (showInfo['title'] ?? '').toString().trim();
         if (showId.isEmpty && title.isEmpty) continue;
+        if (title.isNotEmpty && !_cachedExploreTitles.contains(title)) {
+          _cachedExploreTitles.add(title);
+        }
 
         final imageUrl = (showInfo['imageUrl'] ?? '').toString();
         final numEps = showInfo['numOfEpisodes'] is int
@@ -141,9 +171,13 @@ class StoryTvApiService {
           }
         }
         final epsIdx =
-            contentInfo?['index'] is int ? contentInfo!['index'] as int : 0;
-        final rawEpsUrl = (contentInfo?['epsUrl'] ?? '').toString();
-        final epsUrl = epsIdx == 1 ? rawEpsUrl : '';
+            contentInfo?['index'] is int ? contentInfo!['index'] as int : 1;
+        final rawEpsUrl = _pickFirstUrl(contentInfo);
+        final epsUrl = (epsIdx <= 1) ? rawEpsUrl : '';
+        final cleanId = _cleanShowId(showId);
+        if (epsUrl.isNotEmpty && cleanId.isNotEmpty) {
+          _episodeStreamCache['${cleanId}_1'] = epsUrl;
+        }
         final realTag = genre.isNotEmpty
             ? genre
             : (tagsList.isNotEmpty ? tagsList.first : 'Drama');
@@ -197,15 +231,32 @@ class StoryTvApiService {
       final epArr = data['data'];
       final eps = <DramaEpisodeItem>[];
       if (epArr is List) {
+        final zeroBased = epArr.isNotEmpty &&
+            epArr.first is Map<String, dynamic> &&
+            (epArr.first as Map<String, dynamic>)['index'] == 0;
         for (var i = 0; i < epArr.length; i++) {
           final obj = epArr[i];
           if (obj is! Map<String, dynamic>) continue;
-          final idx = obj['index'] is int ? obj['index'] as int : (i + 1);
-          final title = (obj['epTitle'] ?? '').toString().trim();
+          final rawIdx = obj['index'] is int ? obj['index'] as int : null;
+          final idx = rawIdx != null
+              ? (zeroBased ? rawIdx + 1 : rawIdx)
+              : (i + 1);
+          final title = (obj['epTitle'] ?? obj['epsTitle'] ?? obj['title'] ?? '')
+              .toString()
+              .trim();
+          final contentInfo = obj['contentInfo'] is Map<String, dynamic>
+              ? obj['contentInfo'] as Map<String, dynamic>
+              : null;
+          var streamUrl = _pickFirstUrl(obj);
+          if (streamUrl.isEmpty) streamUrl = _pickFirstUrl(contentInfo);
+          if (streamUrl.isNotEmpty) {
+            _episodeStreamCache['${cleanId}_$idx'] = streamUrl;
+          }
           eps.add(
             DramaEpisodeItem(
               index: idx,
               title: title.isNotEmpty ? title : 'Episode $idx',
+              url: streamUrl,
             ),
           );
         }
@@ -219,11 +270,13 @@ class StoryTvApiService {
   static Future<List<DramaEpisodeItem>> fetchEpisodeMetadata(
     String showId, {
     int cursor = 0,
+    bool includeDirNext = true,
   }) async {
     final cleanId = _cleanShowId(showId);
     if (cleanId.isEmpty) return [];
+    final suffix = includeDirNext ? '&dir=NEXT' : '';
     final url =
-        '$_baseUrl/feedservice/v1/episode/metadata/$cleanId?cursor=$cursor&dir=NEXT';
+        '$_baseUrl/feedservice/v1/episode/metadata/$cleanId?cursor=$cursor$suffix';
     try {
       final resp = await http
           .get(Uri.parse(url), headers: _headers())
@@ -233,28 +286,49 @@ class StoryTvApiService {
       if (root is! Map<String, dynamic>) return [];
       final data = root['data'];
       if (data is! Map<String, dynamic>) return [];
-      final arr =
-          data['content'] ?? data['metadata'] ?? data['data'];
+      final arr = data['content'] ??
+          data['metadata'] ??
+          data['data'] ??
+          data['episodes'] ??
+          data['list'];
       if (arr is! List) return [];
 
       final list = <DramaEpisodeItem>[];
+      final zeroBased = cursor == 0 &&
+          arr.isNotEmpty &&
+          arr.first is Map<String, dynamic> &&
+          (arr.first as Map<String, dynamic>)['index'] == 0;
       for (var i = 0; i < arr.length; i++) {
-        final obj = arr[i];
-        if (obj is! Map<String, dynamic>) continue;
-        final idx = obj['index'] is int ? obj['index'] as int : (i + 1);
-        final epsTitle = (obj['epsTitle'] ?? obj['title'] ?? '').toString().trim();
-        final streamUrl =
-            (obj['epsUrl'] ?? obj['url'] ?? '').toString().trim();
+        final rawObj = arr[i];
+        if (rawObj is! Map<String, dynamic>) continue;
+        final obj = rawObj['contentInfo'] is Map<String, dynamic>
+            ? rawObj['contentInfo'] as Map<String, dynamic>
+            : rawObj;
+        final rawIdx = obj['index'] is int ? obj['index'] as int : null;
+        final idx = rawIdx != null
+            ? (zeroBased ? rawIdx + 1 : rawIdx)
+            : (cursor + i + 1);
+        final epsTitle =
+            (obj['epsTitle'] ?? obj['epTitle'] ?? obj['title'] ?? '')
+                .toString()
+                .trim();
+        var streamUrl = _pickFirstUrl(obj);
+        if (streamUrl.isEmpty && !identical(obj, rawObj)) {
+          streamUrl = _pickFirstUrl(rawObj);
+        }
         final thumb =
             (obj['thumb'] ?? obj['imageUrl'] ?? '').toString().trim();
         final subTxt = (obj['subTxt'] ?? '').toString().trim();
         if (streamUrl.isNotEmpty) {
           _episodeStreamCache['${cleanId}_$idx'] = streamUrl;
+          if (rawIdx != null && rawIdx > 0 && rawIdx != idx) {
+            _episodeStreamCache['${cleanId}_$rawIdx'] = streamUrl;
+          }
         }
         list.add(
           DramaEpisodeItem(
             index: idx,
-            id: (obj['contentId'] ?? '').toString(),
+            id: (obj['contentId'] ?? rawObj['contentId'] ?? '').toString(),
             title: epsTitle.isNotEmpty ? epsTitle : 'Episode $idx',
             url: streamUrl,
             thumb: thumb,
@@ -281,42 +355,80 @@ class StoryTvApiService {
       if (cached != null && cached.isNotEmpty) return cached;
     }
 
-    final alignedCursor = ((episodeIndex - 1) ~/ 5) * 5;
-    var metadata = await fetchEpisodeMetadata(
-      cleanId,
-      cursor: alignedCursor < 0 ? 0 : alignedCursor,
-    );
-    var found = metadata.where((e) => e.index == episodeIndex).firstOrNull;
-    if (found == null || found.url.isEmpty) {
-      final offsetCursor = (episodeIndex - 1) < 0 ? 0 : (episodeIndex - 1);
-      if (offsetCursor != alignedCursor) {
-        metadata = await fetchEpisodeMetadata(cleanId, cursor: offsetCursor);
-        found = metadata.where((e) => e.index == episodeIndex).firstOrNull;
+    if (activeLanguageId > 0 && _initializedLangs[activeLanguageId] != true) {
+      await selectLanguage(activeLanguageId);
+    }
+
+    final cursorsToTry = <int>{
+      ((episodeIndex - 1) ~/ 5) * 5,
+      (episodeIndex - 1) < 0 ? 0 : (episodeIndex - 1),
+      episodeIndex,
+      0,
+    }.map((c) => c < 0 ? 0 : c).toList();
+
+    for (final cursor in cursorsToTry) {
+      final metadata = await fetchEpisodeMetadata(cleanId, cursor: cursor);
+      final found = metadata
+          .where((e) =>
+              e.url.isNotEmpty &&
+              (e.index == episodeIndex ||
+                  (episodeIndex == 1 && e.index == 0)))
+          .firstOrNull;
+      if (found != null) {
+        _episodeStreamCache[cacheKey] = found.url;
+        return found.url;
       }
     }
-    final url = found?.url.trim();
-    if (url != null && url.isNotEmpty) {
-      _episodeStreamCache[cacheKey] = url;
-      return url;
+
+    // Fallback without dir=NEXT for backends rejecting dir param
+    final noDirMeta = await fetchEpisodeMetadata(
+      cleanId,
+      cursor: (episodeIndex - 1).clamp(0, 10000),
+      includeDirNext: false,
+    );
+    final noDirFound = noDirMeta
+        .where((e) => e.url.isNotEmpty && e.index == episodeIndex)
+        .firstOrNull;
+    if (noDirFound != null) {
+      _episodeStreamCache[cacheKey] = noDirFound.url;
+      return noDirFound.url;
+    }
+
+    // Final fallback: pick first non-empty url from episode/list if present
+    final (_, epList) = await fetchEpisodeList(cleanId);
+    final fromList = epList
+        .where((e) => e.index == episodeIndex && e.url.isNotEmpty)
+        .firstOrNull;
+    if (fromList != null) {
+      _episodeStreamCache[cacheKey] = fromList.url;
+      return fromList.url;
     }
     return null;
   }
 
   static Future<List<MovieStream>> fetchHlsStreamQualities(
       String masterUrl) async {
-    if (!masterUrl.toLowerCase().contains('.m3u8')) return [];
+    final trimmedMaster = masterUrl.trim();
+    if (trimmedMaster.isEmpty) return [];
+    final masterFallback = MovieStream(
+      id: 'storytv_master',
+      resolution: '720',
+      format: trimmedMaster.toLowerCase().contains('.m3u8') ? 'HLS' : 'MP4',
+      url: trimmedMaster,
+    );
+    if (!trimmedMaster.toLowerCase().contains('.m3u8')) {
+      return [masterFallback];
+    }
+
     try {
+      final masterUri = Uri.parse(trimmedMaster);
       final resp = await http
-          .get(Uri.parse(masterUrl))
+          .get(masterUri, headers: playbackHeaders)
           .timeout(const Duration(seconds: 10));
       if (resp.statusCode != 200 ||
           !resp.body.contains('#EXT-X-STREAM-INF')) {
-        return [];
+        return [masterFallback];
       }
-      final idx = masterUrl.indexOf('master.m3u8');
-      final baseDir = idx >= 0
-          ? masterUrl.substring(0, idx)
-          : masterUrl.substring(0, masterUrl.lastIndexOf('/') + 1);
       final streams = <MovieStream>[];
       final lines = resp.body.split('\n');
       var currentRes = '';
@@ -335,16 +447,19 @@ class StoryTvApiService {
           currentBw = int.tryParse(bwM?.group(1) ?? '') ?? 0;
         } else if (line.isNotEmpty && !line.startsWith('#')) {
           if (currentRes.isNotEmpty) {
-            final fullUrl =
-                (line.startsWith('http://') || line.startsWith('https://'))
-                    ? line
-                    : '$baseDir$line';
+            var resolvedUri = (line.startsWith('http://') ||
+                    line.startsWith('https://'))
+                ? Uri.parse(line)
+                : masterUri.resolve(line);
+            if (masterUri.hasQuery && !resolvedUri.hasQuery) {
+              resolvedUri = resolvedUri.replace(query: masterUri.query);
+            }
             streams.add(
               MovieStream(
                 id: 'storytv_hls_${currentRes.replaceAll(' ', '')}',
                 resolution: currentRes,
                 format: 'HLS',
-                url: fullUrl,
+                url: resolvedUri.toString(),
                 size: currentBw,
               ),
             );
@@ -356,16 +471,50 @@ class StoryTvApiService {
 
       streams.sort(
           (a, b) => b.numericResolution.compareTo(a.numericResolution));
+      if (!streams.any((s) => s.url == trimmedMaster)) {
+        streams.add(masterFallback);
+      }
       return streams;
     } catch (_) {
-      return [];
+      return [masterFallback];
     }
   }
 
-  static Future<List<MovieItem>> _searchShowsForLanguage(
+  static Future<List<String>> fetchSearchSuggestions(String keyword) async {
+    final trimmed = keyword.trim();
+    if (trimmed.isEmpty) return [];
+    final lower = trimmed.toLowerCase();
+    final out = <String>[];
+
+    for (final title in _cachedExploreTitles) {
+      if (title.toLowerCase().contains(lower) && !out.contains(title)) {
+        out.add(title);
+        if (out.length >= 10) return out;
+      }
+    }
+
+    try {
+      final (matches, _) = await searchShowsPage(trimmed, page: 0, size: 12);
+      for (final m in matches) {
+        final t = m.title.trim();
+        if (t.isNotEmpty && !out.contains(t)) {
+          out.add(t);
+          if (!_cachedExploreTitles.contains(t)) {
+            _cachedExploreTitles.add(t);
+          }
+          if (out.length >= 10) break;
+        }
+      }
+    } catch (_) {}
+    return out;
+  }
+
+  static Future<(List<MovieItem>, bool)> _searchShowsForLanguage(
     String encodedQuery,
-    int langId,
-  ) async {
+    int langId, {
+    int page = 0,
+    int size = 20,
+  }) async {
     final devId = 'storytv_lang_$langId';
     if (_initializedLangs[langId] != true) {
       try {
@@ -384,23 +533,38 @@ class StoryTvApiService {
     try {
       final resp = await http
           .get(
-            Uri.parse('$_baseUrl/searchservice/v1/search/$encodedQuery'),
+            Uri.parse(
+              '$_baseUrl/searchservice/v1/search/$encodedQuery?page=$page&size=$size',
+            ),
             headers: _headers(deviceId: devId),
           )
           .timeout(const Duration(seconds: 12));
-      if (resp.statusCode != 200 || resp.body.isEmpty) return [];
+      if (resp.statusCode != 200 || resp.body.isEmpty) {
+        return (<MovieItem>[], false);
+      }
       final root = jsonDecode(resp.body);
-      if (root is! Map<String, dynamic>) return [];
+      if (root is! Map<String, dynamic>) return (<MovieItem>[], false);
       final data = root['data'];
       final contentArr = data is Map<String, dynamic> ? data['content'] : null;
-      if (contentArr is! List) return [];
+      if (contentArr is! List) return (<MovieItem>[], false);
+
+      final isLast = data is Map<String, dynamic> && data['last'] == true;
+      final totalPages = data is Map<String, dynamic> && data['totalPages'] is int
+          ? data['totalPages'] as int
+          : 0;
+      final hasMore = totalPages > 0
+          ? (page + 1 < totalPages)
+          : (!isLast && contentArr.length >= size);
 
       final list = <MovieItem>[];
       for (final raw in contentArr) {
         if (raw is! Map<String, dynamic>) continue;
         final id = (raw['id'] ?? '').toString();
-        final title = (raw['title'] ?? '').toString();
+        final title = (raw['title'] ?? '').toString().trim();
         if (id.isEmpty && title.isEmpty) continue;
+        if (title.isNotEmpty && !_cachedExploreTitles.contains(title)) {
+          _cachedExploreTitles.add(title);
+        }
         final imageUrl = (raw['imageUrl'] ?? '').toString();
         final numEps =
             raw['numOfEpisodes'] is int ? raw['numOfEpisodes'] as int : 0;
@@ -436,23 +600,36 @@ class StoryTvApiService {
           ),
         );
       }
-      return list;
+      return (list, hasMore);
     } catch (_) {
-      return [];
+      return (<MovieItem>[], false);
     }
   }
 
-  static Future<List<MovieItem>> searchShows(String query) async {
+  static Future<(List<MovieItem>, bool)> searchShowsPage(
+    String query, {
+    int page = 0,
+    int size = 20,
+  }) async {
     final trimmed = query.trim();
-    if (trimmed.isEmpty) return [];
+    if (trimmed.isEmpty) return (<MovieItem>[], false);
     final encoded = Uri.encodeComponent(trimmed);
     const langs = [2, 6, 7, 8, 9];
     final batches = await Future.wait(
-      langs.map((lid) => _searchShowsForLanguage(encoded, lid)),
+      langs.map(
+        (lid) => _searchShowsForLanguage(
+          encoded,
+          lid,
+          page: page,
+          size: size,
+        ),
+      ),
     );
     final seen = <String>{};
     final out = <MovieItem>[];
-    for (final list in batches) {
+    var anyHasMore = false;
+    for (final (list, more) in batches) {
+      if (more) anyHasMore = true;
       for (final m in list) {
         final key = m.id.isNotEmpty ? m.id : m.title;
         if (seen.add(key)) {
@@ -460,6 +637,11 @@ class StoryTvApiService {
         }
       }
     }
-    return out;
+    return (out, anyHasMore && out.isNotEmpty);
+  }
+
+  static Future<List<MovieItem>> searchShows(String query) async {
+    final (items, _) = await searchShowsPage(query, page: 0);
+    return items;
   }
 }

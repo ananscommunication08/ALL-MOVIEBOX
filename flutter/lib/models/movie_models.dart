@@ -7,7 +7,8 @@ enum AppServer {
     title: 'MovieBox',
     badge: 'MovieBox',
     description: 'Movies, Series & Anime',
-    logoUrl: '',
+    logoUrl:
+        'https://h5-static.aoneroom.com/ssrStatic/mbOfficial/public/_nuxt/qr-logo.C4FQ4H7K.png',
     accentColor: ClayPalette.movieBoxRed,
   ),
   server3(
@@ -454,11 +455,15 @@ class MovieItem {
 
     if (dubs.isNotEmpty) {
       final hindiDub = dubs.where(
-        (d) => d.lanName.toLowerCase().contains('hindi'),
+        (d) =>
+            d.lanName.toLowerCase().contains('hindi') ||
+            d.lanCode.toLowerCase() == 'hi' ||
+            d.lanCode.toLowerCase() == 'hin',
       );
       if (hindiDub.isNotEmpty) return 'Hindi';
       for (final d in dubs) {
-        final norm = _normalizeLanguage(d.lanName);
+        final norm = _normalizeLanguage(d.lanName) ??
+            _languageFromCode(d.lanCode);
         if (norm != null) return norm;
       }
     }
@@ -468,6 +473,76 @@ class MovieItem {
     if (fromText != null) return fromText;
 
     return _languageFromCountry(country);
+  }
+
+  static String? _languageFromCode(String code) {
+    switch (code.trim().toLowerCase()) {
+      case 'hi':
+      case 'hin':
+        return 'Hindi';
+      case 'en':
+      case 'eng':
+        return 'English';
+      case 'ta':
+      case 'tam':
+        return 'Tamil';
+      case 'te':
+      case 'tel':
+        return 'Telugu';
+      case 'ml':
+      case 'mal':
+        return 'Malayalam';
+      case 'kn':
+      case 'kan':
+        return 'Kannada';
+      case 'pa':
+      case 'pan':
+        return 'Punjabi';
+      case 'bn':
+      case 'ben':
+        return 'Bengali';
+      case 'mr':
+      case 'mar':
+        return 'Marathi';
+      case 'ko':
+      case 'kor':
+        return 'Korean';
+      case 'ja':
+      case 'jpn':
+        return 'Japanese';
+      case 'zh':
+      case 'chi':
+      case 'zho':
+        return 'Chinese';
+      case 'es':
+      case 'spa':
+        return 'Spanish';
+      case 'fr':
+      case 'fre':
+      case 'fra':
+        return 'French';
+      case 'de':
+      case 'ger':
+      case 'deu':
+        return 'German';
+      case 'tr':
+      case 'tur':
+        return 'Turkish';
+      case 'th':
+      case 'tha':
+        return 'Thai';
+      case 'id':
+      case 'ind':
+        return 'Indonesian';
+      case 'ur':
+      case 'urd':
+        return 'Urdu';
+      case 'ar':
+      case 'ara':
+        return 'Arabic';
+      default:
+        return null;
+    }
   }
 
   static String? _normalizeLanguage(String raw) {
@@ -839,21 +914,36 @@ class SaavnHomeData {
   const SaavnHomeData({
     this.trendingNow = const [],
     this.editorialPicks = const [],
+    this.newReleasesPopHindi = const [],
     this.newTrendingAlbums = const [],
+    this.popHindiAlbums = const [],
     this.topCharts = const [],
     this.genresAndMoods = const [],
+    this.topArtists = const [],
+    this.freeHits = const [],
+    this.bestOf90s = const [],
   });
 
   final List<SaavnMediaItem> trendingNow;
   final List<SaavnMediaItem> editorialPicks;
+  final List<SaavnMediaItem> newReleasesPopHindi;
   final List<SaavnMediaItem> newTrendingAlbums;
+  final List<SaavnMediaItem> popHindiAlbums;
   final List<SaavnMediaItem> topCharts;
   final List<SaavnMediaItem> genresAndMoods;
+  final List<SaavnMediaItem> topArtists;
+  final List<SaavnMediaItem> freeHits;
+  final List<SaavnMediaItem> bestOf90s;
 
   bool get isEmpty =>
       trendingNow.isEmpty &&
       editorialPicks.isEmpty &&
+      newReleasesPopHindi.isEmpty &&
       newTrendingAlbums.isEmpty &&
+      popHindiAlbums.isEmpty &&
       topCharts.isEmpty &&
-      genresAndMoods.isEmpty;
+      genresAndMoods.isEmpty &&
+      topArtists.isEmpty &&
+      freeHits.isEmpty &&
+      bestOf90s.isEmpty;
 }
