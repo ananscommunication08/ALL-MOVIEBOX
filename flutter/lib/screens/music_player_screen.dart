@@ -1,13 +1,13 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:ui' as ui;
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:video_player/video_player.dart';
 import '../models/movie_models.dart';
-import '../services/app_storage_service.dart';
 import '../services/download_manager.dart';
 import '../services/jiosaavn_api_service.dart';
+import '../services/music_playback_controller.dart';
 import '../theme/clay_theme.dart';
 import '../widgets/clay_player_overlays.dart';
 import '../widgets/clay_widgets.dart';
@@ -19,12 +19,14 @@ class MusicPlayerScreen extends StatefulWidget {
     this.initialTracks,
     this.initialIndex = 0,
     this.autoStart = true,
+    this.attachToController = false,
   });
 
   final SaavnMediaItem? mediaItem;
   final List<SaavnSongTrack>? initialTracks;
   final int initialIndex;
   final bool autoStart;
+  final bool attachToController;
 
   @override
   State<MusicPlayerScreen> createState() => _MusicPlayerScreenState();
@@ -34,20 +36,18 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
   static const Color _defaultGlowPrimary = Color(0xFFFF2E93);
   static const Color _defaultGlowSecondary = Color(0xFF00D2FF);
 
-  List<SaavnSongTrack> _tracks = [];
-  int _currentIndex = 0;
-  bool _isLoadingTracks = true;
-  bool _isLoadingAudio = false;
-  bool _shuffle = false;
-  bool _repeatOne = false;
-  String? _errorMsg;
-  VideoPlayerController? _audioController;
-  bool _advancedOnComplete = false;
+  final MusicPlaybackController _controller = MusicPlaybackController.instance;
 
-  final ValueNotifier<int> _queueVersion = ValueNotifier<int>(0);
-  bool _isExpandingQueue = false;
-  String? _currentLyrics;
-  String _lyricsTrackId = '';
+  List<SaavnSongTrack> _localTracks = [];
+  int _localIndex = 0;
+  bool _isLoadingTracks = true;
+  bool _localShuffle = false;
+  bool _localRepeatOne = false;
+  String? _localErrorMsg;
+
+  final ValueNotifier<int> _localQueueVersion = ValueNotifier<int>(0);
+  final ValueNotifier<MusicProgressState> _localProgress =
+      ValueNotifier<MusicProgressState>(const MusicProgressState());
   double _lyricsDragAccum = 0.0;
 
   Color _glowPrimary = _defaultGlowPrimary;
@@ -57,9 +57,13 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
   ImageStream? _paletteStream;
   ImageStreamListener? _paletteListener;
 
+  bool get _useGlobalController =>
+      widget.autoStart || widget.attachToController;
+
   @override
   void initState() {
     super.initState();
+    _controller.beginSuppressMiniPlayer();
     SystemChrome.setSystemUIOverlayStyle(
       const SystemUiOverlayStyle(
         statusBarColor: Colors.transparent,
@@ -67,14 +71,21 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
         statusBarBrightness: Brightness.dark,
       ),
     );
-    if (widget.autoStart) {
-      _initQueue();
+    if (_useGlobalController) {
+      _controller.addListener(_onControllerUpdated);
+      if (widget.attachToController) {
+        _isLoadingTracks = false;
+        final url = _currentArtworkUrl();
+        if (url.isNotEmpty) _extractGlowColors(url);
+      } else {
+        unawaited(_startQueueViaController());
+      }
     } else {
-      _tracks = widget.initialTracks != null
+      _localTracks = widget.initialTracks != null
           ? List<SaavnSongTrack>.of(widget.initialTracks!)
           : [];
-      _currentIndex = _tracks.isNotEmpty
-          ? widget.initialIndex.clamp(0, _tracks.length - 1)
+      _localIndex = _localTracks.isNotEmpty
+          ? widget.initialIndex.clamp(0, _localTracks.length - 1)
           : 0;
       _isLoadingTracks = false;
       final url = _currentArtworkUrl();
@@ -86,18 +97,98 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
 
   @override
   void dispose() {
+    _controller.endSuppressMiniPlayer();
+    if (_useGlobalController) {
+      _controller.removeListener(_onControllerUpdated);
+    }
     _clearPaletteListener();
-    _queueVersion.dispose();
-    final c = _audioController;
-    _audioController = null;
-    c?.removeListener(_onAudioTick);
-    c?.dispose();
+    _localQueueVersion.dispose();
+    _localProgress.dispose();
     super.dispose();
   }
 
+  void _onControllerUpdated() {
+    if (!mounted) return;
+    final art = _currentArtworkUrl();
+    if (art.isNotEmpty && art != _lastPaletteUrl) {
+      _extractGlowColors(art);
+    }
+    setState(() {});
+  }
+
+  Future<void> _startQueueViaController() async {
+    if (widget.initialTracks != null && widget.initialTracks!.isNotEmpty) {
+      setState(() => _isLoadingTracks = false);
+      await _controller.playQueue(
+        widget.initialTracks!,
+        initialIndex: widget.initialIndex,
+        mediaItem: widget.mediaItem,
+      );
+      final url = _currentArtworkUrl();
+      if (url.isNotEmpty) _extractGlowColors(url);
+      return;
+    }
+
+    if (widget.mediaItem == null) {
+      setState(() {
+        _isLoadingTracks = false;
+        _localErrorMsg = 'No track selected';
+      });
+      return;
+    }
+
+    final resolved =
+        await JioSaavnApiService.resolveTracksForMediaItem(widget.mediaItem!);
+    if (!mounted) return;
+    if (resolved.isEmpty) {
+      setState(() {
+        _isLoadingTracks = false;
+        _localErrorMsg = 'Could not load audio tracks';
+      });
+      return;
+    }
+
+    setState(() => _isLoadingTracks = false);
+    await _controller.playQueue(
+      resolved,
+      initialIndex: 0,
+      mediaItem: widget.mediaItem,
+    );
+    final url = _currentArtworkUrl();
+    if (url.isNotEmpty) _extractGlowColors(url);
+  }
+
+  List<SaavnSongTrack> get _tracks =>
+      _useGlobalController ? _controller.tracks : _localTracks;
+
+  int get _currentIndex =>
+      _useGlobalController ? _controller.currentIndex : _localIndex;
+
+  bool get _shuffle =>
+      _useGlobalController ? _controller.shuffle : _localShuffle;
+
+  bool get _repeatOne =>
+      _useGlobalController ? _controller.repeatOne : _localRepeatOne;
+
+  bool get _isPlaying => _useGlobalController ? _controller.isPlaying : false;
+
+  bool get _isBuffering =>
+      _useGlobalController ? _controller.isBuffering : false;
+
+  String? get _errorMsg =>
+      _localErrorMsg ?? (_useGlobalController ? _controller.errorMessage : null);
+
+  String? get _currentLyrics =>
+      _useGlobalController ? _controller.currentLyrics : null;
+
   String _currentArtworkUrl() {
-    final currentTrack = _tracks.isNotEmpty ? _tracks[_currentIndex] : null;
-    return currentTrack?.imageUrl ?? widget.mediaItem?.imageUrl ?? '';
+    final track = _tracks.isNotEmpty
+        ? _tracks[_currentIndex.clamp(0, _tracks.length - 1)]
+        : null;
+    return track?.imageUrl ??
+        widget.mediaItem?.imageUrl ??
+        _controller.activeMediaItem?.imageUrl ??
+        '';
   }
 
   void _clearPaletteListener() {
@@ -114,7 +205,9 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
     final gen = ++_paletteGen;
     _clearPaletteListener();
 
-    final provider = CachedNetworkImageProvider(url);
+    final ImageProvider provider = (!url.startsWith('http') && File(url).existsSync())
+        ? FileImage(File(url))
+        : CachedNetworkImageProvider(url);
     final stream = provider.resolve(ImageConfiguration.empty);
     late final ImageStreamListener listener;
     listener = ImageStreamListener(
@@ -135,9 +228,7 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
             _glowPrimary = c1;
             _glowSecondary = c2;
           });
-        } catch (_) {
-          // Keep current glow palette gracefully on decode errors
-        }
+        } catch (_) {}
       },
       onError: (_, __) => _clearPaletteListener(),
     );
@@ -239,235 +330,9 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
     return (primary, secondary);
   }
 
-  Future<void> _initQueue() async {
-    if (widget.initialTracks != null && widget.initialTracks!.isNotEmpty) {
-      setState(() {
-        _tracks = List<SaavnSongTrack>.of(widget.initialTracks!);
-        _currentIndex = widget.initialIndex.clamp(0, _tracks.length - 1);
-        _isLoadingTracks = false;
-      });
-      _queueVersion.value++;
-      unawaited(_autoExpandQueue());
-      await _playTrackAt(_currentIndex);
-      return;
-    }
-
-    if (widget.mediaItem == null) {
-      setState(() {
-        _isLoadingTracks = false;
-        _errorMsg = 'No track selected';
-      });
-      return;
-    }
-
-    final resolved =
-        await JioSaavnApiService.resolveTracksForMediaItem(widget.mediaItem!);
-    if (!mounted) return;
-    if (resolved.isEmpty) {
-      setState(() {
-        _isLoadingTracks = false;
-        _errorMsg = 'Could not load audio tracks';
-      });
-      return;
-    }
-
-    setState(() {
-      _tracks = resolved;
-      _currentIndex = 0;
-      _isLoadingTracks = false;
-    });
-    _queueVersion.value++;
-    unawaited(_autoExpandQueue());
-    await _playTrackAt(0);
-  }
-
-  Future<void> _autoExpandQueue() async {
-    if (_isExpandingQueue || !mounted || !widget.autoStart) return;
-    _isExpandingQueue = true;
-    try {
-      final item = widget.mediaItem;
-      final existingIds = _tracks.map((t) => t.id).where((id) => id.isNotEmpty).toSet();
-
-      if (item != null &&
-          (item.type == SaavnMediaType.playlist ||
-              item.type == SaavnMediaType.artist)) {
-        for (var page = 2; page <= 6; page++) {
-          if (!mounted) return;
-          final more = await JioSaavnApiService.fetchCollectionTracksPage(
-            item,
-            page: page,
-          );
-          if (!mounted) return;
-          if (more.isEmpty) break;
-          final fresh = more.where((t) => t.id.isEmpty || existingIds.add(t.id)).toList();
-          if (fresh.isEmpty) break;
-          setState(() => _tracks = [..._tracks, ...fresh]);
-          _queueVersion.value++;
-          if (more.length < 15) break;
-        }
-      } else if (_tracks.length <= 1 && _tracks.isNotEmpty) {
-        final seed = _tracks.first;
-        final related = await JioSaavnApiService.fetchRelatedTracks(seed);
-        if (!mounted || related.isEmpty) return;
-        final fresh = related.where((t) => t.id.isEmpty || existingIds.add(t.id)).toList();
-        if (fresh.isNotEmpty) {
-          setState(() => _tracks = [..._tracks, ...fresh]);
-          _queueVersion.value++;
-        }
-      }
-    } finally {
-      _isExpandingQueue = false;
-    }
-  }
-
-  Future<void> _loadLyricsForTrack(String trackId) async {
-    final cleanId = trackId.trim();
-    if (cleanId.isEmpty) {
-      if (mounted) {
-        setState(() {
-          _lyricsTrackId = '';
-          _currentLyrics = null;
-        });
-      }
-      return;
-    }
-    if (cleanId == _lyricsTrackId) return;
-    _lyricsTrackId = cleanId;
-    if (mounted) {
-      setState(() => _currentLyrics = null);
-    }
-    final lyrics = await JioSaavnApiService.fetchLyrics(cleanId);
-    if (!mounted || _lyricsTrackId != cleanId) return;
-    setState(() {
-      _currentLyrics = lyrics;
-    });
-  }
-
-  void _onAudioTick() {
-    if (!mounted) return;
-    final c = _audioController;
-    if (c == null) return;
-    final v = c.value;
-    if (v.isInitialized &&
-        v.duration > Duration.zero &&
-        v.position >= v.duration - const Duration(milliseconds: 300) &&
-        !_advancedOnComplete) {
-      _advancedOnComplete = true;
-      if (_repeatOne) {
-        c.seekTo(Duration.zero);
-        c.play();
-        _advancedOnComplete = false;
-      } else {
-        _playNextTrack();
-      }
-    }
-    setState(() {});
-  }
-
-  void _playNextTrack() {
-    if (_tracks.isEmpty) return;
-    if (_shuffle && _tracks.length > 1) {
-      final next = (_currentIndex + 3) % _tracks.length;
-      _playTrackAt(
-        next == _currentIndex ? (_currentIndex + 1) % _tracks.length : next,
-      );
-      return;
-    }
-    if (_currentIndex + 1 < _tracks.length) {
-      _playTrackAt(_currentIndex + 1);
-    }
-  }
-
-  void _playPrevTrack() {
-    if (_tracks.isEmpty) return;
-    if (_currentIndex > 0) {
-      _playTrackAt(_currentIndex - 1);
-    }
-  }
-
-  Future<void> _playTrackAt(int index) async {
-    if (index < 0 || index >= _tracks.length) return;
-    setState(() {
-      _currentIndex = index;
-      _isLoadingAudio = true;
-      _errorMsg = null;
-      _advancedOnComplete = false;
-    });
-    _queueVersion.value++;
-
-    final old = _audioController;
-    _audioController = null;
-    if (old != null) {
-      old.removeListener(_onAudioTick);
-      await old.dispose();
-    }
-
-    var track = _tracks[index];
-    unawaited(_loadLyricsForTrack(track.id));
-    final art = track.imageUrl.isNotEmpty
-        ? track.imageUrl
-        : (widget.mediaItem?.imageUrl ?? '');
-    if (art.isNotEmpty) {
-      _extractGlowColors(art);
-    }
-
-    if (widget.autoStart) {
-      AppStorageService.instance.recordAudioHistory(track);
-    }
-    var streamUrl = track.streamUrl;
-    if (streamUrl.isEmpty && track.encryptedMediaUrl.isNotEmpty) {
-      streamUrl =
-          JioSaavnApiService.decryptMediaUrl(track.encryptedMediaUrl) ?? '';
-    }
-    if (streamUrl.isEmpty && track.id.isNotEmpty) {
-      final fetched = await JioSaavnApiService.getSongDetails(track.id);
-      if (fetched != null && fetched.streamUrl.isNotEmpty) {
-        track = fetched;
-        streamUrl = fetched.streamUrl;
-        _tracks[index] = fetched;
-        _queueVersion.value++;
-        if (fetched.imageUrl.isNotEmpty) {
-          _extractGlowColors(fetched.imageUrl);
-        }
-      }
-    }
-
-    if (!mounted) return;
-    if (streamUrl.isEmpty) {
-      setState(() {
-        _isLoadingAudio = false;
-        _errorMsg = 'Stream unavailable for this song';
-      });
-      return;
-    }
-
-    try {
-      final controller = VideoPlayerController.networkUrl(
-        Uri.parse(streamUrl),
-      );
-      await controller.initialize();
-      if (!mounted) {
-        await controller.dispose();
-        return;
-      }
-      controller.addListener(_onAudioTick);
-      await controller.play();
-      setState(() {
-        _audioController = controller;
-        _isLoadingAudio = false;
-      });
-    } catch (_) {
-      if (!mounted) return;
-      setState(() {
-        _isLoadingAudio = false;
-        _errorMsg = 'Could not play audio stream';
-      });
-    }
-  }
-
   void _downloadCurrentTrack() {
     if (_tracks.isEmpty) return;
-    final currentTrack = _tracks[_currentIndex];
+    final currentTrack = _tracks[_currentIndex.clamp(0, _tracks.length - 1)];
     unawaited(DownloadManager.instance.enqueueAudioDownload(currentTrack));
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
@@ -480,7 +345,9 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
   void _openLyricsSheet() {
     final lyrics = _currentLyrics;
     if (lyrics == null || lyrics.trim().isEmpty) return;
-    final track = _tracks.isNotEmpty ? _tracks[_currentIndex] : null;
+    final track = _tracks.isNotEmpty
+        ? _tracks[_currentIndex.clamp(0, _tracks.length - 1)]
+        : null;
 
     showModalBottomSheet<void>(
       context: context,
@@ -562,6 +429,10 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
 
   void _openQueueSheet() {
     if (_tracks.isEmpty) return;
+    final queueNotifier = _useGlobalController
+        ? _controller.queueVersion
+        : _localQueueVersion;
+
     showModalBottomSheet<void>(
       context: context,
       backgroundColor: Colors.transparent,
@@ -578,7 +449,7 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
           child: Padding(
             padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
             child: Container(
-              height: MediaQuery.sizeOf(ctx).height * 0.60,
+              height: MediaQuery.sizeOf(ctx).height * 0.62,
               decoration: BoxDecoration(
                 color: sheetBg,
                 borderRadius: BorderRadius.circular(18),
@@ -606,27 +477,34 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
                   const SizedBox(height: 12),
                   Expanded(
                     child: ValueListenableBuilder<int>(
-                      valueListenable: _queueVersion,
+                      valueListenable: queueNotifier,
                       builder: (_, __, ___) {
+                        final list = _tracks;
+                        final curIdx = _currentIndex;
                         return GridView.builder(
                           cacheExtent: 2400,
-                          itemCount: _tracks.length,
+                          itemCount: list.length,
                           gridDelegate:
                               SliverGridDelegateWithFixedCrossAxisCount(
                             crossAxisCount: crossAxisCount,
-                            mainAxisSpacing: 12,
+                            mainAxisSpacing: 10,
                             crossAxisSpacing: 8,
                             childAspectRatio: 0.60,
                           ),
                           itemBuilder: (_, idx) {
-                            final t = _tracks[idx];
-                            final active = idx == _currentIndex;
+                            final t = list[idx];
+                            final active = idx == curIdx;
                             return ClayTapScale(
                               onTap: () {
                                 Navigator.of(ctx).pop();
-                                _playTrackAt(idx);
+                                if (_useGlobalController) {
+                                  _controller.playTrackAt(idx);
+                                } else {
+                                  setState(() => _localIndex = idx);
+                                }
                               },
                               child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
                                   Expanded(
                                     child: Stack(
@@ -635,19 +513,15 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
                                         ClipRRect(
                                           borderRadius:
                                               BorderRadius.circular(6),
-                                          child: t.imageUrl.isNotEmpty
-                                              ? CachedNetworkImage(
-                                                  imageUrl: t.imageUrl,
-                                                  memCacheWidth: 200,
-                                                  fit: BoxFit.cover,
-                                                  placeholder: (_, __) =>
-                                                      Container(
-                                                    color: clay.canvasDeep,
-                                                  ),
-                                                  errorWidget: (_, __, ___) =>
-                                                      _queueArtFallback(clay),
-                                                )
-                                              : _queueArtFallback(clay),
+                                          child: Container(
+                                            color: clay.surfaceElevated,
+                                            child: t.imageUrl.isNotEmpty
+                                                ? _buildQueueThumb(
+                                                    t.imageUrl,
+                                                    clay,
+                                                  )
+                                                : _queueArtFallback(clay),
+                                          ),
                                         ),
                                         if (active)
                                           Container(
@@ -676,21 +550,27 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
                                       ],
                                     ),
                                   ),
-                                  const SizedBox(height: 5),
-                                  Text(
-                                    t.title,
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
-                                    textAlign: TextAlign.center,
-                                    style: TextStyle(
-                                      color: active
-                                          ? ClayPalette.coralPinkDark
-                                          : clay.textPrimary,
-                                      fontSize: 11,
-                                      fontWeight: active
-                                          ? FontWeight.w800
-                                          : FontWeight.w700,
-                                      height: 1.15,
+                                  const SizedBox(height: 4),
+                                  SizedBox(
+                                    height: 28,
+                                    child: Align(
+                                      alignment: Alignment.topCenter,
+                                      child: Text(
+                                        t.title,
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                        textAlign: TextAlign.center,
+                                        style: TextStyle(
+                                          color: active
+                                              ? ClayPalette.coralPinkDark
+                                              : clay.textPrimary,
+                                          fontSize: 10.5,
+                                          fontWeight: active
+                                              ? FontWeight.w800
+                                              : FontWeight.w700,
+                                          height: 1.15,
+                                        ),
+                                      ),
                                     ),
                                   ),
                                 ],
@@ -707,6 +587,23 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
           ),
         );
       },
+    );
+  }
+
+  Widget _buildQueueThumb(String imageUrl, ClayColors clay) {
+    if (!imageUrl.startsWith('http') && File(imageUrl).existsSync()) {
+      return Image.file(
+        File(imageUrl),
+        fit: BoxFit.fill,
+        errorBuilder: (_, __, ___) => _queueArtFallback(clay),
+      );
+    }
+    return CachedNetworkImage(
+      imageUrl: imageUrl,
+      memCacheWidth: 200,
+      fit: BoxFit.fill,
+      placeholder: (_, __) => Container(color: clay.canvasDeep),
+      errorWidget: (_, __, ___) => _queueArtFallback(clay),
     );
   }
 
@@ -732,23 +629,23 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
   @override
   Widget build(BuildContext context) {
     final clay = context.clay;
-    final currentTrack = _tracks.isNotEmpty ? _tracks[_currentIndex] : null;
-    final artworkUrl =
-        currentTrack?.imageUrl ?? widget.mediaItem?.imageUrl ?? '';
-    final titleText =
-        currentTrack?.title ?? widget.mediaItem?.title ?? 'Playing';
+    final currentTrack = _tracks.isNotEmpty
+        ? _tracks[_currentIndex.clamp(0, _tracks.length - 1)]
+        : null;
+    final artworkUrl = _currentArtworkUrl();
+    final titleText = currentTrack?.title ??
+        widget.mediaItem?.title ??
+        _controller.activeMediaItem?.title ??
+        'Playing';
     final artistText = (currentTrack?.artist ?? '').isNotEmpty
         ? currentTrack!.artist
-        : (widget.mediaItem?.subtitle ?? '');
-
-    final val = _audioController?.value;
-    final initialized = val != null && val.isInitialized;
-    final pos = initialized ? val.position : Duration.zero;
-    final dur = initialized
-        ? val.duration
-        : Duration(seconds: currentTrack?.durationSec ?? 0);
+        : (widget.mediaItem?.subtitle ??
+            _controller.activeMediaItem?.subtitle ??
+            '');
     final hasLyrics =
         _currentLyrics != null && _currentLyrics!.trim().isNotEmpty;
+    final progressSource =
+        _useGlobalController ? _controller.progressNotifier : _localProgress;
 
     return Scaffold(
       backgroundColor: clay.canvas,
@@ -768,23 +665,30 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            // 95% visible playing artwork image with light 5% blur
             if (artworkUrl.isNotEmpty)
               Positioned.fill(
                 child: ImageFiltered(
                   imageFilter: ui.ImageFilter.blur(sigmaX: 3.5, sigmaY: 3.5),
-                  child: CachedNetworkImage(
-                    imageUrl: artworkUrl,
-                    memCacheWidth: 600,
-                    fit: BoxFit.cover,
-                    placeholder: (_, __) => Container(color: clay.canvas),
-                    errorWidget: (_, __, ___) => Container(color: clay.canvas),
-                  ),
+                  child: (!artworkUrl.startsWith('http') &&
+                          File(artworkUrl).existsSync())
+                      ? Image.file(
+                          File(artworkUrl),
+                          fit: BoxFit.cover,
+                          errorBuilder: (_, __, ___) =>
+                              Container(color: clay.canvas),
+                        )
+                      : CachedNetworkImage(
+                          imageUrl: artworkUrl,
+                          memCacheWidth: 600,
+                          fit: BoxFit.cover,
+                          placeholder: (_, __) => Container(color: clay.canvas),
+                          errorWidget: (_, __, ___) =>
+                              Container(color: clay.canvas),
+                        ),
                 ),
               )
             else
               Positioned.fill(child: Container(color: clay.canvas)),
-            // Light translucent veil for legible white text & clay buttons
             Positioned.fill(
               child: IgnorePointer(
                 child: ColoredBox(
@@ -803,7 +707,6 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
                     padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
                     child: Column(
                       children: [
-                        // Minimal Top Header: Only 'Playing' (No back button or 3-dots)
                         const Center(
                           child: Text(
                             'Playing',
@@ -819,7 +722,6 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
                           ),
                         ),
                         const Spacer(flex: 2),
-                        // Center Circular Artwork with Thumbnail-Driven Glow ONLY
                         if (_isLoadingTracks)
                           SizedBox(
                             height: discSize,
@@ -861,16 +763,24 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
                             ),
                             child: ClipOval(
                               child: artworkUrl.isNotEmpty
-                                  ? CachedNetworkImage(
-                                      imageUrl: artworkUrl,
-                                      memCacheWidth: 500,
-                                      fit: BoxFit.cover,
-                                      placeholder: (_, __) => Container(
-                                        color: const Color(0xFF1A1628),
-                                      ),
-                                      errorWidget: (_, __, ___) =>
-                                          _centerArtFallback(discSize),
-                                    )
+                                  ? ((!artworkUrl.startsWith('http') &&
+                                          File(artworkUrl).existsSync())
+                                      ? Image.file(
+                                          File(artworkUrl),
+                                          fit: BoxFit.cover,
+                                          errorBuilder: (_, __, ___) =>
+                                              _centerArtFallback(discSize),
+                                        )
+                                      : CachedNetworkImage(
+                                          imageUrl: artworkUrl,
+                                          memCacheWidth: 500,
+                                          fit: BoxFit.cover,
+                                          placeholder: (_, __) => Container(
+                                            color: const Color(0xFF1A1628),
+                                          ),
+                                          errorWidget: (_, __, ___) =>
+                                              _centerArtFallback(discSize),
+                                        ))
                                   : _centerArtFallback(discSize),
                             ),
                           ),
@@ -924,7 +834,6 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
                           ),
                         ],
                         const Spacer(flex: 2),
-                        // Claymorphism Shuffle & Repeat Centered Above Primary Playback Row
                         Row(
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
@@ -934,7 +843,15 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
                               size: 46,
                               iconSize: 21,
                               isActive: _shuffle,
-                              onTap: () => setState(() => _shuffle = !_shuffle),
+                              onTap: () {
+                                if (_useGlobalController) {
+                                  _controller.toggleShuffle();
+                                } else {
+                                  setState(
+                                    () => _localShuffle = !_localShuffle,
+                                  );
+                                }
+                              },
                             ),
                             const SizedBox(width: 44),
                             ClayPlayerCircleButton(
@@ -945,13 +862,19 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
                               size: 46,
                               iconSize: 21,
                               isActive: _repeatOne,
-                              onTap: () =>
-                                  setState(() => _repeatOne = !_repeatOne),
+                              onTap: () {
+                                if (_useGlobalController) {
+                                  _controller.toggleRepeatOne();
+                                } else {
+                                  setState(
+                                    () => _localRepeatOne = !_localRepeatOne,
+                                  );
+                                }
+                              },
                             ),
                           ],
                         ),
                         SizedBox(height: compact ? 12 : 16),
-                        // Claymorphism 5-Button Row: Download, Previous, Play/Pause Orb, Next, Queue (No glow)
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                           children: [
@@ -967,27 +890,23 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
                               tooltip: 'Previous',
                               size: 48,
                               iconSize: 25,
-                              onTap: _playPrevTrack,
+                              onTap: () {
+                                if (_useGlobalController) {
+                                  _controller.playPrevious();
+                                } else if (_localIndex > 0) {
+                                  setState(() => _localIndex--);
+                                }
+                              },
                             ),
                             ClayTapScale(
                               onTap: () {
-                                final c = _audioController;
-                                if (_isLoadingAudio) return;
-                                if (c == null || !c.value.isInitialized) {
-                                  _playTrackAt(_currentIndex);
-                                  return;
+                                if (_isBuffering) return;
+                                if (_useGlobalController) {
+                                  _controller.togglePlayPause();
                                 }
-                                if (c.value.isPlaying) {
-                                  c.pause();
-                                } else {
-                                  c.play();
-                                }
-                                setState(() {});
                               },
                               child: Tooltip(
-                                message: (val?.isPlaying ?? false)
-                                    ? 'Pause'
-                                    : 'Play',
+                                message: _isPlaying ? 'Pause' : 'Play',
                                 child: Container(
                                   width: 68,
                                   height: 68,
@@ -996,7 +915,7 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
                                     depth: 1.15,
                                   ),
                                   alignment: Alignment.center,
-                                  child: _isLoadingAudio
+                                  child: _isBuffering
                                       ? const Padding(
                                           padding: EdgeInsets.all(20),
                                           child: CircularProgressIndicator(
@@ -1005,7 +924,7 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
                                           ),
                                         )
                                       : Icon(
-                                          (val?.isPlaying ?? false)
+                                          _isPlaying
                                               ? Icons.pause_rounded
                                               : Icons.play_arrow_rounded,
                                           color: ClayPalette.playerPlum,
@@ -1019,7 +938,14 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
                               tooltip: 'Next',
                               size: 48,
                               iconSize: 25,
-                              onTap: _playNextTrack,
+                              onTap: () {
+                                if (_useGlobalController) {
+                                  _controller.playNext();
+                                } else if (_localIndex + 1 <
+                                    _localTracks.length) {
+                                  setState(() => _localIndex++);
+                                }
+                              },
                             ),
                             ClayPlayerCircleButton(
                               icon: Icons.queue_music_rounded,
@@ -1031,45 +957,68 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
                           ],
                         ),
                         const Spacer(),
-                        // Claymorphism Pill Waveform Seekbar (No glow) + Timestamps
-                        _ClayWaveformSeekBar(
-                          position: pos,
-                          duration: dur,
-                          activeColor: ClayPalette.coralPink,
-                          unplayedColor: Colors.white.withValues(alpha: 0.45),
-                          onSeek: (target) {
-                            if (initialized) {
-                              _audioController!.seekTo(target);
-                            }
+                        // Scoped ValueListenableBuilder avoids rebuilding background blur/artwork per tick
+                        ValueListenableBuilder<MusicProgressState>(
+                          valueListenable: progressSource,
+                          builder: (_, prog, __) {
+                            final dur = prog.duration > Duration.zero
+                                ? prog.duration
+                                : Duration(
+                                    seconds: currentTrack?.durationSec ?? 0,
+                                  );
+                            return Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                _ClayWaveformSeekBar(
+                                  position: prog.position,
+                                  duration: dur,
+                                  activeColor: ClayPalette.coralPink,
+                                  unplayedColor:
+                                      Colors.white.withValues(alpha: 0.45),
+                                  onSeek: (target) {
+                                    if (_useGlobalController) {
+                                      _controller.seekTo(target);
+                                    }
+                                  },
+                                ),
+                                const SizedBox(height: 6),
+                                Row(
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    Text(
+                                      _formatDuration(prog.position),
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w700,
+                                        shadows: [
+                                          Shadow(
+                                            color: Colors.black54,
+                                            blurRadius: 5,
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    Text(
+                                      _formatDuration(dur),
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w700,
+                                        shadows: [
+                                          Shadow(
+                                            color: Colors.black54,
+                                            blurRadius: 5,
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            );
                           },
-                        ),
-                        const SizedBox(height: 6),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Text(
-                              _formatDuration(pos),
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 12,
-                                fontWeight: FontWeight.w700,
-                                shadows: [
-                                  Shadow(color: Colors.black54, blurRadius: 5),
-                                ],
-                              ),
-                            ),
-                            Text(
-                              _formatDuration(dur),
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 12,
-                                fontWeight: FontWeight.w700,
-                                shadows: [
-                                  Shadow(color: Colors.black54, blurRadius: 5),
-                                ],
-                              ),
-                            ),
-                          ],
                         ),
                         if (hasLyrics) ...[
                           const SizedBox(height: 10),

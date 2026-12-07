@@ -1,13 +1,17 @@
 import 'dart:async';
+import 'dart:io';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:video_player/video_player.dart';
 import '../models/movie_models.dart';
 import '../services/app_storage_service.dart';
+import '../services/device_controls_bridge.dart';
+import '../services/download_manager.dart';
 import '../services/freereels_api_service.dart';
 import '../services/lookr_api_service.dart';
 import '../services/moviebox_api_service.dart';
+import '../services/music_playback_controller.dart';
 import '../services/storytv_api_service.dart';
 import '../theme/clay_theme.dart';
 import '../widgets/clay_player_overlays.dart';
@@ -28,6 +32,9 @@ class PlayerDetailScreen extends StatefulWidget {
     this.initialCast = const [],
     this.initialSeason = 1,
     this.initialEpisode = 1,
+    this.startFullscreen = false,
+    this.localFilePaths = const [],
+    this.initialDownloadEpisodes = const [],
   });
 
   final MovieItem movie;
@@ -39,6 +46,9 @@ class PlayerDetailScreen extends StatefulWidget {
   final List<CastActor> initialCast;
   final int initialSeason;
   final int initialEpisode;
+  final bool startFullscreen;
+  final List<String> localFilePaths;
+  final List<DownloadEpisodeTarget> initialDownloadEpisodes;
 
   @override
   State<PlayerDetailScreen> createState() => _PlayerDetailScreenState();
@@ -51,7 +61,14 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
 
   bool _showControls = true;
   bool _isLocked = false;
-  bool _isFullscreen = false;
+  late bool _isFullscreen = widget.startFullscreen && _allowShortsFromProps;
+  bool get _allowShortsFromProps {
+    final wantsShorts = widget.movie.isShortsContent ||
+        widget.server == AppServer.server4 ||
+        widget.server == AppServer.server5;
+    return !(wantsShorts && !widget.startFullscreen && widget.localFilePaths.isEmpty);
+  }
+
   bool _isLoadingStream = true;
   String? _streamError;
   bool _didAutoAdvance = false;
@@ -59,10 +76,18 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
   double _verticalDragAccum = 0.0;
   int _streamLoadGeneration = 0;
 
+  bool get _isOfflineMode => widget.localFilePaths.isNotEmpty;
+  int _offlineCurrentIndex = 0;
+  bool _miniPlayerSuppressed = false;
+  bool _lastTickIsPlaying = false;
+  bool _lastTickIsBuffering = false;
+
   _LandscapePanel _activePanel = _LandscapePanel.none;
-  late VideoAspectMode _aspectMode = (widget.movie.isShortsContent ||
-          widget.server == AppServer.server4 ||
-          widget.server == AppServer.server5)
+  late VideoAspectMode _aspectMode = (!widget.startFullscreen &&
+          widget.localFilePaths.isEmpty &&
+          (widget.movie.isShortsContent ||
+              widget.server == AppServer.server4 ||
+              widget.server == AppServer.server5))
       ? VideoAspectMode.fit
       : VideoAspectMode.stretch;
 
@@ -83,9 +108,11 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
   String _activeDuration = '';
   late List<CastActor> _activeCast = widget.initialCast;
 
-  late bool _isShortsMode = widget.movie.isShortsContent ||
-      widget.server == AppServer.server4 ||
-      widget.server == AppServer.server5;
+  late bool _isShortsMode = !widget.startFullscreen &&
+      widget.localFilePaths.isEmpty &&
+      (widget.movie.isShortsContent ||
+          widget.server == AppServer.server4 ||
+          widget.server == AppServer.server5);
   bool _isSeries = false;
   late List<SeasonInfo> _seasons = widget.initialSeasons;
   List<DubLanguage> _dubs = [];
@@ -98,15 +125,16 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
   List<MovieStream> _streams = [];
   MovieStream? _selectedStream;
 
-  static const MethodChannel _deviceControlsChannel =
-      MethodChannel('com.aistudio.moviebox.clay/device_controls');
   final ValueNotifier<int> _liveMetaRevision = ValueNotifier<int>(0);
   late final ValueNotifier<PlayerDownloadSnapshot> _downloadSnapshotNotifier =
       ValueNotifier<PlayerDownloadSnapshot>(_buildDownloadSnapshot());
+  final ValueNotifier<({Duration pos, Duration dur, bool buffering})>
+      _videoProgressNotifier = ValueNotifier(
+    (pos: Duration.zero, dur: Duration.zero, buffering: false),
+  );
 
   double _brightness = 0.65;
   double _volume = 0.70;
-  bool _deviceLevelsSynced = false;
   bool _isFastSpeed = false;
   Offset _lastDoubleTapLocal = Offset.zero;
   double _gestureStartXFrac = 0.5;
@@ -126,6 +154,14 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
   void initState() {
     super.initState();
     _syncFieldsFromMovie(_currentMovie);
+    if (_isOfflineMode) {
+      _isSeries = widget.localFilePaths.length > 1 || widget.movie.isSeries;
+      if (widget.initialDownloadEpisodes.isNotEmpty) {
+        final firstEp = widget.initialDownloadEpisodes.first;
+        _selectedSeason = firstEp.seasonNumber;
+        _selectedEpisode = firstEp.episodeNumber;
+      }
+    }
     if (_seasons.isNotEmpty &&
         !_seasons.any((s) => s.seasonNumber == _selectedSeason)) {
       _selectedSeason = _seasons.first.seasonNumber;
@@ -142,11 +178,15 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
       );
     }
 
+    _syncMiniPlayerSuppression();
+    DeviceControlsBridge.instance.addVolumeListener(_onHardwareVolumeChanged);
     _applyOrientationForCurrentMode();
     if (widget.autoLoad) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _recordWatchHistory();
-      });
+      if (!_isOfflineMode) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _recordWatchHistory();
+        });
+      }
       _loadDetailAndInitialStream();
     } else {
       _isLoadingStream = false;
@@ -252,43 +292,50 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
     _downloadSnapshotNotifier.value = _buildDownloadSnapshot();
   }
 
-  Future<void> _syncDeviceLevelsOnce() async {
-    if (_deviceLevelsSynced) return;
-    _deviceLevelsSynced = true;
-    try {
-      final b =
-          await _deviceControlsChannel.invokeMethod<double>('getBrightness');
-      final v = await _deviceControlsChannel.invokeMethod<double>('getVolume');
-      if (!mounted) return;
-      if (b != null) _brightness = b.clamp(0.02, 1.0);
-      if (v != null) _volume = v.clamp(0.0, 1.0);
-    } catch (_) {
-      // Ignore when running in test harness or non-Android platforms
+  void _syncMiniPlayerSuppression() {
+    final shouldSuppress = _isFullscreen || _isShortsMode;
+    if (shouldSuppress && !_miniPlayerSuppressed) {
+      _miniPlayerSuppressed = true;
+      MusicPlaybackController.instance.beginSuppressMiniPlayer();
+    } else if (!shouldSuppress && _miniPlayerSuppressed) {
+      _miniPlayerSuppressed = false;
+      MusicPlaybackController.instance.endSuppressMiniPlayer();
     }
+  }
+
+  void _onHardwareVolumeChanged(double value) {
+    if (!mounted) return;
+    final clamped = value.clamp(0.0, 1.0);
+    _volume = clamped;
+    if (!_isShortsMode && _isFullscreen) {
+      final pct = (clamped * 100).round().clamp(0, 100);
+      _showGestureHud(
+        icon: clamped <= 0.01
+            ? Icons.volume_off_rounded
+            : Icons.volume_up_rounded,
+        label: 'Volume $pct%',
+        progress: clamped,
+        alignment: Alignment.centerRight,
+      );
+    }
+  }
+
+  Future<void> _syncDeviceLevels() async {
+    final b = await DeviceControlsBridge.instance.getBrightness();
+    final v = await DeviceControlsBridge.instance.getVolume();
+    if (!mounted) return;
+    if (b != null) _brightness = b.clamp(0.02, 1.0);
+    if (v != null) _volume = v.clamp(0.0, 1.0);
   }
 
   void _setDeviceBrightness(double value) {
     _brightness = value.clamp(0.02, 1.0);
-    try {
-      unawaited(
-        _deviceControlsChannel.invokeMethod<bool>(
-          'setBrightness',
-          {'value': _brightness},
-        ),
-      );
-    } catch (_) {}
+    unawaited(DeviceControlsBridge.instance.setBrightness(_brightness));
   }
 
   void _setDeviceVolume(double value) {
     _volume = value.clamp(0.0, 1.0);
-    try {
-      unawaited(
-        _deviceControlsChannel.invokeMethod<bool>(
-          'setVolume',
-          {'value': _volume},
-        ),
-      );
-    } catch (_) {}
+    unawaited(DeviceControlsBridge.instance.setVolume(_volume));
   }
 
   void _showGestureHud({
@@ -383,10 +430,16 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
 
   @override
   void dispose() {
+    DeviceControlsBridge.instance.removeVolumeListener(_onHardwareVolumeChanged);
+    if (_miniPlayerSuppressed) {
+      _miniPlayerSuppressed = false;
+      MusicPlaybackController.instance.endSuppressMiniPlayer();
+    }
     _hideControlsTimer?.cancel();
     _hudTimer?.cancel();
     _liveMetaRevision.dispose();
     _downloadSnapshotNotifier.dispose();
+    _videoProgressNotifier.dispose();
     _reelPageController?.dispose();
     _restoreSystemUi();
     final c = _controller;
@@ -422,6 +475,7 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
       _showControls = true;
       _activePanel = _LandscapePanel.none;
     });
+    _syncMiniPlayerSuppression();
     _applyOrientationForCurrentMode();
     _scheduleHideControls();
   }
@@ -430,12 +484,18 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
     _hideControlsTimer?.cancel();
     _stopFastSpeed();
     _clearGestureHud();
+    if (widget.startFullscreen) {
+      _restoreSystemUi();
+      Navigator.of(context).pop();
+      return;
+    }
     setState(() {
       _isFullscreen = false;
       _isLocked = false;
       _showControls = true;
       _activePanel = _LandscapePanel.none;
     });
+    _syncMiniPlayerSuppression();
     _applyOrientationForCurrentMode();
   }
 
@@ -481,23 +541,16 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
     return (_selectedEpisode - 1).clamp(0, eps - 1);
   }
 
-  String _reelCoverForIndex(int index) {
-    if (_usePlaylistForReels && index >= 0 && index < widget.playlist.length) {
-      final item = widget.playlist[index];
-      return item.coverUrl.isNotEmpty ? item.coverUrl : item.backdropUrl;
-    }
-    if ((_isStoryTv || _isFreeReels) &&
-        index >= 0 &&
-        index < _dramaEpisodes.length) {
-      final thumb = _dramaEpisodes[index].thumb;
-      if (thumb.isNotEmpty) return thumb;
-    }
-    return _activeBackdrop;
-  }
-
   void _stopCurrentVideoImmediately() {
     final old = _controller;
     _controller = null;
+    _lastTickIsPlaying = false;
+    _lastTickIsBuffering = false;
+    _videoProgressNotifier.value = (
+      pos: Duration.zero,
+      dur: Duration.zero,
+      buffering: false,
+    );
     if (old != null) {
       old.removeListener(_onVideoTick);
       unawaited(old.pause());
@@ -604,6 +657,105 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
     return orig >= 0 ? orig : 0;
   }
 
+  ({int season, int episode, String path}) _offlineTargetAt(int index) {
+    final clamped = index.clamp(0, widget.localFilePaths.length - 1);
+    if (clamped < widget.initialDownloadEpisodes.length) {
+      final ep = widget.initialDownloadEpisodes[clamped];
+      return (
+        season: ep.seasonNumber,
+        episode: ep.episodeNumber,
+        path: widget.localFilePaths[clamped],
+      );
+    }
+    return (
+      season: 1,
+      episode: clamped + 1,
+      path: widget.localFilePaths[clamped],
+    );
+  }
+
+  Future<void> _playOfflineAt(
+    int index, {
+    Duration seekTo = Duration.zero,
+    int? generation,
+  }) async {
+    final activeGen = generation ?? ++_streamLoadGeneration;
+    _stopCurrentVideoImmediately();
+    if (widget.localFilePaths.isEmpty) {
+      if (mounted) {
+        setState(() {
+          _isLoadingStream = false;
+          _streamError = 'Downloaded file not found on device';
+        });
+      }
+      return;
+    }
+    final target = _offlineTargetAt(index);
+    setState(() {
+      _offlineCurrentIndex = index.clamp(0, widget.localFilePaths.length - 1);
+      _selectedSeason = target.season;
+      _selectedEpisode = target.episode;
+      _isSeries = widget.localFilePaths.length > 1 || widget.movie.isSeries;
+      _streams = [];
+      _selectedStream = null;
+      _isLoadingStream = true;
+      _streamError = null;
+      _didAutoAdvance = false;
+    });
+    _notifyLiveMetadata();
+
+    try {
+      final file = File(target.path);
+      if (!await file.exists()) {
+        if (!mounted || activeGen != _streamLoadGeneration) return;
+        setState(() {
+          _isLoadingStream = false;
+          _streamError = 'Downloaded file not found on device';
+        });
+        return;
+      }
+      final ctrl = VideoPlayerController.file(file);
+      await ctrl.initialize().timeout(const Duration(seconds: 9));
+      if (!mounted || activeGen != _streamLoadGeneration) {
+        await ctrl.dispose();
+        return;
+      }
+      if (seekTo > Duration.zero && seekTo < ctrl.value.duration) {
+        await ctrl.seekTo(seekTo);
+      }
+      await ctrl.setVolume(1.0);
+      if (!mounted || activeGen != _streamLoadGeneration) {
+        await ctrl.dispose();
+        return;
+      }
+      _lastTickIsPlaying = true;
+      _lastTickIsBuffering = false;
+      _videoProgressNotifier.value = (
+        pos: ctrl.value.position,
+        dur: ctrl.value.duration,
+        buffering: ctrl.value.isBuffering,
+      );
+      ctrl.addListener(_onVideoTick);
+      await ctrl.play();
+      if (!mounted || activeGen != _streamLoadGeneration) {
+        ctrl.removeListener(_onVideoTick);
+        await ctrl.dispose();
+        return;
+      }
+      setState(() {
+        _controller = ctrl;
+        _isLoadingStream = false;
+      });
+      _scheduleHideControls();
+    } catch (_) {
+      if (!mounted || activeGen != _streamLoadGeneration) return;
+      setState(() {
+        _isLoadingStream = false;
+        _streamError = 'Unable to play downloaded video file.';
+      });
+    }
+  }
+
   Future<void> _loadDetailAndInitialStream() async {
     final gen = ++_streamLoadGeneration;
     _stopCurrentVideoImmediately();
@@ -611,6 +763,11 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
       _isLoadingStream = true;
       _streamError = null;
     });
+
+    if (_isOfflineMode) {
+      await _playOfflineAt(_offlineCurrentIndex, generation: gen);
+      return;
+    }
 
     if (_isStoryTv) {
       await _loadStoryTvDetailAndPlay(gen: gen);
@@ -735,11 +892,12 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
     }
     if (detail.cast.isNotEmpty) _activeCast = detail.cast;
     _isSeries = detail.isSeries || detail.subjectType == 7;
-    if (detail.subjectType == 7 && !_isShortsMode) {
+    if (detail.subjectType == 7 && !_isShortsMode && !_isOfflineMode) {
       _isShortsMode = true;
       _isFullscreen = false;
       _aspectMode = VideoAspectMode.fit;
       _reelPageController ??= PageController(initialPage: 0);
+      _syncMiniPlayerSuppression();
       _applyOrientationForCurrentMode();
     }
     _seasons = detail.seasons;
@@ -1145,6 +1303,13 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
         await ctrl.dispose();
         return;
       }
+      _lastTickIsPlaying = true;
+      _lastTickIsBuffering = false;
+      _videoProgressNotifier.value = (
+        pos: ctrl.value.position,
+        dur: ctrl.value.duration,
+        buffering: ctrl.value.isBuffering,
+      );
       ctrl.addListener(_onVideoTick);
       await ctrl.play();
       if (!mounted || activeGen != _streamLoadGeneration) {
@@ -1203,10 +1368,22 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
       }
       return;
     }
-    setState(() {});
+
+    _videoProgressNotifier.value = (
+      pos: v.position,
+      dur: v.duration,
+      buffering: v.isBuffering,
+    );
+    if (v.isPlaying != _lastTickIsPlaying ||
+        v.isBuffering != _lastTickIsBuffering) {
+      _lastTickIsPlaying = v.isPlaying;
+      _lastTickIsBuffering = v.isBuffering;
+      setState(() {});
+    }
   }
 
   int get _totalEpisodesCount {
+    if (_isOfflineMode) return widget.localFilePaths.length;
     if (_isStoryTv || _isFreeReels) return _dramaEpisodes.length;
     final activeSeasonObj = _seasons
         .where((s) => s.seasonNumber == _selectedSeason)
@@ -1216,6 +1393,7 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
 
   bool get _hasPrevEpisode {
     if (!_isSeries) return false;
+    if (_isOfflineMode) return _offlineCurrentIndex > 0;
     if (_isStoryTv || _isFreeReels) {
       final idx = _dramaEpisodes.indexWhere((e) => e.index == _selectedEpisode);
       return idx > 0;
@@ -1227,6 +1405,9 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
 
   bool get _hasNextEpisode {
     if (!_isSeries) return false;
+    if (_isOfflineMode) {
+      return _offlineCurrentIndex + 1 < widget.localFilePaths.length;
+    }
     if (_isStoryTv || _isFreeReels) {
       final idx = _dramaEpisodes.indexWhere((e) => e.index == _selectedEpisode);
       return idx >= 0 && idx + 1 < _dramaEpisodes.length;
@@ -1238,6 +1419,12 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
   }
 
   void _goToPrevEpisode() {
+    if (_isOfflineMode) {
+      if (_offlineCurrentIndex > 0) {
+        unawaited(_playOfflineAt(_offlineCurrentIndex - 1));
+      }
+      return;
+    }
     if (_isStoryTv || _isFreeReels) {
       final idx = _dramaEpisodes.indexWhere((e) => e.index == _selectedEpisode);
       if (idx > 0) {
@@ -1262,6 +1449,12 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
   }
 
   void _goToNextEpisode() {
+    if (_isOfflineMode) {
+      if (_offlineCurrentIndex + 1 < widget.localFilePaths.length) {
+        unawaited(_playOfflineAt(_offlineCurrentIndex + 1));
+      }
+      return;
+    }
     if (_isStoryTv || _isFreeReels) {
       final idx = _dramaEpisodes.indexWhere((e) => e.index == _selectedEpisode);
       if (idx >= 0 && idx + 1 < _dramaEpisodes.length) {
@@ -1559,8 +1752,6 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
   Widget build(BuildContext context) {
     final ctrl = _controller;
     final initialized = ctrl != null && ctrl.value.isInitialized;
-    final pos = initialized ? ctrl.value.position : Duration.zero;
-    final dur = initialized ? ctrl.value.duration : Duration.zero;
 
     if (!_isShortsMode && !_isFullscreen) {
       return _buildPortraitDetailScaffold(
@@ -1568,15 +1759,15 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
         ctrl: ctrl,
         initialized: initialized,
         isPlaying: ctrl?.value.isPlaying ?? false,
-        pos: pos,
-        dur: dur,
       );
     }
 
     return PopScope(
       canPop: _isShortsMode
           ? (_activePanel == _LandscapePanel.none && !_isLocked)
-          : false,
+          : (widget.startFullscreen &&
+              _activePanel == _LandscapePanel.none &&
+              !_isLocked),
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) {
           if (_activePanel != _LandscapePanel.none) {
@@ -1608,23 +1799,10 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
                 onPageChanged: _onReelPageChanged,
                 itemBuilder: (context, index) {
                   final isActivePage = index == _currentReelIndex;
-                  final pageCover = _reelCoverForIndex(index);
-                  final coverFit = _aspectMode == VideoAspectMode.fit
-                      ? BoxFit.contain
-                      : BoxFit.cover;
                   return Stack(
                     fit: StackFit.expand,
                     children: [
-                      if (pageCover.isNotEmpty)
-                        Opacity(
-                          opacity: isActivePage && initialized ? 0.0 : 1.0,
-                          child: CachedNetworkImage(
-                            imageUrl: pageCover,
-                            fit: coverFit,
-                            errorWidget: (_, __, ___) =>
-                                const SizedBox.shrink(),
-                          ),
-                        ),
+                      const ColoredBox(color: Colors.black),
                       if (isActivePage && initialized)
                         _buildAspectAwareVideo(ctrl),
                     ],
@@ -1633,7 +1811,7 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
               )
             else if (initialized)
               _buildAspectAwareVideo(ctrl)
-            else if (_activeBackdrop.isNotEmpty)
+            else if (_activeBackdrop.isNotEmpty && !_isOfflineMode)
               Opacity(
                 opacity: 0.45,
                 child: CachedNetworkImage(
@@ -1741,7 +1919,7 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
                                 box.maxWidth > 0 ? box.maxWidth : 1.0;
                             _gestureStartXFrac =
                                 (d.localPosition.dx / w).clamp(0.0, 1.0);
-                            unawaited(_syncDeviceLevelsOnce());
+                            unawaited(_syncDeviceLevels());
                           },
                     onVerticalDragUpdate: _isLocked
                         ? null
@@ -1813,15 +1991,11 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
               _buildShortsPlayerOverlay(
                 initialized: initialized,
                 isPlaying: ctrl?.value.isPlaying ?? false,
-                pos: pos,
-                dur: dur,
               )
             else
               _buildLandscapePlayerOverlay(
                 initialized: initialized,
                 isPlaying: ctrl?.value.isPlaying ?? false,
-                pos: pos,
-                dur: dur,
               ),
             if (!_isShortsMode && _activePanel != _LandscapePanel.none)
               _buildLandscapeBottomPanel(),
@@ -1836,8 +2010,6 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
     required VideoPlayerController? ctrl,
     required bool initialized,
     required bool isPlaying,
-    required Duration pos,
-    required Duration dur,
   }) {
     final clay = context.clay;
     final metaParts = <String>[
@@ -2294,14 +2466,18 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
                   left: 0,
                   right: 0,
                   top: playerHeight - 8,
-                  child: ClayThinSeekBar(
-                    position: pos,
-                    duration: dur,
-                    compact: true,
-                    onSeek: (target) {
-                      _controller?.seekTo(target);
-                      _scheduleHideControls();
-                    },
+                  child: ValueListenableBuilder<
+                      ({Duration pos, Duration dur, bool buffering})>(
+                    valueListenable: _videoProgressNotifier,
+                    builder: (_, prog, __) => ClayThinSeekBar(
+                      position: prog.pos,
+                      duration: prog.dur,
+                      compact: true,
+                      onSeek: (target) {
+                        _controller?.seekTo(target);
+                        _scheduleHideControls();
+                      },
+                    ),
                   ),
                 ),
               ],
@@ -2413,7 +2589,9 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
             const SizedBox(height: 12),
             ClayTapScale(
               onTap: () {
-                if (_isStoryTv || _isFreeReels) {
+                if (_isOfflineMode) {
+                  unawaited(_playOfflineAt(_offlineCurrentIndex));
+                } else if (_isStoryTv || _isFreeReels) {
                   _loadDramaEpisodeStream(_selectedEpisode);
                 } else {
                   _loadVideoStreamsForCurrentSelection();
@@ -2468,8 +2646,6 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
   Widget _buildShortsPlayerOverlay({
     required bool initialized,
     required bool isPlaying,
-    required Duration pos,
-    required Duration dur,
   }) {
     if (!_showControls) return const SizedBox.shrink();
     final totalEps = _totalEpisodesCount;
@@ -2615,33 +2791,42 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
                     ],
                   ),
                 ),
-                ClayThinSeekBar(
-                  position: pos,
-                  duration: dur,
-                  onSeek: (target) {
-                    _controller?.seekTo(target);
-                    _scheduleHideControls();
-                  },
-                ),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 6),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                ValueListenableBuilder<
+                    ({Duration pos, Duration dur, bool buffering})>(
+                  valueListenable: _videoProgressNotifier,
+                  builder: (_, prog, __) => Column(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text(
-                        _formatDuration(pos),
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w700,
-                        ),
+                      ClayThinSeekBar(
+                        position: prog.pos,
+                        duration: prog.dur,
+                        onSeek: (target) {
+                          _controller?.seekTo(target);
+                          _scheduleHideControls();
+                        },
                       ),
-                      Text(
-                        _formatDuration(dur),
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w700,
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 6),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(
+                              _formatDuration(prog.pos),
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            Text(
+                              _formatDuration(prog.dur),
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     ],
@@ -2659,14 +2844,14 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
   Widget _buildLandscapePlayerOverlay({
     required bool initialized,
     required bool isPlaying,
-    required Duration pos,
-    required Duration dur,
   }) {
     if (!_showControls) return const SizedBox.shrink();
 
     final subtitle = _isSeries
-        ? 'S$_selectedSeason • Ep $_selectedEpisode'
-        : 'Movie';
+        ? (_isOfflineMode
+            ? 'S$_selectedSeason • Ep $_selectedEpisode • Offline'
+            : 'S$_selectedSeason • Ep $_selectedEpisode')
+        : (_isOfflineMode ? 'Movie • Offline' : 'Movie');
 
     return Stack(
       fit: StackFit.expand,
@@ -2833,43 +3018,47 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
             left: 16,
             right: 16,
             bottom: 12,
-            child: Row(
-              children: [
-                Text(
-                  _formatDuration(pos),
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                    shadows: [
-                      Shadow(color: Colors.black54, blurRadius: 4),
-                    ],
+            child: ValueListenableBuilder<
+                ({Duration pos, Duration dur, bool buffering})>(
+              valueListenable: _videoProgressNotifier,
+              builder: (_, prog, __) => Row(
+                children: [
+                  Text(
+                    _formatDuration(prog.pos),
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      shadows: [
+                        Shadow(color: Colors.black54, blurRadius: 4),
+                      ],
+                    ),
                   ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: ClayThinSeekBar(
-                    position: pos,
-                    duration: dur,
-                    onSeek: (target) {
-                      _controller?.seekTo(target);
-                      _scheduleHideControls();
-                    },
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: ClayThinSeekBar(
+                      position: prog.pos,
+                      duration: prog.dur,
+                      onSeek: (target) {
+                        _controller?.seekTo(target);
+                        _scheduleHideControls();
+                      },
+                    ),
                   ),
-                ),
-                const SizedBox(width: 10),
-                Text(
-                  _formatDuration(dur),
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                    shadows: [
-                      Shadow(color: Colors.black54, blurRadius: 4),
-                    ],
+                  const SizedBox(width: 10),
+                  Text(
+                    _formatDuration(prog.dur),
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      shadows: [
+                        Shadow(color: Colors.black54, blurRadius: 4),
+                      ],
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ],
@@ -2877,10 +3066,20 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
   }
 
   Widget _buildLandscapeBottomPanel() {
-    final epNums = _dramaEpisodes.isNotEmpty
-        ? _dramaEpisodes.map((e) => e.index).toList()
-        : List.generate(_totalEpisodesCount > 0 ? _totalEpisodesCount : 1,
-            (i) => i + 1);
+    final List<int> epNums;
+    if (_isOfflineMode) {
+      epNums = List.generate(
+        widget.localFilePaths.length,
+        (i) => _offlineTargetAt(i).episode,
+      );
+    } else if (_dramaEpisodes.isNotEmpty) {
+      epNums = _dramaEpisodes.map((e) => e.index).toList();
+    } else {
+      epNums = List.generate(
+        _totalEpisodesCount > 0 ? _totalEpisodesCount : 1,
+        (i) => i + 1,
+      );
+    }
 
     return SafeArea(
       top: false,
@@ -2945,14 +3144,16 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
                     ],
                   ),
                   child: ClayEpisodesPickerContent(
-                    seasons: _seasons,
+                    seasons: _isOfflineMode ? const [] : _seasons,
                     selectedSeason: _selectedSeason,
                     onSelectSeason: (se) {
                       setState(() {
                         _selectedSeason = se;
                         _selectedEpisode = 1;
                       });
-                      _loadVideoStreamsForCurrentSelection();
+                      if (!_isOfflineMode) {
+                        _loadVideoStreamsForCurrentSelection();
+                      }
                     },
                     episodeNumbers: epNums,
                     selectedEpisode: _selectedEpisode,
@@ -2960,7 +3161,12 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
                     crossAxisCount: 25,
                     onSelectEpisode: (ep) {
                       setState(() => _activePanel = _LandscapePanel.none);
-                      if (_isStoryTv || _isFreeReels) {
+                      if (_isOfflineMode) {
+                        final matchIdx = epNums.indexOf(ep);
+                        if (matchIdx >= 0) {
+                          unawaited(_playOfflineAt(matchIdx));
+                        }
+                      } else if (_isStoryTv || _isFreeReels) {
                         _loadDramaEpisodeStream(ep);
                       } else {
                         setState(() => _selectedEpisode = ep);

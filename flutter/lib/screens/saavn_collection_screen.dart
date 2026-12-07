@@ -115,6 +115,7 @@ class _SaavnCollectionScreenState extends State<SaavnCollectionScreen> {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => MusicPlayerScreen(
+          mediaItem: widget.mediaItem,
           initialTracks: _tracks,
           initialIndex: index.clamp(0, _tracks.length - 1),
         ),

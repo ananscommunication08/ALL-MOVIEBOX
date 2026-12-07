@@ -1,5 +1,5 @@
 import 'dart:convert';
-import 'dart:typed_data';
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import '../models/movie_models.dart';
 
@@ -416,7 +416,7 @@ class JioSaavnApiService {
   static Future<List<SaavnSongTrack>> getPlaylistDetails(
     String listId, {
     int page = 1,
-    int limit = 20,
+    int limit = 50,
   }) async {
     final cleanId = listId.trim();
     if (cleanId.isEmpty) return [];
@@ -429,7 +429,7 @@ class JioSaavnApiService {
   static Future<List<SaavnSongTrack>> getArtistDetails(
     String artistId, {
     int page = 1,
-    int limit = 20,
+    int limit = 40,
   }) async {
     final cleanId = artistId.trim();
     if (cleanId.isEmpty) return [];
@@ -647,36 +647,236 @@ class JioSaavnApiService {
     return searchSongs(item.title, limit: 20);
   }
 
-  static Future<String?> fetchLyrics(String songId) async {
+  static Future<String?> fetchLyrics(
+    String songId, {
+    String title = '',
+    String artist = '',
+    String album = '',
+    int durationSec = 0,
+  }) async {
     final cleanId = songId.trim();
-    if (cleanId.isEmpty) return null;
-    final body = await _executeWithFailover(
-      '__call=lyrics.getLyrics&lyrics_id=${Uri.encodeQueryComponent(cleanId)}',
-    );
-    if (body == null || body.isEmpty) return null;
-    try {
-      final root = jsonDecode(body);
-      if (root is! Map<String, dynamic>) return null;
-      final raw = (root['lyrics'] ?? '').toString();
-      if (raw.trim().isEmpty) return null;
-      final withNewlines = raw.replaceAll(
-        RegExp(r'<br\s*/?>', caseSensitive: false),
-        '\n',
+    if (cleanId.isNotEmpty) {
+      final body = await _executeWithFailover(
+        '__call=lyrics.getLyrics&lyrics_id=${Uri.encodeQueryComponent(cleanId)}',
       );
-      final cleaned = withNewlines
-          .replaceAll('&quot;', '"')
-          .replaceAll('&amp;', '&')
-          .replaceAll('&#039;', "'")
-          .replaceAll('&lt;', '<')
-          .replaceAll('&gt;', '>')
-          .replaceAll('&nbsp;', ' ')
-          .replaceAll(RegExp(r'<.*?>'), '')
-          .replaceAll(RegExp(r'\r\n?'), '\n')
-          .trim();
-      return cleaned.isNotEmpty ? cleaned : null;
-    } catch (_) {
+      if (body != null && body.isNotEmpty) {
+        try {
+          final root = jsonDecode(body);
+          if (root is Map<String, dynamic>) {
+            final cleaned = _cleanLyricsMarkup((root['lyrics'] ?? '').toString());
+            if (cleaned.isNotEmpty) return cleaned;
+          }
+        } catch (_) {}
+      }
+
+      // Check song.getDetails for snippet or canonical title/artist fallback
+      final detailsBody = await _executeWithFailover(
+        '__call=song.getDetails&pids=${Uri.encodeQueryComponent(cleanId)}&cc=in',
+      );
+      if (detailsBody != null && detailsBody.isNotEmpty) {
+        try {
+          final root = jsonDecode(detailsBody);
+          if (root is Map<String, dynamic>) {
+            final songObj = root[cleanId] is Map<String, dynamic>
+                ? root[cleanId] as Map<String, dynamic>
+                : (root['songs'] is List && (root['songs'] as List).isNotEmpty
+                    ? (root['songs'] as List).first as Map<String, dynamic>?
+                    : null);
+            if (songObj != null) {
+              final more = songObj['more_info'] is Map<String, dynamic>
+                  ? songObj['more_info'] as Map<String, dynamic>
+                  : null;
+              final snippet = _cleanLyricsMarkup(
+                (more?['lyrics_snippet'] ?? songObj['lyrics_snippet'] ?? '')
+                    .toString(),
+              );
+              if (title.trim().isEmpty) {
+                title = _cleanText(
+                  (songObj['title'] ?? songObj['song'] ?? '').toString(),
+                );
+              }
+              if (artist.trim().isEmpty) {
+                artist = _parseSongObject(songObj).artist;
+              }
+              if (album.trim().isEmpty) {
+                album = _cleanText(
+                  (more?['album'] ?? songObj['album'] ?? '').toString(),
+                );
+              }
+              if (durationSec <= 0) {
+                durationSec = int.tryParse(
+                      (more?['duration'] ?? songObj['duration'] ?? '0')
+                          .toString(),
+                    ) ??
+                    0;
+              }
+              // Try lrclib first for full lyrics before returning short snippet
+              final lrclib = await _fetchFromLrclib(
+                title: title,
+                artist: artist,
+                album: album,
+                durationSec: durationSec,
+              );
+              if (lrclib != null && lrclib.isNotEmpty) return lrclib;
+              if (snippet.isNotEmpty) return snippet;
+            }
+          }
+        } catch (_) {}
+      }
+    }
+
+    if (title.trim().isNotEmpty) {
+      final lrclib = await _fetchFromLrclib(
+        title: title,
+        artist: artist,
+        album: album,
+        durationSec: durationSec,
+      );
+      if (lrclib != null && lrclib.isNotEmpty) return lrclib;
+    }
+    return null;
+  }
+
+  static String _cleanLyricsMarkup(String raw) {
+    if (raw.trim().isEmpty) return '';
+    final withNewlines = raw.replaceAll(
+      RegExp(r'<br\s*/?>', caseSensitive: false),
+      '\n',
+    );
+    return withNewlines
+        .replaceAll('&quot;', '"')
+        .replaceAll('&amp;', '&')
+        .replaceAll('&#039;', "'")
+        .replaceAll('&lt;', '<')
+        .replaceAll('&gt;', '>')
+        .replaceAll('&nbsp;', ' ')
+        .replaceAll(RegExp(r'<.*?>'), '')
+        .replaceAll(RegExp(r'\r\n?'), '\n')
+        .trim();
+  }
+
+  static String _normalizeSongTitleForLyrics(String rawTitle) {
+    var t = rawTitle
+        .replaceAll(RegExp(r'\([^)]*\)'), ' ')
+        .replaceAll(RegExp(r'\[[^\]]*\]'), ' ')
+        .replaceAll(
+          RegExp(
+            r'\b(feat\.?|ft\.?|from|lofi|slowed|reverb|remix|version|unplugged)\b.*$',
+            caseSensitive: false,
+          ),
+          '',
+        );
+    if (t.contains(' - ')) {
+      t = t.split(' - ').first;
+    }
+    return t.replaceAll(RegExp(r'\s+'), ' ').trim();
+  }
+
+  static Future<String?> _fetchFromLrclib({
+    required String title,
+    required String artist,
+    String album = '',
+    int durationSec = 0,
+  }) async {
+    final cleanTitle = _normalizeSongTitleForLyrics(title);
+    if (cleanTitle.isEmpty) return null;
+    final primaryArtist = artist.split(',').first.trim();
+
+    Future<String?> queryGet(String track, String art) async {
+      final params = <String, String>{
+        'track_name': track,
+        if (art.isNotEmpty) 'artist_name': art,
+        if (album.trim().isNotEmpty) 'album_name': album.trim(),
+        if (durationSec > 0) 'duration': '$durationSec',
+      };
+      final uri = Uri.https('lrclib.net', '/api/get', params);
+      try {
+        final resp = await http
+            .get(uri, headers: const {'User-Agent': 'MovieBoxApp/1.0'})
+            .timeout(const Duration(seconds: 7));
+        if (resp.statusCode == 200 && resp.body.isNotEmpty) {
+          return parseLrclibLyrics(resp.body);
+        }
+      } catch (_) {}
       return null;
     }
+
+    Future<String?> querySearch(String q, [String track = '', String art = '']) async {
+      final params = <String, String>{
+        if (q.isNotEmpty) 'q': q,
+        if (track.isNotEmpty) 'track_name': track,
+        if (art.isNotEmpty) 'artist_name': art,
+      };
+      final uri = Uri.https('lrclib.net', '/api/search', params);
+      try {
+        final resp = await http
+            .get(uri, headers: const {'User-Agent': 'MovieBoxApp/1.0'})
+            .timeout(const Duration(seconds: 7));
+        if (resp.statusCode == 200 && resp.body.isNotEmpty) {
+          return parseLrclibLyrics(resp.body);
+        }
+      } catch (_) {}
+      return null;
+    }
+
+    // Fast parallel lookup across exact get & search
+    final results = await Future.wait([
+      if (primaryArtist.isNotEmpty) queryGet(cleanTitle, primaryArtist),
+      querySearch(
+        primaryArtist.isNotEmpty ? '$cleanTitle $primaryArtist' : cleanTitle,
+      ),
+    ]);
+    for (final r in results) {
+      if (r != null && r.isNotEmpty) return r;
+    }
+    return querySearch('', cleanTitle);
+  }
+
+  @visibleForTesting
+  static String? parseLrclibLyrics(String body) {
+    try {
+      final decoded = jsonDecode(body);
+      Map<String, dynamic>? best;
+      if (decoded is Map<String, dynamic>) {
+        best = decoded;
+      } else if (decoded is List && decoded.isNotEmpty) {
+        for (final item in decoded) {
+          if (item is Map<String, dynamic>) {
+            final plain = (item['plainLyrics'] ?? '').toString().trim();
+            final synced = (item['syncedLyrics'] ?? '').toString().trim();
+            if (plain.isNotEmpty || synced.isNotEmpty) {
+              best = item;
+              break;
+            }
+          }
+        }
+      }
+      if (best == null) return null;
+      final plain = (best['plainLyrics'] ?? '').toString().trim();
+      if (plain.isNotEmpty) return plain.replaceAll(RegExp(r'\r\n?'), '\n').trim();
+      final synced = (best['syncedLyrics'] ?? '').toString().trim();
+      if (synced.isNotEmpty) {
+        final stripped = stripLrcTimestamps(synced);
+        return stripped.isNotEmpty ? stripped : null;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  @visibleForTesting
+  static String stripLrcTimestamps(String raw) {
+    if (raw.trim().isEmpty) return '';
+    final out = <String>[];
+    final tagReg = RegExp(r'^\[(?:ti|ar|al|au|length|by|offset|re|ve):[^\]]*\]$',
+        caseSensitive: false);
+    final tsReg = RegExp(r'\[\d{1,3}:\d{2}(?:[.:]\d{1,3})?\]');
+    for (final line in raw.replaceAll(RegExp(r'\r\n?'), '\n').split('\n')) {
+      final trimmed = line.trim();
+      if (trimmed.isEmpty || tagReg.hasMatch(trimmed)) continue;
+      final cleanLine = trimmed.replaceAll(tsReg, '').trim();
+      if (cleanLine.isNotEmpty) out.add(cleanLine);
+    }
+    return out.join('\n').trim();
   }
 
   static Future<List<SaavnSongTrack>> fetchRelatedTracks(

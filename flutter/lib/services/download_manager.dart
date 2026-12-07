@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:path_provider/path_provider.dart';
 import '../models/movie_models.dart';
 import 'freereels_api_service.dart';
 import 'jiosaavn_api_service.dart';
@@ -27,6 +29,28 @@ class DownloadEpisodeTarget {
   final int seasonNumber;
   final int episodeNumber;
   final String directUrl;
+
+  DownloadEpisodeTarget copyWith({String? directUrl}) {
+    return DownloadEpisodeTarget(
+      seasonNumber: seasonNumber,
+      episodeNumber: episodeNumber,
+      directUrl: directUrl ?? this.directUrl,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'seasonNumber': seasonNumber,
+        'episodeNumber': episodeNumber,
+        'directUrl': directUrl,
+      };
+
+  factory DownloadEpisodeTarget.fromJson(Map<String, dynamic> json) {
+    return DownloadEpisodeTarget(
+      seasonNumber: (json['seasonNumber'] as num?)?.toInt() ?? 1,
+      episodeNumber: (json['episodeNumber'] as num?)?.toInt() ?? 1,
+      directUrl: (json['directUrl'] ?? '').toString(),
+    );
+  }
 }
 
 class DownloadTask {
@@ -108,6 +132,89 @@ class DownloadTask {
     return '$percent% • $sizeLabel';
   }
 
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'title': title,
+        'serverId': server.id,
+        'subjectId': subjectId,
+        'detailPath': detailPath,
+        'resolution': resolution,
+        'posterUrl': posterUrl,
+        'directUrl': directUrl,
+        'headers': headers,
+        'isSeries': isSeries,
+        'allInOne': allInOne,
+        'episodes': episodes.map((e) => e.toJson()).toList(),
+        'totalBytes': totalBytes,
+        'downloadedBytes': downloadedBytes,
+        'completedEpisodes': completedEpisodes,
+        'progress': progress,
+        'status': status.name,
+        'errorMessage': errorMessage,
+        'savedFilePaths': savedFilePaths,
+      };
+
+  factory DownloadTask.fromJson(Map<String, dynamic> json) {
+    final srvId = (json['serverId'] ?? 'server1').toString();
+    final srv = AppServer.values.firstWhere(
+      (s) => s.id == srvId,
+      orElse: () => AppServer.server1,
+    );
+    final rawStatus = (json['status'] ?? 'queued').toString();
+    final st = DownloadTaskStatus.values.firstWhere(
+      (e) => e.name == rawStatus,
+      orElse: () => DownloadTaskStatus.queued,
+    );
+    final hdrRaw = json['headers'];
+    final hdrs = <String, String>{};
+    if (hdrRaw is Map) {
+      hdrRaw.forEach((k, v) {
+        hdrs[k.toString()] = v.toString();
+      });
+    }
+    final epRaw = json['episodes'];
+    final eps = <DownloadEpisodeTarget>[];
+    if (epRaw is List) {
+      for (final item in epRaw) {
+        if (item is Map) {
+          eps.add(
+            DownloadEpisodeTarget.fromJson(Map<String, dynamic>.from(item)),
+          );
+        }
+      }
+    }
+    final savedRaw = json['savedFilePaths'];
+    final saved = <String>[];
+    if (savedRaw is List) {
+      for (final p in savedRaw) {
+        final s = p.toString();
+        if (s.isNotEmpty) saved.add(s);
+      }
+    }
+
+    return DownloadTask(
+      id: (json['id'] ?? '').toString(),
+      title: (json['title'] ?? '').toString(),
+      server: srv,
+      subjectId: (json['subjectId'] ?? '').toString(),
+      detailPath: (json['detailPath'] ?? '').toString(),
+      resolution: (json['resolution'] ?? '720p').toString(),
+      posterUrl: (json['posterUrl'] ?? '').toString(),
+      directUrl: (json['directUrl'] ?? '').toString(),
+      headers: hdrs,
+      isSeries: json['isSeries'] == true,
+      allInOne: json['allInOne'] == true,
+      episodes: eps,
+      totalBytes: (json['totalBytes'] as num?)?.toInt() ?? 0,
+      downloadedBytes: (json['downloadedBytes'] as num?)?.toInt() ?? 0,
+      completedEpisodes: (json['completedEpisodes'] as num?)?.toInt() ?? 0,
+      progress: (json['progress'] as num?)?.toDouble() ?? 0.0,
+      status: st,
+      errorMessage: (json['errorMessage'] ?? '').toString(),
+      savedFilePaths: saved,
+    );
+  }
+
   static String formatBytes(int bytes) {
     if (bytes <= 0) return '0 MB';
     const kb = 1024.0;
@@ -124,15 +231,102 @@ class DownloadTask {
 }
 
 class DownloadManager extends ChangeNotifier {
-  DownloadManager._();
+  DownloadManager._() {
+    _channel.setMethodCallHandler(_handleNativeCall);
+  }
 
   static final DownloadManager instance = DownloadManager._();
+  static const MethodChannel _channel =
+      MethodChannel('com.aistudio.moviebox.clay/download_service');
 
   final List<DownloadTask> _tasks = [];
   final Set<String> _cancelledIds = {};
   final Map<String, HttpClient> _activeClients = {};
+  bool _loaded = false;
+  bool _nativeAvailable = false;
 
   List<DownloadTask> get tasks => List.unmodifiable(_tasks);
+
+  Future<void> ensureLoaded() async {
+    if (_loaded) return;
+    _loaded = true;
+    try {
+      final list = await _channel.invokeMethod<List<dynamic>>('getTasks');
+      _nativeAvailable = true;
+      if (list != null) {
+        _applyNativeTaskList(list);
+        return;
+      }
+    } on MissingPluginException {
+      _nativeAvailable = false;
+    } catch (_) {}
+
+    await _loadFromFallbackDisk();
+  }
+
+  Future<dynamic> _handleNativeCall(MethodCall call) async {
+    if (call.method == 'onTasksChanged' && call.arguments is List) {
+      _nativeAvailable = true;
+      _applyNativeTaskList(call.arguments as List<dynamic>);
+    }
+    return null;
+  }
+
+  void _applyNativeTaskList(List<dynamic> rawList) {
+    final parsed = <DownloadTask>[];
+    for (final item in rawList) {
+      if (item is Map) {
+        parsed.add(DownloadTask.fromJson(Map<String, dynamic>.from(item)));
+      }
+    }
+    _tasks
+      ..clear()
+      ..addAll(parsed);
+    notifyListeners();
+  }
+
+  Future<Directory> _resolveStorageRoot() async {
+    try {
+      final dir = await getApplicationSupportDirectory();
+      if (!await dir.exists()) await dir.create(recursive: true);
+      return dir;
+    } catch (_) {
+      return Directory.systemTemp;
+    }
+  }
+
+  Future<void> _loadFromFallbackDisk() async {
+    try {
+      final root = await _resolveStorageRoot();
+      final idxFile = File('${root.path}/moviebox_downloads_index.json');
+      if (!await idxFile.exists()) return;
+      final raw = await idxFile.readAsString();
+      final arr = jsonDecode(raw);
+      if (arr is! List) return;
+      _tasks.clear();
+      for (final item in arr) {
+        if (item is Map<String, dynamic>) {
+          final task = DownloadTask.fromJson(item);
+          if (task.status == DownloadTaskStatus.downloading ||
+              task.status == DownloadTaskStatus.queued) {
+            task.status = DownloadTaskStatus.paused;
+          }
+          _tasks.add(task);
+        }
+      }
+      notifyListeners();
+    } catch (_) {}
+  }
+
+  Future<void> _saveToFallbackDisk() async {
+    if (_nativeAvailable) return;
+    try {
+      final root = await _resolveStorageRoot();
+      final idxFile = File('${root.path}/moviebox_downloads_index.json');
+      final encoded = jsonEncode(_tasks.map((t) => t.toJson()).toList());
+      await idxFile.writeAsString(encoded);
+    } catch (_) {}
+  }
 
   @visibleForTesting
   void addTaskForTest(DownloadTask task) {
@@ -160,9 +354,13 @@ class DownloadManager extends ChangeNotifier {
     String posterUrl = '',
     Map<String, String> headers = const {},
   }) async {
+    await ensureLoaded();
     final id = 'dl_${DateTime.now().microsecondsSinceEpoch}';
     final cleanTitle = '$title • ${stream.displayLabel}';
-    final task = DownloadTask(
+    var resolvedStreamUrl = stream.url;
+    var resolvedBytes = stream.size;
+
+    final seedTask = DownloadTask(
       id: id,
       title: cleanTitle,
       server: server,
@@ -170,18 +368,50 @@ class DownloadManager extends ChangeNotifier {
       detailPath: detailPath,
       resolution: stream.displayLabel,
       posterUrl: posterUrl,
-      directUrl: stream.url,
+      directUrl: resolvedStreamUrl,
       headers: headers,
       isSeries: false,
-      totalBytes: stream.size,
+      totalBytes: resolvedBytes,
       status: DownloadTaskStatus.downloading,
     );
-    _tasks.insert(0, task);
+    _tasks.insert(0, seedTask);
     notifyListeners();
-    unawaited(_runTask(task));
+
+    if (resolvedStreamUrl.isEmpty) {
+      final resolved = await _resolveMovieDownloadStream(seedTask);
+      if (resolved != null) {
+        resolvedStreamUrl = resolved.url;
+        if (resolved.size > 0 && resolvedBytes == 0) {
+          resolvedBytes = resolved.size;
+        }
+      }
+    }
+
+    final finalTask = DownloadTask(
+      id: id,
+      title: cleanTitle,
+      server: server,
+      subjectId: subjectId,
+      detailPath: detailPath,
+      resolution: stream.displayLabel,
+      posterUrl: posterUrl,
+      directUrl: resolvedStreamUrl,
+      headers: headers.isNotEmpty ? headers : _effectiveHeaders(seedTask),
+      isSeries: false,
+      totalBytes: resolvedBytes,
+      status: DownloadTaskStatus.downloading,
+    );
+    final idx = _tasks.indexWhere((t) => t.id == id);
+    if (idx >= 0) _tasks[idx] = finalTask;
+    notifyListeners();
+
+    if (await _tryNativeEnqueue(finalTask)) return;
+    unawaited(_saveToFallbackDisk());
+    unawaited(_runTask(finalTask));
   }
 
   Future<void> enqueueAudioDownload(SaavnSongTrack track) async {
+    await ensureLoaded();
     var streamUrl = track.streamUrl;
     if (streamUrl.isEmpty && track.encryptedMediaUrl.isNotEmpty) {
       streamUrl =
@@ -204,7 +434,32 @@ class DownloadManager extends ChangeNotifier {
     );
     _tasks.insert(0, task);
     notifyListeners();
-    unawaited(_runTask(task));
+
+    if (task.directUrl.isEmpty && task.subjectId.isNotEmpty) {
+      final fetched = await JioSaavnApiService.getSongDetails(task.subjectId);
+      if (fetched != null && fetched.streamUrl.isNotEmpty) {
+        streamUrl = fetched.streamUrl;
+      }
+    }
+
+    final readyTask = DownloadTask(
+      id: id,
+      title: label,
+      server: AppServer.server6,
+      subjectId: track.id,
+      resolution: '320kbps',
+      posterUrl: track.imageUrl,
+      directUrl: streamUrl,
+      isSeries: false,
+      status: DownloadTaskStatus.downloading,
+    );
+    final idx = _tasks.indexWhere((t) => t.id == id);
+    if (idx >= 0) _tasks[idx] = readyTask;
+    notifyListeners();
+
+    if (await _tryNativeEnqueue(readyTask)) return;
+    unawaited(_saveToFallbackDisk());
+    unawaited(_runTask(readyTask));
   }
 
   Future<void> enqueueEpisodesDownload({
@@ -219,8 +474,10 @@ class DownloadManager extends ChangeNotifier {
     Map<String, String> headers = const {},
   }) async {
     if (episodes.isEmpty) return;
+    await ensureLoaded();
     final id = 'dl_${DateTime.now().microsecondsSinceEpoch}';
     final cleanTitle = '$title • ${episodes.length} episodes';
+    final mutableEps = List<DownloadEpisodeTarget>.of(episodes);
     final task = DownloadTask(
       id: id,
       title: cleanTitle,
@@ -229,45 +486,144 @@ class DownloadManager extends ChangeNotifier {
       detailPath: detailPath,
       resolution: resolution,
       posterUrl: posterUrl,
-      headers: headers,
+      headers: headers.isNotEmpty
+          ? headers
+          : _effectiveHeadersForServer(server),
       isSeries: true,
       allInOne: allInOne,
-      episodes: episodes,
+      episodes: mutableEps,
       status: DownloadTaskStatus.downloading,
     );
     _tasks.insert(0, task);
     notifyListeners();
+
+    final sentNative = await _tryNativeEnqueue(task);
+    if (sentNative) {
+      // Concurrently pre-resolve any missing episode URLs in fast batches and stream them to native service
+      unawaited(_preResolveMissingEpisodesForNative(task));
+      return;
+    }
+    unawaited(_saveToFallbackDisk());
     unawaited(_runTask(task));
+  }
+
+  Future<void> _preResolveMissingEpisodesForNative(DownloadTask task) async {
+    final missingIndices = <int>[];
+    for (var i = 0; i < task.episodes.length; i++) {
+      if (task.episodes[i].directUrl.isEmpty) {
+        missingIndices.add(i);
+      }
+    }
+    if (missingIndices.isEmpty) return;
+
+    const batchSize = 6;
+    for (var offset = 0; offset < missingIndices.length; offset += batchSize) {
+      if (_cancelledIds.contains(task.id)) return;
+      final batch = missingIndices.skip(offset).take(batchSize).toList();
+      final updatedBatch = <DownloadEpisodeTarget>[];
+      await Future.wait(
+        batch.map((idx) async {
+          final target = task.episodes[idx];
+          final url = await _resolveEpisodeDownloadUrl(
+            task: task,
+            season: target.seasonNumber,
+            episode: target.episodeNumber,
+          );
+          if (url != null && url.isNotEmpty) {
+            final resolved = target.copyWith(directUrl: url);
+            task.episodes[idx] = resolved;
+            updatedBatch.add(resolved);
+          }
+        }),
+      );
+      if (updatedBatch.isNotEmpty) {
+        try {
+          await _channel.invokeMethod<bool>('updateEpisodeUrls', {
+            'taskId': task.id,
+            'episodesJson':
+                jsonEncode(updatedBatch.map((e) => e.toJson()).toList()),
+          });
+        } catch (_) {}
+      }
+    }
+  }
+
+  Future<bool> _tryNativeEnqueue(DownloadTask task) async {
+    try {
+      await _channel.invokeMethod<bool>('enqueueTask', {
+        'taskJson': jsonEncode(task.toJson()),
+      });
+      _nativeAvailable = true;
+      return true;
+    } on MissingPluginException {
+      _nativeAvailable = false;
+      return false;
+    } catch (_) {
+      return false;
+    }
   }
 
   void pauseTask(String taskId) {
     final task = _tasks.where((t) => t.id == taskId).firstOrNull;
-    if (task == null) return;
+    if (task != null) {
+      task.status = DownloadTaskStatus.paused;
+      notifyListeners();
+    }
     _cancelledIds.add(taskId);
     _activeClients.remove(taskId)?.close(force: true);
-    task.status = DownloadTaskStatus.paused;
-    notifyListeners();
+    if (_nativeAvailable) {
+      unawaited(
+        _channel.invokeMethod<bool>('pauseTask', {'taskId': taskId}),
+      );
+    } else {
+      unawaited(_saveToFallbackDisk());
+    }
   }
 
   void resumeTask(String taskId) {
-    final task = _tasks.where((t) => t.id == taskId).firstOrNull;
-    if (task == null) return;
     _cancelledIds.remove(taskId);
-    task.status = DownloadTaskStatus.downloading;
-    task.errorMessage = '';
-    notifyListeners();
-    unawaited(_runTask(task));
+    final task = _tasks.where((t) => t.id == taskId).firstOrNull;
+    if (task != null) {
+      task.status = DownloadTaskStatus.downloading;
+      task.errorMessage = '';
+      notifyListeners();
+    }
+    if (_nativeAvailable) {
+      unawaited(
+        _channel.invokeMethod<bool>('resumeTask', {'taskId': taskId}),
+      );
+    } else if (task != null) {
+      unawaited(_saveToFallbackDisk());
+      unawaited(_runTask(task));
+    }
   }
 
   void removeTask(String taskId) {
     _cancelledIds.add(taskId);
     _activeClients.remove(taskId)?.close(force: true);
+    final removed = _tasks.where((t) => t.id == taskId).firstOrNull;
     _tasks.removeWhere((t) => t.id == taskId);
     notifyListeners();
+    if (_nativeAvailable) {
+      unawaited(
+        _channel.invokeMethod<bool>('removeTask', {'taskId': taskId}),
+      );
+    } else {
+      if (removed != null) {
+        for (final path in removed.savedFilePaths) {
+          try {
+            final f = File(path);
+            if (f.existsSync()) f.deleteSync();
+          } catch (_) {}
+        }
+      }
+      unawaited(_saveToFallbackDisk());
+    }
   }
 
   Future<Directory> _resolveDownloadDirectory() async {
-    final dir = Directory('${Directory.systemTemp.path}/moviebox_downloads');
+    final root = await _resolveStorageRoot();
+    final dir = Directory('${root.path}/moviebox_downloads');
     if (!await dir.exists()) {
       await dir.create(recursive: true);
     }
@@ -304,9 +660,12 @@ class DownloadManager extends ChangeNotifier {
           },
         );
         if (_cancelledIds.contains(task.id)) return;
-        task.savedFilePaths.add(outFile.path);
+        if (!task.savedFilePaths.contains(outFile.path)) {
+          task.savedFilePaths.add(outFile.path);
+        }
         task.progress = 1.0;
         task.status = DownloadTaskStatus.completed;
+        unawaited(_saveToFallbackDisk());
         notifyListeners();
         return;
       }
@@ -354,16 +713,19 @@ class DownloadManager extends ChangeNotifier {
         }
         task.completedEpisodes = i + 1;
         task.progress = (task.completedEpisodes / totalEps).clamp(0.0, 1.0);
+        unawaited(_saveToFallbackDisk());
         notifyListeners();
       }
 
       task.status = DownloadTaskStatus.completed;
       task.progress = 1.0;
+      unawaited(_saveToFallbackDisk());
       notifyListeners();
     } catch (e) {
       if (_cancelledIds.contains(task.id)) return;
       task.status = DownloadTaskStatus.failed;
       task.errorMessage = 'Download failed';
+      unawaited(_saveToFallbackDisk());
       notifyListeners();
     }
   }
@@ -475,14 +837,18 @@ class DownloadManager extends ChangeNotifier {
     return _pickBestMatchingStream(streams, task.resolution)?.url;
   }
 
-  Map<String, String> _effectiveHeaders(DownloadTask task) {
-    if (task.headers.isNotEmpty) return task.headers;
-    return switch (task.server) {
+  Map<String, String> _effectiveHeadersForServer(AppServer server) {
+    return switch (server) {
       AppServer.server1 => MovieBoxApiService.streamPlaybackHeaders,
       AppServer.server3 => LookrApiService.videoHeaders,
       AppServer.server4 => StoryTvApiService.playbackHeaders,
       _ => const {},
     };
+  }
+
+  Map<String, String> _effectiveHeaders(DownloadTask task) {
+    if (task.headers.isNotEmpty) return task.headers;
+    return _effectiveHeadersForServer(task.server);
   }
 
   Future<void> _downloadSingleUrl({

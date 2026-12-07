@@ -1,4 +1,3 @@
-import 'dart:ui' show ImageFilter;
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import '../models/movie_models.dart';
@@ -329,24 +328,18 @@ class _MovieLanguageTag extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(5),
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 2.5, sigmaY: 2.5),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-          decoration: BoxDecoration(
-            color: const Color(0xFF9E9E9E).withValues(alpha: 0.10),
-            borderRadius: BorderRadius.circular(5),
-          ),
-          child: Text(
-            language,
-            style: const TextStyle(
-              color: ClayPalette.movieBoxRed,
-              fontSize: 9.5,
-              fontWeight: FontWeight.w800,
-            ),
-          ),
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+      decoration: BoxDecoration(
+        color: Colors.black.withValues(alpha: 0.56),
+        borderRadius: BorderRadius.circular(5),
+      ),
+      child: Text(
+        language,
+        style: const TextStyle(
+          color: ClayPalette.movieBoxRed,
+          fontSize: 9.5,
+          fontWeight: FontWeight.w800,
         ),
       ),
     );

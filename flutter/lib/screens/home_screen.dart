@@ -3,10 +3,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../models/movie_models.dart';
 import '../services/app_storage_service.dart';
+import '../services/device_controls_bridge.dart';
 import '../services/freereels_api_service.dart';
 import '../services/jiosaavn_api_service.dart';
 import '../services/lookr_api_service.dart';
 import '../services/moviebox_api_service.dart';
+import '../services/music_playback_controller.dart';
 import '../services/storytv_api_service.dart';
 import '../theme/clay_theme.dart';
 import '../widgets/clay_hero_carousel.dart';
@@ -260,6 +262,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   void _switchServer(AppServer server) {
     if (_activeServer == server) return;
+    MusicPlaybackController.instance.stopAndDismiss();
     setState(() => _activeServer = server);
     if (_scrollController.hasClients) {
       _scrollController.jumpTo(0);
@@ -330,32 +333,48 @@ class _HomeScreenState extends State<HomeScreen> {
         systemNavigationBarIconBrightness:
             clay.isDark ? Brightness.light : Brightness.dark,
       ),
-      child: Scaffold(
-        backgroundColor: clay.canvas,
-        body: SafeArea(
-          top: true,
-          bottom: true,
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              AnimatedSwitcher(
-                duration: const Duration(milliseconds: 220),
-                switchInCurve: Curves.easeOutCubic,
-                switchOutCurve: Curves.easeInCubic,
-                child: KeyedSubtree(
-                  key: ValueKey(_activeServer),
-                  child: _buildActiveServerBody(context, clay),
+      child: ListenableBuilder(
+        listenable: MusicPlaybackController.instance,
+        builder: (context, child) {
+          final shouldMinimizeOnBack = _activeServer == AppServer.server6 &&
+              MusicPlaybackController.instance.isActive;
+          return PopScope(
+            canPop: !shouldMinimizeOnBack,
+            onPopInvokedWithResult: (didPop, _) {
+              if (!didPop && shouldMinimizeOnBack) {
+                DeviceControlsBridge.instance.moveTaskToBack();
+              }
+            },
+            child: child!,
+          );
+        },
+        child: Scaffold(
+          backgroundColor: clay.canvas,
+          body: SafeArea(
+            top: true,
+            bottom: true,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 220),
+                  switchInCurve: Curves.easeOutCubic,
+                  switchOutCurve: Curves.easeInCubic,
+                  child: KeyedSubtree(
+                    key: ValueKey(_activeServer),
+                    child: _buildActiveServerBody(context, clay),
+                  ),
                 ),
-              ),
-              Positioned(
-                left: 0,
-                right: 0,
-                bottom: 10,
-                child: Center(
-                  child: _buildClayFloatingBottomNav(context, clay),
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 10,
+                  child: Center(
+                    child: _buildClayFloatingBottomNav(context, clay),
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

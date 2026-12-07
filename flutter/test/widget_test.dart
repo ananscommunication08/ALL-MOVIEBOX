@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -16,12 +17,14 @@ import 'package:moviebox_clay/screens/watch_history_screen.dart';
 import 'package:moviebox_clay/services/app_storage_service.dart';
 import 'package:moviebox_clay/services/download_manager.dart';
 import 'package:moviebox_clay/services/jiosaavn_api_service.dart';
+import 'package:moviebox_clay/services/music_playback_controller.dart';
 import 'package:moviebox_clay/theme/clay_theme.dart';
 import 'package:moviebox_clay/widgets/clay_hero_carousel.dart';
 import 'package:moviebox_clay/widgets/clay_movie_grid.dart';
 import 'package:moviebox_clay/widgets/clay_movie_row.dart';
 import 'package:moviebox_clay/widgets/clay_player_overlays.dart';
 import 'package:moviebox_clay/widgets/clay_widgets.dart';
+import 'package:moviebox_clay/widgets/global_music_mini_player.dart';
 
 void main() {
   testWidgets(
@@ -1520,6 +1523,261 @@ void main() {
     );
     await tester.pump();
     expect(find.byType(ClayGridLoadMoreSliver), findsOneWidget);
+  });
+
+  test('JioSaavnApiService parses lrclib plainLyrics and strips LRC timestamps',
+      () {
+    const lrc = '[ti:Tum Hi Ho]\n[00:12.40]Hum tere bin ab reh nahi sakte\n[00:17.85]Tere bina kya wajood mera';
+    expect(
+      JioSaavnApiService.stripLrcTimestamps(lrc),
+      'Hum tere bin ab reh nahi sakte\nTere bina kya wajood mera',
+    );
+    const jsonList = '[{"id":1,"plainLyrics":"","syncedLyrics":"[00:05.10]First line\\n[00:10.00]Second line"}]';
+    expect(
+      JioSaavnApiService.parseLrclibLyrics(jsonList),
+      'First line\nSecond line',
+    );
+    const jsonObj = '{"id":2,"plainLyrics":"Line A\\r\\nLine B","syncedLyrics":""}';
+    expect(
+      JioSaavnApiService.parseLrclibLyrics(jsonObj),
+      'Line A\nLine B',
+    );
+  });
+
+  testWidgets(
+      'Shorts loading background renders pure black without cover thumbnail, and Up Next Queue cards match Cast-Grid uniform sizing',
+      (WidgetTester tester) async {
+    // Shorts loading background must NOT render CachedNetworkImage cover thumbnail
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildMovieBoxClayLightTheme(),
+        home: const PlayerDetailScreen(
+          autoLoad: false,
+          server: AppServer.server4,
+          movie: MovieItem(
+            id: 'sh_blk',
+            title: 'Black Load Short',
+            coverUrl: 'https://example.com/short_cover.jpg',
+            backdropUrl: 'https://example.com/short_backdrop.jpg',
+            isShort: true,
+            isSeries: true,
+            isStoryTvServer: true,
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    final shortsPageView = find.byType(PageView);
+    expect(shortsPageView, findsOneWidget);
+    expect(
+      find.descendant(
+        of: shortsPageView,
+        matching: find.byType(CachedNetworkImage),
+      ),
+      findsNothing,
+    );
+
+    // MusicPlayerScreen Up Next Queue grid renders equal uniform cards even with very different title lengths
+    await tester.pumpWidget(
+      MaterialApp(
+        key: const ValueKey('uniform_queue_grid'),
+        theme: buildMovieBoxClayLightTheme(),
+        home: const MusicPlayerScreen(
+          autoStart: false,
+          initialTracks: [
+            SaavnSongTrack(id: 'q1', title: 'Short'),
+            SaavnSongTrack(
+              id: 'q2',
+              title: 'Extremely Long Bollywood Duet Track Title That Spans Two Lines Easily',
+            ),
+          ],
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.tap(find.byTooltip('Queue'));
+    await tester.pumpAndSettle();
+
+    final queueArts = find.descendant(
+      of: find.byType(GridView),
+      matching: find.byType(ClipRRect),
+    );
+    expect(queueArts, findsNWidgets(2));
+    expect(tester.getSize(queueArts.at(0)), tester.getSize(queueArts.at(1)));
+  });
+
+  testWidgets(
+      'GlobalMusicMiniPlayer uses detail layout, dismisses on Close or server switch, and DownloadsScreen launches offline video/music playback',
+      (WidgetTester tester) async {
+    MusicPlaybackController.instance.resetForTest();
+    MusicPlaybackController.instance.setStateForTest(
+      tracks: const [
+        SaavnSongTrack(
+          id: 'bg1',
+          title: 'Kesariya',
+          artist: 'Arijit Singh',
+          durationSec: 268,
+        ),
+        SaavnSongTrack(
+          id: 'bg2',
+          title: 'Chaleya',
+          artist: 'Arijit Singh',
+          durationSec: 200,
+        ),
+      ],
+      isActive: true,
+      isPlaying: true,
+      position: const Duration(seconds: 30),
+      duration: const Duration(seconds: 268),
+    );
+
+    final navKey = GlobalKey<NavigatorState>();
+    await tester.pumpWidget(
+      MaterialApp(
+        navigatorKey: navKey,
+        theme: buildMovieBoxClayLightTheme(),
+        builder: (context, child) => Column(
+          children: [
+            GlobalMusicMiniPlayer(navigatorKey: navKey),
+            Expanded(child: child ?? const SizedBox.shrink()),
+          ],
+        ),
+        home: const HomeScreen(autoLoadOnInit: false),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.byType(GlobalMusicMiniPlayer), findsOneWidget);
+    expect(find.text('Kesariya'), findsOneWidget);
+    expect(find.text('Arijit Singh'), findsOneWidget);
+    expect(find.byTooltip('Close Mini Player'), findsOneWidget);
+    expect(find.byTooltip('Previous'), findsOneWidget);
+    expect(find.byTooltip('Pause'), findsOneWidget);
+    expect(find.byTooltip('Next'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(GlobalMusicMiniPlayer),
+        matching: find.byType(ClayThinSeekBar),
+      ),
+      findsOneWidget,
+    );
+
+    // Switching server on HomeScreen stops & dismisses background music mini-player
+    await tester.tap(find.byTooltip('Switch Server'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Lookr'));
+    await tester.pumpAndSettle();
+    expect(MusicPlaybackController.instance.isActive, isFalse);
+    expect(find.text('Kesariya'), findsNothing);
+
+    // Test Close button directly
+    MusicPlaybackController.instance.setStateForTest(
+      tracks: const [
+        SaavnSongTrack(id: 'bg3', title: 'Apna Bana Le', artist: 'Sachin-Jigar'),
+      ],
+    );
+    await tester.pump();
+    expect(find.text('Apna Bana Le'), findsOneWidget);
+    await tester.tap(find.byTooltip('Close Mini Player'));
+    await tester.pump();
+    expect(MusicPlaybackController.instance.isActive, isFalse);
+    expect(find.text('Apna Bana Le'), findsNothing);
+    MusicPlaybackController.instance.resetForTest();
+
+    // Offline playback routing from DownloadsScreen (Movie, TV Series, JioSaavn Music)
+    final tempDir = Directory.systemTemp.createTempSync('clay_offline_play_');
+    try {
+      final movieFile = File('${tempDir.path}/offline_movie.mp4')
+        ..writeAsBytesSync(const [0, 0, 0]);
+      final ep1File = File('${tempDir.path}/ep1.mp4')
+        ..writeAsBytesSync(const [0, 0, 0]);
+      final ep2File = File('${tempDir.path}/ep2.mp4')
+        ..writeAsBytesSync(const [0, 0, 0]);
+      final audioFile = File('${tempDir.path}/song.m4a')
+        ..writeAsBytesSync(const [0, 0, 0]);
+
+      DownloadManager.instance.clearForTest();
+      DownloadManager.instance.addTaskForTest(
+        DownloadTask(
+          id: 'dl_mov',
+          title: 'Offline Film • 720p',
+          server: AppServer.server1,
+          subjectId: 'om1',
+          resolution: '720p',
+          status: DownloadTaskStatus.completed,
+          progress: 1.0,
+          savedFilePaths: [movieFile.path],
+        ),
+      );
+      DownloadManager.instance.addTaskForTest(
+        DownloadTask(
+          id: 'dl_ser',
+          title: 'Offline Drama • 2 episodes',
+          server: AppServer.server1,
+          subjectId: 'os1',
+          resolution: '720p',
+          isSeries: true,
+          episodes: const [
+            DownloadEpisodeTarget(seasonNumber: 1, episodeNumber: 1),
+            DownloadEpisodeTarget(seasonNumber: 1, episodeNumber: 2),
+          ],
+          completedEpisodes: 2,
+          status: DownloadTaskStatus.completed,
+          progress: 1.0,
+          savedFilePaths: [ep1File.path, ep2File.path],
+        ),
+      );
+      DownloadManager.instance.addTaskForTest(
+        DownloadTask(
+          id: 'dl_aud',
+          title: 'Offline Song - Singer',
+          server: AppServer.server6,
+          subjectId: 'oa1',
+          resolution: '320k',
+          status: DownloadTaskStatus.completed,
+          progress: 1.0,
+          savedFilePaths: [audioFile.path],
+        ),
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildMovieBoxClayLightTheme(),
+          home: const DownloadsScreen(),
+        ),
+      );
+      await tester.pump();
+
+      // Tap Movie download -> opens fullscreen PlayerDetailScreen
+      await tester.tap(find.text('Offline Film • 720p'));
+      await tester.pumpAndSettle();
+      expect(find.byType(PlayerDetailScreen), findsOneWidget);
+      expect(find.byTooltip('Exit Fullscreen'), findsOneWidget);
+      await tester.tap(find.byTooltip('Exit Fullscreen'));
+      await tester.pumpAndSettle();
+      expect(find.byType(DownloadsScreen), findsOneWidget);
+
+      // Tap TV Series download -> opens fullscreen PlayerDetailScreen with Episodes controls
+      await tester.tap(find.text('Offline Drama • 2 episodes'));
+      await tester.pumpAndSettle();
+      expect(find.byType(PlayerDetailScreen), findsOneWidget);
+      expect(find.byTooltip('Exit Fullscreen'), findsOneWidget);
+      expect(find.byTooltip('Episodes'), findsOneWidget);
+      await tester.tap(find.byTooltip('Exit Fullscreen'));
+      await tester.pumpAndSettle();
+
+      // Tap Music download -> opens MusicPlayerScreen
+      await tester.tap(find.text('Offline Song - Singer'));
+      await tester.pumpAndSettle();
+      expect(find.byType(MusicPlayerScreen), findsOneWidget);
+      expect(find.text('Offline Song'), findsOneWidget);
+    } finally {
+      MusicPlaybackController.instance.resetForTest();
+      DownloadManager.instance.clearForTest();
+      if (tempDir.existsSync()) {
+        tempDir.deleteSync(recursive: true);
+      }
+    }
   });
 }
 

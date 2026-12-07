@@ -1,10 +1,116 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
+import '../models/movie_models.dart';
 import '../services/download_manager.dart';
 import '../theme/clay_theme.dart';
 import '../widgets/clay_widgets.dart';
+import 'music_player_screen.dart';
+import 'player_detail_screen.dart';
 
 class DownloadsScreen extends StatelessWidget {
   const DownloadsScreen({super.key});
+
+  String _cleanBaseTitle(DownloadTask task) {
+    final idx = task.title.lastIndexOf(' • ');
+    if (idx > 0) {
+      return task.title.substring(0, idx).trim();
+    }
+    return task.title.trim();
+  }
+
+  String _sourceNameForServer(AppServer server) {
+    switch (server) {
+      case AppServer.server1:
+        return '';
+      case AppServer.server3:
+        return 'lookr';
+      case AppServer.server4:
+        return 'storytv';
+      case AppServer.server5:
+        return 'freereels';
+      case AppServer.server6:
+        return 'jiosaavn';
+    }
+  }
+
+  void _openCompletedTask(BuildContext context, DownloadTask task) {
+    if (task.status != DownloadTaskStatus.completed) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Download not finished (${task.statusHeadline})'),
+          duration: const Duration(seconds: 2),
+        ),
+      );
+      return;
+    }
+
+    final existingPaths = task.savedFilePaths
+        .where((p) => p.trim().isNotEmpty && File(p).existsSync())
+        .toList();
+    if (existingPaths.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Downloaded file not found on device'),
+          duration: Duration(seconds: 2),
+        ),
+      );
+      return;
+    }
+
+    final baseTitle = _cleanBaseTitle(task);
+    if (task.server == AppServer.server6) {
+      var songTitle = baseTitle;
+      var songArtist = '';
+      final dashIdx = baseTitle.lastIndexOf(' - ');
+      if (dashIdx > 0) {
+        songTitle = baseTitle.substring(0, dashIdx).trim();
+        songArtist = baseTitle.substring(dashIdx + 3).trim();
+      }
+      final track = SaavnSongTrack(
+        id: task.subjectId,
+        title: songTitle,
+        artist: songArtist,
+        imageUrl: task.posterUrl,
+        streamUrl: existingPaths.first,
+      );
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => MusicPlayerScreen(
+            initialTracks: [track],
+            initialIndex: 0,
+          ),
+        ),
+      );
+      return;
+    }
+
+    final isSeries = task.isSeries || task.episodes.isNotEmpty;
+    final movie = MovieItem(
+      id: task.subjectId,
+      title: baseTitle,
+      coverUrl: task.posterUrl,
+      backdropUrl: task.posterUrl,
+      detailPath: task.detailPath,
+      isSeries: isSeries,
+      isShort: false,
+      isStoryTvServer: task.server == AppServer.server4,
+      isFreeReelsServer: task.server == AppServer.server5,
+      source: _sourceNameForServer(task.server),
+      subjectType: isSeries ? 2 : 1,
+      totalEpisodes: task.episodes.length,
+    );
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => PlayerDetailScreen(
+          movie: movie,
+          server: task.server,
+          startFullscreen: true,
+          localFilePaths: existingPaths,
+          initialDownloadEpisodes: task.episodes,
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -91,7 +197,10 @@ class DownloadsScreen extends StatelessWidget {
                     separatorBuilder: (_, __) => const SizedBox(height: 14),
                     itemBuilder: (context, index) {
                       final task = tasks[index];
-                      return _DownloadTaskTile(task: task);
+                      return _DownloadTaskTile(
+                        task: task,
+                        onTap: () => _openCompletedTask(context, task),
+                      );
                     },
                   );
                 },
@@ -105,121 +214,128 @@ class DownloadsScreen extends StatelessWidget {
 }
 
 class _DownloadTaskTile extends StatelessWidget {
-  const _DownloadTaskTile({required this.task});
+  const _DownloadTaskTile({
+    required this.task,
+    required this.onTap,
+  });
 
   final DownloadTask task;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final clay = context.clay;
     final progressValue = task.progress.clamp(0.0, 1.0);
 
-    return ClayContainer(
-      radius: 10,
-      depth: 0.72,
-      color: clay.surfaceElevated,
-      padding: const EdgeInsets.fromLTRB(12, 12, 6, 12),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          _buildLeadingStatusIcon(clay),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  task.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: clay.textPrimary,
-                    fontSize: 15,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: 3),
-                Text(
-                  task.statusHeadline,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: task.status == DownloadTaskStatus.failed
-                        ? ClayPalette.movieBoxRed
-                        : clay.textSecondary,
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(99),
-                  child: LinearProgressIndicator(
-                    value: progressValue,
-                    minHeight: 4.5,
-                    backgroundColor: clay.canvasDeep,
-                    valueColor: AlwaysStoppedAnimation<Color>(
-                      task.status == DownloadTaskStatus.completed
-                          ? ClayPalette.emerald
-                          : task.status == DownloadTaskStatus.failed
-                              ? ClayPalette.movieBoxRed
-                              : ClayPalette.playerPlum,
+    return ClayTapScale(
+      onTap: onTap,
+      child: ClayContainer(
+        radius: 10,
+        depth: 0.72,
+        color: clay.surfaceElevated,
+        padding: const EdgeInsets.fromLTRB(12, 12, 6, 12),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            _buildLeadingStatusIcon(clay),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    task.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: clay.textPrimary,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
-                ),
-                const SizedBox(height: 5),
-                Text(
-                  task.subStatsText,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: clay.textSecondary,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
+                  const SizedBox(height: 3),
+                  Text(
+                    task.statusHeadline,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: task.status == DownloadTaskStatus.failed
+                          ? ClayPalette.movieBoxRed
+                          : clay.textSecondary,
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
+                  const SizedBox(height: 6),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(99),
+                    child: LinearProgressIndicator(
+                      value: progressValue,
+                      minHeight: 4.5,
+                      backgroundColor: clay.canvasDeep,
+                      valueColor: AlwaysStoppedAnimation<Color>(
+                        task.status == DownloadTaskStatus.completed
+                            ? ClayPalette.emerald
+                            : task.status == DownloadTaskStatus.failed
+                                ? ClayPalette.movieBoxRed
+                                : ClayPalette.playerPlum,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 5),
+                  Text(
+                    task.subStatsText,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: clay.textSecondary,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            PopupMenuButton<String>(
+              tooltip: 'More options',
+              icon: Icon(
+                Icons.more_vert_rounded,
+                color: clay.textPrimary,
+                size: 20,
+              ),
+              color: clay.surfaceElevated,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(8),
+              ),
+              onSelected: (action) {
+                if (action == 'pause') {
+                  DownloadManager.instance.pauseTask(task.id);
+                } else if (action == 'resume' || action == 'retry') {
+                  DownloadManager.instance.resumeTask(task.id);
+                } else if (action == 'delete') {
+                  DownloadManager.instance.removeTask(task.id);
+                }
+              },
+              itemBuilder: (_) => [
+                if (task.status == DownloadTaskStatus.downloading)
+                  const PopupMenuItem(
+                    value: 'pause',
+                    child: Text('Pause'),
+                  ),
+                if (task.status == DownloadTaskStatus.paused ||
+                    task.status == DownloadTaskStatus.failed)
+                  const PopupMenuItem(
+                    value: 'resume',
+                    child: Text('Resume'),
+                  ),
+                const PopupMenuItem(
+                  value: 'delete',
+                  child: Text('Delete'),
                 ),
               ],
             ),
-          ),
-          PopupMenuButton<String>(
-            tooltip: 'More options',
-            icon: Icon(
-              Icons.more_vert_rounded,
-              color: clay.textPrimary,
-              size: 20,
-            ),
-            color: clay.surfaceElevated,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(8),
-            ),
-            onSelected: (action) {
-              if (action == 'pause') {
-                DownloadManager.instance.pauseTask(task.id);
-              } else if (action == 'resume' || action == 'retry') {
-                DownloadManager.instance.resumeTask(task.id);
-              } else if (action == 'delete') {
-                DownloadManager.instance.removeTask(task.id);
-              }
-            },
-            itemBuilder: (_) => [
-              if (task.status == DownloadTaskStatus.downloading)
-                const PopupMenuItem(
-                  value: 'pause',
-                  child: Text('Pause'),
-                ),
-              if (task.status == DownloadTaskStatus.paused ||
-                  task.status == DownloadTaskStatus.failed)
-                const PopupMenuItem(
-                  value: 'resume',
-                  child: Text('Resume'),
-                ),
-              const PopupMenuItem(
-                value: 'delete',
-                child: Text('Delete'),
-              ),
-            ],
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
