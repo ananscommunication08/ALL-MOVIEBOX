@@ -65,7 +65,7 @@ class StoryTvApiService {
       final resp = await http
           .get(Uri.parse('$_baseUrl/userservice/v1/languages'),
               headers: _headers())
-          .timeout(const Duration(seconds: 12));
+          .timeout(const Duration(seconds: 22));
       if (resp.statusCode != 200 || resp.body.isEmpty) return [];
       final root = jsonDecode(resp.body);
       if (root is! Map<String, dynamic>) return [];
@@ -105,7 +105,7 @@ class StoryTvApiService {
             headers: _headers(),
             body: jsonEncode({'langId': langId}),
           )
-          .timeout(const Duration(seconds: 10));
+          .timeout(const Duration(seconds: 18));
       final ok = resp.statusCode >= 200 && resp.statusCode < 300;
       if (ok) _initializedLangs[langId] = true;
       return ok;
@@ -118,36 +118,80 @@ class StoryTvApiService {
     int page = 0,
     int size = 30,
   }) async {
-    if (page == 0 && activeLanguageId > 0) {
+    if (page == 0 && activeLanguageId > 0 && _initializedLangs[activeLanguageId] != true) {
       await selectLanguage(activeLanguageId);
     }
+
+    var result = await _fetchExploreShowsAttempt(page: page, size: size);
+    if (result.$1.isNotEmpty || page > 0) {
+      return result;
+    }
+
+    // Retry once after brief pause in case Render backend was waking up.
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+    if (activeLanguageId > 0) {
+      await selectLanguage(activeLanguageId);
+    }
+    result = await _fetchExploreShowsAttempt(page: page, size: size);
+    if (result.$1.isNotEmpty) {
+      return result;
+    }
+
+    // Fallback to default English/Hindi language IDs if selected language returned empty.
+    for (final fallbackLangId in [2, 6]) {
+      if (fallbackLangId == activeLanguageId) continue;
+      await selectLanguage(fallbackLangId);
+      result = await _fetchExploreShowsAttempt(page: page, size: size);
+      if (result.$1.isNotEmpty) {
+        return result;
+      }
+    }
+    return result;
+  }
+
+  static Future<(List<MovieItem>, bool)> _fetchExploreShowsAttempt({
+    required int page,
+    required int size,
+  }) async {
     final url =
         '$_baseUrl/feedservice/v2/explore/shows?page=$page&size=$size&intCount=0';
     try {
       final resp = await http
           .get(Uri.parse(url), headers: _headers())
-          .timeout(const Duration(seconds: 15));
+          .timeout(const Duration(seconds: 22));
       if (resp.statusCode != 200 || resp.body.isEmpty) {
         return (<MovieItem>[], false);
       }
       final root = jsonDecode(resp.body);
       if (root is! Map<String, dynamic>) return (<MovieItem>[], false);
       final data = root['data'];
-      final contentArr =
-          data is Map<String, dynamic> ? data['content'] : null;
-      if (contentArr is! List) return (<MovieItem>[], false);
+      final rawArr = data is Map<String, dynamic>
+          ? (data['content'] ??
+              data['shows'] ??
+              data['items'] ??
+              data['records'] ??
+              data['list'])
+          : (root['content'] ?? root['shows'] ?? root['items']);
+      if (rawArr is! List) return (<MovieItem>[], false);
+      final contentArr = rawArr;
 
       final items = <MovieItem>[];
       for (var i = 0; i < contentArr.length; i++) {
         final wrapper = contentArr[i];
         if (wrapper is! Map<String, dynamic>) continue;
-        final inner = wrapper['data'];
-        if (inner is! Map<String, dynamic>) continue;
-        final showInfo = inner['showInfo'];
-        if (showInfo is! Map<String, dynamic>) continue;
+        final inner = wrapper['data'] is Map<String, dynamic>
+            ? wrapper['data'] as Map<String, dynamic>
+            : wrapper;
+        final showInfo = inner['showInfo'] is Map<String, dynamic>
+            ? inner['showInfo'] as Map<String, dynamic>
+            : (wrapper['showInfo'] is Map<String, dynamic>
+                ? wrapper['showInfo'] as Map<String, dynamic>
+                : inner);
         final contentInfo = inner['contentInfo'] is Map<String, dynamic>
             ? inner['contentInfo'] as Map<String, dynamic>
-            : null;
+            : (wrapper['contentInfo'] is Map<String, dynamic>
+                ? wrapper['contentInfo'] as Map<String, dynamic>
+                : null);
 
         final showId = (showInfo['id'] ?? '').toString();
         final title = (showInfo['title'] ?? '').toString().trim();
@@ -399,16 +443,19 @@ class StoryTvApiService {
   static Future<List<MovieStream>> fetchHlsStreamQualities(
     String masterUrl, {
     Map<String, String>? headers,
+    bool useLocalAudioProxy = true,
   }) async {
     final trimmedMaster = masterUrl.trim();
     if (trimmedMaster.isEmpty) return [];
+    final isHlsUrl = trimmedMaster.toLowerCase().contains('m3u8');
     final masterFallback = MovieStream(
       id: 'storytv_master',
       resolution: '720',
-      format: trimmedMaster.toLowerCase().contains('.m3u8') ? 'HLS' : 'MP4',
+      format: isHlsUrl ? 'HLS' : 'MP4',
       url: trimmedMaster,
+      downloadUrl: trimmedMaster,
     );
-    if (!trimmedMaster.toLowerCase().contains('.m3u8')) {
+    if (!isHlsUrl) {
       return [masterFallback];
     }
 
@@ -416,7 +463,7 @@ class StoryTvApiService {
       final masterUri = Uri.parse(trimmedMaster);
       final resp = await http
           .get(masterUri, headers: headers ?? playbackHeaders)
-          .timeout(const Duration(seconds: 10));
+          .timeout(const Duration(seconds: 12));
       if (resp.statusCode != 200 ||
           !resp.body.contains('#EXT-X-STREAM-INF')) {
         return [masterFallback];
@@ -482,8 +529,11 @@ class StoryTvApiService {
         } else if (line.isNotEmpty && !line.startsWith('#')) {
           if (currentRes.isNotEmpty) {
             final resolvedUri = _resolveHlsUri(masterUri, line);
-            var streamUrl = resolvedUri.toString();
-            if (hasExternalAudio &&
+            final realDownloadUrl =
+                hasExternalAudio ? trimmedMaster : resolvedUri.toString();
+            var streamUrl = realDownloadUrl;
+            if (useLocalAudioProxy &&
+                hasExternalAudio &&
                 mediaLines.isNotEmpty &&
                 currentInfLine.isNotEmpty) {
               final singleVariantM3u8 = StringBuffer()
@@ -496,12 +546,12 @@ class StoryTvApiService {
               }
               singleVariantM3u8
                 ..writeln(currentInfLine)
-                ..writeln(streamUrl);
+                ..writeln(resolvedUri.toString());
               try {
                 streamUrl = await LocalHlsProxyService.instance
                     .registerPlaylist(singleVariantM3u8.toString());
               } catch (_) {
-                streamUrl = trimmedMaster;
+                streamUrl = realDownloadUrl;
               }
             }
             streams.add(
@@ -510,6 +560,7 @@ class StoryTvApiService {
                 resolution: currentRes,
                 format: 'HLS',
                 url: streamUrl,
+                downloadUrl: realDownloadUrl,
                 bandwidth: currentBw,
               ),
             );

@@ -84,7 +84,11 @@ class DownloadsScreen extends StatelessWidget {
       return;
     }
 
-    final isSeries = task.isSeries || task.episodes.isNotEmpty;
+    final isShortTask = task.isShort ||
+        task.server == AppServer.server4 ||
+        task.server == AppServer.server5;
+    final isSeries =
+        task.isSeries || task.episodes.isNotEmpty || isShortTask;
     final movie = MovieItem(
       id: task.subjectId,
       title: baseTitle,
@@ -92,11 +96,11 @@ class DownloadsScreen extends StatelessWidget {
       backdropUrl: task.posterUrl,
       detailPath: task.detailPath,
       isSeries: isSeries,
-      isShort: false,
+      isShort: isShortTask,
       isStoryTvServer: task.server == AppServer.server4,
       isFreeReelsServer: task.server == AppServer.server5,
       source: _sourceNameForServer(task.server),
-      subjectType: isSeries ? 2 : 1,
+      subjectType: isShortTask ? 7 : (isSeries ? 2 : 1),
       totalEpisodes: task.episodes.length,
     );
     Navigator.of(context).push(
@@ -104,7 +108,7 @@ class DownloadsScreen extends StatelessWidget {
         builder: (_) => PlayerDetailScreen(
           movie: movie,
           server: task.server,
-          startFullscreen: true,
+          startFullscreen: !isShortTask,
           localFilePaths: existingPaths,
           initialDownloadEpisodes: task.episodes,
         ),

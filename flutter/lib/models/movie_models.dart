@@ -248,6 +248,7 @@ class MovieStream {
     required this.resolution,
     this.format = 'MP4',
     required this.url,
+    this.downloadUrl = '',
     this.size = 0,
     this.duration = 0,
     this.codecName = '',
@@ -258,10 +259,14 @@ class MovieStream {
   final String resolution;
   final String format;
   final String url;
+  final String downloadUrl;
   final int size;
   final int duration;
   final String codecName;
   final int bandwidth;
+
+  String get effectiveDownloadUrl =>
+      downloadUrl.trim().isNotEmpty ? downloadUrl.trim() : url.trim();
 
   static String normalizeResolutionDigits(String raw) {
     final clean = raw.trim();
@@ -318,6 +323,7 @@ class MovieStream {
             resolution: normRes.isNotEmpty ? normRes : s.resolution,
             format: s.format,
             url: s.url.trim(),
+            downloadUrl: s.downloadUrl.trim(),
             size: s.size,
             duration: s.duration,
             codecName: s.codecName,
@@ -529,13 +535,21 @@ class MovieItem {
       !isShortsContent &&
       subjectType == 1;
 
-  /// Language badge shown ONLY on Movie cards across MovieBox / Lookr.
-  /// Never returns a badge for Series, Shorts, Anime Series, Story TV, or FreeReels.
+  /// Language badge shown on MovieBox / Lookr cards whenever the API
+  /// supplies language, dubs, or corner-tag language metadata (and movie country fallback).
+  /// Never returns a badge for Story TV, FreeReels, or JioSaavn items.
   String? get movieLanguageBadge {
-    if (!isMovieContent) return null;
+    if (isStoryTvServer ||
+        isFreeReelsServer ||
+        source.toLowerCase() == 'jiosaavn' ||
+        subjectType == 6) {
+      return null;
+    }
 
     if (language.trim().isNotEmpty) {
-      return _normalizeLanguage(language);
+      final norm =
+          _normalizeLanguage(language) ?? _languageFromCode(language);
+      if (norm != null) return norm;
     }
 
     if (dubs.isNotEmpty) {
@@ -553,11 +567,20 @@ class MovieItem {
       }
     }
 
-    final fromText =
-        _extractLanguageFromText('$title $corner $genre');
+    if (corner.trim().isNotEmpty) {
+      final fromCorner = _extractLanguageFromText(corner) ??
+          _normalizeLanguage(corner) ??
+          _languageFromCode(corner);
+      if (fromCorner != null) return fromCorner;
+    }
+
+    final fromText = _extractLanguageFromText('$title $genre');
     if (fromText != null) return fromText;
 
-    return _languageFromCountry(country);
+    if (isMovieContent) {
+      return _languageFromCountry(country);
+    }
+    return null;
   }
 
   /// Resolves language hint regardless of whether the card is a Movie or Series,
@@ -567,7 +590,8 @@ class MovieItem {
     if (badge != null && badge.isNotEmpty) return badge;
 
     if (language.trim().isNotEmpty) {
-      final norm = _normalizeLanguage(language);
+      final norm =
+          _normalizeLanguage(language) ?? _languageFromCode(language);
       if (norm != null) return norm;
     }
 
@@ -617,6 +641,12 @@ class MovieItem {
       case 'mr':
       case 'mar':
         return 'Marathi';
+      case 'gu':
+      case 'guj':
+        return 'Gujarati';
+      case 'ne':
+      case 'nep':
+        return 'Nepali';
       case 'ko':
       case 'kor':
         return 'Korean';
@@ -638,6 +668,15 @@ class MovieItem {
       case 'ger':
       case 'deu':
         return 'German';
+      case 'it':
+      case 'ita':
+        return 'Italian';
+      case 'pt':
+      case 'por':
+        return 'Portuguese';
+      case 'ru':
+      case 'rus':
+        return 'Russian';
       case 'tr':
       case 'tur':
         return 'Turkish';
@@ -659,15 +698,35 @@ class MovieItem {
   }
 
   static String? _normalizeLanguage(String raw) {
-    final lower = raw.trim().toLowerCase();
+    final trimmed = raw.trim();
+    final lower = trimmed.toLowerCase();
     if (lower.isEmpty ||
         lower == 'null' ||
         lower == 'original' ||
         lower == 'hd' ||
+        lower == 'fhd' ||
+        lower == 'uhd' ||
+        lower == 'sd' ||
         lower == 'new' ||
-        lower == '4k' ||
+        lower == 'hot' ||
+        lower == 'top' ||
+        lower == 'vip' ||
         lower == 'free' ||
-        lower == 'lookr') {
+        lower == '4k' ||
+        lower == 'cam' ||
+        lower == 'ts' ||
+        lower == 'series' ||
+        lower == 'movie' ||
+        lower == 'movies' ||
+        lower == 'short' ||
+        lower == 'shorts' ||
+        lower == 'short tv' ||
+        lower == 'drama' ||
+        lower == 'anime' ||
+        lower == 'trailer' ||
+        lower == 'dubbed' ||
+        lower == 'lookr' ||
+        lower.contains('coming soon')) {
       return null;
     }
     if (lower.contains('dual')) return 'Dual Audio';
@@ -678,8 +737,11 @@ class MovieItem {
     if (lower.contains('malayalam')) return 'Malayalam';
     if (lower.contains('kannada')) return 'Kannada';
     if (lower.contains('punjabi')) return 'Punjabi';
-    if (lower.contains('bengali')) return 'Bengali';
+    if (lower.contains('bengali') || lower.contains('bangla')) return 'Bengali';
     if (lower.contains('marathi')) return 'Marathi';
+    if (lower.contains('bhojpuri')) return 'Bhojpuri';
+    if (lower.contains('gujarati')) return 'Gujarati';
+    if (lower.contains('nepali')) return 'Nepali';
     if (lower.contains('korean')) return 'Korean';
     if (lower.contains('japanese')) return 'Japanese';
     if (lower.contains('chinese') || lower.contains('mandarin')) {
@@ -688,13 +750,22 @@ class MovieItem {
     if (lower.contains('spanish')) return 'Spanish';
     if (lower.contains('french')) return 'French';
     if (lower.contains('german')) return 'German';
+    if (lower.contains('italian')) return 'Italian';
+    if (lower.contains('portuguese')) return 'Portuguese';
+    if (lower.contains('russian')) return 'Russian';
     if (lower.contains('turkish')) return 'Turkish';
     if (lower.contains('thai')) return 'Thai';
-    if (lower.contains('indonesian')) return 'Indonesian';
+    if (lower.contains('indonesian') || lower.contains('bahasa')) {
+      return 'Indonesian';
+    }
     if (lower.contains('urdu')) return 'Urdu';
     if (lower.contains('arabic')) return 'Arabic';
-    if (raw.trim().length <= 14 && !RegExp(r'\d').hasMatch(raw)) {
-      return raw.trim();
+    if (trimmed.length >= 3 &&
+        trimmed.length <= 14 &&
+        !RegExp(r'\d').hasMatch(trimmed) &&
+        !RegExp(r'\b(ep|eps|episode|episodes|season|sub|only|full|best)\b')
+            .hasMatch(lower)) {
+      return trimmed;
     }
     return null;
   }
@@ -711,11 +782,23 @@ class MovieItem {
       'kannada': 'Kannada',
       'punjabi': 'Punjabi',
       'bengali': 'Bengali',
+      'bangla': 'Bengali',
       'marathi': 'Marathi',
+      'bhojpuri': 'Bhojpuri',
+      'gujarati': 'Gujarati',
+      'nepali': 'Nepali',
       'korean': 'Korean',
       'japanese': 'Japanese',
+      'chinese': 'Chinese',
+      'mandarin': 'Chinese',
       'spanish': 'Spanish',
       'french': 'French',
+      'german': 'German',
+      'italian': 'Italian',
+      'portuguese': 'Portuguese',
+      'russian': 'Russian',
+      'turkish': 'Turkish',
+      'thai': 'Thai',
       'indonesian': 'Indonesian',
       'urdu': 'Urdu',
       'arabic': 'Arabic',

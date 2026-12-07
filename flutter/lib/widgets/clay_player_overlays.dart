@@ -355,12 +355,18 @@ class ClayThinSeekBar extends StatelessWidget {
     required this.duration,
     required this.onSeek,
     this.compact = false,
+    this.showThumb = true,
+    this.activeColor,
+    this.inactiveColor,
   });
 
   final Duration position;
   final Duration duration;
   final ValueChanged<Duration> onSeek;
   final bool compact;
+  final bool showThumb;
+  final Color? activeColor;
+  final Color? inactiveColor;
 
   @override
   Widget build(BuildContext context) {
@@ -368,17 +374,19 @@ class ClayThinSeekBar extends StatelessWidget {
     final posMs = totalMs > 0
         ? position.inMilliseconds.clamp(0, totalMs).toDouble()
         : 0.0;
+    final effectiveActive = activeColor ?? ClayPalette.coralPink;
 
     if (Overlay.maybeOf(context) == null) {
       final clay = context.clay;
       final fraction =
           totalMs > 0 ? (posMs / totalMs).clamp(0.0, 1.0) : 0.0;
-      final trackHeight = compact ? 3.0 : 2.5;
-      final barHeight = compact ? 16.0 : 24.0;
-      const thumbRadius = 5.0;
-      final inactiveColor = clay.isDark
-          ? Colors.white.withValues(alpha: 0.24)
-          : Colors.black.withValues(alpha: 0.14);
+      final trackHeight = compact ? 3.5 : 2.5;
+      final barHeight = compact ? 14.0 : 24.0;
+      final thumbRadius = showThumb ? 5.0 : 0.0;
+      final effectiveInactive = inactiveColor ??
+          (clay.isDark
+              ? Colors.white.withValues(alpha: 0.24)
+              : Colors.black.withValues(alpha: 0.14));
 
       return Semantics(
         slider: true,
@@ -413,7 +421,7 @@ class ClayThinSeekBar extends StatelessWidget {
                     Container(
                       height: trackHeight,
                       decoration: BoxDecoration(
-                        color: inactiveColor,
+                        color: effectiveInactive,
                         borderRadius: BorderRadius.circular(999),
                       ),
                     ),
@@ -422,28 +430,29 @@ class ClayThinSeekBar extends StatelessWidget {
                       child: Container(
                         height: trackHeight,
                         decoration: BoxDecoration(
-                          color: ClayPalette.coralPink,
+                          color: effectiveActive,
                           borderRadius: BorderRadius.circular(999),
                         ),
                       ),
                     ),
-                    Positioned(
-                      left: thumbLeft,
-                      child: Container(
-                        width: thumbRadius * 2,
-                        height: thumbRadius * 2,
-                        decoration: BoxDecoration(
-                          color: ClayPalette.coralPink,
-                          shape: BoxShape.circle,
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withValues(alpha: 0.22),
-                              blurRadius: 3,
-                            ),
-                          ],
+                    if (showThumb)
+                      Positioned(
+                        left: thumbLeft,
+                        child: Container(
+                          width: thumbRadius * 2,
+                          height: thumbRadius * 2,
+                          decoration: BoxDecoration(
+                            color: effectiveActive,
+                            shape: BoxShape.circle,
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black.withValues(alpha: 0.22),
+                                blurRadius: 3,
+                              ),
+                            ],
+                          ),
                         ),
                       ),
-                    ),
                   ],
                 ),
               ),
@@ -455,18 +464,21 @@ class ClayThinSeekBar extends StatelessWidget {
 
     final slider = SliderTheme(
       data: SliderTheme.of(context).copyWith(
-        trackHeight: compact ? 3.0 : 2.5,
+        trackHeight: compact ? 3.5 : 2.5,
         trackShape: compact ? const RectangularSliderTrackShape() : null,
-        thumbShape: RoundSliderThumbShape(
-          enabledThumbRadius: compact ? 5.5 : 5.5,
-        ),
-        overlayShape: compact
+        thumbShape: showThumb
+            ? RoundSliderThumbShape(
+                enabledThumbRadius: compact ? 5.5 : 5.5,
+              )
+            : SliderComponentShape.noThumb,
+        overlayShape: (compact || !showThumb)
             ? SliderComponentShape.noOverlay
             : const RoundSliderOverlayShape(overlayRadius: 12),
-        activeTrackColor: ClayPalette.coralPink,
-        inactiveTrackColor: Colors.white.withValues(alpha: 0.35),
+        activeTrackColor: effectiveActive,
+        inactiveTrackColor:
+            inactiveColor ?? Colors.white.withValues(alpha: 0.35),
         thumbColor: Colors.white,
-        overlayColor: ClayPalette.coralPink.withValues(alpha: 0.2),
+        overlayColor: effectiveActive.withValues(alpha: 0.2),
       ),
       child: Slider(
         min: 0,
@@ -480,7 +492,7 @@ class ClayThinSeekBar extends StatelessWidget {
 
     if (compact) {
       return SizedBox(
-        height: 16,
+        height: 14,
         child: slider,
       );
     }

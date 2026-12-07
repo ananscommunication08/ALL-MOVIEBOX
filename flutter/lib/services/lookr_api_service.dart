@@ -175,7 +175,9 @@ class LookrApiService {
         final tagStr = (raw['tag'] ?? '').toString();
         final itemUrl = (raw['itemUrl'] ?? '').toString();
         final classification = (raw['classification'] ?? '').toString();
-        final rawCorner = (raw['corner'] ?? '').toString();
+        final rawCorner = _extractCornerText(
+          raw['corner'] ?? raw['cornerTag'],
+        );
         var detailPath = (raw['detailPath'] ?? '').toString();
         if (detailPath.isEmpty && itemUrl.isNotEmpty) {
           final m = RegExp(r'[?&]detailPath=([^&]+)').firstMatch(itemUrl);
@@ -203,6 +205,7 @@ class LookrApiService {
         var rawLang = (raw['language'] ??
                 raw['lanName'] ??
                 raw['lan'] ??
+                raw['lang'] ??
                 raw['audio'] ??
                 raw['dubLanguage'] ??
                 '')
@@ -369,7 +372,9 @@ class LookrApiService {
         final rDate = (subj['releaseDate'] ?? '').toString();
         final year = rDate.length >= 4 ? rDate.substring(0, 4) : '';
         final genre = (subj['genre'] ?? '').toString();
-        final rawCorner = (subj['corner'] ?? '').toString();
+        final rawCorner = _extractCornerText(
+          subj['corner'] ?? subj['cornerTag'] ?? card['corner'],
+        );
         final rawType = subj['subjectType'] is int
             ? subj['subjectType'] as int
             : int.tryParse((subj['subjectType'] ?? '').toString()) ?? 0;
@@ -400,10 +405,15 @@ class LookrApiService {
           fallbackDetailPath: (subj['detailPath'] ?? '').toString(),
         );
 
-        final rawLang =
-            (subj['language'] ?? subj['lanName'] ?? subj['audio'] ?? '')
-                .toString()
-                .trim();
+        final rawLang = (subj['language'] ??
+                subj['lanName'] ??
+                subj['lan'] ??
+                subj['lang'] ??
+                subj['dubLanguage'] ??
+                subj['audio'] ??
+                '')
+            .toString()
+            .trim();
 
         results.add(
           MovieItem(
@@ -848,5 +858,24 @@ class LookrApiService {
       se: se,
       ep: ep,
     );
+  }
+
+  static String _extractCornerText(dynamic raw) {
+    if (raw == null) return '';
+    if (raw is String) return raw.trim();
+    if (raw is Map<String, dynamic>) {
+      for (final key in const ['text', 'name', 'title', 'label', 'desc']) {
+        final v = (raw[key] ?? '').toString().trim();
+        if (v.isNotEmpty) return v;
+      }
+      return '';
+    }
+    if (raw is List) {
+      return raw
+          .map(_extractCornerText)
+          .where((s) => s.isNotEmpty)
+          .join(' ');
+    }
+    return raw.toString().trim();
   }
 }

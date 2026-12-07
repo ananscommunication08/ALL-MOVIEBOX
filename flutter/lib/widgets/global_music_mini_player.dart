@@ -7,7 +7,7 @@ import '../theme/clay_theme.dart';
 import 'clay_player_overlays.dart';
 import 'clay_widgets.dart';
 
-class GlobalMusicMiniPlayer extends StatelessWidget {
+class GlobalMusicMiniPlayer extends StatefulWidget {
   const GlobalMusicMiniPlayer({
     super.key,
     required this.navigatorKey,
@@ -15,8 +15,53 @@ class GlobalMusicMiniPlayer extends StatelessWidget {
 
   final GlobalKey<NavigatorState> navigatorKey;
 
+  @override
+  State<GlobalMusicMiniPlayer> createState() => _GlobalMusicMiniPlayerState();
+}
+
+class _GlobalMusicMiniPlayerState extends State<GlobalMusicMiniPlayer>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _spinController = AnimationController(
+    vsync: this,
+    duration: const Duration(seconds: 10),
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    final ctrl = MusicPlaybackController.instance;
+    ctrl.addListener(_syncRotation);
+    ctrl.suppressMiniPlayerCount.addListener(_syncRotation);
+    _syncRotation();
+  }
+
+  @override
+  void dispose() {
+    final ctrl = MusicPlaybackController.instance;
+    ctrl.removeListener(_syncRotation);
+    ctrl.suppressMiniPlayerCount.removeListener(_syncRotation);
+    _spinController.dispose();
+    super.dispose();
+  }
+
+  void _syncRotation() {
+    if (!mounted) return;
+    final ctrl = MusicPlaybackController.instance;
+    final shouldSpin = ctrl.isActive &&
+        !ctrl.isMiniPlayerSuppressed &&
+        ctrl.isPlaying &&
+        !ctrl.isBuffering;
+    if (shouldSpin) {
+      if (!_spinController.isAnimating) {
+        _spinController.repeat();
+      }
+    } else if (_spinController.isAnimating) {
+      _spinController.stop(canceled: false);
+    }
+  }
+
   void _openFullPlayer() {
-    final nav = navigatorKey.currentState;
+    final nav = widget.navigatorKey.currentState;
     if (nav == null) return;
     nav.push(
       MaterialPageRoute<void>(
@@ -50,186 +95,179 @@ class GlobalMusicMiniPlayer extends StatelessWidget {
             child: Padding(
               padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
               child: ClayContainer(
-                radius: 12,
+                radius: 26,
                 depth: 0.78,
                 color: clay.surfaceElevated,
-                padding: const EdgeInsets.fromLTRB(10, 10, 10, 4),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
+                    // Left: Circular rotating artwork disc (spins when playing, pauses cleanly)
+                    GestureDetector(
+                      onTap: _openFullPlayer,
+                      child: Container(
+                        width: 48,
+                        height: 48,
+                        padding: const EdgeInsets.all(1.5),
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: ClayPalette.coralPink.withValues(alpha: 0.68),
+                            width: 1.5,
+                          ),
+                        ),
+                        child: RotationTransition(
+                          turns: _spinController,
+                          child: ClipOval(
+                            child: _buildArtwork(art, clay),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    // Middle: Track title, artist subtitle & thumb-free coral seekbar
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: _openFullPlayer,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  track.title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: clay.textPrimary,
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w800,
+                                    height: 1.15,
+                                  ),
+                                ),
+                                const SizedBox(height: 1.5),
+                                Text(
+                                  subtitleText,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: clay.textSecondary,
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w600,
+                                    height: 1.15,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          ValueListenableBuilder<MusicProgressState>(
+                            valueListenable: ctrl.progressNotifier,
+                            builder: (_, prog, __) {
+                              return ClayThinSeekBar(
+                                position: prog.position,
+                                duration: prog.duration,
+                                compact: true,
+                                showThumb: false,
+                                activeColor: ClayPalette.coralPinkDark,
+                                inactiveColor: clay.isDark
+                                    ? Colors.white.withValues(alpha: 0.20)
+                                    : Colors.black.withValues(alpha: 0.12),
+                                onSeek: ctrl.seekTo,
+                              );
+                            },
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    // Right: Claymorphic Play/Pause, Next & Close controls
                     Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
                       children: [
-                        // Left: Detail-page style poster thumbnail
-                        GestureDetector(
-                          onTap: _openFullPlayer,
-                          child: ClipRRect(
-                            borderRadius: BorderRadius.circular(6),
-                            child: SizedBox(
-                              width: 54,
-                              height: 72,
-                              child: _buildArtwork(art, clay),
+                        Semantics(
+                          button: true,
+                          label: ctrl.isPlaying ? 'Pause' : 'Play',
+                          child: ClayTapScale(
+                            onTap: ctrl.togglePlayPause,
+                            child: Container(
+                              width: 34,
+                              height: 34,
+                              decoration: ClayDecorations.coralOrb(
+                                radius: 999,
+                                depth: 0.65,
+                              ),
+                              alignment: Alignment.center,
+                              child: ctrl.isBuffering
+                                  ? const SizedBox(
+                                      width: 15,
+                                      height: 15,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                        color: ClayPalette.playerPlum,
+                                      ),
+                                    )
+                                  : Icon(
+                                      ctrl.isPlaying
+                                          ? Icons.pause_rounded
+                                          : Icons.play_arrow_rounded,
+                                      size: 20,
+                                      color: ClayPalette.playerPlum,
+                                    ),
                             ),
                           ),
                         ),
-                        const SizedBox(width: 10),
-                        // Right: Song Detail + Corner Close + Prev/Play/Next controls
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Row(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Expanded(
-                                    child: GestureDetector(
-                                      behavior: HitTestBehavior.opaque,
-                                      onTap: _openFullPlayer,
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Text(
-                                            track.title,
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: TextStyle(
-                                              color: clay.textPrimary,
-                                              fontSize: 13.5,
-                                              fontWeight: FontWeight.w800,
-                                              height: 1.2,
-                                            ),
-                                          ),
-                                          const SizedBox(height: 2),
-                                          Text(
-                                            subtitleText,
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: TextStyle(
-                                              color: clay.textSecondary,
-                                              fontSize: 11.5,
-                                              fontWeight: FontWeight.w600,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                  Semantics(
-                                    button: true,
-                                    label: 'Close Mini Player',
-                                    child: InkWell(
-                                      onTap: ctrl.stopAndDismiss,
-                                      borderRadius: BorderRadius.circular(999),
-                                      child: Padding(
-                                        padding: const EdgeInsets.all(4),
-                                        child: Icon(
-                                          Icons.close_rounded,
-                                          size: 18,
-                                          color: clay.textSecondary,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                ],
+                        const SizedBox(width: 6),
+                        Semantics(
+                          button: true,
+                          label: 'Next',
+                          child: ClayTapScale(
+                            onTap: ctrl.playNext,
+                            child: ClayContainer(
+                              width: 32,
+                              height: 32,
+                              radius: 999,
+                              depth: 0.55,
+                              color: clay.surface,
+                              padding: EdgeInsets.zero,
+                              child: Center(
+                                child: Icon(
+                                  Icons.skip_next_rounded,
+                                  size: 19,
+                                  color: clay.textPrimary,
+                                ),
                               ),
-                              const SizedBox(height: 6),
-                              Row(
-                                mainAxisAlignment: MainAxisAlignment.start,
-                                children: [
-                                  Semantics(
-                                    button: true,
-                                    label: 'Previous',
-                                    child: InkWell(
-                                      onTap: ctrl.playPrevious,
-                                      borderRadius: BorderRadius.circular(999),
-                                      child: Padding(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 8,
-                                          vertical: 4,
-                                        ),
-                                        child: Icon(
-                                          Icons.skip_previous_rounded,
-                                          size: 24,
-                                          color: clay.textPrimary,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 10),
-                                  Semantics(
-                                    button: true,
-                                    label: ctrl.isPlaying ? 'Pause' : 'Play',
-                                    child: InkWell(
-                                      onTap: ctrl.togglePlayPause,
-                                      borderRadius: BorderRadius.circular(999),
-                                      child: Container(
-                                        width: 34,
-                                        height: 34,
-                                        decoration: ClayDecorations.coralOrb(
-                                          radius: 999,
-                                          depth: 0.6,
-                                        ),
-                                        alignment: Alignment.center,
-                                        child: ctrl.isBuffering
-                                            ? const SizedBox(
-                                                width: 16,
-                                                height: 16,
-                                                child:
-                                                    CircularProgressIndicator(
-                                                  strokeWidth: 2,
-                                                  color: ClayPalette.playerPlum,
-                                                ),
-                                              )
-                                            : Icon(
-                                                ctrl.isPlaying
-                                                    ? Icons.pause_rounded
-                                                    : Icons.play_arrow_rounded,
-                                                size: 21,
-                                                color: ClayPalette.playerPlum,
-                                              ),
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 10),
-                                  Semantics(
-                                    button: true,
-                                    label: 'Next',
-                                    child: InkWell(
-                                      onTap: ctrl.playNext,
-                                      borderRadius: BorderRadius.circular(999),
-                                      child: Padding(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 8,
-                                          vertical: 4,
-                                        ),
-                                        child: Icon(
-                                          Icons.skip_next_rounded,
-                                          size: 24,
-                                          color: clay.textPrimary,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                ],
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Semantics(
+                          button: true,
+                          label: 'Close Mini Player',
+                          child: ClayTapScale(
+                            onTap: ctrl.stopAndDismiss,
+                            child: ClayContainer(
+                              width: 32,
+                              height: 32,
+                              radius: 999,
+                              depth: 0.55,
+                              color: clay.surface,
+                              padding: EdgeInsets.zero,
+                              child: Center(
+                                child: Icon(
+                                  Icons.close_rounded,
+                                  size: 17,
+                                  color: clay.textSecondary,
+                                ),
                               ),
-                            ],
+                            ),
                           ),
                         ),
                       ],
-                    ),
-                    // Bottom: Normal thin seekbar across the card
-                    ValueListenableBuilder<MusicProgressState>(
-                      valueListenable: ctrl.progressNotifier,
-                      builder: (_, prog, __) {
-                        return ClayThinSeekBar(
-                          position: prog.position,
-                          duration: prog.duration,
-                          compact: true,
-                          onSeek: ctrl.seekTo,
-                        );
-                      },
                     ),
                   ],
                 ),
@@ -246,14 +284,14 @@ class GlobalMusicMiniPlayer extends StatelessWidget {
       if (!art.startsWith('http') && File(art).existsSync()) {
         return Image.file(
           File(art),
-          fit: BoxFit.fill,
+          fit: BoxFit.cover,
           errorBuilder: (_, __, ___) => _artFallback(clay),
         );
       }
       return CachedNetworkImage(
         imageUrl: art,
         memCacheWidth: 200,
-        fit: BoxFit.fill,
+        fit: BoxFit.cover,
         placeholder: (_, __) => Container(color: clay.canvasDeep),
         errorWidget: (_, __, ___) => _artFallback(clay),
       );
@@ -268,7 +306,7 @@ class GlobalMusicMiniPlayer extends StatelessWidget {
       child: Icon(
         Icons.music_note_rounded,
         color: clay.textMuted,
-        size: 24,
+        size: 22,
       ),
     );
   }

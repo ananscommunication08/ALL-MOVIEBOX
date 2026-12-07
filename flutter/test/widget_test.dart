@@ -99,7 +99,7 @@ void main() {
     expect(find.text('JioSaavn'), findsNothing);
   });
 
-  test('movieLanguageBadge only returns language for Movies and null otherwise',
+  test('movieLanguageBadge returns API language/dub/corner for MovieBox & Lookr and null for Story TV/FreeReels/non-language cards',
       () {
     const hindiMovie = MovieItem(
       id: 'm1',
@@ -120,7 +120,7 @@ void main() {
     );
     expect(englishMovie.movieLanguageBadge, 'English');
 
-    const seriesItem = MovieItem(
+    const dubbedSeriesItem = MovieItem(
       id: 's1',
       title: 'Modern Drama Series',
       genre: 'Drama',
@@ -129,12 +129,34 @@ void main() {
       subjectType: 2,
       dubs: [DubLanguage(subjectId: 's1', lanName: 'Hindi')],
     );
-    expect(seriesItem.movieLanguageBadge, isNull);
+    expect(dubbedSeriesItem.movieLanguageBadge, 'Hindi');
+
+    const cornerSeriesItem = MovieItem(
+      id: 's1b',
+      title: 'Lookr Series',
+      source: 'lookr',
+      corner: 'Tamil',
+      isSeries: true,
+      subjectType: 2,
+    );
+    expect(cornerSeriesItem.movieLanguageBadge, 'Tamil');
+
+    const plainSeriesItem = MovieItem(
+      id: 's2',
+      title: 'Seoul Chronicles',
+      genre: 'Drama',
+      country: 'Korea',
+      corner: 'HD',
+      isSeries: true,
+      subjectType: 2,
+    );
+    expect(plainSeriesItem.movieLanguageBadge, isNull);
 
     const storyTvItem = MovieItem(
       id: 'st1',
       title: 'Billionaire Return',
       genre: 'Modern Drama',
+      language: 'Hindi',
       corner: '24 Eps',
       isShort: true,
       isSeries: true,
@@ -147,6 +169,7 @@ void main() {
       id: 'fr1',
       title: 'CEO Secret Wife',
       genre: 'Romance',
+      language: 'English',
       isShort: true,
       isSeries: true,
       isFreeReelsServer: true,
@@ -1607,7 +1630,7 @@ void main() {
   });
 
   testWidgets(
-      'GlobalMusicMiniPlayer uses detail layout, dismisses on Close or server switch, and DownloadsScreen launches offline video/music playback',
+      'GlobalMusicMiniPlayer uses pill clay layout with spinning circular art, dismisses on Close or server switch, and DownloadsScreen launches offline movie/series/shorts/music playback',
       (WidgetTester tester) async {
     MusicPlaybackController.instance.resetForTest();
     MusicPlaybackController.instance.setStateForTest(
@@ -1653,6 +1676,20 @@ void main() {
     expect(
       find.descendant(
         of: find.byType(GlobalMusicMiniPlayer),
+        matching: find.byType(ClipOval),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byType(GlobalMusicMiniPlayer),
+        matching: find.byType(RotationTransition),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byType(GlobalMusicMiniPlayer),
         matching: find.byIcon(Icons.close_rounded),
       ),
       findsOneWidget,
@@ -1662,7 +1699,7 @@ void main() {
         of: find.byType(GlobalMusicMiniPlayer),
         matching: find.byIcon(Icons.skip_previous_rounded),
       ),
-      findsOneWidget,
+      findsNothing,
     );
     expect(
       find.descendant(
@@ -1687,10 +1724,33 @@ void main() {
       ),
       findsOneWidget,
     );
+    final seekFinder = find.descendant(
+      of: find.byType(GlobalMusicMiniPlayer),
+      matching: find.byType(ClayThinSeekBar),
+    );
+    expect(seekFinder, findsOneWidget);
+    expect(tester.widget<ClayThinSeekBar>(seekFinder).showThumb, isFalse);
+
+    // Pausing stops circular rotation cleanly so animations settle
+    MusicPlaybackController.instance.setStateForTest(
+      tracks: const [
+        SaavnSongTrack(
+          id: 'bg1',
+          title: 'Kesariya',
+          artist: 'Arijit Singh',
+          durationSec: 268,
+        ),
+      ],
+      isActive: true,
+      isPlaying: false,
+      position: const Duration(seconds: 30),
+      duration: const Duration(seconds: 268),
+    );
+    await tester.pumpAndSettle();
     expect(
       find.descendant(
         of: find.byType(GlobalMusicMiniPlayer),
-        matching: find.byType(ClayThinSeekBar),
+        matching: find.byIcon(Icons.play_arrow_rounded),
       ),
       findsOneWidget,
     );
@@ -1708,6 +1768,7 @@ void main() {
       tracks: const [
         SaavnSongTrack(id: 'bg3', title: 'Apna Bana Le', artist: 'Sachin-Jigar'),
       ],
+      isPlaying: false,
     );
     await tester.pump();
     expect(find.text('Apna Bana Le'), findsOneWidget);
@@ -1722,7 +1783,7 @@ void main() {
     expect(find.text('Apna Bana Le'), findsNothing);
     MusicPlaybackController.instance.resetForTest();
 
-    // Offline playback routing from DownloadsScreen (Movie, TV Series, JioSaavn Music)
+    // Offline playback routing from DownloadsScreen (Movie, TV Series, Shorts, JioSaavn Music)
     final tempDir = Directory.systemTemp.createTempSync('clay_offline_play_');
     try {
       final movieFile = File('${tempDir.path}/offline_movie.mp4')
@@ -1755,6 +1816,25 @@ void main() {
           subjectId: 'os1',
           resolution: '720p',
           isSeries: true,
+          episodes: const [
+            DownloadEpisodeTarget(seasonNumber: 1, episodeNumber: 1),
+            DownloadEpisodeTarget(seasonNumber: 1, episodeNumber: 2),
+          ],
+          completedEpisodes: 2,
+          status: DownloadTaskStatus.completed,
+          progress: 1.0,
+          savedFilePaths: [ep1File.path, ep2File.path],
+        ),
+      );
+      DownloadManager.instance.addTaskForTest(
+        DownloadTask(
+          id: 'dl_short',
+          title: 'Offline Short Reel • 2 episodes',
+          server: AppServer.server5,
+          subjectId: 'oshort1',
+          resolution: '720p',
+          isSeries: true,
+          isShort: true,
           episodes: const [
             DownloadEpisodeTarget(seasonNumber: 1, episodeNumber: 1),
             DownloadEpisodeTarget(seasonNumber: 1, episodeNumber: 2),
@@ -1807,6 +1887,21 @@ void main() {
       expect(find.byTooltip('Exit Fullscreen'), findsOneWidget);
       expect(find.byTooltip('Episodes'), findsOneWidget);
       await tester.tap(find.byTooltip('Exit Fullscreen'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.byType(DownloadsScreen), findsOneWidget);
+
+      // Tap Shorts download -> opens PlayerDetailScreen in vertical Shorts player mode
+      await tester.tap(find.text('Offline Short Reel • 2 episodes'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump();
+      expect(find.byType(PlayerDetailScreen), findsOneWidget);
+      expect(find.byType(PageView), findsOneWidget);
+      expect(find.byTooltip('Exit Fullscreen'), findsNothing);
+      expect(find.byTooltip('Episodes'), findsOneWidget);
+      expect(find.byTooltip('Back'), findsOneWidget);
+      await tester.tap(find.byTooltip('Back'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
       expect(find.byType(DownloadsScreen), findsOneWidget);

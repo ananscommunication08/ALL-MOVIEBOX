@@ -22,6 +22,9 @@ import java.net.URI
 import java.net.URL
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
+import javax.crypto.Cipher
+import javax.crypto.spec.IvParameterSpec
+import javax.crypto.spec.SecretKeySpec
 
 data class NativeEpisodeTarget(
     val seasonNumber: Int,
@@ -60,6 +63,7 @@ data class NativeDownloadTask(
     val directUrl: String,
     val headers: Map<String, String>,
     val isSeries: Boolean,
+    val isShort: Boolean = false,
     val allInOne: Boolean,
     val episodes: MutableList<NativeEpisodeTarget>,
     var totalBytes: Long = 0L,
@@ -92,6 +96,7 @@ data class NativeDownloadTask(
             headers.forEach { (k, v) -> put(k, v) }
         })
         put("isSeries", isSeries)
+        put("isShort", isShort)
         put("allInOne", allInOne)
         put("episodes", JSONArray().apply {
             episodes.forEach { put(it.toJson()) }
@@ -118,6 +123,7 @@ data class NativeDownloadTask(
         "directUrl" to directUrl,
         "headers" to headers,
         "isSeries" to isSeries,
+        "isShort" to isShort,
         "allInOne" to allInOne,
         "episodes" to episodes.map { it.toMap() },
         "totalBytes" to totalBytes,
@@ -167,6 +173,7 @@ data class NativeDownloadTask(
                 directUrl = obj.optString("directUrl", ""),
                 headers = hdrMap,
                 isSeries = obj.optBoolean("isSeries", false),
+                isShort = obj.optBoolean("isShort", false),
                 allInOne = obj.optBoolean("allInOne", false),
                 episodes = epList,
                 totalBytes = obj.optLong("totalBytes", 0L),
@@ -473,7 +480,9 @@ class DownloadForegroundService : Service() {
                 if (url.isEmpty()) {
                     throw IllegalStateException("Stream unavailable")
                 }
-                val safeName = task.title.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+                val safeName = task.title
+                    .replace(Regex("[^a-zA-Z0-9._-]"), "_")
+                    .take(80)
                 val ext = if (task.serverId == "server6") "m4a" else "mp4"
                 val outFile = File(dir, "${task.id}_$safeName.$ext")
                 downloadSingleUrl(
@@ -506,17 +515,17 @@ class DownloadForegroundService : Service() {
             for (i in startIdx until totalEps) {
                 if (pausedOrRemovedIds.contains(task.id)) return
 
-                // If an episode URL is still resolving asynchronously in Dart, wait briefly.
+                // Wait up to 60s if episode URLs are resolving in background batches.
                 var streamUrl = ""
-                for (attempt in 0..80) {
+                for (attempt in 0..240) {
                     if (pausedOrRemovedIds.contains(task.id)) return
                     synchronized(lock) {
                         streamUrl = task.episodes[i].directUrl.trim()
                     }
-                    if (streamUrl.isNotEmpty()) break
+                    if (streamUrl.isNotEmpty() && !isLoopbackUrl(streamUrl)) break
                     Thread.sleep(250L)
                 }
-                if (streamUrl.isEmpty()) {
+                if (streamUrl.isEmpty() || isLoopbackUrl(streamUrl)) {
                     throw IllegalStateException("Episode ${task.episodes[i].episodeNumber} stream unavailable")
                 }
 
@@ -571,22 +580,27 @@ class DownloadForegroundService : Service() {
         }
     }
 
+    private fun isLoopbackUrl(url: String): Boolean {
+        val lower = url.trim().lowercase()
+        return lower.startsWith("http://127.0.0.1") || lower.startsWith("http://localhost")
+    }
+
     private fun effectiveHeaders(task: NativeDownloadTask): Map<String, String> {
         if (task.headers.isNotEmpty()) return task.headers
         return when (task.serverId) {
-            "server1" -> mapOf(
+            "server1", "server_1" -> mapOf(
                 "Referer" to "https://h5-api.aoneroom.com/",
                 "Origin" to "https://h5-api.aoneroom.com",
                 "User-Agent" to "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36"
             )
-            "server3" -> mapOf(
+            "server3", "server_3" -> mapOf(
                 "Referer" to "https://lok-lok.cc/",
                 "Origin" to "https://lok-lok.cc",
                 "User-Agent" to "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36"
             )
-            "server4" -> mapOf(
-                "Referer" to "https://web.storytv.app/",
-                "User-Agent" to "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36"
+            "server4", "server_4", "server5", "server_5" -> mapOf(
+                "User-Agent" to "okhttp/4.12.0",
+                "Accept" to "*/*"
             )
             else -> mapOf(
                 "User-Agent" to "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36"
@@ -601,7 +615,10 @@ class DownloadForegroundService : Service() {
         append: Boolean,
         onFraction: (Double) -> Unit,
     ) {
-        if (url.lowercase().contains(".m3u8")) {
+        if (isLoopbackUrl(url)) {
+            throw IllegalStateException("Localhost proxy URL not valid for background download")
+        }
+        if (url.lowercase().contains("m3u8")) {
             downloadHlsAsMp4(task, url, targetFile, append, onFraction)
             return
         }
@@ -625,6 +642,13 @@ class DownloadForegroundService : Service() {
             val code = conn.responseCode
             if (code !in 200..399) {
                 throw IllegalStateException("HTTP $code")
+            }
+            val ct = (conn.contentType ?: "").lowercase()
+            if (ct.contains("mpegurl") || ct.contains("m3u")) {
+                activeConnections.remove(task.id)
+                try { conn.disconnect() } catch (_: Exception) {}
+                downloadHlsAsMp4(task, url, targetFile, append, onFraction)
+                return
             }
 
             if (existingBytes > 0L && code == HttpURLConnection.HTTP_PARTIAL) {
@@ -753,6 +777,79 @@ class DownloadForegroundService : Service() {
         }
     }
 
+    private fun fetchBytesWithRetry(
+        taskId: String,
+        uriStr: String,
+        headers: Map<String, String>,
+        maxAttempts: Int = 3,
+    ): ByteArray {
+        var lastError: Exception? = null
+        for (attempt in 1..maxAttempts) {
+            if (pausedOrRemovedIds.contains(taskId)) {
+                throw IllegalStateException("Paused or removed")
+            }
+            val conn = (URL(uriStr).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 12000
+                readTimeout = 18000
+                instanceFollowRedirects = true
+                headers.forEach { (k, v) -> setRequestProperty(k, v) }
+            }
+            activeConnections[taskId] = conn
+            try {
+                val code = conn.responseCode
+                if (code !in 200..399) {
+                    throw IllegalStateException("HTTP $code")
+                }
+                return conn.inputStream.use { it.readBytes() }
+            } catch (e: Exception) {
+                lastError = e
+                if (attempt < maxAttempts && !pausedOrRemovedIds.contains(taskId)) {
+                    try {
+                        Thread.sleep(350L)
+                    } catch (_: InterruptedException) {}
+                }
+            } finally {
+                activeConnections.remove(taskId)
+                try {
+                    conn.disconnect()
+                } catch (_: Exception) {}
+            }
+        }
+        throw (lastError ?: IllegalStateException("Network request failed"))
+    }
+
+    private fun parseHexIv(rawIv: String?): ByteArray? {
+        if (rawIv.isNullOrBlank()) return null
+        val clean = rawIv.trim().removePrefix("0x").removePrefix("0X")
+        if (clean.isEmpty()) return null
+        val padded = clean.padStart(32, '0').takeLast(32)
+        return try {
+            ByteArray(16) { i ->
+                padded.substring(i * 2, i * 2 + 2).toInt(16).toByte()
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun sequenceIv(seqNum: Long): ByteArray {
+        val iv = ByteArray(16)
+        var v = seqNum
+        for (i in 15 downTo 8) {
+            iv[i] = (v and 0xFFL).toByte()
+            v = v ushr 8
+        }
+        return iv
+    }
+
+    private data class HlsSegmentSpec(
+        val url: String,
+        val keyMethod: String,
+        val keyUri: String?,
+        val explicitIv: ByteArray?,
+        val mediaSeqIndex: Long,
+    )
+
     private fun downloadHlsAsMp4(
         task: NativeDownloadTask,
         playlistUrl: String,
@@ -765,7 +862,9 @@ class DownloadForegroundService : Service() {
         var body = fetchText(task.id, activeUrl, headers)
         var selectedBw = 0L
 
-        if (body.contains("#EXT-X-STREAM-INF")) {
+        var depth = 0
+        while (body.contains("#EXT-X-STREAM-INF") && depth < 3) {
+            depth++
             val resMatch = Regex("\\d+").find(task.resolution)?.value?.toIntOrNull() ?: 720
             var bestUrl: String? = null
             var bestScore = Int.MAX_VALUE
@@ -796,32 +895,64 @@ class DownloadForegroundService : Service() {
                     curBw = 0L
                 }
             }
-            if (bestUrl != null) {
-                activeUrl = bestUrl
-                selectedBw = bestBw
-                body = fetchText(task.id, activeUrl, headers)
-            }
+            if (bestUrl == null || bestUrl == activeUrl) break
+            activeUrl = bestUrl
+            selectedBw = bestBw
+            body = fetchText(task.id, activeUrl, headers)
         }
 
-        val segmentUrls = mutableListOf<String>()
+        val segments = mutableListOf<HlsSegmentSpec>()
         var totalSeconds = 0.0
+        var mediaSequence = 0L
+        var segCounter = 0L
+        var activeKeyMethod = "NONE"
+        var activeKeyUri: String? = null
+        var activeExplicitIv: ByteArray? = null
+
         for (rawLine in body.lineSequence()) {
             val line = rawLine.trim()
-            if (line.startsWith("#EXT-X-MAP:")) {
+            if (line.startsWith("#EXT-X-MEDIA-SEQUENCE:")) {
+                mediaSequence = line.removePrefix("#EXT-X-MEDIA-SEQUENCE:").trim().toLongOrNull() ?: 0L
+            } else if (line.startsWith("#EXT-X-KEY:")) {
+                val methodM = Regex("METHOD=([^,\\s]+)").find(line)
+                activeKeyMethod = methodM?.groupValues?.get(1)?.uppercase() ?: "NONE"
+                val uriM = Regex("URI=\"([^\"]+)\"").find(line)
+                val rawKeyUri = uriM?.groupValues?.get(1) ?: ""
+                activeKeyUri = if (rawKeyUri.isNotEmpty()) resolvePlaylistUri(activeUrl, rawKeyUri) else null
+                val ivM = Regex("IV=([^,\\s]+)").find(line)
+                activeExplicitIv = parseHexIv(ivM?.groupValues?.get(1))
+            } else if (line.startsWith("#EXT-X-MAP:")) {
                 val m = Regex("URI=\"([^\"]+)\"").find(line)
                 val rawMap = m?.groupValues?.get(1) ?: ""
                 if (rawMap.isNotEmpty()) {
-                    segmentUrls.add(resolvePlaylistUri(activeUrl, rawMap))
+                    segments.add(
+                        HlsSegmentSpec(
+                            url = resolvePlaylistUri(activeUrl, rawMap),
+                            keyMethod = activeKeyMethod,
+                            keyUri = activeKeyUri,
+                            explicitIv = activeExplicitIv,
+                            mediaSeqIndex = mediaSequence + segCounter,
+                        )
+                    )
                 }
             } else if (line.startsWith("#EXTINF:")) {
                 val durStr = line.removePrefix("#EXTINF:").substringBefore(',').trim()
                 totalSeconds += durStr.toDoubleOrNull() ?: 0.0
             } else if (line.isNotEmpty() && !line.startsWith("#")) {
-                segmentUrls.add(resolvePlaylistUri(activeUrl, line))
+                segments.add(
+                    HlsSegmentSpec(
+                        url = resolvePlaylistUri(activeUrl, line),
+                        keyMethod = activeKeyMethod,
+                        keyUri = activeKeyUri,
+                        explicitIv = activeExplicitIv,
+                        mediaSeqIndex = mediaSequence + segCounter,
+                    )
+                )
+                segCounter++
             }
         }
 
-        if (segmentUrls.isEmpty()) {
+        if (segments.isEmpty()) {
             throw IllegalStateException("Empty HLS playlist")
         }
 
@@ -832,43 +963,30 @@ class DownloadForegroundService : Service() {
             }
         }
 
+        val keyCache = mutableMapOf<String, ByteArray>()
         var received = 0L
-        val buf = ByteArray(64 * 1024)
         FileOutputStream(targetFile, append).use { out ->
-            for (idx in segmentUrls.indices) {
+            for (idx in segments.indices) {
                 if (pausedOrRemovedIds.contains(task.id)) break
-                val conn = (URL(segmentUrls[idx]).openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 12000
-                    readTimeout = 16000
-                    instanceFollowRedirects = true
-                    headers.forEach { (k, v) -> setRequestProperty(k, v) }
-                }
-                activeConnections[task.id] = conn
-                try {
-                    val code = conn.responseCode
-                    if (code !in 200..399) {
-                        throw IllegalStateException("HTTP $code")
+                val seg = segments[idx]
+                var data = fetchBytesWithRetry(task.id, seg.url, headers)
+                if (seg.keyMethod == "AES-128" && !seg.keyUri.isNullOrEmpty()) {
+                    val keyBytes = keyCache[seg.keyUri] ?: fetchBytesWithRetry(task.id, seg.keyUri, headers).also {
+                        keyCache[seg.keyUri] = it
                     }
-                    BufferedInputStream(conn.inputStream, 64 * 1024).use { input ->
-                        while (!pausedOrRemovedIds.contains(task.id)) {
-                            val read = input.read(buf)
-                            if (read == -1) break
-                            out.write(buf, 0, read)
-                            received += read
-                        }
-                    }
-                } finally {
-                    activeConnections.remove(task.id)
-                    try {
-                        conn.disconnect()
-                    } catch (_: Exception) {}
+                    val iv = seg.explicitIv ?: sequenceIv(seg.mediaSeqIndex)
+                    val cipher = Cipher.getInstance("AES/CBC/PKCS5Padding")
+                    cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(keyBytes, "AES"), IvParameterSpec(iv))
+                    data = cipher.doFinal(data)
                 }
+                out.write(data)
+                received += data.size
                 if (!task.isMultiEpisode) {
                     synchronized(lock) {
                         task.downloadedBytes = received
                     }
                 }
-                onFraction(((idx + 1).toDouble() / segmentUrls.size.toDouble()).coerceIn(0.0, 0.99))
+                onFraction(((idx + 1).toDouble() / segments.size.toDouble()).coerceIn(0.0, 0.99))
             }
             out.flush()
         }

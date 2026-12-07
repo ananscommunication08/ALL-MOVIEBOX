@@ -221,9 +221,15 @@ class MusicPlaybackService : Service() {
                 emitSnapshot(updateNotification = false)
             }
             ACTION_STOP_DISMISS -> {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && tracks.isEmpty()) {
+                    promoteToForeground(buildNotification())
+                }
                 stopAndDismiss()
                 return START_NOT_STICKY
             }
+        }
+        if (tracks.isNotEmpty()) {
+            promoteToForeground(buildNotification())
         }
         return START_STICKY
     }
@@ -231,7 +237,7 @@ class MusicPlaybackService : Service() {
     override fun onTaskRemoved(rootIntent: Intent?) {
         // Keep music playing seamlessly in background notification + lockscreen
         // even when the user removes the app from Recents.
-        if (tracks.isNotEmpty() && (isPlayingState || isBuffering || isPrepared)) {
+        if (tracks.isNotEmpty()) {
             promoteToForeground(buildNotification())
         } else {
             stopAndDismiss()
@@ -833,7 +839,7 @@ class MusicPlaybackService : Service() {
             )
             .setContentIntent(contentPi)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
-            .setOngoing(isPlayingState || isBuffering)
+            .setOngoing(tracks.isNotEmpty())
             .setOnlyAlertOnce(true)
             .setDeleteIntent(servicePendingIntent(ACTION_STOP_DISMISS, 105))
             .addAction(prevAction)
@@ -854,11 +860,20 @@ class MusicPlaybackService : Service() {
         val intent = Intent(this, MusicPlaybackService::class.java).apply {
             this.action = action
         }
-        return PendingIntent.getService(
-            this,
-            requestCode,
-            intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            PendingIntent.getForegroundService(
+                this,
+                requestCode,
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+        } else {
+            PendingIntent.getService(
+                this,
+                requestCode,
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+        }
     }
 }

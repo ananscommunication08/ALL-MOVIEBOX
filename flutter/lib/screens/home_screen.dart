@@ -177,18 +177,23 @@ class _HomeScreenState extends State<HomeScreen> {
       _isStoryTvLoading = true;
       _storyTvPage = 0;
     });
-    if (_storyTvLanguages.isEmpty) {
-      final langs = await StoryTvApiService.fetchLanguages();
-      if (mounted && langs.isNotEmpty) {
-        _storyTvLanguages = langs;
-        _selectedStoryTvLang ??= langs.firstWhere(
-          (l) => l.langId == 2 || l.isPreSelected,
-          orElse: () => langs.first,
-        );
-        StoryTvApiService.activeLanguageId = _selectedStoryTvLang!.langId;
-      }
+    final langsFuture = _storyTvLanguages.isEmpty
+        ? StoryTvApiService.fetchLanguages()
+        : Future.value(_storyTvLanguages);
+    final showsFuture = StoryTvApiService.fetchExploreShows(page: 0);
+
+    final langs = await langsFuture;
+    if (!mounted) return;
+    if (_storyTvLanguages.isEmpty && langs.isNotEmpty) {
+      _storyTvLanguages = langs;
+      _selectedStoryTvLang ??= langs.firstWhere(
+        (l) => l.langId == 2 || l.isPreSelected,
+        orElse: () => langs.first,
+      );
+      StoryTvApiService.activeLanguageId = _selectedStoryTvLang!.langId;
     }
-    final (items, hasMore) = await StoryTvApiService.fetchExploreShows(page: 0);
+
+    final (items, hasMore) = await showsFuture;
     if (!mounted) return;
     setState(() {
       _storyTvItems = items;
@@ -865,6 +870,14 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           if (_isLookrLoading && _lookrItems.isEmpty)
             _buildGridSkeletonSliver()
+          else if (_lookrItems.isEmpty)
+            _buildServerEmptyRetrySliver(
+              clay,
+              icon: Icons.movie_filter_rounded,
+              accentColor: ClayPalette.cyan,
+              message: 'Could not load Lookr titles right now.',
+              onRetry: _loadLookrHome,
+            )
           else ...[
             SliverToBoxAdapter(
               child: ClaySectionHeader(title: sectionTitle),
@@ -942,20 +955,30 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                 ),
               ),
-            const SliverToBoxAdapter(
-              child: ClaySectionHeader(title: 'Story TV Explore Dramas'),
-            ),
-            ClayMovieSliverGrid(
-              items: _storyTvItems,
-              onMovieTap: (m) =>
-                  _openPlayerScreen(m, playlist: _storyTvItems),
-            ),
-            ClayGridLoadMoreSliver(
-              isLoadingMore: _isStoryTvLoadingMore,
-              hasMore: _storyTvHasMore,
-              accentColor: ClayPalette.rose,
-              onLoadMore: _loadMoreStoryTv,
-            ),
+            if (_storyTvItems.isEmpty)
+              _buildServerEmptyRetrySliver(
+                clay,
+                icon: Icons.live_tv_rounded,
+                accentColor: ClayPalette.rose,
+                message: 'Story TV dramas are taking a moment to wake up.',
+                onRetry: _loadStoryTvHome,
+              )
+            else ...[
+              const SliverToBoxAdapter(
+                child: ClaySectionHeader(title: 'Story TV Explore Dramas'),
+              ),
+              ClayMovieSliverGrid(
+                items: _storyTvItems,
+                onMovieTap: (m) =>
+                    _openPlayerScreen(m, playlist: _storyTvItems),
+              ),
+              ClayGridLoadMoreSliver(
+                isLoadingMore: _isStoryTvLoadingMore,
+                hasMore: _storyTvHasMore,
+                accentColor: ClayPalette.rose,
+                onLoadMore: _loadMoreStoryTv,
+              ),
+            ],
           ],
           const SliverToBoxAdapter(child: SizedBox(height: 92)),
         ],
@@ -985,33 +1008,90 @@ class _HomeScreenState extends State<HomeScreen> {
         physics: const AlwaysScrollableScrollPhysics(),
         slivers: [
           const SliverToBoxAdapter(child: SizedBox(height: 8)),
-          if (heroItems.isNotEmpty)
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.only(top: 4, bottom: 2),
-                child: ClayShortsHeroCarousel(
-                  items: heroItems,
-                  onItemTap: (m) =>
-                      _openPlayerScreen(m, playlist: _freeReelsItems),
+          if (_freeReelsItems.isEmpty)
+            _buildServerEmptyRetrySliver(
+              clay,
+              icon: Icons.bolt_rounded,
+              accentColor: ClayPalette.purple,
+              message: 'Could not load FreeReels dramas right now.',
+              onRetry: _loadFreeReelsHome,
+            )
+          else ...[
+            if (heroItems.isNotEmpty)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 4, bottom: 2),
+                  child: ClayShortsHeroCarousel(
+                    items: heroItems,
+                    onItemTap: (m) =>
+                        _openPlayerScreen(m, playlist: _freeReelsItems),
+                  ),
                 ),
               ),
+            const SliverToBoxAdapter(
+              child: ClaySectionHeader(title: 'FreeReels Short Dramas'),
             ),
-          const SliverToBoxAdapter(
-            child: ClaySectionHeader(title: 'FreeReels Short Dramas'),
-          ),
-          ClayMovieSliverGrid(
-            items: _freeReelsItems,
-            onMovieTap: (m) =>
-                _openPlayerScreen(m, playlist: _freeReelsItems),
-          ),
-          ClayGridLoadMoreSliver(
-            isLoadingMore: _isFreeReelsLoadingMore,
-            hasMore: _freeReelsHasMore,
-            accentColor: ClayPalette.purple,
-            onLoadMore: _loadMoreFreeReels,
-          ),
+            ClayMovieSliverGrid(
+              items: _freeReelsItems,
+              onMovieTap: (m) =>
+                  _openPlayerScreen(m, playlist: _freeReelsItems),
+            ),
+            ClayGridLoadMoreSliver(
+              isLoadingMore: _isFreeReelsLoadingMore,
+              hasMore: _freeReelsHasMore,
+              accentColor: ClayPalette.purple,
+              onLoadMore: _loadMoreFreeReels,
+            ),
+          ],
           const SliverToBoxAdapter(child: SizedBox(height: 92)),
         ],
+      ),
+    );
+  }
+
+  Widget _buildServerEmptyRetrySliver(
+    ClayColors clay, {
+    required IconData icon,
+    required Color accentColor,
+    required String message,
+    required VoidCallback onRetry,
+  }) {
+    return SliverFillRemaining(
+      hasScrollBody: false,
+      child: Center(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 32),
+          child: ClayContainer(
+            radius: 22,
+            depth: 0.78,
+            color: clay.surfaceElevated,
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 26),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(icon, size: 42, color: accentColor),
+                const SizedBox(height: 12),
+                Text(
+                  message,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: clay.textPrimary,
+                    fontSize: 14.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 16),
+                ClayPillChip(
+                  label: 'Retry',
+                  selected: true,
+                  accentColor: accentColor,
+                  borderRadius: 12,
+                  onTap: onRetry,
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

@@ -280,35 +280,40 @@ class FreeReelsApiService {
     }
   }
 
+  static bool _isHlsUrl(String url) => url.toLowerCase().contains('m3u8');
+
   /// Expands FreeReels `.m3u8` master playlists into normalized top-3 quality options (1080p, 720p, 540p...).
   static Future<List<MovieStream>> expandEpisodeQualities(
-    DramaEpisodeItem ep,
-  ) async {
+    DramaEpisodeItem ep, {
+    bool useLocalAudioProxy = true,
+  }) async {
     final seed = List<MovieStream>.of(ep.qualities);
     if (seed.isEmpty && ep.url.isNotEmpty) {
       seed.add(
         MovieStream(
           id: 'fr_ep_${ep.index}',
           resolution: '720',
-          format: ep.url.toLowerCase().contains('.m3u8') ? 'HLS' : 'MP4',
+          format: _isHlsUrl(ep.url) ? 'HLS' : 'MP4',
           url: ep.url,
+          downloadUrl: ep.url,
         ),
       );
     }
 
     final hlsUrls = <String>[];
     for (final s in seed) {
-      if (s.url.toLowerCase().contains('.m3u8') && !hlsUrls.contains(s.url)) {
-        hlsUrls.add(s.url);
+      final candidate = s.effectiveDownloadUrl;
+      if (_isHlsUrl(candidate) && !hlsUrls.contains(candidate)) {
+        hlsUrls.add(candidate);
       }
     }
-    if (ep.url.toLowerCase().contains('.m3u8') && !hlsUrls.contains(ep.url)) {
+    if (_isHlsUrl(ep.url) && !hlsUrls.contains(ep.url)) {
       hlsUrls.add(ep.url);
     }
 
     final expanded = <MovieStream>[];
     for (final s in seed) {
-      if (!s.url.toLowerCase().contains('.m3u8')) {
+      if (!_isHlsUrl(s.effectiveDownloadUrl)) {
         expanded.add(s);
       }
     }
@@ -320,11 +325,13 @@ class FreeReelsApiService {
           'User-Agent': 'okhttp/4.12.0',
           'Accept': '*/*',
         },
+        useLocalAudioProxy: useLocalAudioProxy,
       );
       if (hlsVariants.length <= 1) {
         final withAuth = await StoryTvApiService.fetchHlsStreamQualities(
           masterUrl,
           headers: _headers,
+          useLocalAudioProxy: useLocalAudioProxy,
         );
         if (withAuth.length > hlsVariants.length) {
           hlsVariants = withAuth;
@@ -333,7 +340,9 @@ class FreeReelsApiService {
       if (hlsVariants.length > 1) {
         expanded.addAll(hlsVariants);
       } else {
-        final matchingSeeds = seed.where((s) => s.url == masterUrl).toList();
+        final matchingSeeds = seed
+            .where((s) => s.effectiveDownloadUrl == masterUrl || s.url == masterUrl)
+            .toList();
         if (matchingSeeds.isNotEmpty) {
           expanded.addAll(matchingSeeds);
         } else if (hlsVariants.isNotEmpty) {

@@ -898,14 +898,34 @@ class MovieBoxApiService {
               } else {
                 final cImgObj = _asMap(cItem['image']);
                 final cImg = _str(cImgObj?['url']);
+                final cCorner = _firstNonEmpty([
+                  _extractCornerText(cItem['corner']),
+                  _extractCornerText(cItem['cornerTag']),
+                ]);
+                final cDubs = _parseDubs(
+                  cItem['dubs'],
+                  fallbackSubjectId: _str(cItem['id'], fallback: cIdx.toString()),
+                );
                 parsed = MovieItem(
                   id: _str(cItem['id'], fallback: cIdx.toString()),
                   title: _str(cItem['title']),
                   coverUrl: cImg,
                   backdropUrl: cImg,
+                  genre: _str(cItem['genre']),
+                  country: _str(cItem['countryName']),
+                  corner: cCorner,
                   isShort: isShortCategory,
                   coverWidth: _int(cImgObj?['width']),
                   coverHeight: _int(cImgObj?['height']),
+                  dubs: cDubs,
+                  language: _firstNonEmpty([
+                    _str(cItem['language']),
+                    _str(cItem['lanName']),
+                    _str(cItem['lan']),
+                    _str(cItem['lang']),
+                    _str(cItem['dubLanguage']),
+                    _str(cItem['audio']),
+                  ]),
                 );
               }
               if (parsed.title.isNotEmpty && parsed.coverUrl.isNotEmpty) {
@@ -1019,7 +1039,10 @@ class MovieBoxApiService {
 
     final genre = _str(sObj['genre'], fallback: 'Drama, Action');
     final country = _str(sObj['countryName']);
-    final corner = _str(sObj['corner']);
+    final corner = _firstNonEmpty([
+      _extractCornerText(sObj['corner']),
+      _extractCornerText(sObj['cornerTag']),
+    ]);
     final duration = _formatDuration(_int(sObj['duration']));
     final source = _str(sObj['source']);
     final uploadBy = _str(sObj['uploadBy']);
@@ -1098,9 +1121,33 @@ class MovieBoxApiService {
       language: _firstNonEmpty([
         _str(sObj['language']),
         _str(sObj['lanName']),
+        _str(sObj['lan']),
+        _str(sObj['lang']),
+        _str(sObj['dubLanguage']),
         _str(sObj['audio']),
       ]),
     );
+  }
+
+  static String _extractCornerText(dynamic raw) {
+    if (raw == null) return '';
+    if (raw is String) return raw.trim();
+    if (raw is Map<String, dynamic>) {
+      return _firstNonEmpty([
+        _str(raw['text']),
+        _str(raw['name']),
+        _str(raw['title']),
+        _str(raw['label']),
+        _str(raw['desc']),
+      ]);
+    }
+    if (raw is List) {
+      return raw
+          .map(_extractCornerText)
+          .where((s) => s.isNotEmpty)
+          .join(' ');
+    }
+    return raw.toString().trim();
   }
 
   static String _cleanTitle(String title) {

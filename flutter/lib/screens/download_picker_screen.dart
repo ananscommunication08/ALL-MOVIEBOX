@@ -20,6 +20,7 @@ class PlayerDownloadSnapshot {
     required this.detailPath,
     required this.posterUrl,
     required this.isSeries,
+    this.isShort = false,
     required this.seasons,
     required this.totalEpisodes,
     required this.dramaEpisodes,
@@ -34,6 +35,7 @@ class PlayerDownloadSnapshot {
   final String detailPath;
   final String posterUrl;
   final bool isSeries;
+  final bool isShort;
   final List<SeasonInfo> seasons;
   final int totalEpisodes;
   final List<DramaEpisodeItem> dramaEpisodes;
@@ -52,6 +54,7 @@ class DownloadPickerScreen extends StatefulWidget {
     this.detailPath = '',
     this.posterUrl = '',
     this.isSeries = false,
+    this.isShort = false,
     this.seasons = const [],
     this.initialSeason = 1,
     this.initialEpisode = 1,
@@ -71,6 +74,7 @@ class DownloadPickerScreen extends StatefulWidget {
   final String detailPath;
   final String posterUrl;
   final bool isSeries;
+  final bool isShort;
   final List<SeasonInfo> seasons;
   final int initialSeason;
   final int initialEpisode;
@@ -93,6 +97,9 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
   late String _activeDetailPath = widget.detailPath;
   late String _activePosterUrl = widget.posterUrl;
   late bool _activeIsSeries = widget.isSeries;
+  late bool _activeIsShort = widget.isShort ||
+      widget.server == AppServer.server4 ||
+      widget.server == AppServer.server5;
   late List<SeasonInfo> _activeSeasons = List<SeasonInfo>.of(widget.seasons);
   late int _activeTotalEpisodes = widget.totalEpisodes;
   late List<DramaEpisodeItem> _activeDramaEpisodes =
@@ -152,6 +159,9 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
       _activeDetailPath = widget.detailPath;
       _activePosterUrl = widget.posterUrl;
       _activeIsSeries = widget.isSeries;
+      _activeIsShort = widget.isShort ||
+          widget.server == AppServer.server4 ||
+          widget.server == AppServer.server5;
       _activeSeasons = List<SeasonInfo>.of(widget.seasons);
       _activeTotalEpisodes = widget.totalEpisodes;
       _activeDramaEpisodes = List<DramaEpisodeItem>.of(widget.dramaEpisodes);
@@ -198,6 +208,7 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
     if (snap.detailPath.isNotEmpty) _activeDetailPath = snap.detailPath;
     if (snap.posterUrl.isNotEmpty) _activePosterUrl = snap.posterUrl;
     if (snap.isSeries) _activeIsSeries = true;
+    if (snap.isShort) _activeIsShort = true;
     if (snap.seasons.isNotEmpty) {
       _activeSeasons = List<SeasonInfo>.of(snap.seasons);
       if (!_activeSeasons.any((s) => s.seasonNumber == _selectedSeason)) {
@@ -385,7 +396,12 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
           }
         });
         final expanded = await Future.wait(
-          batch.map((ep) => FreeReelsApiService.expandEpisodeQualities(ep)),
+          batch.map(
+            (ep) => FreeReelsApiService.expandEpisodeQualities(
+              ep,
+              useLocalAudioProxy: false,
+            ),
+          ),
         );
         if (!mounted || gen != _fetchGeneration || season != _selectedSeason) {
           return;
@@ -524,7 +540,10 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
           forceRefresh: true,
         );
         if (rawUrl == null || rawUrl.isEmpty) return null;
-        final hls = await StoryTvApiService.fetchHlsStreamQualities(rawUrl);
+        final hls = await StoryTvApiService.fetchHlsStreamQualities(
+          rawUrl,
+          useLocalAudioProxy: false,
+        );
         return hls.isNotEmpty
             ? hls
             : [
@@ -533,6 +552,7 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
                   resolution: '720',
                   format: rawUrl.toLowerCase().contains('.m3u8') ? 'HLS' : 'MP4',
                   url: rawUrl,
+                  downloadUrl: rawUrl,
                 ),
               ];
       }
@@ -553,12 +573,24 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
     }
   }
 
+  String _sanitizeRemoteDownloadUrl(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return '';
+    final lower = trimmed.toLowerCase();
+    if (lower.startsWith('http://127.0.0.1') ||
+        lower.startsWith('http://localhost')) {
+      return '';
+    }
+    return trimmed;
+  }
+
   void _probeSelectedQualitySizes() {
     for (final ep in _episodeNumbers) {
       final st = _matchStreamForEpisode(ep).stream;
-      if (st != null && st.size <= 0 && st.url.isNotEmpty) {
+      final url = st != null ? _sanitizeRemoteDownloadUrl(st.effectiveDownloadUrl) : '';
+      if (st != null && st.size <= 0 && url.isNotEmpty) {
         _probeSingleSize(
-          st.url,
+          url,
           bandwidth: st.bandwidth,
           resolution: st.numericResolution,
         );
@@ -568,9 +600,10 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
 
   void _probeStreamSizes(List<MovieStream> list) {
     for (final st in list) {
-      if (st.size <= 0 && st.url.isNotEmpty) {
+      final url = _sanitizeRemoteDownloadUrl(st.effectiveDownloadUrl);
+      if (st.size <= 0 && url.isNotEmpty) {
         _probeSingleSize(
-          st.url,
+          url,
           bandwidth: st.bandwidth,
           resolution: st.numericResolution,
         );
@@ -824,11 +857,29 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
               s.displayLabel.toLowerCase() == targetLabel,
         )
         .toList();
-    if (matches.isEmpty) return (resolved: true, stream: null);
+    if (matches.isEmpty) {
+      // Short-drama servers (Story TV & FreeReels) can vary slightly per episode;
+      // fall back to nearest available stream instead of failing the episode.
+      if (widget.server == AppServer.server4 ||
+          widget.server == AppServer.server5) {
+        final nearest = List<MovieStream>.of(list)
+          ..sort((a, b) {
+            final diffA = (a.numericResolution - targetRes).abs();
+            final diffB = (b.numericResolution - targetRes).abs();
+            if (diffA != diffB) return diffA.compareTo(diffB);
+            final aHls = a.effectiveDownloadUrl.toLowerCase().contains('m3u8');
+            final bHls = b.effectiveDownloadUrl.toLowerCase().contains('m3u8');
+            if (aHls != bHls) return aHls ? 1 : -1;
+            return b.numericResolution.compareTo(a.numericResolution);
+          });
+        return (resolved: true, stream: nearest.first);
+      }
+      return (resolved: true, stream: null);
+    }
 
     matches.sort((a, b) {
-      final aHls = a.url.toLowerCase().contains('.m3u8');
-      final bHls = b.url.toLowerCase().contains('.m3u8');
+      final aHls = a.effectiveDownloadUrl.toLowerCase().contains('m3u8');
+      final bHls = b.effectiveDownloadUrl.toLowerCase().contains('m3u8');
       if (aHls != bHls) return aHls ? 1 : -1;
       return b.size.compareTo(a.size);
     });
@@ -1043,19 +1094,35 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
     final displayTitle = '$_activeTitle$dubSuffix';
 
     if (!_activeIsSeries) {
-      final stream = _activeStream ??
-          MovieStream(
-            id: 'auto_$_activeQualityLabel',
-            resolution: _activeQualityLabel,
-            format: 'MP4',
-            url: '',
-          );
+      final rawStream = _activeStream;
+      final cleanUrl = rawStream != null
+          ? _sanitizeRemoteDownloadUrl(rawStream.effectiveDownloadUrl)
+          : '';
+      final stream = rawStream != null
+          ? MovieStream(
+              id: rawStream.id,
+              resolution: rawStream.resolution,
+              format: rawStream.format,
+              url: cleanUrl,
+              downloadUrl: cleanUrl,
+              size: rawStream.size,
+              duration: rawStream.duration,
+              codecName: rawStream.codecName,
+              bandwidth: rawStream.bandwidth,
+            )
+          : MovieStream(
+              id: 'auto_$_activeQualityLabel',
+              resolution: _activeQualityLabel,
+              format: 'MP4',
+              url: '',
+            );
       DownloadManager.instance.enqueueMovieDownload(
         title: displayTitle,
         server: widget.server,
         subjectId: activeSid,
         detailPath: activePath,
         stream: stream,
+        isShort: _activeIsShort,
         posterUrl: _activePosterUrl,
         headers: _activeHeaders,
       );
@@ -1070,12 +1137,22 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
         final matched = _matchStreamForEpisode(epNum).stream;
         final dramaMatch =
             _activeDramaEpisodes.where((d) => d.index == epNum).firstOrNull;
+        var resolvedUrl = matched != null
+            ? _sanitizeRemoteDownloadUrl(matched.effectiveDownloadUrl)
+            : '';
+        if (resolvedUrl.isEmpty && dramaMatch != null) {
+          resolvedUrl = dramaMatch.qualities
+                  .map((q) => _sanitizeRemoteDownloadUrl(q.effectiveDownloadUrl))
+                  .firstWhere((u) => u.isNotEmpty, orElse: () => '')
+                  .trim();
+          if (resolvedUrl.isEmpty) {
+            resolvedUrl = _sanitizeRemoteDownloadUrl(dramaMatch.url);
+          }
+        }
         return DownloadEpisodeTarget(
           seasonNumber: _selectedSeason,
           episodeNumber: epNum,
-          directUrl: matched?.url.isNotEmpty == true
-              ? matched!.url
-              : (dramaMatch?.url ?? ''),
+          directUrl: resolvedUrl,
         );
       }).toList();
 
@@ -1086,6 +1163,7 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
         detailPath: activePath,
         resolution: _activeQualityLabel,
         episodes: targets,
+        isShort: _activeIsShort,
         allInOne: _isAllInOne,
         posterUrl: _activePosterUrl,
         headers: _activeHeaders,

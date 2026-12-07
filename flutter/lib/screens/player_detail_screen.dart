@@ -66,7 +66,7 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
     final wantsShorts = widget.movie.isShortsContent ||
         widget.server == AppServer.server4 ||
         widget.server == AppServer.server5;
-    return !(wantsShorts && !widget.startFullscreen && widget.localFilePaths.isEmpty);
+    return !(wantsShorts && !widget.startFullscreen);
   }
 
   bool _isLoadingStream = true;
@@ -84,7 +84,6 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
 
   _LandscapePanel _activePanel = _LandscapePanel.none;
   late VideoAspectMode _aspectMode = (!widget.startFullscreen &&
-          widget.localFilePaths.isEmpty &&
           (widget.movie.isShortsContent ||
               widget.server == AppServer.server4 ||
               widget.server == AppServer.server5))
@@ -109,7 +108,6 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
   late List<CastActor> _activeCast = widget.initialCast;
 
   late bool _isShortsMode = !widget.startFullscreen &&
-      widget.localFilePaths.isEmpty &&
       (widget.movie.isShortsContent ||
           widget.server == AppServer.server4 ||
           widget.server == AppServer.server5);
@@ -167,7 +165,8 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
       _selectedSeason = _seasons.first.seasonNumber;
     }
     if (_isShortsMode) {
-      final isEpisodicShort = _currentMovie.isStoryTvServer ||
+      final isEpisodicShort = _isOfflineMode ||
+          _currentMovie.isStoryTvServer ||
           _currentMovie.isFreeReelsServer ||
           _currentMovie.totalEpisodes > 1 ||
           _currentMovie.isSeries ||
@@ -277,6 +276,7 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
       detailPath: _activeDetailPath,
       posterUrl: _activeCoverUrl,
       isSeries: _isSeries || _seasons.isNotEmpty || _totalEpisodesCount > 0,
+      isShort: _isShortsMode || _currentMovie.isShortsContent,
       seasons: List<SeasonInfo>.of(_seasons),
       totalEpisodes: _totalEpisodesCount,
       dramaEpisodes: List<DramaEpisodeItem>.of(_dramaEpisodes),
@@ -519,15 +519,26 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
       _currentMovie.isFreeReelsServer || widget.server == AppServer.server5;
 
   bool get _usePlaylistForReels =>
-      _isShortsMode && _totalEpisodesCount <= 1 && widget.playlist.length > 1;
+      !_isOfflineMode &&
+      _isShortsMode &&
+      _totalEpisodesCount <= 1 &&
+      widget.playlist.length > 1;
 
   int get _reelItemCount {
+    if (_isOfflineMode) {
+      return widget.localFilePaths.isNotEmpty ? widget.localFilePaths.length : 1;
+    }
     if (_usePlaylistForReels) return widget.playlist.length;
     final eps = _totalEpisodesCount;
     return eps > 1 ? eps : 1;
   }
 
   int get _currentReelIndex {
+    if (_isOfflineMode) {
+      return widget.localFilePaths.isEmpty
+          ? 0
+          : _offlineCurrentIndex.clamp(0, widget.localFilePaths.length - 1);
+    }
     if (_usePlaylistForReels) {
       return _playlistIndex.clamp(0, widget.playlist.length - 1);
     }
@@ -572,6 +583,15 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
     if (!_isShortsMode || _suppressReelPageChange) return;
     _streamLoadGeneration++;
     _stopCurrentVideoImmediately();
+    if (_isOfflineMode) {
+      if (index < 0 ||
+          index >= widget.localFilePaths.length ||
+          index == _offlineCurrentIndex) {
+        return;
+      }
+      await _playOfflineAt(index);
+      return;
+    }
     if (_usePlaylistForReels) {
       if (index < 0 ||
           index >= widget.playlist.length ||
@@ -1622,12 +1642,17 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
         valueListenable: _liveMetaRevision,
         builder: (ctx, _, __) => StatefulBuilder(
           builder: (ctx, setSheetState) {
-            final epNums = _dramaEpisodes.isNotEmpty
-                ? _dramaEpisodes.map((e) => e.index).toList()
-                : List.generate(
-                    _totalEpisodesCount > 0 ? _totalEpisodesCount : 1,
-                    (i) => i + 1,
-                  );
+            final epNums = _isOfflineMode
+                ? List.generate(
+                    widget.localFilePaths.length,
+                    (i) => _offlineTargetAt(i).episode,
+                  )
+                : (_dramaEpisodes.isNotEmpty
+                    ? _dramaEpisodes.map((e) => e.index).toList()
+                    : List.generate(
+                        _totalEpisodesCount > 0 ? _totalEpisodesCount : 1,
+                        (i) => i + 1,
+                      ));
             return SafeArea(
               top: false,
               child: Padding(
@@ -1656,7 +1681,7 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
                         const SizedBox(height: 10),
                         Flexible(
                           child: ClayEpisodesPickerContent(
-                            seasons: _seasons,
+                            seasons: _isOfflineMode ? const [] : _seasons,
                             selectedSeason: _selectedSeason,
                             onSelectSeason: (se) {
                               setState(() {
@@ -1670,7 +1695,7 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
                                   _reelPageController!.hasClients) {
                                 _reelPageController!.jumpToPage(0);
                               }
-                              if (widget.autoLoad) {
+                              if (widget.autoLoad && !_isOfflineMode) {
                                 _loadVideoStreamsForCurrentSelection();
                               }
                             },
@@ -1679,6 +1704,19 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
                             crossAxisCount: 5,
                             onSelectEpisode: (ep) {
                               Navigator.of(ctx).pop();
+                              if (_isOfflineMode) {
+                                final targetIdx = epNums
+                                    .indexOf(ep)
+                                    .clamp(0, _reelItemCount - 1);
+                                if (_reelPageController != null &&
+                                    _reelPageController!.hasClients &&
+                                    targetIdx != _currentReelIndex) {
+                                  _reelPageController!.jumpToPage(targetIdx);
+                                  return;
+                                }
+                                _playOfflineAt(targetIdx);
+                                return;
+                              }
                               if (_isShortsMode &&
                                   _reelPageController != null &&
                                   _reelPageController!.hasClients &&
@@ -1730,6 +1768,7 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
           posterUrl: _activeCoverUrl,
           isSeries:
               _isSeries || _seasons.isNotEmpty || _totalEpisodesCount > 0,
+          isShort: _isShortsMode || _currentMovie.isShortsContent,
           seasons: _seasons,
           initialSeason: _selectedSeason,
           initialEpisode: _selectedEpisode,
@@ -2653,9 +2692,10 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
   }) {
     if (!_showControls) return const SizedBox.shrink();
     final totalEps = _totalEpisodesCount;
+    final offlineTag = _isOfflineMode ? ' • Offline' : '';
     final epSubtitle = totalEps > 0
-        ? 'Episode $_selectedEpisode of $totalEps'
-        : 'Episode $_selectedEpisode';
+        ? 'Episode $_selectedEpisode of $totalEps$offlineTag'
+        : 'Episode $_selectedEpisode$offlineTag';
 
     return SafeArea(
       child: Stack(
@@ -2701,7 +2741,7 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
                 ),
               ),
             ),
-          // Vertically Centered Right Action Rail (Settings at Top -> Download -> Aspect -> Episodes at Bottom)
+          // Vertically Centered Right Action Rail
           Positioned(
             right: 10,
             top: 0,
@@ -2711,18 +2751,24 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    ClayShortsActionButton(
-                      icon: Icons.settings_outlined,
-                      label: 'Settings',
-                      onTap: _openShortsSettingsSheet,
-                    ),
-                    const SizedBox(height: 10),
-                    ClayShortsActionButton(
-                      icon: Icons.download_rounded,
-                      label: 'Download',
-                      onTap: _openDownloadSheet,
-                    ),
-                    const SizedBox(height: 10),
+                    if (!_isOfflineMode ||
+                        _streams.isNotEmpty ||
+                        _dubs.isNotEmpty) ...[
+                      ClayShortsActionButton(
+                        icon: Icons.settings_outlined,
+                        label: 'Settings',
+                        onTap: _openShortsSettingsSheet,
+                      ),
+                      const SizedBox(height: 10),
+                    ],
+                    if (!_isOfflineMode) ...[
+                      ClayShortsActionButton(
+                        icon: Icons.download_rounded,
+                        label: 'Download',
+                        onTap: _openDownloadSheet,
+                      ),
+                      const SizedBox(height: 10),
+                    ],
                     ClayShortsActionButton(
                       icon: Icons.aspect_ratio_rounded,
                       label: 'Aspect',
