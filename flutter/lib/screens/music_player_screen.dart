@@ -710,7 +710,7 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
     );
   }
 
-  Widget _queueArtFallback(ClayThemeColors clay) {
+  Widget _queueArtFallback(ClayColors clay) {
     return Container(
       color: clay.canvasDeep,
       alignment: Alignment.center,
