@@ -172,15 +172,18 @@ class _HomeScreenState extends State<HomeScreen> {
     });
   }
 
-  Future<void> _loadStoryTvHome() async {
+  Future<void> _loadStoryTvHome({bool forceRefresh = false}) async {
     setState(() {
       _isStoryTvLoading = true;
       _storyTvPage = 0;
     });
     final langsFuture = _storyTvLanguages.isEmpty
-        ? StoryTvApiService.fetchLanguages()
+        ? StoryTvApiService.fetchLanguages(forceRefresh: forceRefresh)
         : Future.value(_storyTvLanguages);
-    final showsFuture = StoryTvApiService.fetchExploreShows(page: 0);
+    final showsFuture = StoryTvApiService.fetchExploreShows(
+      page: 0,
+      forceRefresh: forceRefresh,
+    );
 
     final langs = await langsFuture;
     if (!mounted) return;
@@ -255,9 +258,18 @@ class _HomeScreenState extends State<HomeScreen> {
     });
   }
 
-  Future<void> _loadSaavnHome() async {
+  Future<void> _loadSaavnHome({bool forceRefresh = false}) async {
     setState(() => _isSaavnLoading = true);
-    final data = await JioSaavnApiService.fetchHomeFeed();
+    final data = await JioSaavnApiService.fetchHomeFeed(
+      forceRefresh: forceRefresh,
+      onPartial: (partial) {
+        if (!mounted || partial.isEmpty) return;
+        setState(() {
+          _saavnData = partial;
+          _isSaavnLoading = false;
+        });
+      },
+    );
     if (!mounted) return;
     setState(() {
       _saavnData = data;
@@ -605,7 +617,7 @@ class _HomeScreenState extends State<HomeScreen> {
     return RefreshIndicator(
       color: ClayPalette.emerald,
       backgroundColor: clay.surfaceElevated,
-      onRefresh: _loadSaavnHome,
+      onRefresh: () => _loadSaavnHome(forceRefresh: true),
       child: CustomScrollView(
         controller: _scrollController,
         cacheExtent: 700,
@@ -909,7 +921,7 @@ class _HomeScreenState extends State<HomeScreen> {
     return RefreshIndicator(
       color: ClayPalette.rose,
       backgroundColor: clay.surfaceElevated,
-      onRefresh: _loadStoryTvHome,
+      onRefresh: () => _loadStoryTvHome(forceRefresh: true),
       child: CustomScrollView(
         controller: _scrollController,
         cacheExtent: 700,
@@ -952,7 +964,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         onTap: () async {
                           setState(() => _selectedStoryTvLang = lang);
                           await StoryTvApiService.selectLanguage(lang.langId);
-                          _loadStoryTvHome();
+                          _loadStoryTvHome(forceRefresh: true);
                         },
                       );
                     },

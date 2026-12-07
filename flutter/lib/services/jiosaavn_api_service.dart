@@ -18,10 +18,19 @@ class JioSaavnApiService {
     'ctx=wap6dot0&api_version=4',
   ];
 
+  static final http.Client _http = http.Client();
   static int _serverIdx = 0;
+  static SaavnHomeData? _cachedHomeData;
+  static DateTime? _homeCachedAt;
+  static const Duration _homeCacheTtl = Duration(minutes: 5);
 
-  static Future<String?> _executeWithFailover(String callQuery) async {
-    for (var i = 0; i < _baseUrls.length; i++) {
+  static Future<String?> _executeWithFailover(
+    String callQuery, {
+    Duration timeout = const Duration(seconds: 5),
+    int maxAttempts = 2,
+  }) async {
+    final attempts = maxAttempts.clamp(1, _baseUrls.length);
+    for (var i = 0; i < attempts; i++) {
       final base = _baseUrls[(_serverIdx + i) % _baseUrls.length];
       final ctx = _contexts[(_serverIdx + i) % _contexts.length];
       final sep = callQuery.contains('?') ? '&' : '?';
@@ -31,7 +40,7 @@ class JioSaavnApiService {
           '$base$sep$callQuery${hasCtx ? '' : '&$ctx'}${hasFmt ? '' : '&_format=json&_marker=0'}';
 
       try {
-        final resp = await http.get(
+        final resp = await _http.get(
           Uri.parse(url),
           headers: const {
             'User-Agent':
@@ -40,7 +49,7 @@ class JioSaavnApiService {
             'Accept-Language': 'en-US,en;q=0.9,hi;q=0.8',
             'Cookie': 'L=hindi%2Cenglish; gdpr_acceptance=true; DL=english',
           },
-        ).timeout(const Duration(seconds: 12));
+        ).timeout(timeout);
 
         if (resp.statusCode == 200 &&
             resp.body.isNotEmpty &&
@@ -53,23 +62,38 @@ class JioSaavnApiService {
     return null;
   }
 
-  static Future<SaavnHomeData> fetchHomeFeed() async {
+  static Future<SaavnHomeData> fetchHomeFeed({
+    bool forceRefresh = false,
+    void Function(SaavnHomeData partial)? onPartial,
+  }) async {
+    if (!forceRefresh &&
+        _cachedHomeData != null &&
+        _homeCachedAt != null &&
+        !_cachedHomeData!.isEmpty &&
+        DateTime.now().difference(_homeCachedAt!) < _homeCacheTtl) {
+      return _cachedHomeData!;
+    }
     try {
-      final results = await Future.wait([
-        _executeWithFailover(
-            '__call=webapi.getLaunchData&api_version=4&_format=json&_marker=0&ctx=web6dot0'),
-        _executeWithFailover(
-            '__call=content.getCharts&_format=json&_marker=0&ctx=web6dot0&api_version=4'),
-        _executeWithFailover(
-            '__call=content.getAlbums&_format=json&_marker=0&ctx=web6dot0&api_version=4&n=20&p=1'),
-        _executeWithFailover(
-            '__call=social.getTopArtists&_format=json&_marker=0&ctx=web6dot0&api_version=4'),
-      ]);
-
-      final launchBody = results[0];
-      final chartsBody = results[1];
-      final albumsBody = results[2];
-      final artistsBody = results[3];
+      final launchFuture = _executeWithFailover(
+        '__call=webapi.getLaunchData&api_version=4&_format=json&_marker=0&ctx=web6dot0',
+        timeout: const Duration(seconds: 6),
+        maxAttempts: 2,
+      );
+      final chartsFuture = _executeWithFailover(
+        '__call=content.getCharts&_format=json&_marker=0&ctx=web6dot0&api_version=4',
+        timeout: const Duration(seconds: 5),
+        maxAttempts: 1,
+      );
+      final albumsFuture = _executeWithFailover(
+        '__call=content.getAlbums&_format=json&_marker=0&ctx=web6dot0&api_version=4&n=20&p=1',
+        timeout: const Duration(seconds: 5),
+        maxAttempts: 1,
+      );
+      final artistsFuture = _executeWithFailover(
+        '__call=social.getTopArtists&_format=json&_marker=0&ctx=web6dot0&api_version=4',
+        timeout: const Duration(seconds: 5),
+        maxAttempts: 1,
+      );
 
       final trendingNow = <SaavnMediaItem>[];
       final editorialPicks = <SaavnMediaItem>[];
@@ -82,6 +106,20 @@ class JioSaavnApiService {
       final freeHits = <SaavnMediaItem>[];
       final bestOf90s = <SaavnMediaItem>[];
 
+      SaavnHomeData buildSnapshot() => SaavnHomeData(
+            trendingNow: List<SaavnMediaItem>.of(trendingNow),
+            editorialPicks: List<SaavnMediaItem>.of(editorialPicks),
+            newReleasesPopHindi: List<SaavnMediaItem>.of(newReleasesPopHindi),
+            newTrendingAlbums: List<SaavnMediaItem>.of(newTrendingAlbums),
+            popHindiAlbums: List<SaavnMediaItem>.of(popHindiAlbums),
+            topCharts: List<SaavnMediaItem>.of(topCharts),
+            genresAndMoods: List<SaavnMediaItem>.of(genresAndMoods),
+            topArtists: List<SaavnMediaItem>.of(topArtists),
+            freeHits: List<SaavnMediaItem>.of(freeHits),
+            bestOf90s: List<SaavnMediaItem>.of(bestOf90s),
+          );
+
+      final launchBody = await launchFuture;
       if (launchBody != null && launchBody.trim().startsWith('{')) {
         final root = jsonDecode(launchBody);
         if (root is Map<String, dynamic>) {
@@ -209,6 +247,23 @@ class JioSaavnApiService {
         }
       }
 
+      final earlySnapshot = buildSnapshot();
+      if (!earlySnapshot.isEmpty) {
+        onPartial?.call(earlySnapshot);
+      }
+
+      final secondary = await Future.wait([
+        chartsFuture,
+        albumsFuture,
+        artistsFuture,
+      ]).timeout(
+        const Duration(seconds: 6),
+        onTimeout: () => <String?>[null, null, null],
+      );
+      final chartsBody = secondary[0];
+      final albumsBody = secondary[1];
+      final artistsBody = secondary[2];
+
       if (chartsBody != null && chartsBody.isNotEmpty) {
         final decoded = jsonDecode(chartsBody);
         List<dynamic>? arr;
@@ -261,7 +316,7 @@ class JioSaavnApiService {
       }
 
       // Parallel topic fill for missing curated Hindi/90s/Artist/Genre sections
-      await Future.wait([
+      final missingFetches = <Future<void>>[
         if (newReleasesPopHindi.isEmpty)
           searchSongs('Pop Hindi', limit: 15).then((tracks) {
             for (final t in tracks) {
@@ -289,22 +344,23 @@ class JioSaavnApiService {
           searchPlaylists('90s Hindi', limit: 15).then(bestOf90s.addAll),
         if (genresAndMoods.isEmpty)
           searchPlaylists('Mood', limit: 15).then(genresAndMoods.addAll),
-      ]);
+      ];
+      if (missingFetches.isNotEmpty) {
+        await Future.wait(missingFetches).timeout(
+          const Duration(seconds: 6),
+          onTimeout: () => const <void>[],
+        );
+      }
 
-      return SaavnHomeData(
-        trendingNow: trendingNow,
-        editorialPicks: editorialPicks,
-        newReleasesPopHindi: newReleasesPopHindi,
-        newTrendingAlbums: newTrendingAlbums,
-        popHindiAlbums: popHindiAlbums,
-        topCharts: topCharts,
-        genresAndMoods: genresAndMoods,
-        topArtists: topArtists,
-        freeHits: freeHits,
-        bestOf90s: bestOf90s,
-      );
+      final finalData = buildSnapshot();
+      if (!finalData.isEmpty) {
+        _cachedHomeData = finalData;
+        _homeCachedAt = DateTime.now();
+        onPartial?.call(finalData);
+      }
+      return finalData;
     } catch (_) {
-      return const SaavnHomeData();
+      return _cachedHomeData ?? const SaavnHomeData();
     }
   }
 
@@ -791,7 +847,7 @@ class JioSaavnApiService {
       };
       final uri = Uri.https('lrclib.net', '/api/get', params);
       try {
-        final resp = await http
+        final resp = await _http
             .get(uri, headers: const {'User-Agent': 'MovieBoxApp/1.0'})
             .timeout(const Duration(seconds: 7));
         if (resp.statusCode == 200 && resp.body.isNotEmpty) {
@@ -809,7 +865,7 @@ class JioSaavnApiService {
       };
       final uri = Uri.https('lrclib.net', '/api/search', params);
       try {
-        final resp = await http
+        final resp = await _http
             .get(uri, headers: const {'User-Agent': 'MovieBoxApp/1.0'})
             .timeout(const Duration(seconds: 7));
         if (resp.statusCode == 200 && resp.body.isNotEmpty) {

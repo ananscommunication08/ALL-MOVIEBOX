@@ -569,19 +569,21 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
     }
   }
 
-  void _jumpReelToZeroSafely() {
-    if (_reelPageController != null &&
-        _reelPageController!.hasClients &&
-        _reelPageController!.page?.round() != 0) {
+  void _syncReelPageToSelection() {
+    final pc = _reelPageController;
+    if (!_isShortsMode || pc == null || !pc.hasClients) return;
+    final maxPage = (_reelItemCount - 1).clamp(0, 10000);
+    final target = _currentReelIndex.clamp(0, maxPage);
+    if (pc.page?.round() != target) {
       _suppressReelPageChange = true;
-      _reelPageController!.jumpToPage(0);
+      pc.jumpToPage(target);
       _suppressReelPageChange = false;
     }
   }
 
   Future<void> _onReelPageChanged(int index) async {
     if (!_isShortsMode || _suppressReelPageChange) return;
-    _streamLoadGeneration++;
+    final activeGen = ++_streamLoadGeneration;
     _stopCurrentVideoImmediately();
     if (_isOfflineMode) {
       if (index < 0 ||
@@ -589,7 +591,7 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
           index == _offlineCurrentIndex) {
         return;
       }
-      await _playOfflineAt(index);
+      await _playOfflineAt(index, generation: activeGen);
       return;
     }
     if (_usePlaylistForReels) {
@@ -620,19 +622,17 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
     if (_isStoryTv || _isFreeReels) {
       if (index < 0 || index >= _dramaEpisodes.length) return;
       final epNum = _dramaEpisodes[index].index;
-      if (epNum == _selectedEpisode) return;
-      await _loadDramaEpisodeStream(epNum);
+      await _loadDramaEpisodeStream(epNum, generation: activeGen);
       return;
     }
 
     final targetEp = index + 1;
-    if (targetEp == _selectedEpisode) return;
     setState(() {
       _selectedEpisode = targetEp;
       _isLoadingStream = true;
       _streamError = null;
     });
-    await _loadVideoStreamsForCurrentSelection();
+    await _loadVideoStreamsForCurrentSelection(generation: activeGen);
   }
 
   Map<String, String> get _playbackHeaders {
@@ -1018,7 +1018,7 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
       }
     });
     _notifyLiveMetadata();
-    _jumpReelToZeroSafely();
+    _syncReelPageToSelection();
 
     await _loadDramaEpisodeStream(
       _selectedEpisode,
@@ -1054,20 +1054,30 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
         _selectedEpisode = 1;
       });
       _notifyLiveMetadata();
+      _syncReelPageToSelection();
       await _applyStreamsAndPlay(fallbackEp.qualities, generation: activeGen);
       return;
     }
 
+    final targetEp = list.any((e) => e.index == _selectedEpisode)
+        ? _selectedEpisode
+        : (list.isNotEmpty ? list.first.index : 1);
+
     setState(() {
       _isSeries = true;
       _dramaEpisodes = list;
-      _selectedEpisode = list.isNotEmpty ? list.first.index : 1;
+      _selectedEpisode = targetEp;
     });
     _notifyLiveMetadata();
-    _jumpReelToZeroSafely();
+    _syncReelPageToSelection();
 
     if (list.isNotEmpty) {
-      await _loadDramaEpisodeStream(list.first.index, generation: activeGen);
+      final prefetched = list.where((e) => e.index == targetEp).firstOrNull;
+      await _loadDramaEpisodeStream(
+        targetEp,
+        generation: activeGen,
+        prefetchedFreeReelsEp: prefetched,
+      );
     } else {
       setState(() {
         _isLoadingStream = false;
@@ -1080,29 +1090,44 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
     int epIndex, {
     int? generation,
     String? prefetchedUrl,
+    DramaEpisodeItem? prefetchedFreeReelsEp,
   }) async {
     final activeGen = generation ?? ++_streamLoadGeneration;
     _stopCurrentVideoImmediately();
     setState(() {
       _selectedEpisode = epIndex;
+      _didAutoAdvance = false;
       _isLoadingStream = true;
       _streamError = null;
       _streams = [];
       _selectedStream = null;
     });
     _notifyLiveMetadata();
+    _syncReelPageToSelection();
 
     if (_isFreeReels) {
-      final ep = _dramaEpisodes.where((e) => e.index == epIndex).firstOrNull;
-      if (ep == null) {
-        if (!mounted || activeGen != _streamLoadGeneration) return;
+      final seriesId =
+          _activeSubjectId.isNotEmpty ? _activeSubjectId : _activeDetailPath;
+      // Fetch fresh live FreeReels episode URL on every play / episode switch
+      final freshEp = prefetchedFreeReelsEp ??
+          await FreeReelsApiService.fetchFreshEpisode(seriesId, epIndex);
+      if (!mounted || activeGen != _streamLoadGeneration) return;
+      final cachedEp = _dramaEpisodes.where((e) => e.index == epIndex).firstOrNull;
+      final targetEp = freshEp ?? cachedEp;
+      if (targetEp == null) {
         setState(() {
           _isLoadingStream = false;
           _streamError = 'Episode stream unavailable';
         });
         return;
       }
-      final candidates = await FreeReelsApiService.expandEpisodeQualities(ep);
+      if (freshEp != null) {
+        final idx = _dramaEpisodes.indexWhere((e) => e.index == freshEp.index);
+        if (idx >= 0) {
+          _dramaEpisodes[idx] = freshEp;
+        }
+      }
+      final candidates = await FreeReelsApiService.expandEpisodeQualities(targetEp);
       if (!mounted || activeGen != _streamLoadGeneration) return;
       await _applyStreamsAndPlay(candidates, generation: activeGen);
       return;
@@ -1458,6 +1483,7 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
     }
     if (_selectedEpisode > 1) {
       setState(() => _selectedEpisode--);
+      _syncReelPageToSelection();
       _loadVideoStreamsForCurrentSelection();
     } else {
       final sIdx = _seasons.indexWhere((s) => s.seasonNumber == _selectedSeason);
@@ -1467,6 +1493,7 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
           _selectedSeason = prevSeason.seasonNumber;
           _selectedEpisode = prevSeason.maxEp > 0 ? prevSeason.maxEp : 1;
         });
+        _syncReelPageToSelection();
         _loadVideoStreamsForCurrentSelection();
       }
     }
@@ -1489,6 +1516,7 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
     final maxEp = _totalEpisodesCount;
     if (_selectedEpisode < maxEp) {
       setState(() => _selectedEpisode++);
+      _syncReelPageToSelection();
       _loadVideoStreamsForCurrentSelection();
     } else {
       final sIdx = _seasons.indexWhere((s) => s.seasonNumber == _selectedSeason);
@@ -1497,6 +1525,7 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
           _selectedSeason = _seasons[sIdx + 1].seasonNumber;
           _selectedEpisode = 1;
         });
+        _syncReelPageToSelection();
         _loadVideoStreamsForCurrentSelection();
       }
     }
@@ -1708,34 +1737,23 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
                                 final targetIdx = epNums
                                     .indexOf(ep)
                                     .clamp(0, _reelItemCount - 1);
+                                _playOfflineAt(targetIdx);
                                 if (_reelPageController != null &&
                                     _reelPageController!.hasClients &&
-                                    targetIdx != _currentReelIndex) {
+                                    _reelPageController!.page?.round() !=
+                                        targetIdx) {
+                                  _suppressReelPageChange = true;
                                   _reelPageController!.jumpToPage(targetIdx);
-                                  return;
+                                  _suppressReelPageChange = false;
                                 }
-                                _playOfflineAt(targetIdx);
                                 return;
-                              }
-                              if (_isShortsMode &&
-                                  _reelPageController != null &&
-                                  _reelPageController!.hasClients &&
-                                  !_usePlaylistForReels) {
-                                final targetPage = (_isStoryTv || _isFreeReels)
-                                    ? _dramaEpisodes
-                                        .indexWhere((e) => e.index == ep)
-                                        .clamp(0, _reelItemCount - 1)
-                                    : (ep - 1).clamp(0, _reelItemCount - 1);
-                                if (targetPage != _currentReelIndex) {
-                                  _reelPageController!.jumpToPage(targetPage);
-                                  return;
-                                }
                               }
                               if (_isStoryTv || _isFreeReels) {
                                 _loadDramaEpisodeStream(ep);
                               } else {
                                 setState(() => _selectedEpisode = ep);
                                 _notifyLiveMetadata();
+                                _syncReelPageToSelection();
                                 if (widget.autoLoad) {
                                   _loadVideoStreamsForCurrentSelection();
                                 }
@@ -3220,6 +3238,7 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
                         _loadDramaEpisodeStream(ep);
                       } else {
                         setState(() => _selectedEpisode = ep);
+                        _syncReelPageToSelection();
                         _loadVideoStreamsForCurrentSelection();
                       }
                     },

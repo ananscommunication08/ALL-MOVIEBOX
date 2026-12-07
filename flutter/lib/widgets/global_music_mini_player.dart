@@ -95,7 +95,7 @@ class _GlobalMusicMiniPlayerState extends State<GlobalMusicMiniPlayer>
             child: Padding(
               padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
               child: ClayContainer(
-                radius: 26,
+                radius: 8,
                 depth: 0.78,
                 color: clay.surfaceElevated,
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),

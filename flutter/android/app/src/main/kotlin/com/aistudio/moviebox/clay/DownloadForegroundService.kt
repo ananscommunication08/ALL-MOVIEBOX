@@ -241,6 +241,19 @@ class DownloadForegroundService : Service() {
                     if (task.status == "downloading" || task.status == "queued") {
                         task.status = "paused"
                     }
+                    if (task.status == "completed" && task.totalBytes <= 0L && task.savedFilePaths.isNotEmpty()) {
+                        var sum = 0L
+                        for (p in task.savedFilePaths) {
+                            try {
+                                val f = File(p)
+                                if (f.exists()) sum += f.length()
+                            } catch (_: Exception) {}
+                        }
+                        if (sum > 0L) {
+                            task.totalBytes = sum
+                            task.downloadedBytes = sum
+                        }
+                    }
                     if (task.id.isNotEmpty()) {
                         persistedTasks.add(task)
                     }
@@ -518,11 +531,18 @@ class DownloadForegroundService : Service() {
             val totalEps = task.episodes.size
             val startIdx = task.completedEpisodes.coerceIn(0, totalEps)
             val allInOneParts = mutableListOf<File>()
-            if (task.allInOne && startIdx > 0) {
+            var accumulatedBytes = 0L
+            if (startIdx > 0) {
                 for (prev in 0 until startIdx) {
-                    val prevFile = File(dir, "${task.id}_part_$prev.mp4")
+                    val prevFile = if (task.allInOne) {
+                        File(dir, "${task.id}_part_$prev.mp4")
+                    } else {
+                        val epTargetPrev = task.episodes[prev]
+                        File(dir, "${task.id}_S${epTargetPrev.seasonNumber}E${epTargetPrev.episodeNumber}.mp4")
+                    }
                     if (prevFile.exists() && prevFile.length() > 0L) {
-                        allInOneParts.add(prevFile)
+                        if (task.allInOne) allInOneParts.add(prevFile)
+                        accumulatedBytes += prevFile.length()
                     }
                 }
             }
@@ -550,11 +570,14 @@ class DownloadForegroundService : Service() {
                     File(dir, "${task.id}_S${epTarget.seasonNumber}E${epTarget.episodeNumber}.mp4")
                 }
 
-                downloadSingleUrl(
+                val epWritten = downloadSingleUrl(
                     task = task,
                     url = streamUrl,
                     targetFile = outFile,
                     append = false,
+                    baseBytes = accumulatedBytes,
+                    completedEpIndex = i,
+                    totalEpisodesCount = totalEps,
                     onFraction = { epFrac ->
                         synchronized(lock) {
                             val overall = if (task.allInOne) {
@@ -567,12 +590,14 @@ class DownloadForegroundService : Service() {
                         onTaskProgressUpdated(forceNotify = false)
                     }
                 )
+                accumulatedBytes += if (outFile.exists() && outFile.length() > 0L) outFile.length() else epWritten
 
                 if (pausedOrRemovedIds.contains(task.id)) return
                 if (task.allInOne) {
                     allInOneParts.add(outFile)
                     synchronized(lock) {
                         task.completedEpisodes = i + 1
+                        task.downloadedBytes = accumulatedBytes
                         task.progress = ((task.completedEpisodes.toDouble() / totalEps.toDouble()) * 0.94).coerceIn(0.0, 0.94)
                         writeIndexLocked(this)
                     }
@@ -582,6 +607,10 @@ class DownloadForegroundService : Service() {
                             task.savedFilePaths.add(outFile.absolutePath)
                         }
                         task.completedEpisodes = i + 1
+                        task.downloadedBytes = accumulatedBytes
+                        if (i == totalEps - 1) {
+                            task.totalBytes = accumulatedBytes
+                        }
                         task.progress = (task.completedEpisodes.toDouble() / totalEps.toDouble()).coerceIn(0.0, 1.0)
                         writeIndexLocked(this)
                     }
@@ -595,14 +624,23 @@ class DownloadForegroundService : Service() {
                 allInOneParts.forEach { part ->
                     try { part.delete() } catch (_: Exception) {}
                 }
+                val finalMergedLen = if (mergedOut.exists() && mergedOut.length() > 0L) mergedOut.length() else accumulatedBytes
                 synchronized(lock) {
                     task.savedFilePaths.clear()
                     task.savedFilePaths.add(mergedOut.absolutePath)
+                    if (finalMergedLen > 0L) {
+                        task.totalBytes = finalMergedLen
+                        task.downloadedBytes = finalMergedLen
+                    }
                 }
             }
 
             synchronized(lock) {
                 task.progress = 1.0
+                if (!task.allInOne && accumulatedBytes > 0L) {
+                    task.downloadedBytes = accumulatedBytes
+                    task.totalBytes = accumulatedBytes
+                }
                 task.status = "completed"
                 writeIndexLocked(this)
             }
@@ -648,19 +686,62 @@ class DownloadForegroundService : Service() {
         }
     }
 
+    private fun updateTaskByteProgress(
+        task: NativeDownloadTask,
+        baseBytes: Long,
+        currentReceived: Long,
+        currentTotalOrEstimate: Long,
+        completedEpIndex: Int,
+        totalEpisodesCount: Int,
+    ) {
+        synchronized(lock) {
+            val totalDown = baseBytes + currentReceived
+            task.downloadedBytes = totalDown
+            if (!task.isMultiEpisode || totalEpisodesCount <= 1) {
+                if (currentTotalOrEstimate > 0L) {
+                    task.totalBytes = maxOf(totalDown, currentTotalOrEstimate)
+                } else if (totalDown > task.totalBytes) {
+                    task.totalBytes = totalDown
+                }
+            } else {
+                val remainingEps = (totalEpisodesCount - completedEpIndex - 1).coerceAtLeast(0)
+                val currentContrib = maxOf(currentReceived, currentTotalOrEstimate)
+                val estPerRemaining = if (completedEpIndex > 0) {
+                    baseBytes / completedEpIndex
+                } else {
+                    currentContrib
+                }
+                val estTotal = baseBytes + currentContrib + (estPerRemaining * remainingEps)
+                if (estTotal > 0L) {
+                    task.totalBytes = maxOf(totalDown, estTotal)
+                }
+            }
+        }
+    }
+
     private fun downloadSingleUrl(
         task: NativeDownloadTask,
         url: String,
         targetFile: File,
         append: Boolean,
+        baseBytes: Long = 0L,
+        completedEpIndex: Int = 0,
+        totalEpisodesCount: Int = 1,
         onFraction: (Double) -> Unit,
-    ) {
+    ): Long {
         if (isLoopbackUrl(url)) {
             throw IllegalStateException("Localhost proxy URL not valid for background download")
         }
         if (url.lowercase().contains("m3u8")) {
-            downloadHlsAsMp4(task, url, targetFile, onFraction)
-            return
+            return downloadHlsAsMp4(
+                task = task,
+                playlistUrl = url,
+                targetFile = targetFile,
+                baseBytes = baseBytes,
+                completedEpIndex = completedEpIndex,
+                totalEpisodesCount = totalEpisodesCount,
+                onFraction = onFraction,
+            )
         }
 
         val headers = effectiveHeaders(task)
@@ -671,7 +752,7 @@ class DownloadForegroundService : Service() {
         var lastEmitMs = 0L
 
         for (attempt in 1..5) {
-            if (pausedOrRemovedIds.contains(task.id)) return
+            if (pausedOrRemovedIds.contains(task.id)) return received
 
             val conn = (URL(url).openConnection() as HttpURLConnection).apply {
                 connectTimeout = 15000
@@ -699,8 +780,15 @@ class DownloadForegroundService : Service() {
                 if (ct.contains("mpegurl") || ct.contains("m3u")) {
                     activeConnections.remove(task.id)
                     try { conn.disconnect() } catch (_: Exception) {}
-                    downloadHlsAsMp4(task, url, targetFile, onFraction)
-                    return
+                    return downloadHlsAsMp4(
+                        task = task,
+                        playlistUrl = url,
+                        targetFile = targetFile,
+                        baseBytes = baseBytes,
+                        completedEpIndex = completedEpIndex,
+                        totalEpisodesCount = totalEpisodesCount,
+                        onFraction = onFraction,
+                    )
                 }
 
                 val useAppend = if (existingBytes > 0L && code == HttpURLConnection.HTTP_PARTIAL) {
@@ -724,10 +812,15 @@ class DownloadForegroundService : Service() {
                     else -> expectedTotalLen
                 }
                 if (totalLen > 0L) expectedTotalLen = totalLen
-                if (!task.isMultiEpisode && expectedTotalLen > 0L) {
-                    synchronized(lock) {
-                        task.totalBytes = expectedTotalLen
-                    }
+                if (expectedTotalLen > 0L) {
+                    updateTaskByteProgress(
+                        task = task,
+                        baseBytes = baseBytes,
+                        currentReceived = received,
+                        currentTotalOrEstimate = expectedTotalLen,
+                        completedEpIndex = completedEpIndex,
+                        totalEpisodesCount = totalEpisodesCount,
+                    )
                 }
 
                 val buf = ByteArray(64 * 1024)
@@ -738,11 +831,14 @@ class DownloadForegroundService : Service() {
                             if (read == -1) break
                             out.write(buf, 0, read)
                             received += read
-                            if (!task.isMultiEpisode) {
-                                synchronized(lock) {
-                                    task.downloadedBytes = received
-                                }
-                            }
+                            updateTaskByteProgress(
+                                task = task,
+                                baseBytes = baseBytes,
+                                currentReceived = received,
+                                currentTotalOrEstimate = expectedTotalLen,
+                                completedEpIndex = completedEpIndex,
+                                totalEpisodesCount = totalEpisodesCount,
+                            )
                             val now = System.currentTimeMillis()
                             if (now - lastEmitMs >= 300L) {
                                 lastEmitMs = now
@@ -769,7 +865,7 @@ class DownloadForegroundService : Service() {
                 try { conn.disconnect() } catch (_: Exception) {}
             }
 
-            if (pausedOrRemovedIds.contains(task.id)) return
+            if (pausedOrRemovedIds.contains(task.id)) return received
             val isComplete = expectedTotalLen <= 0L || received >= expectedTotalLen
             if (streamError == null && isComplete) {
                 break
@@ -783,12 +879,17 @@ class DownloadForegroundService : Service() {
             }
         }
 
-        if (!task.isMultiEpisode && !pausedOrRemovedIds.contains(task.id) && received > 0L) {
-            synchronized(lock) {
-                task.totalBytes = received
-                task.downloadedBytes = received
-            }
+        if (!pausedOrRemovedIds.contains(task.id) && received > 0L) {
+            updateTaskByteProgress(
+                task = task,
+                baseBytes = baseBytes,
+                currentReceived = received,
+                currentTotalOrEstimate = received,
+                completedEpIndex = completedEpIndex,
+                totalEpisodesCount = totalEpisodesCount,
+            )
         }
+        return if (targetFile.exists() && targetFile.length() > 0L) targetFile.length() else received
     }
 
     private fun fetchText(
@@ -1393,8 +1494,11 @@ class DownloadForegroundService : Service() {
         task: NativeDownloadTask,
         playlistUrl: String,
         targetFile: File,
+        baseBytes: Long = 0L,
+        completedEpIndex: Int = 0,
+        totalEpisodesCount: Int = 1,
         onFraction: (Double) -> Unit,
-    ) {
+    ): Long {
         val headers = effectiveHeaders(task)
         var activeUrl = playlistUrl
         var body = fetchText(task.id, activeUrl, headers)
@@ -1491,11 +1595,19 @@ class DownloadForegroundService : Service() {
             } catch (_: Exception) {}
         }
 
-        if (!task.isMultiEpisode && task.totalBytes <= 0L && parsedVideo.totalSeconds > 0.0) {
+        val estEpBytes = if (parsedVideo.totalSeconds > 0.0) {
             val bw = if (selectedBw > 0L) selectedBw else 1_200_000L
-            synchronized(lock) {
-                task.totalBytes = ((parsedVideo.totalSeconds * bw) / 8.0).toLong()
-            }
+            ((parsedVideo.totalSeconds * bw) / 8.0).toLong()
+        } else 0L
+        if (estEpBytes > 0L) {
+            updateTaskByteProgress(
+                task = task,
+                baseBytes = baseBytes,
+                currentReceived = 0L,
+                currentTotalOrEstimate = estEpBytes,
+                completedEpIndex = completedEpIndex,
+                totalEpisodesCount = totalEpisodesCount,
+            )
         }
 
         val tempDir = File(targetFile.parentFile, "${targetFile.nameWithoutExtension}_hls_tmp_${System.nanoTime()}")
@@ -1512,13 +1624,18 @@ class DownloadForegroundService : Service() {
                 progressBase = 0.0,
                 progressSpan = videoSpan,
                 onProgress = { frac, bytes ->
-                    if (!task.isMultiEpisode) {
-                        synchronized(lock) { task.downloadedBytes = bytes }
-                    }
+                    updateTaskByteProgress(
+                        task = task,
+                        baseBytes = baseBytes,
+                        currentReceived = bytes,
+                        currentTotalOrEstimate = estEpBytes,
+                        completedEpIndex = completedEpIndex,
+                        totalEpisodesCount = totalEpisodesCount,
+                    )
                     onFraction(frac)
                 },
             )
-            if (pausedOrRemovedIds.contains(task.id)) return
+            if (pausedOrRemovedIds.contains(task.id)) return videoBytes
 
             var audioChunks: List<File> = emptyList()
             var totalBytesDownloaded = videoBytes
@@ -1532,16 +1649,21 @@ class DownloadForegroundService : Service() {
                     progressBase = 0.78,
                     progressSpan = 0.16,
                     onProgress = { frac, bytes ->
-                        if (!task.isMultiEpisode) {
-                            synchronized(lock) { task.downloadedBytes = videoBytes + bytes }
-                        }
+                        updateTaskByteProgress(
+                            task = task,
+                            baseBytes = baseBytes,
+                            currentReceived = videoBytes + bytes,
+                            currentTotalOrEstimate = estEpBytes,
+                            completedEpIndex = completedEpIndex,
+                            totalEpisodesCount = totalEpisodesCount,
+                        )
                         onFraction(frac)
                     },
                 )
                 audioChunks = aChunks
                 totalBytesDownloaded += audioBytes
             }
-            if (pausedOrRemovedIds.contains(task.id)) return
+            if (pausedOrRemovedIds.contains(task.id)) return totalBytesDownloaded
 
             onFraction(0.95)
             remuxChunksToMp4(
@@ -1552,12 +1674,17 @@ class DownloadForegroundService : Service() {
             )
 
             val finalSize = if (targetFile.exists() && targetFile.length() > 0L) targetFile.length() else totalBytesDownloaded
-            if (!task.isMultiEpisode && !pausedOrRemovedIds.contains(task.id) && finalSize > 0L) {
-                synchronized(lock) {
-                    task.totalBytes = finalSize
-                    task.downloadedBytes = finalSize
-                }
+            if (!pausedOrRemovedIds.contains(task.id) && finalSize > 0L) {
+                updateTaskByteProgress(
+                    task = task,
+                    baseBytes = baseBytes,
+                    currentReceived = finalSize,
+                    currentTotalOrEstimate = finalSize,
+                    completedEpIndex = completedEpIndex,
+                    totalEpisodesCount = totalEpisodesCount,
+                )
             }
+            return finalSize
         } finally {
             try { tempDir.deleteRecursively() } catch (_: Exception) {}
         }

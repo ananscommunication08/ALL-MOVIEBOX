@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import '../models/movie_models.dart';
 import 'storytv_api_service.dart';
@@ -6,6 +7,7 @@ import 'storytv_api_service.dart';
 class FreeReelsApiService {
   FreeReelsApiService._();
 
+  static final http.Client _http = http.Client();
   static const String _baseUrl = 'https://apiv2.free-reels.com';
   static const String _authHeader =
       'oauth_signature=bf505aa6bb04c96350296bed13d0a920,oauth_token=fyqFvwztTYc5x8v8egEYrfa88WfQCL5D,ts=1789800192295';
@@ -47,9 +49,9 @@ class FreeReelsApiService {
     final url =
         '$_baseUrl/frv2-api/homepage/v2/tab/index?tab_key=$tabKey&position_index=$positionIndex&rec_trigger=1&user_new_theater=false&is_app_coldstart=false';
     try {
-      final resp = await http
+      final resp = await _http
           .get(Uri.parse(url), headers: _headers)
-          .timeout(const Duration(seconds: 15));
+          .timeout(const Duration(seconds: 12));
       if (resp.statusCode != 200 || resp.body.isEmpty) {
         return (<MovieItem>[], null);
       }
@@ -94,7 +96,7 @@ class FreeReelsApiService {
     if (nextCursor.isEmpty) return (<MovieItem>[], null, false);
     const url = '$_baseUrl/frv2-api/homepage/v2/tab/feed';
     try {
-      final resp = await http
+      final resp = await _http
           .post(
             Uri.parse(url),
             headers: _headers,
@@ -104,7 +106,7 @@ class FreeReelsApiService {
               'user_new_theater': false,
             }),
           )
-          .timeout(const Duration(seconds: 15));
+          .timeout(const Duration(seconds: 12));
       if (resp.statusCode != 200 || resp.body.isEmpty) {
         return (<MovieItem>[], null, false);
       }
@@ -146,11 +148,35 @@ class FreeReelsApiService {
     final url =
         '$_baseUrl/frv2-api/drama/info_v2?series_id=${Uri.encodeQueryComponent(cleanId)}&clip_content=';
     try {
-      final resp = await http
+      final resp = await _http
           .get(Uri.parse(url), headers: _headers)
-          .timeout(const Duration(seconds: 15));
+          .timeout(const Duration(seconds: 12));
       if (resp.statusCode != 200 || resp.body.isEmpty) return [];
-      final root = jsonDecode(resp.body);
+      return parseEpisodeListResponse(resp.body);
+    } catch (_) {
+      return [];
+    }
+  }
+
+  /// Fetches a fresh live DramaEpisodeItem for the exact requested episode index.
+  static Future<DramaEpisodeItem?> fetchFreshEpisode(
+    String seriesId,
+    int episodeIndex,
+  ) async {
+    final episodes = await fetchEpisodes(seriesId);
+    if (episodes.isEmpty) return null;
+    final exact = episodes.where((e) => e.index == episodeIndex).firstOrNull;
+    if (exact != null) return exact;
+    if (episodeIndex >= 1 && episodeIndex <= episodes.length) {
+      return episodes[episodeIndex - 1];
+    }
+    return episodes.first;
+  }
+
+  @visibleForTesting
+  static List<DramaEpisodeItem> parseEpisodeListResponse(String body) {
+    try {
+      final root = jsonDecode(body);
       if (root is! Map<String, dynamic>) return [];
       final data = root['data'];
       if (data is! Map<String, dynamic>) return [];
@@ -159,11 +185,17 @@ class FreeReelsApiService {
       final epArr = info['episode_list'];
       if (epArr is! List) return [];
 
+      final firstMap = epArr.whereType<Map<String, dynamic>>().firstOrNull;
+      final zeroBased = firstMap != null && firstMap['index'] == 0;
+
       final episodes = <DramaEpisodeItem>[];
       for (var i = 0; i < epArr.length; i++) {
         final ep = epArr[i];
         if (ep is! Map<String, dynamic>) continue;
-        final idx = ep['index'] is int ? ep['index'] as int : (i + 1);
+        final rawIdx = ep['index'] is int ? ep['index'] as int : null;
+        final idx = rawIdx != null
+            ? (zeroBased ? rawIdx + 1 : rawIdx)
+            : (i + 1);
         final rawName = (ep['name'] ?? '').toString().trim();
         final vUrl = (ep['video_url'] ?? '').toString().trim();
         final h264 = (ep['external_audio_h264_m3u8'] ?? '').toString().trim();
@@ -258,22 +290,6 @@ class FreeReelsApiService {
         );
       }
       episodes.sort((a, b) => a.index.compareTo(b.index));
-      if (episodes.isNotEmpty) {
-        final first = episodes.first;
-        final expandedFirst = await expandEpisodeQualities(first);
-        if (expandedFirst.isNotEmpty) {
-          episodes[0] = DramaEpisodeItem(
-            index: first.index,
-            id: first.id,
-            title: first.title,
-            url: expandedFirst.first.url,
-            thumb: first.thumb,
-            durationSec: first.durationSec,
-            subtitlesUrl: first.subtitlesUrl,
-            qualities: expandedFirst,
-          );
-        }
-      }
       return episodes;
     } catch (_) {
       return [];
@@ -360,7 +376,7 @@ class FreeReelsApiService {
     if (trimmed.isEmpty) return [];
     const url = '$_baseUrl/frv2-api/search/keywords';
     try {
-      final resp = await http
+      final resp = await _http
           .post(
             Uri.parse(url),
             headers: _headers,
@@ -395,7 +411,7 @@ class FreeReelsApiService {
     if (trimmed.isEmpty) return (<MovieItem>[], null, false);
     const url = '$_baseUrl/frv2-api/search/drama';
     try {
-      final resp = await http
+      final resp = await _http
           .post(
             Uri.parse(url),
             headers: _headers,

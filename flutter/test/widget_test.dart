@@ -16,8 +16,10 @@ import 'package:moviebox_clay/screens/view_more_screen.dart';
 import 'package:moviebox_clay/screens/watch_history_screen.dart';
 import 'package:moviebox_clay/services/app_storage_service.dart';
 import 'package:moviebox_clay/services/download_manager.dart';
+import 'package:moviebox_clay/services/freereels_api_service.dart';
 import 'package:moviebox_clay/services/jiosaavn_api_service.dart';
 import 'package:moviebox_clay/services/music_playback_controller.dart';
+import 'package:moviebox_clay/services/storytv_api_service.dart';
 import 'package:moviebox_clay/theme/clay_theme.dart';
 import 'package:moviebox_clay/widgets/clay_hero_carousel.dart';
 import 'package:moviebox_clay/widgets/clay_movie_grid.dart';
@@ -1964,8 +1966,116 @@ void main() {
     await tester.pump();
 
     expect(find.byType(GlobalMusicMiniPlayer), findsOneWidget);
+    final miniOuterCard = tester.widget<ClayContainer>(
+      find
+          .descendant(
+            of: find.byType(GlobalMusicMiniPlayer),
+            matching: find.byType(ClayContainer),
+          )
+          .first,
+    );
+    expect(miniOuterCard.radius, 8);
     final homeWithMini = tester.element(find.byType(HomeScreen));
     expect(MediaQuery.paddingOf(homeWithMini).top, equals(0.0));
+  });
+
+  test('DownloadTask multi-episode subStatsText shows MB during download, completion, and file-size fallback',
+      () {
+    const mb25 = 25 * 1024 * 1024;
+    const mb10 = 10 * 1024 * 1024;
+
+    final activeMulti = DownloadTask(
+      id: 'ep_multi_active',
+      title: 'Series • 2 episodes',
+      server: AppServer.server4,
+      subjectId: 's_multi',
+      isSeries: true,
+      episodes: const [
+        DownloadEpisodeTarget(seasonNumber: 1, episodeNumber: 1),
+        DownloadEpisodeTarget(seasonNumber: 1, episodeNumber: 2),
+      ],
+      completedEpisodes: 1,
+      downloadedBytes: mb10,
+      totalBytes: mb25,
+      progress: 0.4,
+      status: DownloadTaskStatus.downloading,
+    );
+    expect(activeMulti.subStatsText, '1/2 episodes • 40% • 10.0 MB / 25.0 MB');
+
+    final tempDir = Directory.systemTemp.createTempSync('clay_mb_fallback_');
+    try {
+      final f1 = File('${tempDir.path}/ep1.mp4')
+        ..writeAsBytesSync(List<int>.filled(1024 * 1024, 1));
+      final f2 = File('${tempDir.path}/ep2.mp4')
+        ..writeAsBytesSync(List<int>.filled(2 * 1024 * 1024, 2));
+      final completedZeroBytes = DownloadTask(
+        id: 'ep_multi_done',
+        title: 'Series Done • 2 episodes',
+        server: AppServer.server5,
+        subjectId: 's_done',
+        isSeries: true,
+        episodes: const [
+          DownloadEpisodeTarget(seasonNumber: 1, episodeNumber: 1),
+          DownloadEpisodeTarget(seasonNumber: 1, episodeNumber: 2),
+        ],
+        completedEpisodes: 2,
+        totalBytes: 0,
+        downloadedBytes: 0,
+        progress: 1.0,
+        status: DownloadTaskStatus.completed,
+        savedFilePaths: [f1.path, f2.path],
+      );
+      expect(completedZeroBytes.subStatsText, '2/2 episodes • 100% • 3.0 MB');
+    } finally {
+      if (tempDir.existsSync()) {
+        tempDir.deleteSync(recursive: true);
+      }
+    }
+  });
+
+  test('StoryTvApiService and FreeReelsApiService normalize zero-based episodes across cursors',
+      () {
+    const storyPage0 = '''
+    {
+      "data": {
+        "content": [
+          {"index": 0, "epsUrl": "https://cdn.example.com/ep1.m3u8"},
+          {"index": 4, "epsUrl": "https://cdn.example.com/ep5.m3u8"}
+        ]
+      }
+    }
+    ''';
+    const storyPage5 = '''
+    {
+      "data": {
+        "content": [
+          {"index": 5, "epsUrl": "https://cdn.example.com/ep6.m3u8"},
+          {"index": 6, "epsUrl": "https://cdn.example.com/ep7.m3u8"}
+        ]
+      }
+    }
+    ''';
+    final p0 = StoryTvApiService.parseEpisodeMetadataResponse('9988', storyPage0, cursor: 0);
+    expect(p0.map((e) => e.index).toList(), [1, 5]);
+    final p5 = StoryTvApiService.parseEpisodeMetadataResponse('9988', storyPage5, cursor: 5);
+    expect(p5.map((e) => e.index).toList(), [6, 7]);
+    expect(p5.first.url, 'https://cdn.example.com/ep6.m3u8');
+
+    const freeReelsJson = '''
+    {
+      "data": {
+        "info": {
+          "episode_list": [
+            {"id": "e1", "index": 0, "video_url": "https://fr.example.com/1.mp4"},
+            {"id": "e2", "index": 1, "video_url": "https://fr.example.com/2.mp4"}
+          ]
+        }
+      }
+    }
+    ''';
+    final frEps = FreeReelsApiService.parseEpisodeListResponse(freeReelsJson);
+    expect(frEps.map((e) => e.index).toList(), [1, 2]);
+    expect(frEps[1].url, 'https://fr.example.com/2.mp4');
   });
 }
 

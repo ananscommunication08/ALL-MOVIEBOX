@@ -124,13 +124,43 @@ class DownloadTask {
     }
   }
 
-  String get subStatsText {
-    if (isMultiEpisode) {
-      return '$completedEpisodes/$totalEpisodes episodes • $percent%';
+  int get effectiveTotalBytes {
+    if (totalBytes > 0) return totalBytes;
+    if (downloadedBytes > 0) return downloadedBytes;
+    if (status == DownloadTaskStatus.completed && savedFilePaths.isNotEmpty) {
+      var sum = 0;
+      for (final p in savedFilePaths) {
+        try {
+          final f = File(p);
+          if (f.existsSync()) sum += f.lengthSync();
+        } catch (_) {}
+      }
+      return sum;
     }
-    final sizeLabel = totalBytes > 0
-        ? formatBytes(totalBytes)
-        : (downloadedBytes > 0 ? formatBytes(downloadedBytes) : resolution);
+    return 0;
+  }
+
+  String get subStatsText {
+    final total = effectiveTotalBytes;
+    if (isMultiEpisode) {
+      final base = '$completedEpisodes/$totalEpisodes episodes • $percent%';
+      if (status == DownloadTaskStatus.completed) {
+        return total > 0 ? '$base • ${formatBytes(total)}' : base;
+      }
+      if (downloadedBytes > 0 && total > downloadedBytes) {
+        return '$base • ${formatBytes(downloadedBytes)} / ${formatBytes(total)}';
+      }
+      if (total > 0) {
+        return '$base • ${formatBytes(total)}';
+      }
+      return base;
+    }
+    if (status == DownloadTaskStatus.downloading &&
+        downloadedBytes > 0 &&
+        totalBytes > downloadedBytes) {
+      return '$percent% • ${formatBytes(downloadedBytes)} / ${formatBytes(totalBytes)}';
+    }
+    final sizeLabel = total > 0 ? formatBytes(total) : resolution;
     return '$percent% • $sizeLabel';
   }
 
@@ -727,6 +757,13 @@ class DownloadManager extends ChangeNotifier {
 
       final totalEps = task.episodes.length;
       final startIdx = task.completedEpisodes.clamp(0, totalEps);
+      var accumulatedBytes = 0;
+      for (final prevPath in task.savedFilePaths) {
+        try {
+          final f = File(prevPath);
+          if (f.existsSync()) accumulatedBytes += f.lengthSync();
+        } catch (_) {}
+      }
       for (var i = startIdx; i < totalEps; i++) {
         if (_cancelledIds.contains(task.id)) return;
         final target = task.episodes[i];
@@ -755,16 +792,21 @@ class DownloadManager extends ChangeNotifier {
                 '${dir.path}/${safeBase}_S${target.seasonNumber}E${target.episodeNumber}.mp4',
               );
 
-        await _downloadSingleUrl(
+        final epBytes = await _downloadSingleUrl(
           task: task,
           url: streamUrl,
           targetFile: outFile,
           append: task.allInOne && i > 0,
+          baseBytes: accumulatedBytes,
+          completedEpIndex: i,
+          totalEpisodesCount: totalEps,
           onFractionProgress: (epFrac) {
             task.progress = ((i + epFrac) / totalEps).clamp(0.0, 1.0);
             notifyListeners();
           },
         );
+        accumulatedBytes += epBytes;
+        task.downloadedBytes = accumulatedBytes;
 
         if (_cancelledIds.contains(task.id)) return;
         if (!task.savedFilePaths.contains(outFile.path)) {
@@ -772,12 +814,19 @@ class DownloadManager extends ChangeNotifier {
         }
         task.completedEpisodes = i + 1;
         task.progress = (task.completedEpisodes / totalEps).clamp(0.0, 1.0);
+        if (i == totalEps - 1) {
+          task.totalBytes = accumulatedBytes;
+        }
         unawaited(_saveToFallbackDisk());
         notifyListeners();
       }
 
       task.status = DownloadTaskStatus.completed;
       task.progress = 1.0;
+      if (accumulatedBytes > 0) {
+        task.downloadedBytes = accumulatedBytes;
+        task.totalBytes = accumulatedBytes;
+      }
       unawaited(_saveToFallbackDisk());
       notifyListeners();
     } catch (e) {
@@ -935,12 +984,15 @@ class DownloadManager extends ChangeNotifier {
     return _effectiveHeadersForServer(task.server);
   }
 
-  Future<void> _downloadSingleUrl({
+  Future<int> _downloadSingleUrl({
     required DownloadTask task,
     required String url,
     required File targetFile,
     required ValueChanged<double> onFractionProgress,
     bool append = false,
+    int baseBytes = 0,
+    int completedEpIndex = 0,
+    int totalEpisodesCount = 1,
   }) async {
     final safeUrl = _sanitizeRemoteUrl(url);
     if (safeUrl.isEmpty) {
@@ -953,15 +1005,17 @@ class DownloadManager extends ChangeNotifier {
 
     try {
       if (safeUrl.toLowerCase().contains('m3u8')) {
-        await _downloadHlsAsMp4(
+        return await _downloadHlsAsMp4(
           client: client,
           task: task,
           playlistUri: uri,
           targetFile: targetFile,
           append: append,
+          baseBytes: baseBytes,
+          completedEpIndex: completedEpIndex,
+          totalEpisodesCount: totalEpisodesCount,
           onFractionProgress: onFractionProgress,
         );
-        return;
       }
 
       final req = await client.getUrl(uri);
@@ -973,20 +1027,28 @@ class DownloadManager extends ChangeNotifier {
       final contentType = resp.headers.contentType?.mimeType.toLowerCase() ?? '';
       if (contentType.contains('mpegurl') || contentType.contains('m3u')) {
         await resp.drain<void>();
-        await _downloadHlsAsMp4(
+        return await _downloadHlsAsMp4(
           client: client,
           task: task,
           playlistUri: uri,
           targetFile: targetFile,
           append: append,
+          baseBytes: baseBytes,
+          completedEpIndex: completedEpIndex,
+          totalEpisodesCount: totalEpisodesCount,
           onFractionProgress: onFractionProgress,
         );
-        return;
       }
 
       final totalLen = resp.contentLength > 0 ? resp.contentLength : 0;
-      if (!task.isMultiEpisode && totalLen > 0) {
-        task.totalBytes = totalLen;
+      if (totalLen > 0) {
+        if (!task.isMultiEpisode || totalEpisodesCount <= 1) {
+          task.totalBytes = totalLen;
+        } else {
+          final remaining = (totalEpisodesCount - completedEpIndex - 1).clamp(0, 9999);
+          final avg = completedEpIndex > 0 ? (baseBytes ~/ completedEpIndex) : totalLen;
+          task.totalBytes = baseBytes + totalLen + (avg * remaining);
+        }
       }
 
       sink = targetFile.openWrite(
@@ -1000,9 +1062,7 @@ class DownloadManager extends ChangeNotifier {
         if (_cancelledIds.contains(task.id)) break;
         sink.add(chunk);
         received += chunk.length;
-        if (!task.isMultiEpisode) {
-          task.downloadedBytes = received;
-        }
+        task.downloadedBytes = baseBytes + received;
         final now = DateTime.now().millisecondsSinceEpoch;
         if (now - lastNotifyMs >= 200) {
           lastNotifyMs = now;
@@ -1016,6 +1076,7 @@ class DownloadManager extends ChangeNotifier {
       await sink.flush();
       await sink.close();
       sink = null;
+      return received;
     } finally {
       await sink?.close();
       _activeClients.remove(task.id);
@@ -1049,13 +1110,16 @@ class DownloadManager extends ChangeNotifier {
     throw lastErr ?? const HttpException('Failed to load playlist');
   }
 
-  Future<void> _downloadHlsAsMp4({
+  Future<int> _downloadHlsAsMp4({
     required HttpClient client,
     required DownloadTask task,
     required Uri playlistUri,
     required File targetFile,
     required bool append,
     required ValueChanged<double> onFractionProgress,
+    int baseBytes = 0,
+    int completedEpIndex = 0,
+    int totalEpisodesCount = 1,
   }) async {
     final headers = _effectiveHeaders(task);
     var activeUri = playlistUri;
@@ -1151,9 +1215,17 @@ class DownloadManager extends ChangeNotifier {
       throw const HttpException('Empty HLS segment playlist');
     }
 
-    if (!task.isMultiEpisode && task.totalBytes <= 0 && totalSeconds > 0) {
+    if (totalSeconds > 0) {
       final bw = selectedBw > 0 ? selectedBw : 1200000;
-      task.totalBytes = (totalSeconds * bw / 8.0).round();
+      final estEpBytes = (totalSeconds * bw / 8.0).round();
+      if (!task.isMultiEpisode || totalEpisodesCount <= 1) {
+        if (task.totalBytes <= 0) task.totalBytes = estEpBytes;
+      } else {
+        final remaining = (totalEpisodesCount - completedEpIndex - 1).clamp(0, 9999);
+        final avg = completedEpIndex > 0 ? (baseBytes ~/ completedEpIndex) : estEpBytes;
+        final estTotal = baseBytes + estEpBytes + (avg * remaining);
+        if (estTotal > task.totalBytes) task.totalBytes = estTotal;
+      }
     }
 
     IOSink? sink = targetFile.openWrite(
@@ -1176,17 +1248,16 @@ class DownloadManager extends ChangeNotifier {
           sink.add(chunk);
           received += chunk.length;
         }
-        if (!task.isMultiEpisode) {
-          task.downloadedBytes = received;
-        }
+        task.downloadedBytes = baseBytes + received;
         onFractionProgress(((i + 1) / segmentUris.length).clamp(0.0, 0.99));
       }
       await sink.flush();
       await sink.close();
       sink = null;
-      if (!task.isMultiEpisode && received > 0) {
+      if ((!task.isMultiEpisode || totalEpisodesCount <= 1) && received > 0) {
         task.totalBytes = received;
       }
+      return received;
     } finally {
       await sink?.close();
     }

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import '../models/movie_models.dart';
 import 'local_hls_proxy_service.dart';
@@ -6,13 +7,20 @@ import 'local_hls_proxy_service.dart';
 class StoryTvApiService {
   StoryTvApiService._();
 
+  static final http.Client _http = http.Client();
   static const String _baseUrl = 'https://elitemods-tv.onrender.com';
   static const String _authToken =
       'Bearer eyJhbGciOiJIUzI1NiJ9.eyJjcmVhdGVkRGF0ZSI6IkZyaSBKdW4gMTIgMDc6MDQ6MTAgVVRDIDIwMjYiLCJzZXNzaW9uSWQiOiIxNTI0MDExNDMiLCJkZXZpY2VJZCI6IjI4MDhkNDliN2UwOGI3MTYiLCJzdWIiOiIxMTYwMDQ2NDciLCJleHAiOjE3ODE1MDcwNTB9._GKqF_5WtYkgAIJVhkt3L27t9fvgLkFtfgaOLSPsrOA';
 
   static int activeLanguageId = 2;
   static final Map<int, bool> _initializedLangs = {};
+  static final Map<String, bool> _zeroBasedByShow = {};
   static final List<String> _cachedExploreTitles = [];
+  static List<StoryTvLanguage>? _cachedLanguages;
+  static DateTime? _languagesCachedAt;
+  static final Map<int, ({List<MovieItem> items, bool hasMore, DateTime cachedAt})>
+      _cachedExploreByLang = {};
+  static const Duration _homeCacheTtl = Duration(minutes: 5);
 
   static const Map<String, String> playbackHeaders = {
     'User-Agent': 'okhttp/4.12.0',
@@ -60,19 +68,30 @@ class StoryTvApiService {
     return '';
   }
 
-  static Future<List<StoryTvLanguage>> fetchLanguages() async {
+  static Future<List<StoryTvLanguage>> fetchLanguages({
+    bool forceRefresh = false,
+  }) async {
+    if (!forceRefresh &&
+        _cachedLanguages != null &&
+        _cachedLanguages!.isNotEmpty &&
+        _languagesCachedAt != null &&
+        DateTime.now().difference(_languagesCachedAt!) < _homeCacheTtl) {
+      return _cachedLanguages!;
+    }
     try {
-      final resp = await http
+      final resp = await _http
           .get(Uri.parse('$_baseUrl/userservice/v1/languages'),
               headers: _headers())
-          .timeout(const Duration(seconds: 22));
-      if (resp.statusCode != 200 || resp.body.isEmpty) return [];
+          .timeout(const Duration(seconds: 8));
+      if (resp.statusCode != 200 || resp.body.isEmpty) {
+        return _cachedLanguages ?? [];
+      }
       final root = jsonDecode(resp.body);
-      if (root is! Map<String, dynamic>) return [];
+      if (root is! Map<String, dynamic>) return _cachedLanguages ?? [];
       final data = root['data'];
       final langArr =
           data is Map<String, dynamic> ? data['languages'] : null;
-      if (langArr is! List) return [];
+      if (langArr is! List) return _cachedLanguages ?? [];
       final list = <StoryTvLanguage>[];
       for (final item in langArr) {
         if (item is Map<String, dynamic>) {
@@ -90,22 +109,26 @@ class StoryTvApiService {
           }
         }
       }
+      if (list.isNotEmpty) {
+        _cachedLanguages = list;
+        _languagesCachedAt = DateTime.now();
+      }
       return list;
     } catch (_) {
-      return [];
+      return _cachedLanguages ?? [];
     }
   }
 
   static Future<bool> selectLanguage(int langId) async {
     activeLanguageId = langId;
     try {
-      final resp = await http
+      final resp = await _http
           .post(
             Uri.parse('$_baseUrl/userservice/v1/language/select?langId=$langId'),
             headers: _headers(),
             body: jsonEncode({'langId': langId}),
           )
-          .timeout(const Duration(seconds: 18));
+          .timeout(const Duration(seconds: 6));
       final ok = resp.statusCode >= 200 && resp.statusCode < 300;
       if (ok) _initializedLangs[langId] = true;
       return ok;
@@ -117,34 +140,61 @@ class StoryTvApiService {
   static Future<(List<MovieItem>, bool)> fetchExploreShows({
     int page = 0,
     int size = 30,
+    bool forceRefresh = false,
   }) async {
-    if (page == 0 && activeLanguageId > 0 && _initializedLangs[activeLanguageId] != true) {
+    if (page == 0 && !forceRefresh) {
+      final cached = _cachedExploreByLang[activeLanguageId];
+      if (cached != null &&
+          cached.items.isNotEmpty &&
+          DateTime.now().difference(cached.cachedAt) < _homeCacheTtl) {
+        return (cached.items, cached.hasMore);
+      }
+    }
+
+    if (page == 0 &&
+        activeLanguageId > 0 &&
+        _initializedLangs[activeLanguageId] != true) {
       await selectLanguage(activeLanguageId);
     }
 
     var result = await _fetchExploreShowsAttempt(page: page, size: size);
-    if (result.$1.isNotEmpty || page > 0) {
+    if (result.$1.isNotEmpty) {
+      if (page == 0) {
+        _cachedExploreByLang[activeLanguageId] = (
+          items: result.$1,
+          hasMore: result.$2,
+          cachedAt: DateTime.now(),
+        );
+      }
       return result;
     }
+    if (page > 0) return result;
 
-    // Retry once after brief pause in case Render backend was waking up.
-    await Future<void>.delayed(const Duration(milliseconds: 500));
+    // Brief retry in case Render backend just finished cold-start wakeup
+    await Future<void>.delayed(const Duration(milliseconds: 300));
     if (activeLanguageId > 0) {
       await selectLanguage(activeLanguageId);
     }
     result = await _fetchExploreShowsAttempt(page: page, size: size);
     if (result.$1.isNotEmpty) {
+      _cachedExploreByLang[activeLanguageId] = (
+        items: result.$1,
+        hasMore: result.$2,
+        cachedAt: DateTime.now(),
+      );
       return result;
     }
 
-    // Fallback to default English/Hindi language IDs if selected language returned empty.
-    for (final fallbackLangId in [2, 6]) {
-      if (fallbackLangId == activeLanguageId) continue;
-      await selectLanguage(fallbackLangId);
-      result = await _fetchExploreShowsAttempt(page: page, size: size);
-      if (result.$1.isNotEmpty) {
-        return result;
-      }
+    // Single quick fallback to English/Hindi if active language returned empty
+    final fallbackLangId = activeLanguageId == 2 ? 6 : 2;
+    await selectLanguage(fallbackLangId);
+    result = await _fetchExploreShowsAttempt(page: page, size: size);
+    if (result.$1.isNotEmpty) {
+      _cachedExploreByLang[fallbackLangId] = (
+        items: result.$1,
+        hasMore: result.$2,
+        cachedAt: DateTime.now(),
+      );
     }
     return result;
   }
@@ -156,9 +206,9 @@ class StoryTvApiService {
     final url =
         '$_baseUrl/feedservice/v2/explore/shows?page=$page&size=$size&intCount=0';
     try {
-      final resp = await http
+      final resp = await _http
           .get(Uri.parse(url), headers: _headers())
-          .timeout(const Duration(seconds: 22));
+          .timeout(const Duration(seconds: 10));
       if (resp.statusCode != 200 || resp.body.isEmpty) {
         return (<MovieItem>[], false);
       }
@@ -257,9 +307,9 @@ class StoryTvApiService {
     if (cleanId.isEmpty) return (0, <DramaEpisodeItem>[]);
     final url = '$_baseUrl/feedservice/v1/episode/list/$cleanId';
     try {
-      final resp = await http
+      final resp = await _http
           .get(Uri.parse(url), headers: _headers())
-          .timeout(const Duration(seconds: 12));
+          .timeout(const Duration(seconds: 10));
       if (resp.statusCode != 200 || resp.body.isEmpty) {
         return (0, <DramaEpisodeItem>[]);
       }
@@ -270,10 +320,12 @@ class StoryTvApiService {
       final epCount = data['epCount'] is int ? data['epCount'] as int : 0;
       final epArr = data['data'];
       final eps = <DramaEpisodeItem>[];
-      if (epArr is List) {
-        final zeroBased = epArr.isNotEmpty &&
-            epArr.first is Map<String, dynamic> &&
-            (epArr.first as Map<String, dynamic>)['index'] == 0;
+      if (epArr is List && epArr.isNotEmpty) {
+        final firstObj = epArr.whereType<Map<String, dynamic>>().firstOrNull;
+        final zeroBased = firstObj != null && firstObj['index'] == 0;
+        if (firstObj != null && firstObj['index'] is int) {
+          _zeroBasedByShow[cleanId] = zeroBased;
+        }
         for (var i = 0; i < epArr.length; i++) {
           final obj = epArr[i];
           if (obj is! Map<String, dynamic>) continue;
@@ -315,11 +367,25 @@ class StoryTvApiService {
     final url =
         '$_baseUrl/feedservice/v1/episode/metadata/$cleanId?cursor=$cursor$suffix';
     try {
-      final resp = await http
+      final resp = await _http
           .get(Uri.parse(url), headers: _headers())
-          .timeout(const Duration(seconds: 12));
+          .timeout(const Duration(seconds: 10));
       if (resp.statusCode != 200 || resp.body.isEmpty) return [];
-      final root = jsonDecode(resp.body);
+      return parseEpisodeMetadataResponse(cleanId, resp.body, cursor: cursor);
+    } catch (_) {
+      return [];
+    }
+  }
+
+  @visibleForTesting
+  static List<DramaEpisodeItem> parseEpisodeMetadataResponse(
+    String showId,
+    String body, {
+    int cursor = 0,
+  }) {
+    try {
+      final cleanId = _cleanShowId(showId);
+      final root = jsonDecode(body);
       if (root is! Map<String, dynamic>) return [];
       final data = root['data'];
       if (data is! Map<String, dynamic>) return [];
@@ -328,13 +394,27 @@ class StoryTvApiService {
           data['data'] ??
           data['episodes'] ??
           data['list'];
-      if (arr is! List) return [];
+      if (arr is! List || arr.isEmpty) return [];
+
+      Map<String, dynamic>? firstObj;
+      for (final raw in arr) {
+        if (raw is Map<String, dynamic>) {
+          firstObj = raw['contentInfo'] is Map<String, dynamic>
+              ? raw['contentInfo'] as Map<String, dynamic>
+              : raw;
+          break;
+        }
+      }
+      final firstRawIdx =
+          firstObj?['index'] is int ? firstObj!['index'] as int : null;
+      if (firstRawIdx == 0) {
+        _zeroBasedByShow[cleanId] = true;
+      } else if (cursor == 0 && firstRawIdx == 1) {
+        _zeroBasedByShow[cleanId] = false;
+      }
+      final zeroBased = _zeroBasedByShow[cleanId] ?? (firstRawIdx == 0);
 
       final list = <DramaEpisodeItem>[];
-      final zeroBased = cursor == 0 &&
-          arr.isNotEmpty &&
-          arr.first is Map<String, dynamic> &&
-          (arr.first as Map<String, dynamic>)['index'] == 0;
       for (var i = 0; i < arr.length; i++) {
         final rawObj = arr[i];
         if (rawObj is! Map<String, dynamic>) continue;
@@ -385,12 +465,23 @@ class StoryTvApiService {
       await selectLanguage(activeLanguageId);
     }
 
+    // If indexing convention (0-based vs 1-based) isn't known yet and episode > 1,
+    // probe cursor=0 first so all subsequent cursor lookups map exact episode indices.
+    if (!_zeroBasedByShow.containsKey(cleanId) && episodeIndex > 1) {
+      final firstPage = await fetchEpisodeMetadata(cleanId, cursor: 0);
+      final quickMatch = firstPage
+          .where((e) => e.url.isNotEmpty && e.index == episodeIndex)
+          .firstOrNull;
+      if (quickMatch != null) return quickMatch.url;
+    }
+
     final cursorsToTry = <int>{
       ((episodeIndex - 1) ~/ 5) * 5,
-      (episodeIndex - 1) < 0 ? 0 : (episodeIndex - 1),
+      (episodeIndex - 1).clamp(0, 10000),
+      (episodeIndex - 2).clamp(0, 10000),
       episodeIndex,
       0,
-    }.map((c) => c < 0 ? 0 : c).toList();
+    }.toList();
 
     for (final cursor in cursorsToTry) {
       final metadata = await fetchEpisodeMetadata(cleanId, cursor: cursor);
@@ -461,9 +552,9 @@ class StoryTvApiService {
 
     try {
       final masterUri = Uri.parse(trimmedMaster);
-      final resp = await http
+      final resp = await _http
           .get(masterUri, headers: headers ?? playbackHeaders)
-          .timeout(const Duration(seconds: 12));
+          .timeout(const Duration(seconds: 10));
       if (resp.statusCode != 200 ||
           !resp.body.contains('#EXT-X-STREAM-INF')) {
         return [masterFallback];
@@ -618,27 +709,27 @@ class StoryTvApiService {
     final devId = 'storytv_lang_$langId';
     if (_initializedLangs[langId] != true) {
       try {
-        await http
+        await _http
             .post(
               Uri.parse(
                   '$_baseUrl/userservice/v1/language/select?langId=$langId'),
               headers: _headers(deviceId: devId),
               body: jsonEncode({'langId': langId}),
             )
-            .timeout(const Duration(seconds: 8));
+            .timeout(const Duration(seconds: 6));
         _initializedLangs[langId] = true;
       } catch (_) {}
     }
 
     try {
-      final resp = await http
+      final resp = await _http
           .get(
             Uri.parse(
               '$_baseUrl/searchservice/v1/search/$encodedQuery?page=$page&size=$size',
             ),
             headers: _headers(deviceId: devId),
           )
-          .timeout(const Duration(seconds: 12));
+          .timeout(const Duration(seconds: 10));
       if (resp.statusCode != 200 || resp.body.isEmpty) {
         return (<MovieItem>[], false);
       }
