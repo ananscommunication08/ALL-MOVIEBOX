@@ -1900,8 +1900,8 @@ void main() {
       expect(find.byType(PageView), findsOneWidget);
       expect(find.byTooltip('Exit Fullscreen'), findsNothing);
       expect(find.byTooltip('Episodes'), findsOneWidget);
-      expect(find.byTooltip('Back'), findsOneWidget);
-      await tester.tap(find.byTooltip('Back'));
+      expect(find.byTooltip('Back'), findsNothing);
+      Navigator.of(tester.element(find.byType(PlayerDetailScreen))).pop();
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
       expect(find.byType(DownloadsScreen), findsOneWidget);

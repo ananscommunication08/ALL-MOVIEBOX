@@ -763,8 +763,9 @@ class MovieItem {
     if (trimmed.length >= 3 &&
         trimmed.length <= 14 &&
         !RegExp(r'\d').hasMatch(trimmed) &&
-        !RegExp(r'\b(ep|eps|episode|episodes|season|sub|only|full|best)\b')
-            .hasMatch(lower)) {
+        !RegExp(
+          r'\b(ep|eps|episode|episodes|season|sub|only|full|best|hd|fhd|uhd|sd|cam|ts|new|hot|top|vip|free|dub|dubbed|series|movie|movies|short|shorts|drama|anime|trailer|lookr)\b',
+        ).hasMatch(lower)) {
       return trimmed;
     }
     return null;
