@@ -116,8 +116,9 @@ class GlobalMusicMiniPlayer extends StatelessWidget {
                                       ),
                                     ),
                                   ),
-                                  Tooltip(
-                                    message: 'Close Mini Player',
+                                  Semantics(
+                                    button: true,
+                                    label: 'Close Mini Player',
                                     child: InkWell(
                                       onTap: ctrl.stopAndDismiss,
                                       borderRadius: BorderRadius.circular(999),
@@ -137,8 +138,9 @@ class GlobalMusicMiniPlayer extends StatelessWidget {
                               Row(
                                 mainAxisAlignment: MainAxisAlignment.start,
                                 children: [
-                                  Tooltip(
-                                    message: 'Previous',
+                                  Semantics(
+                                    button: true,
+                                    label: 'Previous',
                                     child: InkWell(
                                       onTap: ctrl.playPrevious,
                                       borderRadius: BorderRadius.circular(999),
@@ -156,8 +158,9 @@ class GlobalMusicMiniPlayer extends StatelessWidget {
                                     ),
                                   ),
                                   const SizedBox(width: 10),
-                                  Tooltip(
-                                    message: ctrl.isPlaying ? 'Pause' : 'Play',
+                                  Semantics(
+                                    button: true,
+                                    label: ctrl.isPlaying ? 'Pause' : 'Play',
                                     child: InkWell(
                                       onTap: ctrl.togglePlayPause,
                                       borderRadius: BorderRadius.circular(999),
@@ -190,8 +193,9 @@ class GlobalMusicMiniPlayer extends StatelessWidget {
                                     ),
                                   ),
                                   const SizedBox(width: 10),
-                                  Tooltip(
-                                    message: 'Next',
+                                  Semantics(
+                                    button: true,
+                                    label: 'Next',
                                     child: InkWell(
                                       onTap: ctrl.playNext,
                                       borderRadius: BorderRadius.circular(999),

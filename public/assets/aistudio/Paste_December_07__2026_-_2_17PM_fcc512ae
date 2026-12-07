@@ -1,0 +1,1288 @@
+2026-12-07T08:39:19.1801318Z Current runner version: '2.338.2'
+2026-12-07T08:39:19.1850765Z ##[group]Runner Image Provisioner
+2026-12-07T08:39:19.1851902Z Hosted Compute Agent
+2026-12-07T08:39:19.1852661Z Version: 20261111.635
+2026-12-07T08:39:19.1853553Z Commit: b8a594ea514ff44cadb5342986c68b1eac6e22ed
+2026-12-07T08:39:19.1854483Z Build Date: 2026-11-11T01:49:01Z
+2026-12-07T08:39:19.1855315Z Worker ID: {6ed28e43-eec4-4a6d-932e-515ccac8849a}
+2026-12-07T08:39:19.1856516Z Region: eastus2
+2026-12-07T08:39:19.1857239Z Cloud: Azure
+2026-12-07T08:39:19.1857972Z ##[endgroup]
+2026-12-07T08:39:19.1859640Z ##[group]Operating System
+2026-12-07T08:39:19.1860396Z Ubuntu
+2026-12-07T08:39:19.1861138Z 26.04.1
+2026-12-07T08:39:19.1861764Z LTS
+2026-12-07T08:39:19.1862899Z ##[endgroup]
+2026-12-07T08:39:19.1863730Z ##[group]Runner Image
+2026-12-07T08:39:19.1864474Z Image: ubuntu-26.04
+2026-12-07T08:39:19.1865309Z Version: 20261129.15.1
+2026-12-07T08:39:19.1867109Z Included Software: https://github.com/actions/runner-images/blob/ubuntu26/20261129.15/images/ubuntu/Ubuntu2604-Readme.md
+2026-12-07T08:39:19.1869169Z Image Release: https://github.com/actions/runner-images/releases/tag/ubuntu26%2F20261129.15
+2026-12-07T08:39:19.1870370Z ##[endgroup]
+2026-12-07T08:39:19.1871933Z ##[group]GITHUB_TOKEN Permissions
+2026-12-07T08:39:19.1875657Z Contents: read
+2026-12-07T08:39:19.1876662Z Metadata: read
+2026-12-07T08:39:19.1877341Z Packages: read
+2026-12-07T08:39:19.1878051Z ##[endgroup]
+2026-12-07T08:39:19.1880482Z Secret source: Actions
+2026-12-07T08:39:19.1881720Z Cache mode: write
+2026-12-07T08:39:19.1883046Z Prepare workflow directory
+2026-12-07T08:39:19.2263622Z Prepare all required actions
+2026-12-07T08:39:19.2344164Z Getting action download info
+2026-12-07T08:39:19.4469877Z Download action repository 'actions/checkout@v4' (SHA:11d5960a326750d5838078e36cf38b85af677262)
+2026-12-07T08:39:19.5587937Z Download action repository 'actions/setup-java@v4' (SHA:cf277c60eb25467037889841efdb72551f06f6c3)
+2026-12-07T08:39:19.8680246Z Download action repository 'subosito/flutter-action@v2' (SHA:1a449444c387b1966244ae4d4f8c696479add0b2)
+2026-12-07T08:39:19.9725021Z Download action repository 'actions/upload-artifact@v4' (SHA:ea165f8d65b6e75b540449e92b4886f43607fa02)
+2026-12-07T08:39:20.2565550Z Getting action download info
+2026-12-07T08:39:20.3438973Z Download action repository 'actions/cache@v5' (SHA:caa296126883cff596d87d8935842f9db880ef25)
+2026-12-07T08:39:20.5985483Z Complete job name: Build Testable Android APK (Flutter)
+2026-12-07T08:39:20.6914496Z ##[group]Run actions/checkout@v4
+2026-12-07T08:39:20.6915563Z with:
+2026-12-07T08:39:20.6916480Z   repository: ananscommunication08/ALL-MOVIEBOX
+2026-12-07T08:39:20.6923246Z   token: ***
+2026-12-07T08:39:20.6923859Z   ssh-strict: true
+2026-12-07T08:39:20.6924485Z   ssh-user: git
+2026-12-07T08:39:20.6925121Z   persist-credentials: true
+2026-12-07T08:39:20.6925824Z   clean: true
+2026-12-07T08:39:20.6926546Z   sparse-checkout-cone-mode: true
+2026-12-07T08:39:20.6927314Z   fetch-depth: 1
+2026-12-07T08:39:20.6927944Z   fetch-tags: false
+2026-12-07T08:39:20.6928618Z   show-progress: true
+2026-12-07T08:39:20.6929262Z   lfs: false
+2026-12-07T08:39:20.6929853Z   submodules: false
+2026-12-07T08:39:20.6930494Z   set-safe-directory: true
+2026-12-07T08:39:20.6931218Z   allow-unsafe-pr-checkout: false
+2026-12-07T08:39:20.6932190Z ##[endgroup]
+2026-12-07T08:39:20.8939165Z Syncing repository: ananscommunication08/ALL-MOVIEBOX
+2026-12-07T08:39:20.8942657Z ##[group]Getting Git version info
+2026-12-07T08:39:20.8944523Z Working directory is '/home/runner/work/ALL-MOVIEBOX/ALL-MOVIEBOX'
+2026-12-07T08:39:20.8947030Z [command]/usr/bin/git version
+2026-12-07T08:39:20.8951929Z git version 2.56.1
+2026-12-07T08:39:20.8970118Z ##[endgroup]
+2026-12-07T08:39:20.8985119Z Temporarily overriding HOME='/home/runner/work/_temp/3c1ad982-ca5c-43c1-bfc6-99793135c62c' before making global git config changes
+2026-12-07T08:39:20.8990300Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-07T08:39:20.8992998Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/ALL-MOVIEBOX/ALL-MOVIEBOX
+2026-12-07T08:39:20.9047089Z Deleting the contents of '/home/runner/work/ALL-MOVIEBOX/ALL-MOVIEBOX'
+2026-12-07T08:39:20.9050271Z ##[group]Initializing the repository
+2026-12-07T08:39:20.9055117Z [command]/usr/bin/git init /home/runner/work/ALL-MOVIEBOX/ALL-MOVIEBOX
+2026-12-07T08:39:20.9130477Z hint: Using 'master' as the name for the initial branch. This default branch name
+2026-12-07T08:39:20.9132440Z hint: will change to "main" in Git 3.0. To configure the initial branch name
+2026-12-07T08:39:20.9133845Z hint: to use in all of your new repositories, which will suppress this warning,
+2026-12-07T08:39:20.9134942Z hint: call:
+2026-12-07T08:39:20.9135527Z hint:
+2026-12-07T08:39:20.9136448Z hint: 	git config --global init.defaultBranch <name>
+2026-12-07T08:39:20.9137391Z hint:
+2026-12-07T08:39:20.9138261Z hint: Names commonly chosen instead of 'master' are 'main', 'trunk' and
+2026-12-07T08:39:20.9139652Z hint: 'development'. The just-created branch can be renamed via this command:
+2026-12-07T08:39:20.9140757Z hint:
+2026-12-07T08:39:20.9141365Z hint: 	git branch -m <name>
+2026-12-07T08:39:20.9142058Z hint:
+2026-12-07T08:39:20.9142984Z hint: Disable this message with "git config set advice.defaultBranchName false"
+2026-12-07T08:39:20.9152428Z Initialized empty Git repository in /home/runner/work/ALL-MOVIEBOX/ALL-MOVIEBOX/.git/
+2026-12-07T08:39:20.9162652Z [command]/usr/bin/git remote add origin https://github.com/ananscommunication08/ALL-MOVIEBOX
+2026-12-07T08:39:20.9213308Z ##[endgroup]
+2026-12-07T08:39:20.9215014Z ##[group]Disabling automatic garbage collection
+2026-12-07T08:39:20.9216967Z [command]/usr/bin/git config --local gc.auto 0
+2026-12-07T08:39:20.9257827Z ##[endgroup]
+2026-12-07T08:39:20.9259420Z ##[group]Setting up auth
+2026-12-07T08:39:20.9263201Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-07T08:39:20.9295143Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-07T08:39:20.9861295Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-07T08:39:20.9890740Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-07T08:39:21.0134273Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-07T08:39:21.0165900Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-07T08:39:21.0397438Z [command]/usr/bin/git config --local http.https://github.com/.extraheader AUTHORIZATION: basic ***
+2026-12-07T08:39:21.0431884Z ##[endgroup]
+2026-12-07T08:39:21.0433022Z ##[group]Fetching the repository
+2026-12-07T08:39:21.0439818Z [command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +292626936b8d8e86b26a835f40fdb52dd3a4965d:refs/remotes/origin/main
+2026-12-07T08:39:22.1867994Z From https://github.com/ananscommunication08/ALL-MOVIEBOX
+2026-12-07T08:39:22.1869701Z  * [new ref]         292626936b8d8e86b26a835f40fdb52dd3a4965d -> origin/main
+2026-12-07T08:39:22.1872554Z ##[endgroup]
+2026-12-07T08:39:22.1873289Z ##[group]Determining the checkout info
+2026-12-07T08:39:22.1873958Z ##[endgroup]
+2026-12-07T08:39:22.1879030Z [command]/usr/bin/git sparse-checkout disable
+2026-12-07T08:39:22.1923593Z [command]/usr/bin/git config --local --unset-all extensions.worktreeConfig
+2026-12-07T08:39:22.1952569Z ##[group]Checking out the ref
+2026-12-07T08:39:22.1953098Z [command]/usr/bin/git checkout --progress --force -B main refs/remotes/origin/main
+2026-12-07T08:39:22.2493102Z Switched to a new branch 'main'
+2026-12-07T08:39:22.2497009Z branch 'main' set up to track 'origin/main'.
+2026-12-07T08:39:22.2505304Z ##[endgroup]
+2026-12-07T08:39:22.2549095Z [command]/usr/bin/git log -1 --format=%H
+2026-12-07T08:39:22.2570486Z 292626936b8d8e86b26a835f40fdb52dd3a4965d
+2026-12-07T08:39:22.2837847Z ##[group]Run actions/setup-java@v4
+2026-12-07T08:39:22.2838270Z with:
+2026-12-07T08:39:22.2838592Z   distribution: temurin
+2026-12-07T08:39:22.2838924Z   java-version: 17
+2026-12-07T08:39:22.2839244Z   cache: gradle
+2026-12-07T08:39:22.2839568Z   java-package: jdk
+2026-12-07T08:39:22.2839891Z   check-latest: false
+2026-12-07T08:39:22.2840217Z   server-id: github
+2026-12-07T08:39:22.2840560Z   server-username: GITHUB_ACTOR
+2026-12-07T08:39:22.2840922Z   server-password: GITHUB_TOKEN
+2026-12-07T08:39:22.2841277Z   overwrite-settings: true
+2026-12-07T08:39:22.2841631Z   job-status: success
+2026-12-07T08:39:22.2843956Z   token: ***
+2026-12-07T08:39:22.2844282Z ##[endgroup]
+2026-12-07T08:39:22.4257613Z ##[warning]setup-java v4 is deprecated and will no longer receive updates. Please migrate to actions/setup-java@v5.
+2026-12-07T08:39:22.4263572Z ##[group]Installed distributions
+2026-12-07T08:39:22.4431299Z Resolved Java 17.0.21+2 from tool-cache
+2026-12-07T08:39:22.4431939Z Setting Java 17.0.21+2 as the default
+2026-12-07T08:39:22.4439351Z (node:2193) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+2026-12-07T08:39:22.4440129Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2026-12-07T08:39:22.4442718Z Creating toolchains.xml for JDK version 17 from temurin
+2026-12-07T08:39:22.4498793Z Writing to /home/runner/.m2/toolchains.xml
+2026-12-07T08:39:22.4499367Z 
+2026-12-07T08:39:22.4499711Z Java configuration:
+2026-12-07T08:39:22.4500295Z   Distribution: temurin
+2026-12-07T08:39:22.4500818Z   Version: 17.0.21+2
+2026-12-07T08:39:22.4501472Z   Path: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+2026-12-07T08:39:22.4501983Z 
+2026-12-07T08:39:22.4502661Z ##[endgroup]
+2026-12-07T08:39:22.4520955Z Creating settings.xml with server-id: github
+2026-12-07T08:39:22.4554017Z Writing to /home/runner/.m2/settings.xml
+2026-12-07T08:39:22.6127691Z Cache hit for: setup-java-Linux-x64-gradle-b6fa1f3a6ee9c1e26126d0ebd5d51983951eac61799cb0b3faeaf10c2cc3bef1
+2026-12-07T08:39:22.6248182Z (node:2193) [DEP0169] DeprecationWarning: `url.parse()` behavior is not standardized and prone to errors that have security implications. Use the WHATWG URL API instead. CVEs are not issued for `url.parse()` vulnerabilities.
+2026-12-07T08:39:23.6665185Z Received 268435456 of 1337802183 (20.1%), 251.0 MBs/sec
+2026-12-07T08:39:24.6633282Z Received 574619648 of 1337802183 (43.0%), 271.3 MBs/sec
+2026-12-07T08:39:25.6635587Z Received 901775360 of 1337802183 (67.4%), 284.8 MBs/sec
+2026-12-07T08:39:26.6637958Z Received 1216348160 of 1337802183 (90.9%), 288.6 MBs/sec
+2026-12-07T08:39:27.0771213Z Received 1337802183 of 1337802183 (100.0%), 287.8 MBs/sec
+2026-12-07T08:39:27.0771774Z Cache Size: ~1276 MB (1337802183 B)
+2026-12-07T08:39:27.0902470Z [command]/usr/bin/tar -xf /home/runner/work/_temp/e2a5c44a-0748-46c8-ab80-a3352289932f/cache.tzst -P -C /home/runner/work/ALL-MOVIEBOX/ALL-MOVIEBOX --use-compress-program unzstd
+2026-12-07T08:39:37.8070094Z Cache restored successfully
+2026-12-07T08:39:37.8581763Z Cache restored from key: setup-java-Linux-x64-gradle-b6fa1f3a6ee9c1e26126d0ebd5d51983951eac61799cb0b3faeaf10c2cc3bef1
+2026-12-07T08:39:37.9021363Z ##[group]Run subosito/flutter-action@v2
+2026-12-07T08:39:37.9021740Z with:
+2026-12-07T08:39:37.9021969Z   channel: stable
+2026-12-07T08:39:37.9022226Z   cache: true
+2026-12-07T08:39:37.9022481Z   architecture: X64
+2026-12-07T08:39:37.9022752Z   pub-cache-path: default
+2026-12-07T08:39:37.9023039Z   dry-run: false
+2026-12-07T08:39:37.9023374Z   git-source: https://github.com/flutter/flutter.git
+2026-12-07T08:39:37.9023763Z env:
+2026-12-07T08:39:37.9024123Z   JAVA_HOME: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+2026-12-07T08:39:37.9024723Z   JAVA_HOME_17_X64: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+2026-12-07T08:39:37.9025386Z ##[endgroup]
+2026-12-07T08:39:37.9075609Z ##[start-action display=Make yq tool available on Windows runners;id=__subosito_flutter-action.__run]
+2026-12-07T08:39:37.9084073Z ##[end-action id=__subosito_flutter-action.__run;outcome=skipped;conclusion=skipped;duration_ms=0]
+2026-12-07T08:39:37.9085870Z ##[start-action display=Make setup script executable;id=__subosito_flutter-action.__run_2]
+2026-12-07T08:39:37.9796866Z ##[group]Run chmod +x "$GITHUB_ACTION_PATH/setup.sh"
+2026-12-07T08:39:37.9797269Z [36;1mchmod +x "$GITHUB_ACTION_PATH/setup.sh"[0m
+2026-12-07T08:39:37.9840063Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-07T08:39:37.9840546Z env:
+2026-12-07T08:39:37.9840969Z   JAVA_HOME: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+2026-12-07T08:39:37.9841585Z   JAVA_HOME_17_X64: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+2026-12-07T08:39:37.9842061Z ##[endgroup]
+2026-12-07T08:39:38.0684178Z ##[end-action id=__subosito_flutter-action.__run_2;outcome=success;conclusion=success;duration_ms=159]
+2026-12-07T08:39:38.0686873Z ##[start-action display=Set action inputs;id=__subosito_flutter-action.flutter-action]
+2026-12-07T08:39:38.1249507Z ##[group]Run $GITHUB_ACTION_PATH/setup.sh -p \
+2026-12-07T08:39:38.1249857Z [36;1m$GITHUB_ACTION_PATH/setup.sh -p \[0m
+2026-12-07T08:39:38.1250126Z [36;1m  -n '' \[0m
+2026-12-07T08:39:38.1250320Z [36;1m  -f '' \[0m
+2026-12-07T08:39:38.1250490Z [36;1m  -a 'X64' \[0m
+2026-12-07T08:39:38.1250665Z [36;1m  -k '' \[0m
+2026-12-07T08:39:38.1250829Z [36;1m  -c '' \[0m
+2026-12-07T08:39:38.1250998Z [36;1m  -l '' \[0m
+2026-12-07T08:39:38.1251169Z [36;1m  -d 'default' \[0m
+2026-12-07T08:39:38.1251444Z [36;1m  -g 'https://github.com/flutter/flutter.git' \[0m
+2026-12-07T08:39:38.1251708Z [36;1m  stable[0m
+2026-12-07T08:39:38.1281623Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-07T08:39:38.1281897Z env:
+2026-12-07T08:39:38.1282151Z   JAVA_HOME: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+2026-12-07T08:39:38.1282551Z   JAVA_HOME_17_X64: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+2026-12-07T08:39:38.1282856Z ##[endgroup]
+2026-12-07T08:39:38.5260534Z ##[end-action id=__subosito_flutter-action.flutter-action;outcome=success;conclusion=success;duration_ms=457]
+2026-12-07T08:39:38.5264638Z ##[start-action display=Cache Flutter;id=__subosito_flutter-action.cache-flutter]
+2026-12-07T08:39:38.5456686Z ##[group]Run actions/cache@v5
+2026-12-07T08:39:38.5456919Z with:
+2026-12-07T08:39:38.5457149Z   path: /opt/hostedtoolcache/flutter/stable-3.50.2-x64
+2026-12-07T08:39:38.5457531Z   key: flutter-linux-stable-3.50.2-x64-7ba05ddf9b7af365a5d690bd7c42718d74a17a75
+2026-12-07T08:39:38.5457879Z   enableCrossOsArchive: false
+2026-12-07T08:39:38.5458096Z   fail-on-cache-miss: false
+2026-12-07T08:39:38.5458306Z   lookup-only: false
+2026-12-07T08:39:38.5458492Z   save-always: false
+2026-12-07T08:39:38.5458665Z env:
+2026-12-07T08:39:38.5458915Z   JAVA_HOME: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+2026-12-07T08:39:38.5459323Z   JAVA_HOME_17_X64: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+2026-12-07T08:39:38.5459636Z ##[endgroup]
+2026-12-07T08:39:38.7412683Z Cache hit for: flutter-linux-stable-3.50.2-x64-7ba05ddf9b7af365a5d690bd7c42718d74a17a75
+2026-12-07T08:39:39.7928002Z Received 260046848 of 1678034668 (15.5%), 247.5 MBs/sec
+2026-12-07T08:39:40.7934477Z Received 536870912 of 1678034668 (32.0%), 255.4 MBs/sec
+2026-12-07T08:39:41.7933987Z Received 805306368 of 1678034668 (48.0%), 255.6 MBs/sec
+2026-12-07T08:39:42.7934975Z Received 1073741824 of 1678034668 (64.0%), 255.7 MBs/sec
+2026-12-07T08:39:43.7942708Z Received 1342177280 of 1678034668 (80.0%), 255.7 MBs/sec
+2026-12-07T08:39:44.7941197Z Received 1635778560 of 1678034668 (97.5%), 259.8 MBs/sec
+2026-12-07T08:39:44.9406360Z Received 1678034668 of 1678034668 (100.0%), 260.1 MBs/sec
+2026-12-07T08:39:44.9408832Z Cache Size: ~1600 MB (1678034668 B)
+2026-12-07T08:39:44.9496832Z [command]/usr/bin/tar -xf /home/runner/work/_temp/291de634-20e9-4079-9577-03183b86e6be/cache.tzst -P -C /home/runner/work/ALL-MOVIEBOX/ALL-MOVIEBOX --use-compress-program unzstd
+2026-12-07T08:39:55.4642250Z Cache restored successfully
+2026-12-07T08:39:55.9729183Z Cache restored from key: flutter-linux-stable-3.50.2-x64-7ba05ddf9b7af365a5d690bd7c42718d74a17a75
+2026-12-07T08:39:55.9880222Z ##[end-action id=__subosito_flutter-action.cache-flutter;outcome=success;conclusion=success;duration_ms=17461]
+2026-12-07T08:39:55.9882639Z ##[start-action display=Cache pub dependencies;id=__subosito_flutter-action.cache-pub]
+2026-12-07T08:39:56.1411225Z ##[group]Run actions/cache@v5
+2026-12-07T08:39:56.1411452Z with:
+2026-12-07T08:39:56.1411642Z   path: /home/runner/.pub-cache
+2026-12-07T08:39:56.1412007Z   key: flutter-pub-linux-stable-3.50.2-x64-7ba05ddf9b7af365a5d690bd7c42718d74a17a75-
+2026-12-07T08:39:56.1412386Z   enableCrossOsArchive: false
+2026-12-07T08:39:56.1412612Z   fail-on-cache-miss: false
+2026-12-07T08:39:56.1412813Z   lookup-only: false
+2026-12-07T08:39:56.1413016Z   save-always: false
+2026-12-07T08:39:56.1413193Z env:
+2026-12-07T08:39:56.1413455Z   JAVA_HOME: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+2026-12-07T08:39:56.1413860Z   JAVA_HOME_17_X64: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+2026-12-07T08:39:56.1414172Z ##[endgroup]
+2026-12-07T08:39:56.3176720Z Cache hit for: flutter-pub-linux-stable-3.50.2-x64-7ba05ddf9b7af365a5d690bd7c42718d74a17a75-
+2026-12-07T08:39:56.7844168Z Received 49564580 of 49564580 (100.0%), 119.1 MBs/sec
+2026-12-07T08:39:56.7844618Z Cache Size: ~47 MB (49564580 B)
+2026-12-07T08:39:56.7936466Z [command]/usr/bin/tar -xf /home/runner/work/_temp/74ee3659-9ef7-453d-9859-04de67d859dc/cache.tzst -P -C /home/runner/work/ALL-MOVIEBOX/ALL-MOVIEBOX --use-compress-program unzstd
+2026-12-07T08:39:57.6134404Z Cache restored successfully
+2026-12-07T08:39:57.6215348Z Cache restored from key: flutter-pub-linux-stable-3.50.2-x64-7ba05ddf9b7af365a5d690bd7c42718d74a17a75-
+2026-12-07T08:39:57.6314451Z ##[end-action id=__subosito_flutter-action.cache-pub;outcome=success;conclusion=success;duration_ms=1643]
+2026-12-07T08:39:57.6316950Z ##[start-action display=Run setup script;id=__subosito_flutter-action.__run_3]
+2026-12-07T08:39:57.6770980Z ##[group]Run $GITHUB_ACTION_PATH/setup.sh \
+2026-12-07T08:39:57.6771454Z [36;1m$GITHUB_ACTION_PATH/setup.sh \[0m
+2026-12-07T08:39:57.6771818Z [36;1m  -n '3.50.2' \[0m
+2026-12-07T08:39:57.6772103Z [36;1m  -a 'x64' \[0m
+2026-12-07T08:39:57.6772485Z [36;1m  -c '/opt/hostedtoolcache/flutter/stable-3.50.2-x64' \[0m
+2026-12-07T08:39:57.6772933Z [36;1m  -d '/home/runner/.pub-cache' \[0m
+2026-12-07T08:39:57.6773277Z [36;1m  stable[0m
+2026-12-07T08:39:57.6808517Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-07T08:39:57.6808800Z env:
+2026-12-07T08:39:57.6809075Z   JAVA_HOME: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+2026-12-07T08:39:57.6809486Z   JAVA_HOME_17_X64: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+2026-12-07T08:39:57.6809812Z ##[endgroup]
+2026-12-07T08:39:58.0419343Z ##[end-action id=__subosito_flutter-action.__run_3;outcome=success;conclusion=success;duration_ms=410]
+2026-12-07T08:39:58.0472597Z ##[group]Run rm -rf /tmp/flutter_android_scaffold
+2026-12-07T08:39:58.0472957Z [36;1mrm -rf /tmp/flutter_android_scaffold[0m
+2026-12-07T08:39:58.0473436Z [36;1mflutter create --platforms=android --org com.aistudio.moviebox --project-name clay /tmp/flutter_android_scaffold[0m
+2026-12-07T08:39:58.0474027Z [36;1mrm -f flutter/android/settings.gradle flutter/android/settings.gradle.kts \[0m
+2026-12-07T08:39:58.0474467Z [36;1m      flutter/android/build.gradle flutter/android/build.gradle.kts \[0m
+2026-12-07T08:39:58.0474876Z [36;1m      flutter/android/app/build.gradle flutter/android/app/build.gradle.kts[0m
+2026-12-07T08:39:58.0475229Z [36;1mmkdir -p flutter/android/gradle/wrapper[0m
+2026-12-07T08:39:58.0475593Z [36;1mcp -f /tmp/flutter_android_scaffold/android/gradlew flutter/android/gradlew[0m
+2026-12-07T08:39:58.0476433Z [36;1mcp -f /tmp/flutter_android_scaffold/android/gradlew.bat flutter/android/gradlew.bat[0m
+2026-12-07T08:39:58.0476935Z [36;1mcp -rf /tmp/flutter_android_scaffold/android/gradle/* flutter/android/gradle/[0m
+2026-12-07T08:39:58.0477426Z [36;1mcp -f /tmp/flutter_android_scaffold/android/gradle.properties flutter/android/gradle.properties[0m
+2026-12-07T08:39:58.0477914Z [36;1mcp -f /tmp/flutter_android_scaffold/android/settings.gradle* flutter/android/[0m
+2026-12-07T08:39:58.0478340Z [36;1mcp -f /tmp/flutter_android_scaffold/android/build.gradle* flutter/android/[0m
+2026-12-07T08:39:58.0478779Z [36;1mcp -f /tmp/flutter_android_scaffold/android/app/build.gradle* flutter/android/app/[0m
+2026-12-07T08:39:58.0479138Z [36;1mchmod +x flutter/android/gradlew[0m
+2026-12-07T08:39:58.0509643Z shell: /usr/bin/bash -e {0}
+2026-12-07T08:39:58.0509867Z env:
+2026-12-07T08:39:58.0510138Z   JAVA_HOME: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+2026-12-07T08:39:58.0510547Z   JAVA_HOME_17_X64: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+2026-12-07T08:39:58.0510967Z   FLUTTER_ROOT: /opt/hostedtoolcache/flutter/stable-3.50.2-x64/flutter
+2026-12-07T08:39:58.0511273Z   PUB_CACHE: /home/runner/.pub-cache
+2026-12-07T08:39:58.0511492Z ##[endgroup]
+2026-12-07T08:39:58.2141734Z Creating project ../../../../../tmp/flutter_android_scaffold...
+2026-12-07T08:39:58.4691603Z Got dependencies in `../../../../../tmp/flutter_android_scaffold`.
+2026-12-07T08:39:58.5388191Z Wrote 35 files.
+2026-12-07T08:39:58.5388429Z 
+2026-12-07T08:39:58.5388627Z All done!
+2026-12-07T08:39:58.5392292Z You can find general documentation for Flutter at: https://docs.flutter.dev/
+2026-12-07T08:39:58.5392777Z Detailed API documentation is available at: https://api.flutter.dev/
+2026-12-07T08:39:58.5393231Z If you prefer video documentation, consider: https://www.youtube.com/c/flutterdev
+2026-12-07T08:39:58.5393507Z 
+2026-12-07T08:39:58.5393611Z In order to run your application, type:
+2026-12-07T08:39:58.5393805Z 
+2026-12-07T08:39:58.5394180Z   $ cd ../../../../../tmp/flutter_android_scaffold
+2026-12-07T08:39:58.5394521Z   $ flutter run
+2026-12-07T08:39:58.5394692Z 
+2026-12-07T08:39:58.5394978Z Your application code is in ../../../../../tmp/flutter_android_scaffold/lib/main.dart.
+2026-12-07T08:39:58.5395332Z 
+2026-12-07T08:39:59.8670915Z ##[group]Run flutter pub get
+2026-12-07T08:39:59.8671206Z [36;1mflutter pub get[0m
+2026-12-07T08:39:59.8701039Z shell: /usr/bin/bash -e {0}
+2026-12-07T08:39:59.8701256Z env:
+2026-12-07T08:39:59.8701520Z   JAVA_HOME: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+2026-12-07T08:39:59.8701923Z   JAVA_HOME_17_X64: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+2026-12-07T08:39:59.8702331Z   FLUTTER_ROOT: /opt/hostedtoolcache/flutter/stable-3.50.2-x64/flutter
+2026-12-07T08:39:59.8702638Z   PUB_CACHE: /home/runner/.pub-cache
+2026-12-07T08:39:59.8702861Z ##[endgroup]
+2026-12-07T08:40:00.0352211Z Resolving dependencies...
+2026-12-07T08:40:00.2866566Z Downloading packages...
+2026-12-07T08:40:00.3545282Z + args 2.7.0
+2026-12-07T08:40:00.3545612Z + async 2.13.1
+2026-12-07T08:40:00.3546180Z + boolean_selector 2.1.2
+2026-12-07T08:40:00.3546526Z + cached_network_image 3.4.1 (4.1.1 available)
+2026-12-07T08:40:00.3547119Z + cached_network_image_platform_interface 4.1.1 (5.0.4 available)
+2026-12-07T08:40:00.3547569Z + cached_network_image_web 1.3.1 (2.0.5 available)
+2026-12-07T08:40:00.3547926Z + characters 1.4.1
+2026-12-07T08:40:00.3548193Z + cli_util 0.6.2
+2026-12-07T08:40:00.3548453Z + clock 1.1.3
+2026-12-07T08:40:00.3548698Z + code_assets 2.2.0
+2026-12-07T08:40:00.3548970Z + collection 1.19.1
+2026-12-07T08:40:00.3549189Z + crypto 3.0.8
+2026-12-07T08:40:00.3549369Z + csslib 1.0.2
+2026-12-07T08:40:00.3549553Z + cupertino_icons 1.0.9 (2.0.0 available)
+2026-12-07T08:40:00.3549785Z + fake_async 1.3.3
+2026-12-07T08:40:00.3549959Z + ffi 2.2.0
+2026-12-07T08:40:00.3550126Z + file 7.0.1
+2026-12-07T08:40:00.3550287Z + fixnum 1.1.1
+2026-12-07T08:40:00.3550477Z + flutter 0.0.0 from sdk flutter
+2026-12-07T08:40:00.3550946Z + flutter_cache_manager 3.5.0
+2026-12-07T08:40:00.3551175Z + flutter_lints 4.0.0 (6.0.0 available)
+2026-12-07T08:40:00.3551404Z + flutter_svg 2.5.1
+2026-12-07T08:40:00.3551607Z + flutter_test 0.0.0 from sdk flutter
+2026-12-07T08:40:00.3551866Z + flutter_web_plugins 0.0.0 from sdk flutter
+2026-12-07T08:40:00.3552100Z + hooks 2.2.0
+2026-12-07T08:40:00.3552274Z + html 0.15.7
+2026-12-07T08:40:00.3552437Z + http 1.6.0
+2026-12-07T08:40:00.3552608Z + http_parser 4.1.2
+2026-12-07T08:40:00.3552784Z + jni 1.2.1
+2026-12-07T08:40:00.3552952Z + jni_flutter 1.1.0
+2026-12-07T08:40:00.3553117Z + jni_util 1.0.0
+2026-12-07T08:40:00.3553294Z + leak_tracker 11.0.2
+2026-12-07T08:40:00.3553493Z + leak_tracker_flutter_testing 3.0.10
+2026-12-07T08:40:00.3553753Z + leak_tracker_testing 3.0.2
+2026-12-07T08:40:00.3553966Z + lints 4.0.0 (6.1.0 available)
+2026-12-07T08:40:00.3554178Z + listen 1.0.1
+2026-12-07T08:40:00.3554349Z + logging 1.3.0
+2026-12-07T08:40:00.3554527Z + matcher 0.12.20
+2026-12-07T08:40:00.3554743Z + material_color_utilities 0.13.0 (0.13.1 available)
+2026-12-07T08:40:00.3554990Z + meta 1.19.0
+2026-12-07T08:40:00.3555160Z + objective_c 9.6.4
+2026-12-07T08:40:00.3555348Z + octo_image 2.3.0
+2026-12-07T08:40:00.3555530Z + package_config 3.0.0
+2026-12-07T08:40:00.3555723Z + path 1.9.1
+2026-12-07T08:40:00.3555896Z + path_parsing 1.1.0
+2026-12-07T08:40:00.3556260Z + path_provider 2.1.6
+2026-12-07T08:40:00.3556546Z + path_provider_android 2.3.1
+2026-12-07T08:40:00.3556776Z + path_provider_foundation 2.6.0
+2026-12-07T08:40:00.3556998Z + path_provider_linux 2.2.2
+2026-12-07T08:40:00.3557225Z + path_provider_platform_interface 2.1.3
+2026-12-07T08:40:00.3557458Z + path_provider_windows 2.3.0
+2026-12-07T08:40:00.3557668Z + petitparser 7.3.0
+2026-12-07T08:40:00.3557846Z + platform 3.2.0
+2026-12-07T08:40:00.3558044Z + plugin_platform_interface 2.1.8
+2026-12-07T08:40:00.3558264Z + pub_semver 2.2.1
+2026-12-07T08:40:00.3558440Z + record_use 1.1.1
+2026-12-07T08:40:00.3558617Z + rxdart 0.28.0
+2026-12-07T08:40:00.3558809Z + sky_engine 0.0.0 from sdk flutter
+2026-12-07T08:40:00.3559027Z + source_span 1.10.2
+2026-12-07T08:40:00.3559235Z + sqflite 2.4.6
+2026-12-07T08:40:00.3559406Z + sqflite_android 2.4.6
+2026-12-07T08:40:00.3559601Z + sqflite_common 2.5.17
+2026-12-07T08:40:00.3559957Z + sqflite_darwin 2.4.6
+2026-12-07T08:40:00.3560173Z + sqflite_platform_interface 2.4.4
+2026-12-07T08:40:00.3560499Z + stack_trace 1.12.2
+2026-12-07T08:40:00.3560732Z + stream_channel 2.1.4
+2026-12-07T08:40:00.3560925Z + string_scanner 1.4.1
+2026-12-07T08:40:00.3561112Z + synchronized 3.6.1+1
+2026-12-07T08:40:00.3561307Z + term_glyph 1.2.2
+2026-12-07T08:40:00.3561497Z + test_api 0.7.14 (0.7.15 available)
+2026-12-07T08:40:00.3561718Z + typed_data 1.4.0
+2026-12-07T08:40:00.3561888Z + uuid 4.6.0
+2026-12-07T08:40:00.3562064Z + vector_graphics 1.3.2
+2026-12-07T08:40:00.3562259Z + vector_graphics_codec 1.2.0
+2026-12-07T08:40:00.3562479Z + vector_graphics_compiler 1.3.8
+2026-12-07T08:40:00.3562688Z + vector_math 2.4.4
+2026-12-07T08:40:00.3562885Z + video_player 2.14.1
+2026-12-07T08:40:00.3563076Z + video_player_android 2.13.0
+2026-12-07T08:40:00.3563299Z + video_player_avfoundation 2.12.6
+2026-12-07T08:40:00.3563544Z + video_player_platform_interface 6.9.0
+2026-12-07T08:40:00.3563787Z + video_player_web 2.4.0
+2026-12-07T08:40:00.3563985Z + vm_service 15.4.0
+2026-12-07T08:40:00.3564164Z + web 1.1.2
+2026-12-07T08:40:00.3564338Z + xdg_directories 1.1.0
+2026-12-07T08:40:00.3564542Z + xml 7.0.1 (7.2.0 available)
+2026-12-07T08:40:00.3564731Z + yaml 3.1.4
+2026-12-07T08:40:00.3564946Z Changed 86 dependencies!
+2026-12-07T08:40:00.3565232Z 9 packages have newer versions incompatible with dependency constraints.
+2026-12-07T08:40:00.3565582Z Try `flutter pub outdated` for more information.
+2026-12-07T08:40:00.9612453Z ##[group]Run flutter analyze
+2026-12-07T08:40:00.9612718Z [36;1mflutter analyze[0m
+2026-12-07T08:40:00.9643215Z shell: /usr/bin/bash -e {0}
+2026-12-07T08:40:00.9643452Z env:
+2026-12-07T08:40:00.9643720Z   JAVA_HOME: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+2026-12-07T08:40:00.9644305Z   JAVA_HOME_17_X64: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+2026-12-07T08:40:00.9644689Z   FLUTTER_ROOT: /opt/hostedtoolcache/flutter/stable-3.50.2-x64/flutter
+2026-12-07T08:40:00.9645008Z   PUB_CACHE: /home/runner/.pub-cache
+2026-12-07T08:40:00.9645233Z ##[endgroup]
+2026-12-07T08:40:07.4839761Z Analyzing flutter...                                            
+2026-12-07T08:40:07.4853061Z No issues found! (ran in 5.9s)
+2026-12-07T08:40:07.4992481Z ##[group]Run flutter test
+2026-12-07T08:40:07.4992868Z [36;1mflutter test[0m
+2026-12-07T08:40:07.5028028Z shell: /usr/bin/bash -e {0}
+2026-12-07T08:40:07.5028274Z env:
+2026-12-07T08:40:07.5028555Z   JAVA_HOME: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+2026-12-07T08:40:07.5028997Z   JAVA_HOME_17_X64: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+2026-12-07T08:40:07.5029393Z   FLUTTER_ROOT: /opt/hostedtoolcache/flutter/stable-3.50.2-x64/flutter
+2026-12-07T08:40:07.5029718Z   PUB_CACHE: /home/runner/.pub-cache
+2026-12-07T08:40:07.5029948Z ##[endgroup]
+2026-12-07T08:40:09.0125635Z 
+2026-12-07T08:40:18.4179202Z ##[group]✅ Passing tests
+2026-12-07T08:40:18.4180298Z ✅ MovieBox Claymorphism homepage defaults to light theme, toggles theme, opens bottom server sheet, and opens clean Search without filter chips
+2026-12-07T08:40:18.4262570Z ✅ movieLanguageBadge only returns language for Movies and null otherwise
+2026-12-07T08:40:18.4561968Z ✅ Portrait cards show only title under poster, language tag only on movies, and no extra/EP/Shorts tags
+2026-12-07T08:40:18.5822497Z ✅ Clay player panels render Quality/Audio without Auto, Aspect Ratio 6 tiles, and MusicPlayerScreen full screen
+2026-12-07T08:40:18.5855612Z ✅ MovieStream normalizes WxH dimensions and caps to top 3 highest qualities
+2026-12-07T08:40:18.5875591Z ✅ JioSaavnApiService.decryptMediaUrl handles invalid inputs gracefully
+2026-12-07T08:40:18.6614420Z ✅ Player buttons have no glow shadows, Hero carousel uses BackdropFilter full width, and Grid header shows View More
+2026-12-07T08:40:19.0727057Z ✅ ClayShortsHeroCarousel renders peek coverflow cards without dots and MovieBox/Lookr opens Detail Page with Mini-Player
+2026-12-07T08:40:19.1816920Z ✅ Series Detail shows Episodes + Download and opens non-scrollable 25-episode grid with Season tabs
+2026-12-07T08:40:19.2255184Z ✅ Server logo URLs and Lookr tab normal borderRadius 10
+2026-12-07T08:40:19.6718593Z ✅ DownloadPickerScreen supports All-in-One & Custom episodes, and DownloadsScreen shows progress & menu
+2026-12-07T08:40:19.7917991Z ✅ AppStorageService persists per-server recent searches across restarts and SearchScreen Clear All clears active server only
+2026-12-07T08:40:20.1034876Z ✅ Lookr single-result search auto-opens PlayerDetailScreen, Lookr matches default language chip, and JioSaavn uses unified card grid
+2026-12-07T08:40:20.2695545Z ✅ WatchHistoryScreen persists played video/audio and Shorts player renders clean right-rail controls and thin seekbar without back icon
+2026-12-07T08:40:20.4262314Z ✅ HomeScreen JioSaavn renders all 10 sections and SaavnCollectionScreen opens Album/Playlist tracks
+2026-12-07T08:40:20.4296659Z ✅ JioSaavnApiService parses lrclib plainLyrics and strips LRC timestamps
+2026-12-07T08:40:20.5007476Z ✅ Shorts loading background renders pure black without cover thumbnail, and Up Next Queue cards match Cast-Grid uniform sizing
+2026-12-07T08:40:20.8580603Z ##[endgroup]
+2026-12-07T08:40:20.8582126Z ##[group]❌ GlobalMusicMiniPlayer uses detail layout, dismisses on Close or server switch, and DownloadsScreen launches offline video/music playback (failed)
+2026-12-07T08:40:20.8597174Z ══╡ EXCEPTION CAUGHT BY WIDGETS LIBRARY ╞═══════════════════════════════════════════════════════════
+2026-12-07T08:40:20.8597935Z The following assertion was thrown building
+2026-12-07T08:40:20.8618727Z RawTooltip-[LabeledGlobalKey<RawTooltipState>#3866a]("Close Mini Player", hover delay:
+2026-12-07T08:40:20.8619525Z 0:00:00.000000, touch delay: 0:00:01.500000, dismiss delay: 0:00:00.100000, triggerMode:
+2026-12-07T08:40:20.8620814Z TooltipTriggerMode.longPress, enableFeedback: true, positionDelegate: Closure:
+2026-12-07T08:40:20.8621664Z (TooltipPositionContext) => Offset from Function '_getDefaultPositionDelegate@1180220820':., dirty,
+2026-12-07T08:40:20.8622344Z state: RawTooltipState#fceab):
+2026-12-07T08:40:20.8622682Z No Overlay widget found.
+2026-12-07T08:40:20.8623519Z RawTooltip widgets require an Overlay widget ancestor within the closest LookupBoundary.
+2026-12-07T08:40:20.8624234Z An overlay lets widgets float on top of other widget children.
+2026-12-07T08:40:20.8624945Z To introduce an Overlay widget, you can either directly include one, or use a widget that contains
+2026-12-07T08:40:20.8625625Z an Overlay itself, such as a Navigator or WidgetsApp.
+2026-12-07T08:40:20.8626327Z The specific widget that could not find a Overlay ancestor was:
+2026-12-07T08:40:20.8626887Z   RawTooltip-[LabeledGlobalKey<RawTooltipState>#3866a]
+2026-12-07T08:40:20.8627340Z The ancestors of this widget were:
+2026-12-07T08:40:20.8627675Z   ...
+2026-12-07T08:40:20.8628034Z   Tooltip
+2026-12-07T08:40:20.8628278Z   Row
+2026-12-07T08:40:20.8628515Z   Column
+2026-12-07T08:40:20.8628760Z   Expanded
+2026-12-07T08:40:20.8628988Z   Row
+2026-12-07T08:40:20.8629219Z   ...
+2026-12-07T08:40:20.8629354Z 
+2026-12-07T08:40:20.8629497Z The relevant error-causing widget was:
+2026-12-07T08:40:20.8629889Z   Tooltip
+2026-12-07T08:40:20.8630524Z   Tooltip:file:///home/runner/work/ALL-MOVIEBOX/ALL-MOVIEBOX/flutter/lib/widgets/global_music_mini_player.dart:119:35
+2026-12-07T08:40:20.8631110Z 
+2026-12-07T08:40:20.8631283Z When the exception was thrown, this was the stack:
+2026-12-07T08:40:20.8631941Z #0      debugCheckHasOverlay.<anonymous closure> (package:flutter/src/widgets/debug.dart:531:7)
+2026-12-07T08:40:20.8632733Z #1      debugCheckHasOverlay (package:flutter/src/widgets/debug.dart:553:4)
+2026-12-07T08:40:20.8633564Z #2      RawTooltipState.build (package:flutter/src/widgets/raw_tooltip.dart:944:12)
+2026-12-07T08:40:20.8634289Z #3      StatefulElement.build (package:flutter/src/widgets/framework.dart:5949:27)
+2026-12-07T08:40:20.8635070Z #4      ComponentElement.performRebuild (package:flutter/src/widgets/framework.dart:5835:15)
+2026-12-07T08:40:20.8635887Z #5      StatefulElement.performRebuild (package:flutter/src/widgets/framework.dart:6000:11)
+2026-12-07T08:40:20.8636747Z #6      Element.rebuild (package:flutter/src/widgets/framework.dart:5547:7)
+2026-12-07T08:40:20.8637472Z #7      ComponentElement._firstBuild (package:flutter/src/widgets/framework.dart:5817:5)
+2026-12-07T08:40:20.8638290Z #8      StatefulElement._firstBuild (package:flutter/src/widgets/framework.dart:5991:11)
+2026-12-07T08:40:20.8639041Z #9      ComponentElement.mount (package:flutter/src/widgets/framework.dart:5811:5)
+2026-12-07T08:40:20.8639581Z ...     Normal element mounting (9 frames)
+2026-12-07T08:40:20.8640106Z #18     Element.inflateWidget (package:flutter/src/widgets/framework.dart:4605:20)
+2026-12-07T08:40:20.8640960Z #19     MultiChildRenderObjectElement.inflateWidget (package:flutter/src/widgets/framework.dart:7288:36)
+2026-12-07T08:40:20.8641912Z #20     MultiChildRenderObjectElement.mount (package:flutter/src/widgets/framework.dart:7303:32)
+2026-12-07T08:40:20.8642690Z #21     Element.inflateWidget (package:flutter/src/widgets/framework.dart:4605:20)
+2026-12-07T08:40:20.8643530Z #22     MultiChildRenderObjectElement.inflateWidget (package:flutter/src/widgets/framework.dart:7288:36)
+2026-12-07T08:40:20.8644484Z #23     MultiChildRenderObjectElement.mount (package:flutter/src/widgets/framework.dart:7303:32)
+2026-12-07T08:40:20.8645134Z ...     Normal element mounting (7 frames)
+2026-12-07T08:40:20.8645665Z #30     Element.inflateWidget (package:flutter/src/widgets/framework.dart:4605:20)
+2026-12-07T08:40:20.8647131Z #31     MultiChildRenderObjectElement.inflateWidget (package:flutter/src/widgets/framework.dart:7288:36)
+2026-12-07T08:40:20.8648089Z #32     MultiChildRenderObjectElement.mount (package:flutter/src/widgets/framework.dart:7303:32)
+2026-12-07T08:40:20.8649094Z #33     Element.inflateWidget (package:flutter/src/widgets/framework.dart:4605:20)
+2026-12-07T08:40:20.8650003Z #34     MultiChildRenderObjectElement.inflateWidget (package:flutter/src/widgets/framework.dart:7288:36)
+2026-12-07T08:40:20.8650935Z #35     MultiChildRenderObjectElement.mount (package:flutter/src/widgets/framework.dart:7303:32)
+2026-12-07T08:40:20.8651620Z ...     Normal element mounting (93 frames)
+2026-12-07T08:40:20.8652367Z #128    Element.inflateWidget (package:flutter/src/widgets/framework.dart:4605:20)
+2026-12-07T08:40:20.8653376Z #129    MultiChildRenderObjectElement.inflateWidget (package:flutter/src/widgets/framework.dart:7288:36)
+2026-12-07T08:40:20.8654540Z #130    MultiChildRenderObjectElement.mount (package:flutter/src/widgets/framework.dart:7303:32)
+2026-12-07T08:40:20.8655193Z ...     Normal element mounting (380 frames)
+2026-12-07T08:40:20.8655713Z #510    Element.inflateWidget (package:flutter/src/widgets/framework.dart:4605:20)
+2026-12-07T08:40:20.8656585Z #511    Element.updateChild (package:flutter/src/widgets/framework.dart:4071:20)
+2026-12-07T08:40:20.8657610Z #512    ComponentElement.performRebuild (package:flutter/src/widgets/framework.dart:5859:16)
+2026-12-07T08:40:20.8658284Z #513    Element.rebuild (package:flutter/src/widgets/framework.dart:5547:7)
+2026-12-07T08:40:20.8658876Z #514    ProxyElement.update (package:flutter/src/widgets/framework.dart:6167:5)
+2026-12-07T08:40:20.8659578Z #515    _InheritedNotifierElement.update (package:flutter/src/widgets/inherited_notifier.dart:108:11)
+2026-12-07T08:40:20.8660285Z #516    Element.updateChild (package:flutter/src/widgets/framework.dart:4055:15)
+2026-12-07T08:40:20.8660968Z #517    ComponentElement.performRebuild (package:flutter/src/widgets/framework.dart:5859:16)
+2026-12-07T08:40:20.8661753Z #518    StatefulElement.performRebuild (package:flutter/src/widgets/framework.dart:6000:11)
+2026-12-07T08:40:20.8662434Z #519    Element.rebuild (package:flutter/src/widgets/framework.dart:5547:7)
+2026-12-07T08:40:20.8663069Z #520    StatefulElement.update (package:flutter/src/widgets/framework.dart:6025:5)
+2026-12-07T08:40:20.8663759Z #521    Element.updateChild (package:flutter/src/widgets/framework.dart:4055:15)
+2026-12-07T08:40:20.8664496Z #522    ComponentElement.performRebuild (package:flutter/src/widgets/framework.dart:5859:16)
+2026-12-07T08:40:20.8665249Z #523    Element.rebuild (package:flutter/src/widgets/framework.dart:5547:7)
+2026-12-07T08:40:20.8665920Z #524    ProxyElement.update (package:flutter/src/widgets/framework.dart:6167:5)
+2026-12-07T08:40:20.8666941Z #525    _InheritedNotifierElement.update (package:flutter/src/widgets/inherited_notifier.dart:108:11)
+2026-12-07T08:40:20.8668048Z #526    Element.updateChild (package:flutter/src/widgets/framework.dart:4055:15)
+2026-12-07T08:40:20.8668743Z #527    ComponentElement.performRebuild (package:flutter/src/widgets/framework.dart:5859:16)
+2026-12-07T08:40:20.8669273Z #528    StatefulElement.performRebuild (package:flutter/src/widgets/framework.dart:6000:11)
+2026-12-07T08:40:20.8669760Z #529    Element.rebuild (package:flutter/src/widgets/framework.dart:5547:7)
+2026-12-07T08:40:20.8670212Z #530    StatefulElement.update (package:flutter/src/widgets/framework.dart:6025:5)
+2026-12-07T08:40:20.8670668Z #531    Element.updateChild (package:flutter/src/widgets/framework.dart:4055:15)
+2026-12-07T08:40:20.8671162Z #532    ComponentElement.performRebuild (package:flutter/src/widgets/framework.dart:5859:16)
+2026-12-07T08:40:20.8671696Z #533    StatefulElement.performRebuild (package:flutter/src/widgets/framework.dart:6000:11)
+2026-12-07T08:40:20.8672178Z #534    Element.rebuild (package:flutter/src/widgets/framework.dart:5547:7)
+2026-12-07T08:40:20.8672637Z #535    StatefulElement.update (package:flutter/src/widgets/framework.dart:6025:5)
+2026-12-07T08:40:20.8673104Z #536    Element.updateChild (package:flutter/src/widgets/framework.dart:4055:15)
+2026-12-07T08:40:20.8673594Z #537    ComponentElement.performRebuild (package:flutter/src/widgets/framework.dart:5859:16)
+2026-12-07T08:40:20.8674326Z #538    Element.rebuild (package:flutter/src/widgets/framework.dart:5547:7)
+2026-12-07T08:40:20.8674762Z #539    ProxyElement.update (package:flutter/src/widgets/framework.dart:6167:5)
+2026-12-07T08:40:20.8675197Z #540    Element.updateChild (package:flutter/src/widgets/framework.dart:4055:15)
+2026-12-07T08:40:20.8675677Z #541    ComponentElement.performRebuild (package:flutter/src/widgets/framework.dart:5859:16)
+2026-12-07T08:40:20.8676598Z #542    StatefulElement.performRebuild (package:flutter/src/widgets/framework.dart:6000:11)
+2026-12-07T08:40:20.8677090Z #543    Element.rebuild (package:flutter/src/widgets/framework.dart:5547:7)
+2026-12-07T08:40:20.8677527Z #544    StatefulElement.update (package:flutter/src/widgets/framework.dart:6025:5)
+2026-12-07T08:40:20.8677983Z #545    Element.updateChild (package:flutter/src/widgets/framework.dart:4055:15)
+2026-12-07T08:40:20.8678583Z #546    ComponentElement.performRebuild (package:flutter/src/widgets/framework.dart:5859:16)
+2026-12-07T08:40:20.8679157Z #547    Element.rebuild (package:flutter/src/widgets/framework.dart:5547:7)
+2026-12-07T08:40:20.8679589Z #548    ProxyElement.update (package:flutter/src/widgets/framework.dart:6167:5)
+2026-12-07T08:40:20.8680076Z #549    Element.updateChild (package:flutter/src/widgets/framework.dart:4055:15)
+2026-12-07T08:40:20.8680764Z #550    ComponentElement.performRebuild (package:flutter/src/widgets/framework.dart:5859:16)
+2026-12-07T08:40:20.8681261Z #551    Element.rebuild (package:flutter/src/widgets/framework.dart:5547:7)
+2026-12-07T08:40:20.8681697Z #552    ProxyElement.update (package:flutter/src/widgets/framework.dart:6167:5)
+2026-12-07T08:40:20.8682131Z #553    Element.updateChild (package:flutter/src/widgets/framework.dart:4055:15)
+2026-12-07T08:40:20.8682588Z #554    _RawViewElement._updateChild (package:flutter/src/widgets/view.dart:488:16)
+2026-12-07T08:40:20.8683037Z #555    _RawViewElement.update (package:flutter/src/widgets/view.dart:575:5)
+2026-12-07T08:40:20.8683467Z #556    Element.updateChild (package:flutter/src/widgets/framework.dart:4055:15)
+2026-12-07T08:40:20.8683944Z #557    ComponentElement.performRebuild (package:flutter/src/widgets/framework.dart:5859:16)
+2026-12-07T08:40:20.8684404Z #558    Element.rebuild (package:flutter/src/widgets/framework.dart:5547:7)
+2026-12-07T08:40:20.8684838Z #559    StatelessElement.update (package:flutter/src/widgets/framework.dart:5913:5)
+2026-12-07T08:40:20.8685276Z #560    Element.updateChild (package:flutter/src/widgets/framework.dart:4055:15)
+2026-12-07T08:40:20.8685754Z #561    ComponentElement.performRebuild (package:flutter/src/widgets/framework.dart:5859:16)
+2026-12-07T08:40:20.8686464Z #562    StatefulElement.performRebuild (package:flutter/src/widgets/framework.dart:6000:11)
+2026-12-07T08:40:20.8686936Z #563    Element.rebuild (package:flutter/src/widgets/framework.dart:5547:7)
+2026-12-07T08:40:20.8687360Z #564    StatefulElement.update (package:flutter/src/widgets/framework.dart:6025:5)
+2026-12-07T08:40:20.8687813Z #565    Element.updateChild (package:flutter/src/widgets/framework.dart:4055:15)
+2026-12-07T08:40:20.8688239Z #566    RootElement._rebuild (package:flutter/src/widgets/binding.dart:2105:16)
+2026-12-07T08:40:20.8688658Z #567    RootElement.update (package:flutter/src/widgets/binding.dart:2083:5)
+2026-12-07T08:40:20.8689103Z #568    RootElement.performRebuild (package:flutter/src/widgets/binding.dart:2097:7)
+2026-12-07T08:40:20.8689534Z #569    Element.rebuild (package:flutter/src/widgets/framework.dart:5547:7)
+2026-12-07T08:40:20.8689952Z #570    BuildScope._tryRebuild (package:flutter/src/widgets/framework.dart:2768:15)
+2026-12-07T08:40:20.8690425Z #571    BuildScope._flushDirtyElements (package:flutter/src/widgets/framework.dart:2825:11)
+2026-12-07T08:40:20.8690904Z #572    BuildOwner.buildScope (package:flutter/src/widgets/framework.dart:3129:18)
+2026-12-07T08:40:20.8691449Z #573    AutomatedTestWidgetsFlutterBinding.drawFrame (package:flutter_test/src/binding.dart:2540:19)
+2026-12-07T08:40:20.8692241Z #574    RendererBinding._handlePersistentFrameCallback (package:flutter/src/rendering/binding.dart:558:5)
+2026-12-07T08:40:20.8692857Z #575    SchedulerBinding._invokeFrameCallback (package:flutter/src/scheduler/binding.dart:1433:15)
+2026-12-07T08:40:20.8693408Z #576    SchedulerBinding.handleDrawFrame (package:flutter/src/scheduler/binding.dart:1348:9)
+2026-12-07T08:40:20.8694047Z #577    AutomatedTestWidgetsFlutterBinding.pump.<anonymous closure> (package:flutter_test/src/binding.dart:2369:9)
+2026-12-07T08:40:20.8694750Z #579    TestAsyncUtils.guard (package:flutter_test/src/test_async_utils.dart:74:41)
+2026-12-07T08:40:20.8695302Z #580    AutomatedTestWidgetsFlutterBinding.pump (package:flutter_test/src/binding.dart:2358:27)
+2026-12-07T08:40:20.8695931Z #581    WidgetTester.pumpWidget.<anonymous closure> (package:flutter_test/src/widget_tester.dart:598:22)
+2026-12-07T08:40:20.8706983Z #583    TestAsyncUtils.guard (package:flutter_test/src/test_async_utils.dart:74:41)
+2026-12-07T08:40:20.8707571Z #584    WidgetTester.pumpWidget (package:flutter_test/src/widget_tester.dart:595:27)
+2026-12-07T08:40:20.8708188Z #585    main.<anonymous closure> (file:///home/runner/work/ALL-MOVIEBOX/ALL-MOVIEBOX/flutter/test/widget_test.dart:1635:18)
+2026-12-07T08:40:20.8708872Z #586    testWidgets.<anonymous closure>.<anonymous closure> (package:flutter_test/src/widget_tester.dart:192:29)
+2026-12-07T08:40:20.8709328Z <asynchronous suspension>
+2026-12-07T08:40:20.8709723Z #587    TestWidgetsFlutterBinding._runTestBody (package:flutter_test/src/binding.dart:1968:5)
+2026-12-07T08:40:20.8710144Z <asynchronous suspension>
+2026-12-07T08:40:20.8710353Z <asynchronous suspension>
+2026-12-07T08:40:20.8710619Z (elided 3 frames from dart:async and package:stack_trace)
+2026-12-07T08:40:20.8710832Z 
+2026-12-07T08:40:20.8711299Z ════════════════════════════════════════════════════════════════════════════════════════════════════
+2026-12-07T08:40:20.8711855Z ══╡ EXCEPTION CAUGHT BY WIDGETS LIBRARY ╞═══════════════════════════════════════════════════════════
+2026-12-07T08:40:20.8712264Z The following assertion was thrown building
+2026-12-07T08:40:20.8712709Z RawTooltip-[LabeledGlobalKey<RawTooltipState>#488d5]("Previous", hover delay: 0:00:00.000000, touch
+2026-12-07T08:40:20.8713272Z delay: 0:00:01.500000, dismiss delay: 0:00:00.100000, triggerMode: TooltipTriggerMode.longPress,
+2026-12-07T08:40:20.8713816Z enableFeedback: true, positionDelegate: Closure: (TooltipPositionContext) => Offset from Function
+2026-12-07T08:40:20.8714374Z '_getDefaultPositionDelegate@1180220820':., dirty, state: RawTooltipState#c89fc):
+2026-12-07T08:40:20.8714744Z No Overlay widget found.
+2026-12-07T08:40:20.8715107Z RawTooltip widgets require an Overlay widget ancestor within the closest LookupBoundary.
+2026-12-07T08:40:20.8715553Z An overlay lets widgets float on top of other widget children.
+2026-12-07T08:40:20.8716001Z To introduce an Overlay widget, you can either directly include one, or use a widget that contains
+2026-12-07T08:40:20.8716714Z an Overlay itself, such as a Navigator or WidgetsApp.
+2026-12-07T08:40:20.8717063Z The specific widget that could not find a Overlay ancestor was:
+2026-12-07T08:40:20.8717420Z   RawTooltip-[LabeledGlobalKey<RawTooltipState>#488d5]
+2026-12-07T08:40:20.8717710Z The ancestors of this widget were:
+2026-12-07T08:40:20.8717941Z   ...
+2026-12-07T08:40:20.8718100Z   Tooltip
+2026-12-07T08:40:20.8718264Z   Row
+2026-12-07T08:40:20.8718416Z   Column
+2026-12-07T08:40:20.8718582Z   Expanded
+2026-12-07T08:40:20.8718738Z   Row
+2026-12-07T08:40:20.8718896Z   ...
+2026-12-07T08:40:20.8718984Z 
+2026-12-07T08:40:20.8719078Z The relevant error-causing widget was:
+2026-12-07T08:40:20.8719315Z   Tooltip
+2026-12-07T08:40:20.8719720Z   Tooltip:file:///home/runner/work/ALL-MOVIEBOX/ALL-MOVIEBOX/flutter/lib/widgets/global_music_mini_player.dart:140:35
+2026-12-07T08:40:20.8720106Z 
+2026-12-07T08:40:20.8720225Z When the exception was thrown, this was the stack:
+2026-12-07T08:40:20.8720664Z #0      debugCheckHasOverlay.<anonymous closure> (package:flutter/src/widgets/debug.dart:531:7)
+2026-12-07T08:40:20.8721372Z #1      debugCheckHasOverlay (package:flutter/src/widgets/debug.dart:553:4)
+2026-12-07T08:40:20.8721838Z #2      RawTooltipState.build (package:flutter/src/widgets/raw_tooltip.dart:944:12)
+2026-12-07T08:40:20.8722296Z #3      StatefulElement.build (package:flutter/src/widgets/framework.dart:5949:27)
+2026-12-07T08:40:20.8722806Z #4      ComponentElement.performRebuild (package:flutter/src/widgets/framework.dart:5835:15)
+2026-12-07T08:40:20.8723544Z #5      StatefulElement.performRebuild (package:flutter/src/widgets/framework.dart:6000:11)
+2026-12-07T08:40:20.8724027Z #6      Element.rebuild (package:flutter/src/widgets/framework.dart:5547:7)
+2026-12-07T08:40:20.8724473Z #7      ComponentElement._firstBuild (package:flutter/src/widgets/framework.dart:5817:5)
+2026-12-07T08:40:20.8724963Z #8      StatefulElement._firstBuild (package:flutter/src/widgets/framework.dart:5991:11)
+2026-12-07T08:40:20.8725429Z #9      ComponentElement.mount (package:flutter/src/widgets/framework.dart:5811:5)
+2026-12-07T08:40:20.8725797Z ...     Normal element mounting (9 frames)
+2026-12-07T08:40:20.8726699Z #18     Element.inflateWidget (package:flutter/src/widgets/framework.dart:4605:20)
+2026-12-07T08:40:20.8727252Z #19     MultiChildRenderObjectElement.inflateWidget (package:flutter/src/widgets/framework.dart:7288:36)
+2026-12-07T08:40:20.8727858Z #20     MultiChildRenderObjectElement.mount (package:flutter/src/widgets/framework.dart:7303:32)
+2026-12-07T08:40:20.8728365Z #21     Element.inflateWidget (package:flutter/src/widgets/framework.dart:4605:20)
+2026-12-07T08:40:20.8728900Z #22     MultiChildRenderObjectElement.inflateWidget (package:flutter/src/widgets/framework.dart:7288:36)
+2026-12-07T08:40:20.8729480Z #23     MultiChildRenderObjectElement.mount (package:flutter/src/widgets/framework.dart:7303:32)
+2026-12-07T08:40:20.8729894Z ...     Normal element mounting (7 frames)
+2026-12-07T08:40:20.8730240Z #30     Element.inflateWidget (package:flutter/src/widgets/framework.dart:4605:20)
+2026-12-07T08:40:20.8730790Z #31     MultiChildRenderObjectElement.inflateWidget (package:flutter/src/widgets/framework.dart:7288:36)
+2026-12-07T08:40:20.8731395Z #32     MultiChildRenderObjectElement.mount (package:flutter/src/widgets/framework.dart:7303:32)
+2026-12-07T08:40:20.8731931Z #33     Element.inflateWidget (package:flutter/src/widgets/framework.dart:4605:20)
+2026-12-07T08:40:20.8732470Z #34     MultiChildRenderObjectElement.inflateWidget (package:flutter/src/widgets/framework.dart:7288:36)
+2026-12-07T08:40:20.8733064Z #35     MultiChildRenderObjectElement.mount (package:flutter/src/widgets/framework.dart:7303:32)
+2026-12-07T08:40:20.8733484Z ...     Normal element mounting (93 frames)
+2026-12-07T08:40:20.8733841Z #128    Element.inflateWidget (package:flutter/src/widgets/framework.dart:4605:20)
+2026-12-07T08:40:20.8734385Z #129    MultiChildRenderObjectElement.inflateWidget (package:flutter/src/widgets/framework.dart:7288:36)
+2026-12-07T08:40:20.8734976Z #130    MultiChildRenderObjectElement.mount (package:flutter/src/widgets/framework.dart:7303:32)
+2026-12-07T08:40:20.8735392Z ...     Normal element mounting (380 frames)
+2026-12-07T08:40:20.8735746Z #510    Element.inflateWidget (package:flutter/src/widgets/framework.dart:4605:20)
+2026-12-07T08:40:20.8736363Z #511    Element.updateChild (package:flutter/src/widgets/framework.dart:4071:20)
+2026-12-07T08:40:20.8736863Z #512    ComponentElement.performRebuild (package:flutter/src/widgets/framework.dart:5859:16)
+2026-12-07T08:40:20.8737344Z #513    Element.rebuild (package:flutter/src/widgets/framework.dart:5547:7)
+2026-12-07T08:40:20.8737780Z #514    ProxyElement.update (package:flutter/src/widgets/framework.dart:6167:5)
+2026-12-07T08:40:20.8738295Z #515    _InheritedNotifierElement.update (package:flutter/src/widgets/inherited_notifier.dart:108:11)
+2026-12-07T08:40:20.8753069Z #516    Element.updateChild (package:flutter/src/widgets/framework.dart:4055:15)
+2026-12-07T08:40:20.8753737Z #517    ComponentElement.performRebuild (package:flutter/src/widgets/framework.dart:5859:16)
+2026-12-07T08:40:20.8754466Z #518    StatefulElement.performRebuild (package:flutter/src/widgets/framework.dart:6000:11)
+2026-12-07T08:40:20.8754917Z #519    Element.rebuild (package:flutter/src/widgets/framework.dart:5547:7)
+2026-12-07T08:40:20.8755353Z #520    StatefulElement.update (package:flutter/src/widgets/framework.dart:6025:5)
+2026-12-07T08:40:20.8755795Z #521    Element.updateChild (package:flutter/src/widgets/framework.dart:4055:15)
+2026-12-07T08:40:20.8756614Z #522    ComponentElement.performRebuild (package:flutter/src/widgets/framework.dart:5859:16)
+2026-12-07T08:40:20.8757081Z #523    Element.rebuild (package:flutter/src/widgets/framework.dart:5547:7)
+2026-12-07T08:40:20.8757491Z #524    ProxyElement.update (package:flutter/src/widgets/framework.dart:6167:5)
+2026-12-07T08:40:20.8757988Z #525    _InheritedNotifierElement.update (package:flutter/src/widgets/inherited_notifier.dart:108:11)
+2026-12-07T08:40:20.8758479Z #526    Element.updateChild (package:flutter/src/widgets/framework.dart:4055:15)
+2026-12-07T08:40:20.8758941Z #527    ComponentElement.performRebuild (package:flutter/src/widgets/framework.dart:5859:16)
+2026-12-07T08:40:20.8759431Z #528    StatefulElement.performRebuild (package:flutter/src/widgets/framework.dart:6000:11)
+2026-12-07T08:40:20.8759874Z #529    Element.rebuild (package:flutter/src/widgets/framework.dart:5547:7)
+2026-12-07T08:40:20.8760283Z #530    StatefulElement.update (package:flutter/src/widgets/framework.dart:6025:5)
+2026-12-07T08:40:20.8760703Z #531    Element.updateChild (package:flutter/src/widgets/framework.dart:4055:15)
+2026-12-07T08:40:20.8761150Z #532    ComponentElement.performRebuild (package:flutter/src/widgets/framework.dart:5859:16)
+2026-12-07T08:40:20.8761625Z #533    StatefulElement.performRebuild (package:flutter/src/widgets/framework.dart:6000:11)
+2026-12-07T08:40:20.8762057Z #534    Element.rebuild (package:flutter/src/widgets/framework.dart:5547:7)
+2026-12-07T08:40:20.8762456Z #535    StatefulElement.update (package:flutter/src/widgets/framework.dart:6025:5)
+2026-12-07T08:40:20.8762875Z #536    Element.updateChild (package:flutter/src/widgets/framework.dart:4055:15)
+2026-12-07T08:40:20.8763310Z #537    ComponentElement.performRebuild (package:flutter/src/widgets/framework.dart:5859:16)
+2026-12-07T08:40:20.8763738Z #538    Element.rebuild (package:flutter/src/widgets/framework.dart:5547:7)
+2026-12-07T08:40:20.8764134Z #539    ProxyElement.update (package:flutter/src/widgets/framework.dart:6167:5)
+2026-12-07T08:40:20.8764533Z #540    Element.updateChild (package:flutter/src/widgets/framework.dart:4055:15)
+2026-12-07T08:40:20.8764970Z #541    ComponentElement.performRebuild (package:flutter/src/widgets/framework.dart:5859:16)
+2026-12-07T08:40:20.8765444Z #542    StatefulElement.performRebuild (package:flutter/src/widgets/framework.dart:6000:11)
+2026-12-07T08:40:20.8765934Z #543    Element.rebuild (package:flutter/src/widgets/framework.dart:5547:7)
+2026-12-07T08:40:20.8766498Z #544    StatefulElement.update (package:flutter/src/widgets/framework.dart:6025:5)
+2026-12-07T08:40:20.8766931Z #545    Element.updateChild (package:flutter/src/widgets/framework.dart:4055:15)
+2026-12-07T08:40:20.8767378Z #546    ComponentElement.performRebuild (package:flutter/src/widgets/framework.dart:5859:16)
+2026-12-07T08:40:20.8767820Z #547    Element.rebuild (package:flutter/src/widgets/framework.dart:5547:7)
+2026-12-07T08:40:20.8768218Z #548    ProxyElement.update (package:flutter/src/widgets/framework.dart:6167:5)
+2026-12-07T08:40:20.8768618Z #549    Element.updateChild (package:flutter/src/widgets/framework.dart:4055:15)
+2026-12-07T08:40:20.8769063Z #550    ComponentElement.performRebuild (package:flutter/src/widgets/framework.dart:5859:16)
+2026-12-07T08:40:20.8769486Z #551    Element.rebuild (package:flutter/src/widgets/framework.dart:5547:7)
+2026-12-07T08:40:20.8769880Z #552    ProxyElement.update (package:flutter/src/widgets/framework.dart:6167:5)
+2026-12-07T08:40:20.8770276Z #553    Element.updateChild (package:flutter/src/widgets/framework.dart:4055:15)
+2026-12-07T08:40:20.8770840Z #554    _RawViewElement._updateChild (package:flutter/src/widgets/view.dart:488:16)
+2026-12-07T08:40:20.8771256Z #555    _RawViewElement.update (package:flutter/src/widgets/view.dart:575:5)
+2026-12-07T08:40:20.8771661Z #556    Element.updateChild (package:flutter/src/widgets/framework.dart:4055:15)
+2026-12-07T08:40:20.8772105Z #557    ComponentElement.performRebuild (package:flutter/src/widgets/framework.dart:5859:16)
+2026-12-07T08:40:20.8772640Z #558    Element.rebuild (package:flutter/src/widgets/framework.dart:5547:7)
+2026-12-07T08:40:20.8773062Z #559    StatelessElement.update (package:flutter/src/widgets/framework.dart:5913:5)
+2026-12-07T08:40:20.8773485Z #560    Element.updateChild (package:flutter/src/widgets/framework.dart:4055:15)
+2026-12-07T08:40:20.8773932Z #561    ComponentElement.performRebuild (package:flutter/src/widgets/framework.dart:5859:16)
+2026-12-07T08:40:20.8774417Z #562    StatefulElement.performRebuild (package:flutter/src/widgets/framework.dart:6000:11)
+2026-12-07T08:40:20.8774857Z #563    Element.rebuild (package:flutter/src/widgets/framework.dart:5547:7)
+2026-12-07T08:40:20.8775250Z #564    StatefulElement.update (package:flutter/src/widgets/framework.dart:6025:5)
+2026-12-07T08:40:20.8775655Z #565    Element.updateChild (package:flutter/src/widgets/framework.dart:4055:15)
+2026-12-07T08:40:20.8776064Z #566    RootElement._rebuild (package:flutter/src/widgets/binding.dart:2105:16)
+2026-12-07T08:40:20.8776637Z #567    RootElement.update (package:flutter/src/widgets/binding.dart:2083:5)
+2026-12-07T08:40:20.8777060Z #568    RootElement.performRebuild (package:flutter/src/widgets/binding.dart:2097:7)
+2026-12-07T08:40:20.8777470Z #569    Element.rebuild (package:flutter/src/widgets/framework.dart:5547:7)
+2026-12-07T08:40:20.8777877Z #570    BuildScope._tryRebuild (package:flutter/src/widgets/framework.dart:2768:15)
+2026-12-07T08:40:20.8778321Z #571    BuildScope._flushDirtyElements (package:flutter/src/widgets/framework.dart:2825:11)
+2026-12-07T08:40:20.8778784Z #572    BuildOwner.buildScope (package:flutter/src/widgets/framework.dart:3129:18)
+2026-12-07T08:40:20.8779273Z #573    AutomatedTestWidgetsFlutterBinding.drawFrame (package:flutter_test/src/binding.dart:2540:19)
+2026-12-07T08:40:20.8779857Z #574    RendererBinding._handlePersistentFrameCallback (package:flutter/src/rendering/binding.dart:558:5)
+2026-12-07T08:40:20.8780402Z #575    SchedulerBinding._invokeFrameCallback (package:flutter/src/scheduler/binding.dart:1433:15)
+2026-12-07T08:40:20.8780910Z #576    SchedulerBinding.handleDrawFrame (package:flutter/src/scheduler/binding.dart:1348:9)
+2026-12-07T08:40:20.8781473Z #577    AutomatedTestWidgetsFlutterBinding.pump.<anonymous closure> (package:flutter_test/src/binding.dart:2369:9)
+2026-12-07T08:40:20.8782000Z #579    TestAsyncUtils.guard (package:flutter_test/src/test_async_utils.dart:74:41)
+2026-12-07T08:40:20.8782484Z #580    AutomatedTestWidgetsFlutterBinding.pump (package:flutter_test/src/binding.dart:2358:27)
+2026-12-07T08:40:20.8783015Z #581    WidgetTester.pumpWidget.<anonymous closure> (package:flutter_test/src/widget_tester.dart:598:22)
+2026-12-07T08:40:20.8783496Z #583    TestAsyncUtils.guard (package:flutter_test/src/test_async_utils.dart:74:41)
+2026-12-07T08:40:20.8783914Z #584    WidgetTester.pumpWidget (package:flutter_test/src/widget_tester.dart:595:27)
+2026-12-07T08:40:20.8784448Z #585    main.<anonymous closure> (file:///home/runner/work/ALL-MOVIEBOX/ALL-MOVIEBOX/flutter/test/widget_test.dart:1635:18)
+2026-12-07T08:40:20.8785044Z #586    testWidgets.<anonymous closure>.<anonymous closure> (package:flutter_test/src/widget_tester.dart:192:29)
+2026-12-07T08:40:20.8785445Z <asynchronous suspension>
+2026-12-07T08:40:20.8785802Z #587    TestWidgetsFlutterBinding._runTestBody (package:flutter_test/src/binding.dart:1968:5)
+2026-12-07T08:40:20.8786313Z <asynchronous suspension>
+2026-12-07T08:40:20.8786517Z <asynchronous suspension>
+2026-12-07T08:40:20.8786751Z (elided 3 frames from dart:async and package:stack_trace)
+2026-12-07T08:40:20.8787067Z 
+2026-12-07T08:40:20.8787480Z ════════════════════════════════════════════════════════════════════════════════════════════════════
+2026-12-07T08:40:20.8788003Z ══╡ EXCEPTION CAUGHT BY WIDGETS LIBRARY ╞═══════════════════════════════════════════════════════════
+2026-12-07T08:40:20.8788371Z The following assertion was thrown building
+2026-12-07T08:40:20.8788770Z RawTooltip-[LabeledGlobalKey<RawTooltipState>#f0250]("Pause", hover delay: 0:00:00.000000, touch
+2026-12-07T08:40:20.8789365Z delay: 0:00:01.500000, dismiss delay: 0:00:00.100000, triggerMode: TooltipTriggerMode.longPress,
+2026-12-07T08:40:20.8789877Z enableFeedback: true, positionDelegate: Closure: (TooltipPositionContext) => Offset from Function
+2026-12-07T08:40:20.8790365Z '_getDefaultPositionDelegate@1180220820':., dirty, state: RawTooltipState#10709):
+2026-12-07T08:40:20.8790704Z No Overlay widget found.
+2026-12-07T08:40:20.8791023Z RawTooltip widgets require an Overlay widget ancestor within the closest LookupBoundary.
+2026-12-07T08:40:20.8791444Z An overlay lets widgets float on top of other widget children.
+2026-12-07T08:40:20.8791854Z To introduce an Overlay widget, you can either directly include one, or use a widget that contains
+2026-12-07T08:40:20.8792252Z an Overlay itself, such as a Navigator or WidgetsApp.
+2026-12-07T08:40:20.8792573Z The specific widget that could not find a Overlay ancestor was:
+2026-12-07T08:40:20.8792909Z   RawTooltip-[LabeledGlobalKey<RawTooltipState>#f0250]
+2026-12-07T08:40:20.8793233Z The ancestors of this widget were:
+2026-12-07T08:40:20.8793450Z   ...
+2026-12-07T08:40:20.8793609Z   Tooltip
+2026-12-07T08:40:20.8793763Z   Row
+2026-12-07T08:40:20.8793918Z   Column
+2026-12-07T08:40:20.8794075Z   Expanded
+2026-12-07T08:40:20.8794232Z   Row
+2026-12-07T08:40:20.8794381Z   ...
+2026-12-07T08:40:20.8794469Z 
+2026-12-07T08:40:20.8794564Z The relevant error-causing widget was:
+2026-12-07T08:40:20.8794784Z   Tooltip
+2026-12-07T08:40:20.8795162Z   Tooltip:file:///home/runner/work/ALL-MOVIEBOX/ALL-MOVIEBOX/flutter/lib/widgets/global_music_mini_player.dart:159:35
+2026-12-07T08:40:20.8795514Z 
+2026-12-07T08:40:20.8795624Z When the exception was thrown, this was the stack:
+2026-12-07T08:40:20.8796022Z #0      debugCheckHasOverlay.<anonymous closure> (package:flutter/src/widgets/debug.dart:531:7)
+2026-12-07T08:40:20.8796685Z #1      debugCheckHasOverlay (package:flutter/src/widgets/debug.dart:553:4)
+2026-12-07T08:40:20.8797104Z #2      RawTooltipState.build (package:flutter/src/widgets/raw_tooltip.dart:944:12)
+2026-12-07T08:40:20.8797528Z #3      StatefulElement.build (package:flutter/src/widgets/framework.dart:5949:27)
+2026-12-07T08:40:20.8797993Z #4      ComponentElement.performRebuild (package:flutter/src/widgets/framework.dart:5835:15)
+2026-12-07T08:40:20.8798482Z #5      StatefulElement.performRebuild (package:flutter/src/widgets/framework.dart:6000:11)
+2026-12-07T08:40:20.8798913Z #6      Element.rebuild (package:flutter/src/widgets/framework.dart:5547:7)
+2026-12-07T08:40:20.8799334Z #7      ComponentElement._firstBuild (package:flutter/src/widgets/framework.dart:5817:5)
+2026-12-07T08:40:20.8799777Z #8      StatefulElement._firstBuild (package:flutter/src/widgets/framework.dart:5991:11)
+2026-12-07T08:40:20.8800215Z #9      ComponentElement.mount (package:flutter/src/widgets/framework.dart:5811:5)
+2026-12-07T08:40:20.8800551Z ...     Normal element mounting (9 frames)
+2026-12-07T08:40:20.8800890Z #18     Element.inflateWidget (package:flutter/src/widgets/framework.dart:4605:20)
+2026-12-07T08:40:20.8801388Z #19     MultiChildRenderObjectElement.inflateWidget (package:flutter/src/widgets/framework.dart:7288:36)
+2026-12-07T08:40:20.8801934Z #20     MultiChildRenderObjectElement.mount (package:flutter/src/widgets/framework.dart:7303:32)
+2026-12-07T08:40:20.8802400Z #21     Element.inflateWidget (package:flutter/src/widgets/framework.dart:4605:20)
+2026-12-07T08:40:20.8802876Z #22     MultiChildRenderObjectElement.inflateWidget (package:flutter/src/widgets/framework.dart:7288:36)
+2026-12-07T08:40:20.8803406Z #23     MultiChildRenderObjectElement.mount (package:flutter/src/widgets/framework.dart:7303:32)
+2026-12-07T08:40:20.8803923Z ...     Normal element mounting (7 frames)
+2026-12-07T08:40:20.8804258Z #30     Element.inflateWidget (package:flutter/src/widgets/framework.dart:4605:20)
+2026-12-07T08:40:20.8804747Z #31     MultiChildRenderObjectElement.inflateWidget (package:flutter/src/widgets/framework.dart:7288:36)
+2026-12-07T08:40:20.8805287Z #32     MultiChildRenderObjectElement.mount (package:flutter/src/widgets/framework.dart:7303:32)
+2026-12-07T08:40:20.8805838Z #33     Element.inflateWidget (package:flutter/src/widgets/framework.dart:4605:20)
+2026-12-07T08:40:20.8806506Z #34     MultiChildRenderObjectElement.inflateWidget (package:flutter/src/widgets/framework.dart:7288:36)
+2026-12-07T08:40:20.8807038Z #35     MultiChildRenderObjectElement.mount (package:flutter/src/widgets/framework.dart:7303:32)
+2026-12-07T08:40:20.8807412Z ...     Normal element mounting (93 frames)
+2026-12-07T08:40:20.8807748Z #128    Element.inflateWidget (package:flutter/src/widgets/framework.dart:4605:20)
+2026-12-07T08:40:20.8808241Z #129    MultiChildRenderObjectElement.inflateWidget (package:flutter/src/widgets/framework.dart:7288:36)
+2026-12-07T08:40:20.8808778Z #130    MultiChildRenderObjectElement.mount (package:flutter/src/widgets/framework.dart:7303:32)
+2026-12-07T08:40:20.8809155Z ...     Normal element mounting (380 frames)
+2026-12-07T08:40:20.8809488Z #510    Element.inflateWidget (package:flutter/src/widgets/framework.dart:4605:20)
+2026-12-07T08:40:20.8809894Z #511    Element.updateChild (package:flutter/src/widgets/framework.dart:4071:20)
+2026-12-07T08:40:20.8810350Z #512    ComponentElement.performRebuild (package:flutter/src/widgets/framework.dart:5859:16)
+2026-12-07T08:40:20.8810788Z #513    Element.rebuild (package:flutter/src/widgets/framework.dart:5547:7)
+2026-12-07T08:40:20.8811183Z #514    ProxyElement.update (package:flutter/src/widgets/framework.dart:6167:5)
+2026-12-07T08:40:20.8811660Z #515    _InheritedNotifierElement.update (package:flutter/src/widgets/inherited_notifier.dart:108:11)
+2026-12-07T08:40:20.8812142Z #516    Element.updateChild (package:flutter/src/widgets/framework.dart:4055:15)
+2026-12-07T08:40:20.8812590Z #517    ComponentElement.performRebuild (package:flutter/src/widgets/framework.dart:5859:16)
+2026-12-07T08:40:20.8813065Z #518    StatefulElement.performRebuild (package:flutter/src/widgets/framework.dart:6000:11)
+2026-12-07T08:40:20.8813496Z #519    Element.rebuild (package:flutter/src/widgets/framework.dart:5547:7)
+2026-12-07T08:40:20.8813891Z #520    StatefulElement.update (package:flutter/src/widgets/framework.dart:6025:5)
+2026-12-07T08:40:20.8814301Z #521    Element.updateChild (package:flutter/src/widgets/framework.dart:4055:15)
+2026-12-07T08:40:20.8814740Z #522    ComponentElement.performRebuild (package:flutter/src/widgets/framework.dart:5859:16)
+2026-12-07T08:40:20.8815166Z #523    Element.rebuild (package:flutter/src/widgets/framework.dart:5547:7)
+2026-12-07T08:40:20.8815555Z #524    ProxyElement.update (package:flutter/src/widgets/framework.dart:6167:5)
+2026-12-07T08:40:20.8816020Z #525    _InheritedNotifierElement.update (package:flutter/src/widgets/inherited_notifier.dart:108:11)
+2026-12-07T08:40:20.8816657Z #526    Element.updateChild (package:flutter/src/widgets/framework.dart:4055:15)
+2026-12-07T08:40:20.8817094Z #527    ComponentElement.performRebuild (package:flutter/src/widgets/framework.dart:5859:16)
+2026-12-07T08:40:20.8817582Z #528    StatefulElement.performRebuild (package:flutter/src/widgets/framework.dart:6000:11)
+2026-12-07T08:40:20.8818018Z #529    Element.rebuild (package:flutter/src/widgets/framework.dart:5547:7)
+2026-12-07T08:40:20.8818432Z #530    StatefulElement.update (package:flutter/src/widgets/framework.dart:6025:5)
+2026-12-07T08:40:20.8818868Z #531    Element.updateChild (package:flutter/src/widgets/framework.dart:4055:15)
+2026-12-07T08:40:20.8819314Z #532    ComponentElement.performRebuild (package:flutter/src/widgets/framework.dart:5859:16)
+2026-12-07T08:40:20.8819791Z #533    StatefulElement.performRebuild (package:flutter/src/widgets/framework.dart:6000:11)
+2026-12-07T08:40:20.8820334Z #534    Element.rebuild (package:flutter/src/widgets/framework.dart:5547:7)
+2026-12-07T08:40:20.8820742Z #535    StatefulElement.update (package:flutter/src/widgets/framework.dart:6025:5)
+2026-12-07T08:40:20.8821150Z #536    Element.updateChild (package:flutter/src/widgets/framework.dart:4055:15)
+2026-12-07T08:40:20.8821597Z #537    ComponentElement.performRebuild (package:flutter/src/widgets/framework.dart:5859:16)
+2026-12-07T08:40:20.8822115Z #538    Element.rebuild (package:flutter/src/widgets/framework.dart:5547:7)
+2026-12-07T08:40:20.8822525Z #539    ProxyElement.update (package:flutter/src/widgets/framework.dart:6167:5)
+2026-12-07T08:40:20.8822932Z #540    Element.updateChild (package:flutter/src/widgets/framework.dart:4055:15)
+2026-12-07T08:40:20.8823363Z #541    ComponentElement.performRebuild (package:flutter/src/widgets/framework.dart:5859:16)
+2026-12-07T08:40:20.8823839Z #542    StatefulElement.performRebuild (package:flutter/src/widgets/framework.dart:6000:11)
+2026-12-07T08:40:20.8824259Z #543    Element.rebuild (package:flutter/src/widgets/framework.dart:5547:7)
+2026-12-07T08:40:20.8824653Z #544    StatefulElement.update (package:flutter/src/widgets/framework.dart:6025:5)
+2026-12-07T08:40:20.8825054Z #545    Element.updateChild (package:flutter/src/widgets/framework.dart:4055:15)
+2026-12-07T08:40:20.8825494Z #546    ComponentElement.performRebuild (package:flutter/src/widgets/framework.dart:5859:16)
+2026-12-07T08:40:20.8825914Z #547    Element.rebuild (package:flutter/src/widgets/framework.dart:5547:7)
+2026-12-07T08:40:20.8826517Z #548    ProxyElement.update (package:flutter/src/widgets/framework.dart:6167:5)
+2026-12-07T08:40:20.8826925Z #549    Element.updateChild (package:flutter/src/widgets/framework.dart:4055:15)
+2026-12-07T08:40:20.8827355Z #550    ComponentElement.performRebuild (package:flutter/src/widgets/framework.dart:5859:16)
+2026-12-07T08:40:20.8827779Z #551    Element.rebuild (package:flutter/src/widgets/framework.dart:5547:7)
+2026-12-07T08:40:20.8828178Z #552    ProxyElement.update (package:flutter/src/widgets/framework.dart:6167:5)
+2026-12-07T08:40:20.8828573Z #553    Element.updateChild (package:flutter/src/widgets/framework.dart:4055:15)
+2026-12-07T08:40:20.8828991Z #554    _RawViewElement._updateChild (package:flutter/src/widgets/view.dart:488:16)
+2026-12-07T08:40:20.8829404Z #555    _RawViewElement.update (package:flutter/src/widgets/view.dart:575:5)
+2026-12-07T08:40:20.8829801Z #556    Element.updateChild (package:flutter/src/widgets/framework.dart:4055:15)
+2026-12-07T08:40:20.8830239Z #557    ComponentElement.performRebuild (package:flutter/src/widgets/framework.dart:5859:16)
+2026-12-07T08:40:20.8830661Z #558    Element.rebuild (package:flutter/src/widgets/framework.dart:5547:7)
+2026-12-07T08:40:20.8831077Z #559    StatelessElement.update (package:flutter/src/widgets/framework.dart:5913:5)
+2026-12-07T08:40:20.8831503Z #560    Element.updateChild (package:flutter/src/widgets/framework.dart:4055:15)
+2026-12-07T08:40:20.8831969Z #561    ComponentElement.performRebuild (package:flutter/src/widgets/framework.dart:5859:16)
+2026-12-07T08:40:20.8832460Z #562    StatefulElement.performRebuild (package:flutter/src/widgets/framework.dart:6000:11)
+2026-12-07T08:40:20.8832903Z #563    Element.rebuild (package:flutter/src/widgets/framework.dart:5547:7)
+2026-12-07T08:40:20.8833309Z #564    StatefulElement.update (package:flutter/src/widgets/framework.dart:6025:5)
+2026-12-07T08:40:20.8833729Z #565    Element.updateChild (package:flutter/src/widgets/framework.dart:4055:15)
+2026-12-07T08:40:20.8834138Z #566    RootElement._rebuild (package:flutter/src/widgets/binding.dart:2105:16)
+2026-12-07T08:40:20.8834535Z #567    RootElement.update (package:flutter/src/widgets/binding.dart:2083:5)
+2026-12-07T08:40:20.8835004Z #568    RootElement.performRebuild (package:flutter/src/widgets/binding.dart:2097:7)
+2026-12-07T08:40:20.8835417Z #569    Element.rebuild (package:flutter/src/widgets/framework.dart:5547:7)
+2026-12-07T08:40:20.8835956Z #570    BuildScope._tryRebuild (package:flutter/src/widgets/framework.dart:2768:15)
+2026-12-07T08:40:20.8836603Z #571    BuildScope._flushDirtyElements (package:flutter/src/widgets/framework.dart:2825:11)
+2026-12-07T08:40:20.8837064Z #572    BuildOwner.buildScope (package:flutter/src/widgets/framework.dart:3129:18)
+2026-12-07T08:40:20.8837566Z #573    AutomatedTestWidgetsFlutterBinding.drawFrame (package:flutter_test/src/binding.dart:2540:19)
+2026-12-07T08:40:20.8838243Z #574    RendererBinding._handlePersistentFrameCallback (package:flutter/src/rendering/binding.dart:558:5)
+2026-12-07T08:40:20.8838803Z #575    SchedulerBinding._invokeFrameCallback (package:flutter/src/scheduler/binding.dart:1433:15)
+2026-12-07T08:40:20.8839309Z #576    SchedulerBinding.handleDrawFrame (package:flutter/src/scheduler/binding.dart:1348:9)
+2026-12-07T08:40:20.8839899Z #577    AutomatedTestWidgetsFlutterBinding.pump.<anonymous closure> (package:flutter_test/src/binding.dart:2369:9)
+2026-12-07T08:40:20.8840436Z #579    TestAsyncUtils.guard (package:flutter_test/src/test_async_utils.dart:74:41)
+2026-12-07T08:40:20.8840926Z #580    AutomatedTestWidgetsFlutterBinding.pump (package:flutter_test/src/binding.dart:2358:27)
+2026-12-07T08:40:20.8841460Z #581    WidgetTester.pumpWidget.<anonymous closure> (package:flutter_test/src/widget_tester.dart:598:22)
+2026-12-07T08:40:20.8841945Z #583    TestAsyncUtils.guard (package:flutter_test/src/test_async_utils.dart:74:41)
+2026-12-07T08:40:20.8842378Z #584    WidgetTester.pumpWidget (package:flutter_test/src/widget_tester.dart:595:27)
+2026-12-07T08:40:20.8842907Z #585    main.<anonymous closure> (file:///home/runner/work/ALL-MOVIEBOX/ALL-MOVIEBOX/flutter/test/widget_test.dart:1635:18)
+2026-12-07T08:40:20.8843497Z #586    testWidgets.<anonymous closure>.<anonymous closure> (package:flutter_test/src/widget_tester.dart:192:29)
+2026-12-07T08:40:20.8843903Z <asynchronous suspension>
+2026-12-07T08:40:20.8844253Z #587    TestWidgetsFlutterBinding._runTestBody (package:flutter_test/src/binding.dart:1968:5)
+2026-12-07T08:40:20.8844644Z <asynchronous suspension>
+2026-12-07T08:40:20.8844855Z <asynchronous suspension>
+2026-12-07T08:40:20.8845091Z (elided 3 frames from dart:async and package:stack_trace)
+2026-12-07T08:40:20.8845288Z 
+2026-12-07T08:40:20.8845620Z ════════════════════════════════════════════════════════════════════════════════════════════════════
+2026-12-07T08:40:20.8846285Z ══╡ EXCEPTION CAUGHT BY WIDGETS LIBRARY ╞═══════════════════════════════════════════════════════════
+2026-12-07T08:40:20.8846686Z The following assertion was thrown building
+2026-12-07T08:40:20.8847089Z RawTooltip-[LabeledGlobalKey<RawTooltipState>#1f721]("Next", hover delay: 0:00:00.000000, touch
+2026-12-07T08:40:20.8847579Z delay: 0:00:01.500000, dismiss delay: 0:00:00.100000, triggerMode: TooltipTriggerMode.longPress,
+2026-12-07T08:40:20.8848078Z enableFeedback: true, positionDelegate: Closure: (TooltipPositionContext) => Offset from Function
+2026-12-07T08:40:20.8848560Z '_getDefaultPositionDelegate@1180220820':., dirty, state: RawTooltipState#42389):
+2026-12-07T08:40:20.8849039Z No Overlay widget found.
+2026-12-07T08:40:20.8849367Z RawTooltip widgets require an Overlay widget ancestor within the closest LookupBoundary.
+2026-12-07T08:40:20.8849784Z An overlay lets widgets float on top of other widget children.
+2026-12-07T08:40:20.8850205Z To introduce an Overlay widget, you can either directly include one, or use a widget that contains
+2026-12-07T08:40:20.8850600Z an Overlay itself, such as a Navigator or WidgetsApp.
+2026-12-07T08:40:20.8851070Z The specific widget that could not find a Overlay ancestor was:
+2026-12-07T08:40:20.8851413Z   RawTooltip-[LabeledGlobalKey<RawTooltipState>#1f721]
+2026-12-07T08:40:20.8851696Z The ancestors of this widget were:
+2026-12-07T08:40:20.8851917Z   ...
+2026-12-07T08:40:20.8852083Z   Tooltip
+2026-12-07T08:40:20.8852250Z   Row
+2026-12-07T08:40:20.8852414Z   Column
+2026-12-07T08:40:20.8852572Z   Expanded
+2026-12-07T08:40:20.8852737Z   Row
+2026-12-07T08:40:20.8852888Z   ...
+2026-12-07T08:40:20.8852981Z 
+2026-12-07T08:40:20.8853077Z The relevant error-causing widget was:
+2026-12-07T08:40:20.8853296Z   Tooltip
+2026-12-07T08:40:20.8853672Z   Tooltip:file:///home/runner/work/ALL-MOVIEBOX/ALL-MOVIEBOX/flutter/lib/widgets/global_music_mini_player.dart:193:35
+2026-12-07T08:40:20.8854018Z 
+2026-12-07T08:40:20.8854126Z When the exception was thrown, this was the stack:
+2026-12-07T08:40:20.8854527Z #0      debugCheckHasOverlay.<anonymous closure> (package:flutter/src/widgets/debug.dart:531:7)
+2026-12-07T08:40:20.8854984Z #1      debugCheckHasOverlay (package:flutter/src/widgets/debug.dart:553:4)
+2026-12-07T08:40:20.8855402Z #2      RawTooltipState.build (package:flutter/src/widgets/raw_tooltip.dart:944:12)
+2026-12-07T08:40:20.8855834Z #3      StatefulElement.build (package:flutter/src/widgets/framework.dart:5949:27)
+2026-12-07T08:40:20.8856473Z #4      ComponentElement.performRebuild (package:flutter/src/widgets/framework.dart:5835:15)
+2026-12-07T08:40:20.8856965Z #5      StatefulElement.performRebuild (package:flutter/src/widgets/framework.dart:6000:11)
+2026-12-07T08:40:20.8857396Z #6      Element.rebuild (package:flutter/src/widgets/framework.dart:5547:7)
+2026-12-07T08:40:20.8857810Z #7      ComponentElement._firstBuild (package:flutter/src/widgets/framework.dart:5817:5)
+2026-12-07T08:40:20.8858258Z #8      StatefulElement._firstBuild (package:flutter/src/widgets/framework.dart:5991:11)
+2026-12-07T08:40:20.8858698Z #9      ComponentElement.mount (package:flutter/src/widgets/framework.dart:5811:5)
+2026-12-07T08:40:20.8859038Z ...     Normal element mounting (9 frames)
+2026-12-07T08:40:20.8859370Z #18     Element.inflateWidget (package:flutter/src/widgets/framework.dart:4605:20)
+2026-12-07T08:40:20.8859866Z #19     MultiChildRenderObjectElement.inflateWidget (package:flutter/src/widgets/framework.dart:7288:36)
+2026-12-07T08:40:20.8860405Z #20     MultiChildRenderObjectElement.mount (package:flutter/src/widgets/framework.dart:7303:32)
+2026-12-07T08:40:20.8860926Z #21     Element.inflateWidget (package:flutter/src/widgets/framework.dart:4605:20)
+2026-12-07T08:40:20.8861417Z #22     MultiChildRenderObjectElement.inflateWidget (package:flutter/src/widgets/framework.dart:7288:36)
+2026-12-07T08:40:20.8861947Z #23     MultiChildRenderObjectElement.mount (package:flutter/src/widgets/framework.dart:7303:32)
+2026-12-07T08:40:20.8862321Z ...     Normal element mounting (7 frames)
+2026-12-07T08:40:20.8862653Z #30     Element.inflateWidget (package:flutter/src/widgets/framework.dart:4605:20)
+2026-12-07T08:40:20.8863145Z #31     MultiChildRenderObjectElement.inflateWidget (package:flutter/src/widgets/framework.dart:7288:36)
+2026-12-07T08:40:20.8863896Z #32     MultiChildRenderObjectElement.mount (package:flutter/src/widgets/framework.dart:7303:32)
+2026-12-07T08:40:20.8864464Z #33     Element.inflateWidget (package:flutter/src/widgets/framework.dart:4605:20)
+2026-12-07T08:40:20.8865085Z #34     MultiChildRenderObjectElement.inflateWidget (package:flutter/src/widgets/framework.dart:7288:36)
+2026-12-07T08:40:20.8865637Z #35     MultiChildRenderObjectElement.mount (package:flutter/src/widgets/framework.dart:7303:32)
+2026-12-07T08:40:20.8866353Z ...     Normal element mounting (93 frames)
+2026-12-07T08:40:20.8866726Z #128    Element.inflateWidget (package:flutter/src/widgets/framework.dart:4605:20)
+2026-12-07T08:40:20.8867228Z #129    MultiChildRenderObjectElement.inflateWidget (package:flutter/src/widgets/framework.dart:7288:36)
+2026-12-07T08:40:20.8867871Z #130    MultiChildRenderObjectElement.mount (package:flutter/src/widgets/framework.dart:7303:32)
+2026-12-07T08:40:20.8868286Z ...     Normal element mounting (380 frames)
+2026-12-07T08:40:20.8868626Z #510    Element.inflateWidget (package:flutter/src/widgets/framework.dart:4605:20)
+2026-12-07T08:40:20.8869161Z #511    Element.updateChild (package:flutter/src/widgets/framework.dart:4071:20)
+2026-12-07T08:40:20.8869611Z #512    ComponentElement.performRebuild (package:flutter/src/widgets/framework.dart:5859:16)
+2026-12-07T08:40:20.8870124Z #513    Element.rebuild (package:flutter/src/widgets/framework.dart:5547:7)
+2026-12-07T08:40:20.8870557Z #514    ProxyElement.update (package:flutter/src/widgets/framework.dart:6167:5)
+2026-12-07T08:40:20.8871033Z #515    _InheritedNotifierElement.update (package:flutter/src/widgets/inherited_notifier.dart:108:11)
+2026-12-07T08:40:20.8871500Z #516    Element.updateChild (package:flutter/src/widgets/framework.dart:4055:15)
+2026-12-07T08:40:20.8872028Z #517    ComponentElement.performRebuild (package:flutter/src/widgets/framework.dart:5859:16)
+2026-12-07T08:40:20.8872554Z #518    StatefulElement.performRebuild (package:flutter/src/widgets/framework.dart:6000:11)
+2026-12-07T08:40:20.8872989Z #519    Element.rebuild (package:flutter/src/widgets/framework.dart:5547:7)
+2026-12-07T08:40:20.8873394Z #520    StatefulElement.update (package:flutter/src/widgets/framework.dart:6025:5)
+2026-12-07T08:40:20.8873805Z #521    Element.updateChild (package:flutter/src/widgets/framework.dart:4055:15)
+2026-12-07T08:40:20.8874244Z #522    ComponentElement.performRebuild (package:flutter/src/widgets/framework.dart:5859:16)
+2026-12-07T08:40:20.8874675Z #523    Element.rebuild (package:flutter/src/widgets/framework.dart:5547:7)
+2026-12-07T08:40:20.8875072Z #524    ProxyElement.update (package:flutter/src/widgets/framework.dart:6167:5)
+2026-12-07T08:40:20.8875539Z #525    _InheritedNotifierElement.update (package:flutter/src/widgets/inherited_notifier.dart:108:11)
+2026-12-07T08:40:20.8876007Z #526    Element.updateChild (package:flutter/src/widgets/framework.dart:4055:15)
+2026-12-07T08:40:20.8876740Z #527    ComponentElement.performRebuild (package:flutter/src/widgets/framework.dart:5859:16)
+2026-12-07T08:40:20.8877221Z #528    StatefulElement.performRebuild (package:flutter/src/widgets/framework.dart:6000:11)
+2026-12-07T08:40:20.8877647Z #529    Element.rebuild (package:flutter/src/widgets/framework.dart:5547:7)
+2026-12-07T08:40:20.8878045Z #530    StatefulElement.update (package:flutter/src/widgets/framework.dart:6025:5)
+2026-12-07T08:40:20.8878462Z #531    Element.updateChild (package:flutter/src/widgets/framework.dart:4055:15)
+2026-12-07T08:40:20.8878900Z #532    ComponentElement.performRebuild (package:flutter/src/widgets/framework.dart:5859:16)
+2026-12-07T08:40:20.8879379Z #533    StatefulElement.performRebuild (package:flutter/src/widgets/framework.dart:6000:11)
+2026-12-07T08:40:20.8879800Z #534    Element.rebuild (package:flutter/src/widgets/framework.dart:5547:7)
+2026-12-07T08:40:20.8880197Z #535    StatefulElement.update (package:flutter/src/widgets/framework.dart:6025:5)
+2026-12-07T08:40:20.8880614Z #536    Element.updateChild (package:flutter/src/widgets/framework.dart:4055:15)
+2026-12-07T08:40:20.8881049Z #537    ComponentElement.performRebuild (package:flutter/src/widgets/framework.dart:5859:16)
+2026-12-07T08:40:20.8881475Z #538    Element.rebuild (package:flutter/src/widgets/framework.dart:5547:7)
+2026-12-07T08:40:20.8881862Z #539    ProxyElement.update (package:flutter/src/widgets/framework.dart:6167:5)
+2026-12-07T08:40:20.8882277Z #540    Element.updateChild (package:flutter/src/widgets/framework.dart:4055:15)
+2026-12-07T08:40:20.8882835Z #541    ComponentElement.performRebuild (package:flutter/src/widgets/framework.dart:5859:16)
+2026-12-07T08:40:20.8883306Z #542    StatefulElement.performRebuild (package:flutter/src/widgets/framework.dart:6000:11)
+2026-12-07T08:40:20.8883723Z #543    Element.rebuild (package:flutter/src/widgets/framework.dart:5547:7)
+2026-12-07T08:40:20.8884113Z #544    StatefulElement.update (package:flutter/src/widgets/framework.dart:6025:5)
+2026-12-07T08:40:20.8884611Z #545    Element.updateChild (package:flutter/src/widgets/framework.dart:4055:15)
+2026-12-07T08:40:20.8885046Z #546    ComponentElement.performRebuild (package:flutter/src/widgets/framework.dart:5859:16)
+2026-12-07T08:40:20.8885565Z #547    Element.rebuild (package:flutter/src/widgets/framework.dart:5547:7)
+2026-12-07T08:40:20.8885948Z #548    ProxyElement.update (package:flutter/src/widgets/framework.dart:6167:5)
+2026-12-07T08:40:20.8886559Z #549    Element.updateChild (package:flutter/src/widgets/framework.dart:4055:15)
+2026-12-07T08:40:20.8887055Z #550    ComponentElement.performRebuild (package:flutter/src/widgets/framework.dart:5859:16)
+2026-12-07T08:40:20.8887647Z #551    Element.rebuild (package:flutter/src/widgets/framework.dart:5547:7)
+2026-12-07T08:40:20.8888029Z #552    ProxyElement.update (package:flutter/src/widgets/framework.dart:6167:5)
+2026-12-07T08:40:20.8888430Z #553    Element.updateChild (package:flutter/src/widgets/framework.dart:4055:15)
+2026-12-07T08:40:20.8888847Z #554    _RawViewElement._updateChild (package:flutter/src/widgets/view.dart:488:16)
+2026-12-07T08:40:20.8889257Z #555    _RawViewElement.update (package:flutter/src/widgets/view.dart:575:5)
+2026-12-07T08:40:20.8889656Z #556    Element.updateChild (package:flutter/src/widgets/framework.dart:4055:15)
+2026-12-07T08:40:20.8890089Z #557    ComponentElement.performRebuild (package:flutter/src/widgets/framework.dart:5859:16)
+2026-12-07T08:40:20.8890513Z #558    Element.rebuild (package:flutter/src/widgets/framework.dart:5547:7)
+2026-12-07T08:40:20.8890912Z #559    StatelessElement.update (package:flutter/src/widgets/framework.dart:5913:5)
+2026-12-07T08:40:20.8891327Z #560    Element.updateChild (package:flutter/src/widgets/framework.dart:4055:15)
+2026-12-07T08:40:20.8891762Z #561    ComponentElement.performRebuild (package:flutter/src/widgets/framework.dart:5859:16)
+2026-12-07T08:40:20.8892237Z #562    StatefulElement.performRebuild (package:flutter/src/widgets/framework.dart:6000:11)
+2026-12-07T08:40:20.8892661Z #563    Element.rebuild (package:flutter/src/widgets/framework.dart:5547:7)
+2026-12-07T08:40:20.8893064Z #564    StatefulElement.update (package:flutter/src/widgets/framework.dart:6025:5)
+2026-12-07T08:40:20.8893469Z #565    Element.updateChild (package:flutter/src/widgets/framework.dart:4055:15)
+2026-12-07T08:40:20.8893867Z #566    RootElement._rebuild (package:flutter/src/widgets/binding.dart:2105:16)
+2026-12-07T08:40:20.8894262Z #567    RootElement.update (package:flutter/src/widgets/binding.dart:2083:5)
+2026-12-07T08:40:20.8894676Z #568    RootElement.performRebuild (package:flutter/src/widgets/binding.dart:2097:7)
+2026-12-07T08:40:20.8895088Z #569    Element.rebuild (package:flutter/src/widgets/framework.dart:5547:7)
+2026-12-07T08:40:20.8895475Z #570    BuildScope._tryRebuild (package:flutter/src/widgets/framework.dart:2768:15)
+2026-12-07T08:40:20.8895917Z #571    BuildScope._flushDirtyElements (package:flutter/src/widgets/framework.dart:2825:11)
+2026-12-07T08:40:20.8896529Z #572    BuildOwner.buildScope (package:flutter/src/widgets/framework.dart:3129:18)
+2026-12-07T08:40:20.8897030Z #573    AutomatedTestWidgetsFlutterBinding.drawFrame (package:flutter_test/src/binding.dart:2540:19)
+2026-12-07T08:40:20.8897604Z #574    RendererBinding._handlePersistentFrameCallback (package:flutter/src/rendering/binding.dart:558:5)
+2026-12-07T08:40:20.8898144Z #575    SchedulerBinding._invokeFrameCallback (package:flutter/src/scheduler/binding.dart:1433:15)
+2026-12-07T08:40:20.8898645Z #576    SchedulerBinding.handleDrawFrame (package:flutter/src/scheduler/binding.dart:1348:9)
+2026-12-07T08:40:20.8899338Z #577    AutomatedTestWidgetsFlutterBinding.pump.<anonymous closure> (package:flutter_test/src/binding.dart:2369:9)
+2026-12-07T08:40:20.8899901Z #579    TestAsyncUtils.guard (package:flutter_test/src/test_async_utils.dart:74:41)
+2026-12-07T08:40:20.8900390Z #580    AutomatedTestWidgetsFlutterBinding.pump (package:flutter_test/src/binding.dart:2358:27)
+2026-12-07T08:40:20.8901023Z #581    WidgetTester.pumpWidget.<anonymous closure> (package:flutter_test/src/widget_tester.dart:598:22)
+2026-12-07T08:40:20.8901524Z #583    TestAsyncUtils.guard (package:flutter_test/src/test_async_utils.dart:74:41)
+2026-12-07T08:40:20.8901956Z #584    WidgetTester.pumpWidget (package:flutter_test/src/widget_tester.dart:595:27)
+2026-12-07T08:40:20.8902496Z #585    main.<anonymous closure> (file:///home/runner/work/ALL-MOVIEBOX/ALL-MOVIEBOX/flutter/test/widget_test.dart:1635:18)
+2026-12-07T08:40:20.8903086Z #586    testWidgets.<anonymous closure>.<anonymous closure> (package:flutter_test/src/widget_tester.dart:192:29)
+2026-12-07T08:40:20.8903499Z <asynchronous suspension>
+2026-12-07T08:40:20.8903842Z #587    TestWidgetsFlutterBinding._runTestBody (package:flutter_test/src/binding.dart:1968:5)
+2026-12-07T08:40:20.8904211Z <asynchronous suspension>
+2026-12-07T08:40:20.8904403Z <asynchronous suspension>
+2026-12-07T08:40:20.8904647Z (elided 3 frames from dart:async and package:stack_trace)
+2026-12-07T08:40:20.8904845Z 
+2026-12-07T08:40:20.8905205Z ════════════════════════════════════════════════════════════════════════════════════════════════════
+2026-12-07T08:40:20.8905713Z ══╡ EXCEPTION CAUGHT BY WIDGETS LIBRARY ╞═══════════════════════════════════════════════════════════
+2026-12-07T08:40:20.8906422Z The following assertion was thrown building OverlayPortal(dirty, state: _OverlayPortalState#01d46):
+2026-12-07T08:40:20.8906814Z No Overlay widget found.
+2026-12-07T08:40:20.8907073Z OverlayPortal widgets require an Overlay widget ancestor.
+2026-12-07T08:40:20.8907417Z An overlay lets widgets float on top of other widget children.
+2026-12-07T08:40:20.8907837Z To introduce an Overlay widget, you can either directly include one, or use a widget that contains
+2026-12-07T08:40:20.8908324Z an Overlay itself, such as a Navigator or WidgetsApp.
+2026-12-07T08:40:20.8908648Z The specific widget that could not find a Overlay ancestor was:
+2026-12-07T08:40:20.8908926Z   OverlayPortal
+2026-12-07T08:40:20.8909127Z The ancestors of this widget were:
+2026-12-07T08:40:20.8909357Z   ...
+2026-12-07T08:40:20.8909535Z   _FocusInheritedScope
+2026-12-07T08:40:20.8909724Z   Focus
+2026-12-07T08:40:20.8909905Z   MouseRegion-[GlobalKey#b67a8]
+2026-12-07T08:40:20.8910107Z   _ActionsScope
+2026-12-07T08:40:20.8910280Z   Actions
+2026-12-07T08:40:20.8910434Z   ...
+2026-12-07T08:40:20.8910523Z 
+2026-12-07T08:40:20.8910616Z The relevant error-causing widget was:
+2026-12-07T08:40:20.8910836Z   Slider
+2026-12-07T08:40:20.8911196Z   Slider:file:///home/runner/work/ALL-MOVIEBOX/ALL-MOVIEBOX/flutter/lib/widgets/clay_player_overlays.dart:387:14
+2026-12-07T08:40:20.8911536Z 
+2026-12-07T08:40:20.8911653Z When the exception was thrown, this was the stack:
+2026-12-07T08:40:20.8912008Z #0      _RenderTheaterMarker.of (package:flutter/src/widgets/overlay.dart:2322:5)
+2026-12-07T08:40:20.8912519Z #1      _OverlayPortalState._getLocation.#marker#initializer (package:flutter/src/widgets/overlay.dart:2008:67)
+2026-12-07T08:40:20.8913024Z #2      _OverlayPortalState._getLocation (package:flutter/src/widgets/overlay.dart)
+2026-12-07T08:40:20.8913461Z #3      _OverlayPortalState.build (package:flutter/src/widgets/overlay.dart:2117:51)
+2026-12-07T08:40:20.8913879Z #4      StatefulElement.build (package:flutter/src/widgets/framework.dart:5949:27)
+2026-12-07T08:40:20.8914342Z #5      ComponentElement.performRebuild (package:flutter/src/widgets/framework.dart:5835:15)
+2026-12-07T08:40:20.8914824Z #6      StatefulElement.performRebuild (package:flutter/src/widgets/framework.dart:6000:11)
+2026-12-07T08:40:20.8915253Z #7      Element.rebuild (package:flutter/src/widgets/framework.dart:5547:7)
+2026-12-07T08:40:20.8915795Z #8      ComponentElement._firstBuild (package:flutter/src/widgets/framework.dart:5817:5)
+2026-12-07T08:40:20.8916460Z #9      StatefulElement._firstBuild (package:flutter/src/widgets/framework.dart:5991:11)
+2026-12-07T08:40:20.8916894Z #10     ComponentElement.mount (package:flutter/src/widgets/framework.dart:5811:5)
+2026-12-07T08:40:20.8917234Z ...     Normal element mounting (96 frames)
+2026-12-07T08:40:20.8917672Z #106    Element.inflateWidget (package:flutter/src/widgets/framework.dart:4605:20)
+2026-12-07T08:40:20.8918181Z #107    MultiChildRenderObjectElement.inflateWidget (package:flutter/src/widgets/framework.dart:7288:36)
+2026-12-07T08:40:20.8918731Z #108    MultiChildRenderObjectElement.mount (package:flutter/src/widgets/framework.dart:7303:32)
+2026-12-07T08:40:20.8919113Z ...     Normal element mounting (93 frames)
+2026-12-07T08:40:20.8919436Z #201    Element.inflateWidget (package:flutter/src/widgets/framework.dart:4605:20)
+2026-12-07T08:40:20.8919934Z #202    MultiChildRenderObjectElement.inflateWidget (package:flutter/src/widgets/framework.dart:7288:36)
+2026-12-07T08:40:20.8920472Z #203    MultiChildRenderObjectElement.mount (package:flutter/src/widgets/framework.dart:7303:32)
+2026-12-07T08:40:20.8920863Z ...     Normal element mounting (380 frames)
+2026-12-07T08:40:20.8921190Z #583    Element.inflateWidget (package:flutter/src/widgets/framework.dart:4605:20)
+2026-12-07T08:40:20.8921612Z #584    Element.updateChild (package:flutter/src/widgets/framework.dart:4071:20)
+2026-12-07T08:40:20.8922056Z #585    ComponentElement.performRebuild (package:flutter/src/widgets/framework.dart:5859:16)
+2026-12-07T08:40:20.8922495Z #586    Element.rebuild (package:flutter/src/widgets/framework.dart:5547:7)
+2026-12-07T08:40:20.8922895Z #587    ProxyElement.update (package:flutter/src/widgets/framework.dart:6167:5)
+2026-12-07T08:40:20.8923364Z #588    _InheritedNotifierElement.update (package:flutter/src/widgets/inherited_notifier.dart:108:11)
+2026-12-07T08:40:20.8923849Z #589    Element.updateChild (package:flutter/src/widgets/framework.dart:4055:15)
+2026-12-07T08:40:20.8924292Z #590    ComponentElement.performRebuild (package:flutter/src/widgets/framework.dart:5859:16)
+2026-12-07T08:40:20.8924777Z #591    StatefulElement.performRebuild (package:flutter/src/widgets/framework.dart:6000:11)
+2026-12-07T08:40:20.8925203Z #592    Element.rebuild (package:flutter/src/widgets/framework.dart:5547:7)
+2026-12-07T08:40:20.8925609Z #593    StatefulElement.update (package:flutter/src/widgets/framework.dart:6025:5)
+2026-12-07T08:40:20.8926016Z #594    Element.updateChild (package:flutter/src/widgets/framework.dart:4055:15)
+2026-12-07T08:40:20.8926653Z #595    ComponentElement.performRebuild (package:flutter/src/widgets/framework.dart:5859:16)
+2026-12-07T08:40:20.8927089Z #596    Element.rebuild (package:flutter/src/widgets/framework.dart:5547:7)
+2026-12-07T08:40:20.8927475Z #597    ProxyElement.update (package:flutter/src/widgets/framework.dart:6167:5)
+2026-12-07T08:40:20.8927951Z #598    _InheritedNotifierElement.update (package:flutter/src/widgets/inherited_notifier.dart:108:11)
+2026-12-07T08:40:20.8928582Z #599    Element.updateChild (package:flutter/src/widgets/framework.dart:4055:15)
+2026-12-07T08:40:20.8929196Z #600    ComponentElement.performRebuild (package:flutter/src/widgets/framework.dart:5859:16)
+2026-12-07T08:40:20.8929963Z #601    StatefulElement.performRebuild (package:flutter/src/widgets/framework.dart:6000:11)
+2026-12-07T08:40:20.8930414Z #602    Element.rebuild (package:flutter/src/widgets/framework.dart:5547:7)
+2026-12-07T08:40:20.8930836Z #603    StatefulElement.update (package:flutter/src/widgets/framework.dart:6025:5)
+2026-12-07T08:40:20.8931257Z #604    Element.updateChild (package:flutter/src/widgets/framework.dart:4055:15)
+2026-12-07T08:40:20.8931765Z #605    ComponentElement.performRebuild (package:flutter/src/widgets/framework.dart:5859:16)
+2026-12-07T08:40:20.8932289Z #606    StatefulElement.performRebuild (package:flutter/src/widgets/framework.dart:6000:11)
+2026-12-07T08:40:20.8932868Z #607    Element.rebuild (package:flutter/src/widgets/framework.dart:5547:7)
+2026-12-07T08:40:20.8933275Z #608    StatefulElement.update (package:flutter/src/widgets/framework.dart:6025:5)
+2026-12-07T08:40:20.8933692Z #609    Element.updateChild (package:flutter/src/widgets/framework.dart:4055:15)
+2026-12-07T08:40:20.8934135Z #610    ComponentElement.performRebuild (package:flutter/src/widgets/framework.dart:5859:16)
+2026-12-07T08:40:20.8934668Z #611    Element.rebuild (package:flutter/src/widgets/framework.dart:5547:7)
+2026-12-07T08:40:20.8935061Z #612    ProxyElement.update (package:flutter/src/widgets/framework.dart:6167:5)
+2026-12-07T08:40:20.8935473Z #613    Element.updateChild (package:flutter/src/widgets/framework.dart:4055:15)
+2026-12-07T08:40:20.8935915Z #614    ComponentElement.performRebuild (package:flutter/src/widgets/framework.dart:5859:16)
+2026-12-07T08:40:20.8936658Z #615    StatefulElement.performRebuild (package:flutter/src/widgets/framework.dart:6000:11)
+2026-12-07T08:40:20.8937114Z #616    Element.rebuild (package:flutter/src/widgets/framework.dart:5547:7)
+2026-12-07T08:40:20.8937510Z #617    StatefulElement.update (package:flutter/src/widgets/framework.dart:6025:5)
+2026-12-07T08:40:20.8937919Z #618    Element.updateChild (package:flutter/src/widgets/framework.dart:4055:15)
+2026-12-07T08:40:20.8938377Z #619    ComponentElement.performRebuild (package:flutter/src/widgets/framework.dart:5859:16)
+2026-12-07T08:40:20.8938824Z #620    Element.rebuild (package:flutter/src/widgets/framework.dart:5547:7)
+2026-12-07T08:40:20.8939211Z #621    ProxyElement.update (package:flutter/src/widgets/framework.dart:6167:5)
+2026-12-07T08:40:20.8939613Z #622    Element.updateChild (package:flutter/src/widgets/framework.dart:4055:15)
+2026-12-07T08:40:20.8940054Z #623    ComponentElement.performRebuild (package:flutter/src/widgets/framework.dart:5859:16)
+2026-12-07T08:40:20.8940472Z #624    Element.rebuild (package:flutter/src/widgets/framework.dart:5547:7)
+2026-12-07T08:40:20.8940855Z #625    ProxyElement.update (package:flutter/src/widgets/framework.dart:6167:5)
+2026-12-07T08:40:20.8941253Z #626    Element.updateChild (package:flutter/src/widgets/framework.dart:4055:15)
+2026-12-07T08:40:20.8941677Z #627    _RawViewElement._updateChild (package:flutter/src/widgets/view.dart:488:16)
+2026-12-07T08:40:20.8942093Z #628    _RawViewElement.update (package:flutter/src/widgets/view.dart:575:5)
+2026-12-07T08:40:20.8942504Z #629    Element.updateChild (package:flutter/src/widgets/framework.dart:4055:15)
+2026-12-07T08:40:20.8942942Z #630    ComponentElement.performRebuild (package:flutter/src/widgets/framework.dart:5859:16)
+2026-12-07T08:40:20.8943373Z #631    Element.rebuild (package:flutter/src/widgets/framework.dart:5547:7)
+2026-12-07T08:40:20.8943782Z #632    StatelessElement.update (package:flutter/src/widgets/framework.dart:5913:5)
+2026-12-07T08:40:20.8944202Z #633    Element.updateChild (package:flutter/src/widgets/framework.dart:4055:15)
+2026-12-07T08:40:20.8944649Z #634    ComponentElement.performRebuild (package:flutter/src/widgets/framework.dart:5859:16)
+2026-12-07T08:40:20.8945122Z #635    StatefulElement.performRebuild (package:flutter/src/widgets/framework.dart:6000:11)
+2026-12-07T08:40:20.8945548Z #636    Element.rebuild (package:flutter/src/widgets/framework.dart:5547:7)
+2026-12-07T08:40:20.8945939Z #637    StatefulElement.update (package:flutter/src/widgets/framework.dart:6025:5)
+2026-12-07T08:40:20.8946520Z #638    Element.updateChild (package:flutter/src/widgets/framework.dart:4055:15)
+2026-12-07T08:40:20.8946923Z #639    RootElement._rebuild (package:flutter/src/widgets/binding.dart:2105:16)
+2026-12-07T08:40:20.8947323Z #640    RootElement.update (package:flutter/src/widgets/binding.dart:2083:5)
+2026-12-07T08:40:20.8947745Z #641    RootElement.performRebuild (package:flutter/src/widgets/binding.dart:2097:7)
+2026-12-07T08:40:20.8948156Z #642    Element.rebuild (package:flutter/src/widgets/framework.dart:5547:7)
+2026-12-07T08:40:20.8948558Z #643    BuildScope._tryRebuild (package:flutter/src/widgets/framework.dart:2768:15)
+2026-12-07T08:40:20.8949138Z #644    BuildScope._flushDirtyElements (package:flutter/src/widgets/framework.dart:2825:11)
+2026-12-07T08:40:20.8949596Z #645    BuildOwner.buildScope (package:flutter/src/widgets/framework.dart:3129:18)
+2026-12-07T08:40:20.8950088Z #646    AutomatedTestWidgetsFlutterBinding.drawFrame (package:flutter_test/src/binding.dart:2540:19)
+2026-12-07T08:40:20.8950754Z #647    RendererBinding._handlePersistentFrameCallback (package:flutter/src/rendering/binding.dart:558:5)
+2026-12-07T08:40:20.8951304Z #648    SchedulerBinding._invokeFrameCallback (package:flutter/src/scheduler/binding.dart:1433:15)
+2026-12-07T08:40:20.8951814Z #649    SchedulerBinding.handleDrawFrame (package:flutter/src/scheduler/binding.dart:1348:9)
+2026-12-07T08:40:20.8952376Z #650    AutomatedTestWidgetsFlutterBinding.pump.<anonymous closure> (package:flutter_test/src/binding.dart:2369:9)
+2026-12-07T08:40:20.8952904Z #652    TestAsyncUtils.guard (package:flutter_test/src/test_async_utils.dart:74:41)
+2026-12-07T08:40:20.8953387Z #653    AutomatedTestWidgetsFlutterBinding.pump (package:flutter_test/src/binding.dart:2358:27)
+2026-12-07T08:40:20.8953924Z #654    WidgetTester.pumpWidget.<anonymous closure> (package:flutter_test/src/widget_tester.dart:598:22)
+2026-12-07T08:40:20.8954407Z #656    TestAsyncUtils.guard (package:flutter_test/src/test_async_utils.dart:74:41)
+2026-12-07T08:40:20.8954843Z #657    WidgetTester.pumpWidget (package:flutter_test/src/widget_tester.dart:595:27)
+2026-12-07T08:40:20.8955386Z #658    main.<anonymous closure> (file:///home/runner/work/ALL-MOVIEBOX/ALL-MOVIEBOX/flutter/test/widget_test.dart:1635:18)
+2026-12-07T08:40:20.8955984Z #659    testWidgets.<anonymous closure>.<anonymous closure> (package:flutter_test/src/widget_tester.dart:192:29)
+2026-12-07T08:40:20.8956577Z <asynchronous suspension>
+2026-12-07T08:40:20.8956932Z #660    TestWidgetsFlutterBinding._runTestBody (package:flutter_test/src/binding.dart:1968:5)
+2026-12-07T08:40:20.8957303Z <asynchronous suspension>
+2026-12-07T08:40:20.8957511Z <asynchronous suspension>
+2026-12-07T08:40:20.8957747Z (elided 3 frames from dart:async and package:stack_trace)
+2026-12-07T08:40:20.8957943Z 
+2026-12-07T08:40:20.8958296Z ════════════════════════════════════════════════════════════════════════════════════════════════════
+2026-12-07T08:40:20.8958804Z ══╡ EXCEPTION CAUGHT BY RENDERING LIBRARY ╞═════════════════════════════════════════════════════════
+2026-12-07T08:40:20.8959189Z The following assertion was thrown during layout:
+2026-12-07T08:40:20.8959478Z A RenderFlex overflowed by 99308 pixels on the right.
+2026-12-07T08:40:20.8959670Z 
+2026-12-07T08:40:20.8959769Z The relevant error-causing widget was:
+2026-12-07T08:40:20.8960000Z   Row
+2026-12-07T08:40:20.8960355Z   Row:file:///home/runner/work/ALL-MOVIEBOX/ALL-MOVIEBOX/flutter/lib/widgets/global_music_mini_player.dart:82:31
+2026-12-07T08:40:20.8960685Z 
+2026-12-07T08:40:20.8960838Z The overflowing RenderFlex has an orientation of Axis.horizontal.
+2026-12-07T08:40:20.8961269Z The edge of the RenderFlex that is overflowing has been marked in the rendering with a yellow and
+2026-12-07T08:40:20.8961767Z black striped pattern. This is usually caused by the contents being too big for the RenderFlex.
+2026-12-07T08:40:20.8962248Z Consider applying a flex factor (e.g. using an Expanded widget) to force the children of the
+2026-12-07T08:40:20.8962722Z RenderFlex to fit within the available space instead of being sized to their natural size.
+2026-12-07T08:40:20.8963205Z This is considered an error condition because it indicates that there is content that cannot be
+2026-12-07T08:40:20.8963700Z seen. If the content is legitimately bigger than the available space, consider clipping it with a
+2026-12-07T08:40:20.8964194Z ClipRect widget before putting it in the flex, or using a scrollable container rather than a Flex,
+2026-12-07T08:40:20.8964546Z like a ListView.
+2026-12-07T08:40:20.8964865Z The specific RenderFlex in question is: RenderFlex#95d12 relayoutBoundary=up10 OVERFLOWING:
+2026-12-07T08:40:20.8965552Z   creator: Row ← Column ← Expanded ← Row ← Column ← Padding ← DecoratedBox ← Container ← ClayContainer
+2026-12-07T08:40:20.8965968Z     ← Padding ← MediaQuery ← Padding ← ⋯
+2026-12-07T08:40:20.8966375Z   parentData: offset=Offset(0.0, 0.0); flex=null; fit=null (can use size)
+2026-12-07T08:40:20.8966747Z   constraints: BoxConstraints(0.0<=w<=692.0, 0.0<=h<=Infinity)
+2026-12-07T08:40:20.8967032Z   size: Size(692.0, 100000.0)
+2026-12-07T08:40:20.8967348Z   direction: horizontal
+2026-12-07T08:40:20.8967552Z   mainAxisAlignment: start
+2026-12-07T08:40:20.8967763Z   mainAxisSize: max
+2026-12-07T08:40:20.8967951Z   crossAxisAlignment: start
+2026-12-07T08:40:20.8968158Z   textDirection: ltr
+2026-12-07T08:40:20.8968351Z   verticalDirection: down
+2026-12-07T08:40:20.8968554Z   spacing: 0.0
+2026-12-07T08:40:20.8968918Z ◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤
+2026-12-07T08:40:20.8969391Z ════════════════════════════════════════════════════════════════════════════════════════════════════
+2026-12-07T08:40:20.8969902Z ══╡ EXCEPTION CAUGHT BY RENDERING LIBRARY ╞═════════════════════════════════════════════════════════
+2026-12-07T08:40:20.8970266Z The following assertion was thrown during layout:
+2026-12-07T08:40:20.8970564Z A RenderFlex overflowed by 299328 pixels on the right.
+2026-12-07T08:40:20.8970750Z 
+2026-12-07T08:40:20.8970842Z The relevant error-causing widget was:
+2026-12-07T08:40:20.8971084Z   Row
+2026-12-07T08:40:20.8971448Z   Row:file:///home/runner/work/ALL-MOVIEBOX/ALL-MOVIEBOX/flutter/lib/widgets/global_music_mini_player.dart:137:31
+2026-12-07T08:40:20.8971785Z 
+2026-12-07T08:40:20.8971940Z The overflowing RenderFlex has an orientation of Axis.horizontal.
+2026-12-07T08:40:20.8972360Z The edge of the RenderFlex that is overflowing has been marked in the rendering with a yellow and
+2026-12-07T08:40:20.8972871Z black striped pattern. This is usually caused by the contents being too big for the RenderFlex.
+2026-12-07T08:40:20.8973367Z Consider applying a flex factor (e.g. using an Expanded widget) to force the children of the
+2026-12-07T08:40:20.8973842Z RenderFlex to fit within the available space instead of being sized to their natural size.
+2026-12-07T08:40:20.8974320Z This is considered an error condition because it indicates that there is content that cannot be
+2026-12-07T08:40:20.8974803Z seen. If the content is legitimately bigger than the available space, consider clipping it with a
+2026-12-07T08:40:20.8975303Z ClipRect widget before putting it in the flex, or using a scrollable container rather than a Flex,
+2026-12-07T08:40:20.8975649Z like a ListView.
+2026-12-07T08:40:20.8975962Z The specific RenderFlex in question is: RenderFlex#94a36 relayoutBoundary=up10 OVERFLOWING:
+2026-12-07T08:40:20.8976723Z   creator: Row ← Column ← Expanded ← Row ← Column ← Padding ← DecoratedBox ← Container ← ClayContainer
+2026-12-07T08:40:20.8977140Z     ← Padding ← MediaQuery ← Padding ← ⋯
+2026-12-07T08:40:20.8977621Z   parentData: offset=Offset(0.0, 100006.0); flex=null; fit=null (can use size)
+2026-12-07T08:40:20.8977990Z   constraints: BoxConstraints(0.0<=w<=692.0, 0.0<=h<=Infinity)
+2026-12-07T08:40:20.8978272Z   size: Size(692.0, 100000.0)
+2026-12-07T08:40:20.8978479Z   direction: horizontal
+2026-12-07T08:40:20.8978684Z   mainAxisAlignment: start
+2026-12-07T08:40:20.8978890Z   mainAxisSize: max
+2026-12-07T08:40:20.8979087Z   crossAxisAlignment: center
+2026-12-07T08:40:20.8979297Z   textDirection: ltr
+2026-12-07T08:40:20.8979595Z   verticalDirection: down
+2026-12-07T08:40:20.8979794Z   spacing: 0.0
+2026-12-07T08:40:20.8980155Z ◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤
+2026-12-07T08:40:20.8980618Z ════════════════════════════════════════════════════════════════════════════════════════════════════
+2026-12-07T08:40:20.8981109Z ══╡ EXCEPTION CAUGHT BY RENDERING LIBRARY ╞═════════════════════════════════════════════════════════
+2026-12-07T08:40:20.8981489Z The following assertion was thrown during layout:
+2026-12-07T08:40:20.8981781Z A RenderFlex overflowed by 199450 pixels on the bottom.
+2026-12-07T08:40:20.8981968Z 
+2026-12-07T08:40:20.8982063Z The relevant error-causing widget was:
+2026-12-07T08:40:20.8982281Z   Column
+2026-12-07T08:40:20.8982590Z   Column:file:///home/runner/work/ALL-MOVIEBOX/ALL-MOVIEBOX/flutter/test/widget_test.dart:1639:38
+2026-12-07T08:40:20.8982873Z 
+2026-12-07T08:40:20.8983036Z The overflowing RenderFlex has an orientation of Axis.vertical.
+2026-12-07T08:40:20.8983452Z The edge of the RenderFlex that is overflowing has been marked in the rendering with a yellow and
+2026-12-07T08:40:20.8983928Z black striped pattern. This is usually caused by the contents being too big for the RenderFlex.
+2026-12-07T08:40:20.8984409Z Consider applying a flex factor (e.g. using an Expanded widget) to force the children of the
+2026-12-07T08:40:20.8984875Z RenderFlex to fit within the available space instead of being sized to their natural size.
+2026-12-07T08:40:20.8985356Z This is considered an error condition because it indicates that there is content that cannot be
+2026-12-07T08:40:20.8985852Z seen. If the content is legitimately bigger than the available space, consider clipping it with a
+2026-12-07T08:40:20.8986590Z ClipRect widget before putting it in the flex, or using a scrollable container rather than a Flex,
+2026-12-07T08:40:20.8986944Z like a ListView.
+2026-12-07T08:40:20.8987204Z The specific RenderFlex in question is: RenderFlex#79895 OVERFLOWING:
+2026-12-07T08:40:20.8987506Z   needs compositing
+2026-12-07T08:40:20.8988008Z   creator: Column ← Builder ← DefaultSelectionStyle ← _ScaffoldMessengerScope ← ScaffoldMessenger ←
+2026-12-07T08:40:20.8988851Z     DefaultSelectionStyle ← IconTheme ← IconTheme ← InheritedCupertinoTheme ← CupertinoTheme ←
+2026-12-07T08:40:20.8989262Z     _InheritedTheme ← Theme ← ⋯
+2026-12-07T08:40:20.8989493Z   parentData: <none> (can use size)
+2026-12-07T08:40:20.8989747Z   constraints: BoxConstraints(w=800.0, h=600.0)
+2026-12-07T08:40:20.8990010Z   size: Size(800.0, 600.0)
+2026-12-07T08:40:20.8990220Z   direction: vertical
+2026-12-07T08:40:20.8990416Z   mainAxisAlignment: start
+2026-12-07T08:40:20.8990607Z   mainAxisSize: max
+2026-12-07T08:40:20.8990798Z   crossAxisAlignment: center
+2026-12-07T08:40:20.8991012Z   verticalDirection: down
+2026-12-07T08:40:20.8991203Z   spacing: 0.0
+2026-12-07T08:40:20.8991565Z ◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤
+2026-12-07T08:40:20.9026544Z ════════════════════════════════════════════════════════════════════════════════════════════════════
+2026-12-07T08:40:20.9027201Z 
+2026-12-07T08:40:20.9027523Z Warning: A call to tap() with finder "Found 1 widget with widget matching predicate: [
+2026-12-07T08:40:20.9029528Z   RawTooltip-[LabeledGlobalKey<RawTooltipState>#788ec]("Switch Server", hover delay: 0:00:00.000000, touch delay: 0:00:01.500000, dismiss delay: 0:00:00.100000, triggerMode: TooltipTriggerMode.longPress, enableFeedback: true, positionDelegate: Closure: (TooltipPositionContext) => Offset from Function '_getDefaultPositionDelegate@1180220820':., state: RawTooltipState#c3a7c),
+2026-12-07T08:40:20.9031714Z ]" derived an Offset (Offset(400.0, 200010.0)) that would not hit test on the specified widget.
+2026-12-07T08:40:20.9032614Z Maybe the widget is actually off-screen, or another widget is obscuring it, or the widget cannot receive pointer events.
+2026-12-07T08:40:20.9033544Z Indeed, Offset(400.0, 200010.0) is outside the bounds of the root of the render tree, Size(800.0, 600.0).
+2026-12-07T08:40:20.9034403Z The finder corresponds to this RenderBox: _RenderLayoutSurrogateProxyBox#b4761 relayoutBoundary=up9
+2026-12-07T08:40:20.9035685Z The hit test result at that offset is: HitTestResult(HitTestEntry<HitTestTarget>#6aa23(_ReusableRenderView#9145b), HitTestEntry<HitTestTarget>#cfed0(<AutomatedTestWidgetsFlutterBinding>))
+2026-12-07T08:40:20.9037076Z #0      WidgetController._getElementPoint (package:flutter_test/src/controller.dart:2164:25)
+2026-12-07T08:40:20.9037962Z #1      WidgetController.getCenter (package:flutter_test/src/controller.dart:1946:12)
+2026-12-07T08:40:20.9038832Z #2      WidgetController.tap (package:flutter_test/src/controller.dart:1079:7)
+2026-12-07T08:40:20.9040078Z #3      main.<anonymous closure> (file:///home/runner/work/ALL-MOVIEBOX/ALL-MOVIEBOX/flutter/test/widget_test.dart:1666:18)
+2026-12-07T08:40:20.9040877Z <asynchronous suspension>
+2026-12-07T08:40:20.9041676Z #4      testWidgets.<anonymous closure>.<anonymous closure> (package:flutter_test/src/widget_tester.dart:192:15)
+2026-12-07T08:40:20.9042429Z <asynchronous suspension>
+2026-12-07T08:40:20.9043148Z #5      TestWidgetsFlutterBinding._runTestBody (package:flutter_test/src/binding.dart:1968:5)
+2026-12-07T08:40:20.9060418Z <asynchronous suspension>
+2026-12-07T08:40:20.9061239Z #6      StackZoneSpecification._registerCallback.<anonymous closure> (package:stack_trace/src/stack_zone_specification.dart:114:42)
+2026-12-07T08:40:20.9062014Z <asynchronous suspension>
+2026-12-07T08:40:20.9062449Z To silence this warning, pass "warnIfMissed: false" to "tap()".
+2026-12-07T08:40:20.9063101Z To make this warning fatal, set WidgetController.hitTestWarningShouldBeFatal to true.
+2026-12-07T08:40:20.9063548Z 
+2026-12-07T08:40:20.9064167Z ══╡ EXCEPTION CAUGHT BY FLUTTER TEST FRAMEWORK ╞════════════════════════════════════════════════════
+2026-12-07T08:40:20.9064811Z The following assertion was thrown running a test:
+2026-12-07T08:40:20.9065446Z The finder "Found 0 widgets with text "Lookr": []" (used in a call to "tap()") could not find any
+2026-12-07T08:40:20.9065997Z matching widgets.
+2026-12-07T08:40:20.9066301Z 
+2026-12-07T08:40:20.9066478Z When the exception was thrown, this was the stack:
+2026-12-07T08:40:20.9067110Z #0      WidgetController._getElementPoint (package:flutter_test/src/controller.dart:2094:7)
+2026-12-07T08:40:20.9067872Z #1      WidgetController.getCenter (package:flutter_test/src/controller.dart:1946:12)
+2026-12-07T08:40:20.9068575Z #2      WidgetController.tap (package:flutter_test/src/controller.dart:1079:7)
+2026-12-07T08:40:20.9069640Z #3      main.<anonymous closure> (file:///home/runner/work/ALL-MOVIEBOX/ALL-MOVIEBOX/flutter/test/widget_test.dart:1668:18)
+2026-12-07T08:40:20.9070340Z <asynchronous suspension>
+2026-12-07T08:40:20.9070938Z #4      testWidgets.<anonymous closure>.<anonymous closure> (package:flutter_test/src/widget_tester.dart:192:15)
+2026-12-07T08:40:20.9071594Z <asynchronous suspension>
+2026-12-07T08:40:20.9072249Z #5      TestWidgetsFlutterBinding._runTestBody (package:flutter_test/src/binding.dart:1968:5)
+2026-12-07T08:40:20.9072834Z <asynchronous suspension>
+2026-12-07T08:40:20.9073131Z <asynchronous suspension>
+2026-12-07T08:40:20.9073467Z (elided one frame from package:stack_trace)
+2026-12-07T08:40:20.9073725Z 
+2026-12-07T08:40:20.9073843Z The test description was:
+2026-12-07T08:40:20.9074383Z   GlobalMusicMiniPlayer uses detail layout, dismisses on Close or server switch, and DownloadsScreen
+2026-12-07T08:40:20.9075107Z   launches offline video/music playback
+2026-12-07T08:40:20.9075771Z ════════════════════════════════════════════════════════════════════════════════════════════════════
+2026-12-07T08:40:20.9076606Z ══╡ EXCEPTION CAUGHT BY FLUTTER TEST FRAMEWORK ╞════════════════════════════════════════════════════
+2026-12-07T08:40:20.9076979Z The following message was thrown:
+2026-12-07T08:40:20.9077368Z Multiple exceptions (9) were detected during the running of the current test, and at least one was
+2026-12-07T08:40:20.9077756Z unexpected.
+2026-12-07T08:40:20.9078111Z ════════════════════════════════════════════════════════════════════════════════════════════════════
+2026-12-07T08:40:20.9078432Z Test failed. See exception logs above.
+2026-12-07T08:40:20.9078996Z The test description was: GlobalMusicMiniPlayer uses detail layout, dismisses on Close or server switch, and DownloadsScreen launches offline video/music playback
+2026-12-07T08:40:20.9079456Z 
+2026-12-07T08:40:20.9079780Z ##[endgroup]
+2026-12-07T08:40:20.9079885Z 
+2026-12-07T08:40:20.9082972Z ##[error]17 tests passed, 1 failed.
+2026-12-07T08:40:20.9654914Z ##[error]Process completed with exit code 1.
+2026-12-07T08:40:20.9790836Z Post job cleanup.
+2026-12-07T08:40:20.9794562Z ##[start-action display=Cache pub dependencies;id=__eebbe382-69b0-4f64-b2a4-c69fa3c36463.cache-pub]
+2026-12-07T08:40:20.9796547Z ##[end-action id=__eebbe382-69b0-4f64-b2a4-c69fa3c36463.cache-pub;outcome=skipped;conclusion=skipped;duration_ms=0]
+2026-12-07T08:40:20.9798116Z ##[start-action display=Cache Flutter;id=__eebbe382-69b0-4f64-b2a4-c69fa3c36463.cache-flutter]
+2026-12-07T08:40:20.9799644Z ##[end-action id=__eebbe382-69b0-4f64-b2a4-c69fa3c36463.cache-flutter;outcome=skipped;conclusion=skipped;duration_ms=0]
+2026-12-07T08:40:20.9851145Z Post job cleanup.
+2026-12-07T08:40:21.0960173Z (node:2742) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+2026-12-07T08:40:21.0960789Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2026-12-07T08:40:21.1153069Z Post job cleanup.
+2026-12-07T08:40:21.1966850Z [command]/usr/bin/git version
+2026-12-07T08:40:21.1997048Z git version 2.56.1
+2026-12-07T08:40:21.2030294Z Temporarily overriding HOME='/home/runner/work/_temp/66fc6237-4f68-49e5-98f3-e1af47307e8c' before making global git config changes
+2026-12-07T08:40:21.2032402Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-07T08:40:21.2036675Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/ALL-MOVIEBOX/ALL-MOVIEBOX
+2026-12-07T08:40:21.2109312Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-07T08:40:21.2159274Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-07T08:40:21.2628774Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-07T08:40:21.2670227Z http.https://github.com/.extraheader
+2026-12-07T08:40:21.2681082Z [command]/usr/bin/git config --local --unset-all http.https://github.com/.extraheader
+2026-12-07T08:40:21.2728776Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-07T08:40:21.2997627Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-07T08:40:21.3034280Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-07T08:40:21.3421572Z Cleaning up orphan processes
+2026-12-07T08:40:21.3787906Z ##[warning]Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/checkout@v4, actions/setup-java@v4. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/

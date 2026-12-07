@@ -369,6 +369,90 @@ class ClayThinSeekBar extends StatelessWidget {
         ? position.inMilliseconds.clamp(0, totalMs).toDouble()
         : 0.0;
 
+    if (Overlay.maybeOf(context) == null) {
+      final clay = context.clay;
+      final fraction =
+          totalMs > 0 ? (posMs / totalMs).clamp(0.0, 1.0) : 0.0;
+      final trackHeight = compact ? 3.0 : 2.5;
+      final barHeight = compact ? 16.0 : 24.0;
+      const thumbRadius = 5.0;
+      final inactiveColor = clay.isDark
+          ? Colors.white.withValues(alpha: 0.24)
+          : Colors.black.withValues(alpha: 0.14);
+
+      return Semantics(
+        slider: true,
+        label: 'Playback progress',
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final maxWidth =
+                constraints.maxWidth.isFinite && constraints.maxWidth > 0
+                    ? constraints.maxWidth
+                    : 1.0;
+            final safeSpan = (maxWidth - thumbRadius * 2) > 0
+                ? (maxWidth - thumbRadius * 2)
+                : 0.0;
+            final thumbLeft = (safeSpan * fraction).clamp(0.0, safeSpan);
+
+            void seekAt(Offset localPos) {
+              if (totalMs <= 0) return;
+              final pct = (localPos.dx / maxWidth).clamp(0.0, 1.0);
+              onSeek(Duration(milliseconds: (totalMs * pct).round()));
+            }
+
+            return GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTapDown: (d) => seekAt(d.localPosition),
+              onHorizontalDragUpdate: (d) => seekAt(d.localPosition),
+              child: SizedBox(
+                width: double.infinity,
+                height: barHeight,
+                child: Stack(
+                  alignment: Alignment.centerLeft,
+                  children: [
+                    Container(
+                      height: trackHeight,
+                      decoration: BoxDecoration(
+                        color: inactiveColor,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                    ),
+                    FractionallySizedBox(
+                      widthFactor: fraction,
+                      child: Container(
+                        height: trackHeight,
+                        decoration: BoxDecoration(
+                          color: ClayPalette.coralPink,
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                      ),
+                    ),
+                    Positioned(
+                      left: thumbLeft,
+                      child: Container(
+                        width: thumbRadius * 2,
+                        height: thumbRadius * 2,
+                        decoration: BoxDecoration(
+                          color: ClayPalette.coralPink,
+                          shape: BoxShape.circle,
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withValues(alpha: 0.22),
+                              blurRadius: 3,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        ),
+      );
+    }
+
     final slider = SliderTheme(
       data: SliderTheme.of(context).copyWith(
         trackHeight: compact ? 3.0 : 2.5,

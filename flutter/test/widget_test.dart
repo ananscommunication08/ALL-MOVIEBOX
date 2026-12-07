@@ -1650,10 +1650,43 @@ void main() {
     expect(find.byType(GlobalMusicMiniPlayer), findsOneWidget);
     expect(find.text('Kesariya'), findsOneWidget);
     expect(find.text('Arijit Singh'), findsOneWidget);
-    expect(find.byTooltip('Close Mini Player'), findsOneWidget);
-    expect(find.byTooltip('Previous'), findsOneWidget);
-    expect(find.byTooltip('Pause'), findsOneWidget);
-    expect(find.byTooltip('Next'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(GlobalMusicMiniPlayer),
+        matching: find.byIcon(Icons.close_rounded),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byType(GlobalMusicMiniPlayer),
+        matching: find.byIcon(Icons.skip_previous_rounded),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byType(GlobalMusicMiniPlayer),
+        matching: find.byIcon(Icons.pause_rounded),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byType(GlobalMusicMiniPlayer),
+        matching: find.byIcon(Icons.skip_next_rounded),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byType(GlobalMusicMiniPlayer),
+        matching: find.byWidgetPredicate(
+          (w) => w is Semantics && w.properties.label == 'Close Mini Player',
+        ),
+      ),
+      findsOneWidget,
+    );
     expect(
       find.descendant(
         of: find.byType(GlobalMusicMiniPlayer),
@@ -1678,7 +1711,12 @@ void main() {
     );
     await tester.pump();
     expect(find.text('Apna Bana Le'), findsOneWidget);
-    await tester.tap(find.byTooltip('Close Mini Player'));
+    await tester.tap(
+      find.descendant(
+        of: find.byType(GlobalMusicMiniPlayer),
+        matching: find.byIcon(Icons.close_rounded),
+      ),
+    );
     await tester.pump();
     expect(MusicPlaybackController.instance.isActive, isFalse);
     expect(find.text('Apna Bana Le'), findsNothing);
