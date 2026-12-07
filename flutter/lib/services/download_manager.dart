@@ -1028,14 +1028,25 @@ class DownloadManager extends ChangeNotifier {
     Uri uri,
     Map<String, String> headers,
   ) async {
-    final req = await client.getUrl(uri);
-    headers.forEach((k, v) => req.headers.set(k, v));
-    final resp = await req.close().timeout(const Duration(seconds: 12));
-    if (resp.statusCode < 200 || resp.statusCode >= 400) {
-      await resp.drain<void>();
-      throw HttpException('HTTP ${resp.statusCode}');
+    Object? lastErr;
+    for (var attempt = 0; attempt < 3; attempt++) {
+      try {
+        final req = await client.getUrl(uri);
+        headers.forEach((k, v) => req.headers.set(k, v));
+        final resp = await req.close().timeout(const Duration(seconds: 12));
+        if (resp.statusCode < 200 || resp.statusCode >= 400) {
+          await resp.drain<void>();
+          throw HttpException('HTTP ${resp.statusCode}');
+        }
+        return await utf8.decodeStream(resp).timeout(const Duration(seconds: 12));
+      } catch (e) {
+        lastErr = e;
+        if (attempt < 2) {
+          await Future<void>.delayed(const Duration(milliseconds: 300));
+        }
+      }
     }
-    return utf8.decodeStream(resp).timeout(const Duration(seconds: 12));
+    throw lastErr ?? const HttpException('Failed to load playlist');
   }
 
   Future<void> _downloadHlsAsMp4({

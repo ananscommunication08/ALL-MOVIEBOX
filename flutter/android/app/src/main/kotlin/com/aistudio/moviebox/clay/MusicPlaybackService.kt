@@ -5,8 +5,11 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.content.SharedPreferences
 import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -17,6 +20,7 @@ import android.media.MediaMetadata
 import android.media.MediaPlayer
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
+import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
@@ -43,6 +47,18 @@ data class NativeTrack(
     val streamUrl: String,
     val language: String,
 ) {
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("id", id)
+        put("title", title)
+        put("artist", artist)
+        put("album", album)
+        put("durationSec", durationSec)
+        put("imageUrl", imageUrl)
+        put("encryptedMediaUrl", encryptedMediaUrl)
+        put("streamUrl", streamUrl)
+        put("language", language)
+    }
+
     fun toMap(): Map<String, Any?> = mapOf(
         "id" to id,
         "title" to title,
@@ -94,6 +110,14 @@ class MusicPlaybackService : Service() {
         const val EXTRA_POSITION_MS = "position_ms"
         const val EXTRA_FLAG = "flag"
 
+        private const val PREFS_NAME = "moviebox_music_prefs"
+        private const val KEY_TRACKS = "tracks_json"
+        private const val KEY_INDEX = "current_index"
+        private const val KEY_POSITION_MS = "position_ms"
+        private const val KEY_SHUFFLE = "shuffle"
+        private const val KEY_REPEAT_ONE = "repeat_one"
+        private const val KEY_WAS_PLAYING = "was_playing"
+
         @Volatile
         var stateListener: ((Map<String, Any?>) -> Unit)? = null
 
@@ -114,7 +138,11 @@ class MusicPlaybackService : Service() {
     private lateinit var mediaSession: MediaSession
     private lateinit var notificationManager: NotificationManager
     private lateinit var audioManager: AudioManager
+    private lateinit var prefs: SharedPreferences
     private var audioFocusRequest: AudioFocusRequest? = null
+    private var wakeLock: PowerManager.WakeLock? = null
+    private var wifiLock: WifiManager.WifiLock? = null
+    private var noisyReceiverRegistered = false
 
     private var tracks: MutableList<NativeTrack> = mutableListOf()
     private var currentIndex: Int = 0
@@ -129,6 +157,18 @@ class MusicPlaybackService : Service() {
     private var cachedArtworkBitmap: Bitmap? = null
     private var playGeneration: Int = 0
     private var resumeOnFocusGain: Boolean = false
+    private var pendingSeekMs: Long = 0L
+    private var streamRetryCount: Int = 0
+    private var lastPersistTickMs: Long = 0L
+
+    private val noisyReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY && isPlayingState) {
+                resumeOnFocusGain = false
+                pauseInternal()
+            }
+        }
+    }
 
     private val focusChangeListener = AudioManager.OnAudioFocusChangeListener { focusChange ->
         when (focusChange) {
@@ -169,6 +209,11 @@ class MusicPlaybackService : Service() {
                     }
                 }
                 emitSnapshot(updateNotification = false)
+                val now = System.currentTimeMillis()
+                if (now - lastPersistTickMs >= 5000L) {
+                    lastPersistTickMs = now
+                    persistState()
+                }
                 if (isPlayingState || isBuffering) {
                     mainHandler.postDelayed(this, 450L)
                 }
@@ -182,14 +227,36 @@ class MusicPlaybackService : Service() {
         notificationManager =
             getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        initPowerLocks()
         ensureChannel()
         initMediaSession()
+        registerNoisyReceiver()
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        when (intent?.action) {
+        if (intent == null) {
+            if (tracks.isEmpty()) {
+                val (restoredPos, wasPlaying) = restorePersistedState()
+                if (tracks.isNotEmpty()) {
+                    promoteToForeground(buildNotification())
+                    fetchArtworkIfNeeded(tracks[currentIndex].imageUrl)
+                    if (wasPlaying) {
+                        playTrackAt(currentIndex, startPositionMs = restoredPos)
+                    } else {
+                        pendingSeekMs = restoredPos
+                        emitSnapshot(updateNotification = true)
+                    }
+                    return START_STICKY
+                }
+            }
+            stopAndDismiss()
+            return START_NOT_STICKY
+        }
+
+        when (intent.action) {
             ACTION_PLAY_QUEUE -> {
                 val json = intent.getStringExtra(EXTRA_TRACKS_JSON) ?: "[]"
                 val idx = intent.getIntExtra(EXTRA_INDEX, 0)
@@ -214,10 +281,12 @@ class MusicPlaybackService : Service() {
             }
             ACTION_SET_SHUFFLE -> {
                 shuffle = intent.getBooleanExtra(EXTRA_FLAG, false)
+                persistState()
                 emitSnapshot(updateNotification = false)
             }
             ACTION_SET_REPEAT -> {
                 repeatOne = intent.getBooleanExtra(EXTRA_FLAG, false)
+                persistState()
                 emitSnapshot(updateNotification = false)
             }
             ACTION_STOP_DISMISS -> {
@@ -230,11 +299,18 @@ class MusicPlaybackService : Service() {
         }
         if (tracks.isNotEmpty()) {
             promoteToForeground(buildNotification())
+        } else {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                promoteToForeground(buildNotification())
+            }
+            stopSelf()
+            return START_NOT_STICKY
         }
         return START_STICKY
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
+        persistState()
         // Keep music playing seamlessly in background notification + lockscreen
         // even when the user removes the app from Recents.
         if (tracks.isNotEmpty()) {
@@ -245,8 +321,11 @@ class MusicPlaybackService : Service() {
     }
 
     override fun onDestroy() {
+        persistState()
         mainHandler.removeCallbacks(progressRunnable)
+        unregisterNoisyReceiver()
         releasePlayer()
+        releasePowerLocks()
         abandonAudioFocus()
         if (::mediaSession.isInitialized) {
             mediaSession.isActive = false
@@ -337,11 +416,12 @@ class MusicPlaybackService : Service() {
             }
         }
         if (added) {
+            persistState()
             emitSnapshot(updateNotification = false)
         }
     }
 
-    private fun playTrackAt(index: Int) {
+    private fun playTrackAt(index: Int, startPositionMs: Long = 0L, resetRetry: Boolean = true) {
         if (index < 0 || index >= tracks.size) return
         val gen = ++playGeneration
         currentIndex = index
@@ -349,10 +429,16 @@ class MusicPlaybackService : Service() {
         isPrepared = false
         isPlayingState = false
         errorMessage = null
+        pendingSeekMs = startPositionMs
+        if (resetRetry) {
+            streamRetryCount = 0
+        }
 
         val track = tracks[index]
         cachedDurationMs = (track.durationSec.coerceAtLeast(0) * 1000L)
         releasePlayer()
+        updatePowerLocks(keepActive = true)
+        persistState(forcePlaying = true)
 
         promoteToForeground(buildNotification())
         fetchArtworkIfNeeded(track.imageUrl)
@@ -364,12 +450,15 @@ class MusicPlaybackService : Service() {
                 if (gen != playGeneration) return@post
                 if (resolvedUrl.isEmpty()) {
                     isBuffering = false
+                    updatePowerLocks(keepActive = false)
                     errorMessage = "Stream unavailable for this song"
+                    persistState()
                     emitSnapshot(updateNotification = true)
                     return@post
                 }
                 if (track.streamUrl != resolvedUrl) {
                     tracks[index] = track.copy(streamUrl = resolvedUrl)
+                    persistState(forcePlaying = true)
                 }
                 startMediaPlayer(resolvedUrl, gen)
             }
@@ -379,6 +468,7 @@ class MusicPlaybackService : Service() {
     private fun startMediaPlayer(urlOrPath: String, gen: Int) {
         try {
             requestAudioFocus()
+            updatePowerLocks(keepActive = true)
             val mp = MediaPlayer().apply {
                 setAudioAttributes(
                     AudioAttributes.Builder()
@@ -402,9 +492,19 @@ class MusicPlaybackService : Service() {
                     }
                     isPrepared = true
                     isBuffering = false
+                    streamRetryCount = 0
                     cachedDurationMs = preparedMp.duration.coerceAtLeast(0).toLong()
+                    val seekTarget = pendingSeekMs
+                    pendingSeekMs = 0L
+                    if (seekTarget > 0L && cachedDurationMs > 0L) {
+                        try {
+                            preparedMp.seekTo(seekTarget.coerceIn(0L, cachedDurationMs).toInt())
+                        } catch (_: Exception) {}
+                    }
                     preparedMp.start()
                     isPlayingState = true
+                    updatePowerLocks(keepActive = true)
+                    persistState()
                     emitSnapshot(updateNotification = true)
                     startTicker()
                 }
@@ -415,6 +515,7 @@ class MusicPlaybackService : Service() {
                             it.seekTo(0)
                             it.start()
                             isPlayingState = true
+                            updatePowerLocks(keepActive = true)
                             emitSnapshot(updateNotification = true)
                         } catch (_: Exception) {}
                     } else {
@@ -423,9 +524,32 @@ class MusicPlaybackService : Service() {
                 }
                 setOnErrorListener { _, _, _ ->
                     if (gen != playGeneration) return@setOnErrorListener true
+                    val resumeAt = currentPositionMs().coerceAtLeast(pendingSeekMs)
+                    if (streamRetryCount < 2 && tracks.isNotEmpty()) {
+                        streamRetryCount++
+                        isBuffering = true
+                        isPlayingState = false
+                        pendingSeekMs = resumeAt
+                        releasePlayer()
+                        emitSnapshot(updateNotification = true)
+                        mainHandler.postDelayed({
+                            if (gen == playGeneration && tracks.isNotEmpty()) {
+                                val track = tracks[currentIndex]
+                                tracks[currentIndex] = track.copy(streamUrl = "")
+                                playTrackAt(
+                                    currentIndex,
+                                    startPositionMs = resumeAt,
+                                    resetRetry = false
+                                )
+                            }
+                        }, 1200L)
+                        return@setOnErrorListener true
+                    }
                     isBuffering = false
                     isPlayingState = false
+                    updatePowerLocks(keepActive = false)
                     errorMessage = "Could not play audio stream"
+                    persistState()
                     emitSnapshot(updateNotification = true)
                     true
                 }
@@ -436,6 +560,7 @@ class MusicPlaybackService : Service() {
             if (gen == playGeneration) {
                 isBuffering = false
                 isPlayingState = false
+                updatePowerLocks(keepActive = false)
                 errorMessage = "Could not play audio stream"
                 emitSnapshot(updateNotification = true)
             }
@@ -544,15 +669,17 @@ class MusicPlaybackService : Service() {
         val mp = mediaPlayer
         if (mp == null || !isPrepared) {
             if (tracks.isNotEmpty() && !isBuffering) {
-                playTrackAt(currentIndex)
+                playTrackAt(currentIndex, startPositionMs = pendingSeekMs)
             }
             return
         }
         requestAudioFocus()
+        updatePowerLocks(keepActive = true)
         try {
             mp.start()
             isPlayingState = true
             startTicker()
+            persistState()
             emitSnapshot(updateNotification = true)
         } catch (_: Exception) {}
     }
@@ -561,11 +688,14 @@ class MusicPlaybackService : Service() {
         val mp = mediaPlayer
         if (mp != null && isPrepared) {
             try {
+                pendingSeekMs = mp.currentPosition.coerceAtLeast(0).toLong()
                 if (mp.isPlaying) mp.pause()
             } catch (_: Exception) {}
         }
         isPlayingState = false
+        updatePowerLocks(keepActive = false)
         mainHandler.removeCallbacks(progressRunnable)
+        persistState()
         emitSnapshot(updateNotification = true)
     }
 
@@ -604,7 +734,9 @@ class MusicPlaybackService : Service() {
             val safe = positionMs.coerceIn(0L, cachedDurationMs.coerceAtLeast(1L)).toInt()
             try {
                 mp.seekTo(safe)
+                pendingSeekMs = safe.toLong()
             } catch (_: Exception) {}
+            persistState()
             emitSnapshot(updateNotification = true)
         }
     }
@@ -613,16 +745,20 @@ class MusicPlaybackService : Service() {
         playGeneration++
         mainHandler.removeCallbacks(progressRunnable)
         releasePlayer()
+        releasePowerLocks()
         abandonAudioFocus()
         tracks.clear()
         currentIndex = 0
         isBuffering = false
         isPrepared = false
         isPlayingState = false
+        pendingSeekMs = 0L
+        streamRetryCount = 0
         errorMessage = null
         cachedDurationMs = 0L
         lastArtworkUrl = ""
         cachedArtworkBitmap = null
+        clearPersistedState()
         latestSnapshot = mapOf("isActive" to false)
         stateListener?.invoke(latestSnapshot)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
@@ -832,12 +968,16 @@ class MusicPlaybackService : Service() {
             Notification.Builder(this)
         }
 
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            builder.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
+        }
         builder.setSmallIcon(R.mipmap.ic_launcher)
             .setContentTitle(track?.title ?: "MovieBox Music")
             .setContentText(
                 track?.artist?.takeIf { it.isNotEmpty() } ?: "Now Playing"
             )
             .setContentIntent(contentPi)
+            .setCategory(Notification.CATEGORY_TRANSPORT)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setOngoing(tracks.isNotEmpty())
             .setOnlyAlertOnce(true)
@@ -854,6 +994,136 @@ class MusicPlaybackService : Service() {
 
         cachedArtworkBitmap?.let { builder.setLargeIcon(it) }
         return builder.build()
+    }
+
+    private fun initPowerLocks() {
+        try {
+            val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+            wakeLock = pm.newWakeLock(
+                PowerManager.PARTIAL_WAKE_LOCK,
+                "MovieBox::MusicPlaybackWakeLock"
+            ).apply {
+                setReferenceCounted(false)
+            }
+        } catch (_: Exception) {}
+        try {
+            val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+            val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+            } else {
+                @Suppress("DEPRECATION")
+                WifiManager.WIFI_MODE_FULL_HIGH_PERF
+            }
+            wifiLock = wm.createWifiLock(mode, "MovieBox::MusicWifiLock").apply {
+                setReferenceCounted(false)
+            }
+        } catch (_: Exception) {}
+    }
+
+    private fun updatePowerLocks(keepActive: Boolean) {
+        if (keepActive) {
+            try {
+                wakeLock?.let { wl ->
+                    if (!wl.isHeld) wl.acquire(4 * 60 * 60 * 1000L)
+                }
+            } catch (_: Exception) {}
+            try {
+                wifiLock?.let { wfl ->
+                    if (!wfl.isHeld) wfl.acquire()
+                }
+            } catch (_: Exception) {}
+        } else {
+            releasePowerLocks()
+        }
+    }
+
+    private fun releasePowerLocks() {
+        try {
+            wakeLock?.let { wl ->
+                if (wl.isHeld) wl.release()
+            }
+        } catch (_: Exception) {}
+        try {
+            wifiLock?.let { wfl ->
+                if (wfl.isHeld) wfl.release()
+            }
+        } catch (_: Exception) {}
+    }
+
+    private fun registerNoisyReceiver() {
+        if (noisyReceiverRegistered) return
+        try {
+            val filter = IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(noisyReceiver, filter, Context.RECEIVER_EXPORTED)
+            } else {
+                registerReceiver(noisyReceiver, filter)
+            }
+            noisyReceiverRegistered = true
+        } catch (_: Exception) {}
+    }
+
+    private fun unregisterNoisyReceiver() {
+        if (!noisyReceiverRegistered) return
+        try {
+            unregisterReceiver(noisyReceiver)
+        } catch (_: Exception) {}
+        noisyReceiverRegistered = false
+    }
+
+    private fun persistState(forcePlaying: Boolean = false) {
+        if (!::prefs.isInitialized) return
+        try {
+            if (tracks.isEmpty()) {
+                clearPersistedState()
+                return
+            }
+            val arr = JSONArray()
+            for (t in tracks) {
+                arr.put(t.toJson())
+            }
+            val pos = currentPositionMs().coerceAtLeast(pendingSeekMs)
+            prefs.edit()
+                .putString(KEY_TRACKS, arr.toString())
+                .putInt(KEY_INDEX, currentIndex.coerceIn(0, tracks.size - 1))
+                .putLong(KEY_POSITION_MS, pos)
+                .putBoolean(KEY_SHUFFLE, shuffle)
+                .putBoolean(KEY_REPEAT_ONE, repeatOne)
+                .putBoolean(KEY_WAS_PLAYING, forcePlaying || isPlayingState || isBuffering)
+                .apply()
+        } catch (_: Exception) {}
+    }
+
+    private fun restorePersistedState(): Pair<Long, Boolean> {
+        if (!::prefs.isInitialized) return 0L to false
+        return try {
+            val raw = prefs.getString(KEY_TRACKS, "") ?: ""
+            if (raw.isEmpty()) return 0L to false
+            val restored = parseTracks(raw)
+            if (restored.isEmpty()) return 0L to false
+            tracks = restored.toMutableList()
+            currentIndex = prefs.getInt(KEY_INDEX, 0).coerceIn(0, tracks.size - 1)
+            shuffle = prefs.getBoolean(KEY_SHUFFLE, false)
+            repeatOne = prefs.getBoolean(KEY_REPEAT_ONE, false)
+            val pos = prefs.getLong(KEY_POSITION_MS, 0L).coerceAtLeast(0L)
+            val wasPlaying = prefs.getBoolean(KEY_WAS_PLAYING, false)
+            cachedDurationMs = (tracks[currentIndex].durationSec.coerceAtLeast(0) * 1000L)
+            pos to wasPlaying
+        } catch (_: Exception) {
+            0L to false
+        }
+    }
+
+    private fun clearPersistedState() {
+        if (!::prefs.isInitialized) return
+        try {
+            prefs.edit()
+                .remove(KEY_TRACKS)
+                .remove(KEY_INDEX)
+                .remove(KEY_POSITION_MS)
+                .remove(KEY_WAS_PLAYING)
+                .apply()
+        } catch (_: Exception) {}
     }
 
     private fun servicePendingIntent(action: String, requestCode: Int): PendingIntent {

@@ -331,7 +331,7 @@ class _MovieLanguageTag extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
       decoration: BoxDecoration(
-        color: Colors.black.withValues(alpha: 0.56),
+        color: Colors.white.withValues(alpha: 0.10),
         borderRadius: BorderRadius.circular(5),
       ),
       child: Text(
@@ -340,6 +340,9 @@ class _MovieLanguageTag extends StatelessWidget {
           color: ClayPalette.movieBoxRed,
           fontSize: 9.5,
           fontWeight: FontWeight.w800,
+          shadows: [
+            Shadow(color: Colors.black54, blurRadius: 3),
+          ],
         ),
       ),
     );

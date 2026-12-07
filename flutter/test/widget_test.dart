@@ -221,6 +221,16 @@ void main() {
 
     expect(find.text('Jawan'), findsOneWidget);
     expect(find.text('Hindi'), findsOneWidget);
+    final tagContainer = tester.widget<Container>(
+      find
+          .ancestor(
+            of: find.text('Hindi'),
+            matching: find.byType(Container),
+          )
+          .first,
+    );
+    final tagDecoration = tagContainer.decoration as BoxDecoration?;
+    expect(tagDecoration?.color, Colors.white.withValues(alpha: 0.10));
     expect(find.text('Secret Boss'), findsOneWidget);
 
     expect(find.text('Shorts'), findsNothing);
@@ -1920,6 +1930,42 @@ void main() {
         tempDir.deleteSync(recursive: true);
       }
     }
+  });
+
+  testWidgets(
+      'MovieBoxClayApp removes duplicate top status-bar padding below GlobalMusicMiniPlayer when active',
+      (WidgetTester tester) async {
+    tester.view.padding = const FakeViewPadding(top: 132.0);
+    addTearDown(tester.view.resetPadding);
+
+    MusicPlaybackController.instance.resetForTest();
+    addTearDown(MusicPlaybackController.instance.resetForTest);
+
+    await tester.pumpWidget(const MovieBoxClayApp(autoLoadOnInit: false));
+    await tester.pump();
+
+    final scaffoldElWithoutMini = tester.element(find.byType(HomeScreen));
+    expect(MediaQuery.paddingOf(scaffoldElWithoutMini).top, greaterThan(0.0));
+
+    MusicPlaybackController.instance.setStateForTest(
+      tracks: const [
+        SaavnSongTrack(
+          id: 'bg_gap',
+          title: 'Daddy Cool',
+          artist: 'Sachin-Jigar',
+          durationSec: 210,
+        ),
+      ],
+      isActive: true,
+      isPlaying: true,
+      position: const Duration(seconds: 25),
+      duration: const Duration(seconds: 210),
+    );
+    await tester.pump();
+
+    expect(find.byType(GlobalMusicMiniPlayer), findsOneWidget);
+    final homeWithMini = tester.element(find.byType(HomeScreen));
+    expect(MediaQuery.paddingOf(homeWithMini).top, equals(0.0));
   });
 }
 

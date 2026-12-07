@@ -121,11 +121,27 @@ class _MovieBoxClayAppState extends State<MovieBoxClayApp> {
       darkTheme: buildMovieBoxClayDarkTheme(),
       themeMode: _themeMode,
       builder: (context, child) {
-        return Column(
-          children: [
-            GlobalMusicMiniPlayer(navigatorKey: _navigatorKey),
-            Expanded(child: child ?? const SizedBox.shrink()),
-          ],
+        final ctrl = MusicPlaybackController.instance;
+        return ListenableBuilder(
+          listenable: Listenable.merge([ctrl, ctrl.suppressMiniPlayerCount]),
+          builder: (ctx, _) {
+            final showMini = ctrl.isActive &&
+                !ctrl.isMiniPlayerSuppressed &&
+                ctrl.currentTrack != null;
+            final content = showMini
+                ? MediaQuery.removePadding(
+                    context: ctx,
+                    removeTop: true,
+                    child: child ?? const SizedBox.shrink(),
+                  )
+                : (child ?? const SizedBox.shrink());
+            return Column(
+              children: [
+                GlobalMusicMiniPlayer(navigatorKey: _navigatorKey),
+                Expanded(child: content),
+              ],
+            );
+          },
         );
       },
       home: HomeScreen(

@@ -198,25 +198,28 @@ class MainActivity : FlutterActivity() {
                     }
 
                     "togglePlayPause" -> {
+                        val isActive = MusicPlaybackService.latestSnapshot["isActive"] == true
                         startMusicService(
                             MusicPlaybackService.ACTION_TOGGLE_PLAY,
-                            foreground = false
+                            foreground = isActive
                         )
                         result.success(true)
                     }
 
                     "playNext" -> {
+                        val isActive = MusicPlaybackService.latestSnapshot["isActive"] == true
                         startMusicService(
                             MusicPlaybackService.ACTION_NEXT,
-                            foreground = false
+                            foreground = isActive
                         )
                         result.success(true)
                     }
 
                     "playPrevious" -> {
+                        val isActive = MusicPlaybackService.latestSnapshot["isActive"] == true
                         startMusicService(
                             MusicPlaybackService.ACTION_PREV,
-                            foreground = false
+                            foreground = isActive
                         )
                         result.success(true)
                     }

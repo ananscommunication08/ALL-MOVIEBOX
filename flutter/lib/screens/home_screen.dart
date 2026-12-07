@@ -611,24 +611,28 @@ class _HomeScreenState extends State<HomeScreen> {
         cacheExtent: 700,
         physics: const AlwaysScrollableScrollPhysics(),
         slivers: [
-          const SliverToBoxAdapter(child: SizedBox(height: 8)),
-          for (final sec in saavnSections) ...[
+          const SliverToBoxAdapter(child: SizedBox(height: 2)),
+          for (var idx = 0; idx < saavnSections.length; idx++) ...[
             SliverToBoxAdapter(
               child: ClaySectionHeader(
-                title: sec.title,
+                title: saavnSections[idx].title,
+                padding: idx == 0
+                    ? const EdgeInsets.fromLTRB(16, 6, 16, 10)
+                    : const EdgeInsets.fromLTRB(16, 14, 16, 10),
                 onViewMoreTap: () => _openViewMoreScreen(
                   CategorySection(
-                    id: 'saavn_${sec.title.toLowerCase()}',
-                    title: sec.title,
+                    id: 'saavn_${saavnSections[idx].title.toLowerCase()}',
+                    title: saavnSections[idx].title,
                     type: 'MUSIC',
-                    items: sec.items,
+                    items: saavnSections[idx].items,
                   ),
                 ),
               ),
             ),
             ClayMovieSliverGrid(
-              items: sec.items,
-              onMovieTap: (movie) => _openSaavnMovie(movie, sec.items),
+              items: saavnSections[idx].items,
+              onMovieTap: (movie) =>
+                  _openSaavnMovie(movie, saavnSections[idx].items),
             ),
           ],
           const SliverToBoxAdapter(child: SizedBox(height: 108)),

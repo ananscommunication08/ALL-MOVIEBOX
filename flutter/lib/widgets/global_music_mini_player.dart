@@ -93,7 +93,7 @@ class _GlobalMusicMiniPlayerState extends State<GlobalMusicMiniPlayer>
           child: SafeArea(
             bottom: false,
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
+              padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
               child: ClayContainer(
                 radius: 26,
                 depth: 0.78,
