@@ -73,6 +73,9 @@ data class NativeDownloadTask(
     val isMultiEpisode: Boolean
         get() = isSeries && episodes.isNotEmpty()
 
+    val totalEpisodes: Int
+        get() = episodes.size
+
     val percent: Int
         get() = (progress.coerceIn(0.0, 1.0) * 100.0).toInt()
 
