@@ -294,6 +294,7 @@ void main() {
               id: 't1',
               title: 'Shaam Ki Hawa',
               artist: 'Arijit Singh',
+              imageUrl: 'https://example.com/art1.jpg',
               durationSec: 222,
             ),
             SaavnSongTrack(
@@ -307,11 +308,15 @@ void main() {
       ),
     );
     await tester.pump();
-    expect(find.text('Now playing'), findsOneWidget);
+    expect(find.byType(ImageFiltered), findsOneWidget);
+    expect(find.text('Playing'), findsOneWidget);
+    expect(find.text('Now playing'), findsNothing);
     expect(find.text('Shaam Ki Hawa'), findsOneWidget);
     expect(find.text('Arijit Singh'), findsOneWidget);
     expect(find.byTooltip('Shuffle'), findsOneWidget);
     expect(find.byTooltip('Previous'), findsOneWidget);
+    expect(find.byTooltip('Replay 10s'), findsOneWidget);
+    expect(find.byTooltip('Forward 10s'), findsOneWidget);
     expect(find.byTooltip('Next'), findsOneWidget);
     expect(find.byTooltip('Repeat'), findsOneWidget);
 
@@ -552,13 +557,17 @@ void main() {
     expect(downloadRect.left, closeTo(titleRect.left, 2.0));
     expect(downloadRect.width, lessThan(screenWidth * 0.45));
     expect(find.byTooltip('Back'), findsNothing);
-    expect(find.byTooltip('Fullscreen'), findsOneWidget);
+    expect(find.byTooltip('Fullscreen'), findsNothing);
     expect(find.byTooltip('Exit Fullscreen'), findsNothing);
     expect(find.byType(ClayCleanDirectionButton), findsNWidgets(2));
 
     final miniPlayerRect = tester.getRect(find.byType(AspectRatio).first);
     final seekBarRect = tester.getRect(find.byType(ClayThinSeekBar).first);
-    expect(seekBarRect.bottom, closeTo(miniPlayerRect.bottom, 1.5));
+    expect(seekBarRect.left, closeTo(miniPlayerRect.left, 1.0));
+    expect(seekBarRect.right, closeTo(miniPlayerRect.right, 1.0));
+    expect(seekBarRect.center.dy, closeTo(miniPlayerRect.bottom, 1.5));
+    expect(seekBarRect.top, lessThan(miniPlayerRect.bottom));
+    expect(seekBarRect.bottom, greaterThan(miniPlayerRect.bottom));
 
     // Scroll ListView to inspect Languages, Overview, and uniform rectangular Cast Grid
     await tester.drag(find.byType(ListView), const Offset(0, -120));
@@ -595,7 +604,8 @@ void main() {
     // Tapping Exit Fullscreen returns seamlessly to Portrait Detail Page
     await tester.tap(find.byTooltip('Exit Fullscreen').first);
     await tester.pump();
-    expect(find.byTooltip('Fullscreen'), findsOneWidget);
+    expect(find.byTooltip('Exit Fullscreen'), findsNothing);
+    expect(find.text('Inception'), findsOneWidget);
   });
 
   testWidgets(

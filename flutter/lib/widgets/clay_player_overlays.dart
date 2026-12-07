@@ -374,10 +374,10 @@ class ClayThinSeekBar extends StatelessWidget {
         trackHeight: compact ? 3.0 : 2.5,
         trackShape: compact ? const RectangularSliderTrackShape() : null,
         thumbShape: RoundSliderThumbShape(
-          enabledThumbRadius: compact ? 5.0 : 5.5,
+          enabledThumbRadius: compact ? 5.5 : 5.5,
         ),
         overlayShape: compact
-            ? const RoundSliderOverlayShape(overlayRadius: 6)
+            ? SliderComponentShape.noOverlay
             : const RoundSliderOverlayShape(overlayRadius: 12),
         activeTrackColor: ClayPalette.coralPink,
         inactiveTrackColor: Colors.white.withValues(alpha: 0.35),
@@ -396,7 +396,7 @@ class ClayThinSeekBar extends StatelessWidget {
 
     if (compact) {
       return SizedBox(
-        height: 12,
+        height: 16,
         child: slider,
       );
     }

@@ -225,30 +225,55 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
     final eps = List<int>.of(_episodeNumbers);
     if (eps.isEmpty) return;
 
-    // FreeReels episodes already arrive from fetchEpisodes with qualities, just ensure sizes probed
+    // FreeReels episodes use HLS master playlists; expand them like Story TV
     if (widget.server == AppServer.server5) {
-      if (widget.dramaEpisodes.isEmpty) {
-        final fetched = await FreeReelsApiService.fetchEpisodes(sid);
-        if (!mounted || gen != _fetchGeneration) return;
-        for (final ep in fetched) {
-          final q = ep.qualities.isNotEmpty
-              ? ep.qualities
-              : (ep.url.isNotEmpty
-                  ? [
-                      MovieStream(
-                        id: 'fr_${ep.index}',
-                        resolution: '720',
-                        format:
-                            ep.url.toLowerCase().contains('.m3u8') ? 'HLS' : 'MP4',
-                        url: ep.url,
-                      ),
-                    ]
-                  : <MovieStream>[]);
-          _episodeStreamsCache[_epKey(season, ep.index)] = q;
+      var epsList = List<DramaEpisodeItem>.of(widget.dramaEpisodes);
+      if (epsList.isEmpty) {
+        epsList = await FreeReelsApiService.fetchEpisodes(sid);
+        if (!mounted || gen != _fetchGeneration || season != _selectedSeason) {
+          return;
+        }
+      }
+      const frBatchSize = 5;
+      for (var i = 0; i < epsList.length; i += frBatchSize) {
+        if (!mounted || gen != _fetchGeneration || season != _selectedSeason) {
+          return;
+        }
+        final batch = epsList.sublist(
+          i,
+          (i + frBatchSize).clamp(0, epsList.length),
+        );
+        setState(() {
+          for (final ep in batch) {
+            _loadingEpisodes.add(_epKey(season, ep.index));
+          }
+        });
+        final expanded = await Future.wait(
+          batch.map((ep) => FreeReelsApiService.expandEpisodeQualities(ep)),
+        );
+        if (!mounted || gen != _fetchGeneration || season != _selectedSeason) {
+          return;
+        }
+        var changed = false;
+        for (var j = 0; j < batch.length; j++) {
+          final ep = batch[j];
+          final key = _epKey(season, ep.index);
+          _loadingEpisodes.remove(key);
+          final q = expanded[j];
+          if (q.isNotEmpty) {
+            _episodeStreamsCache[key] = q;
+            changed = true;
+            if (_streams.length < q.length) {
+              _streams = List<MovieStream>.of(q);
+            }
+          }
+        }
+        if (changed) {
+          _pruneUnavailableSelections();
+          _probeSelectedQualitySizes();
         }
         setState(() {});
       }
-      _probeSelectedQualitySizes();
       return;
     }
 

@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 import '../models/movie_models.dart';
+import 'storytv_api_service.dart';
 
 class FreeReelsApiService {
   FreeReelsApiService._();
@@ -172,6 +173,58 @@ class FreeReelsApiService {
             .firstWhere((u) => u.isNotEmpty, orElse: () => '');
 
         final qualities = <MovieStream>[];
+        // Parse explicit nested stream/quality arrays if API returns them
+        final rawList = ep['streams'] ??
+            ep['qualities'] ??
+            ep['play_urls'] ??
+            ep['definitions'] ??
+            ep['video_list'];
+        if (rawList is List) {
+          for (var j = 0; j < rawList.length; j++) {
+            final q = rawList[j];
+            if (q is! Map<String, dynamic>) continue;
+            final qUrl = (q['url'] ?? q['play_url'] ?? q['m3u8_url'] ?? '')
+                .toString()
+                .trim();
+            if (qUrl.isEmpty) continue;
+            final rawRes = (q['resolution'] ??
+                    q['definition'] ??
+                    q['quality'] ??
+                    q['label'] ??
+                    '')
+                .toString();
+            final norm = MovieStream.normalizeResolutionDigits(rawRes);
+            qualities.add(
+              MovieStream(
+                id: 'fr_list_${idx}_$j',
+                resolution: norm.isNotEmpty ? norm : '720',
+                format: qUrl.toLowerCase().contains('.m3u8') ? 'HLS' : 'MP4',
+                url: qUrl,
+              ),
+            );
+          }
+        }
+
+        if (h264.isNotEmpty) {
+          qualities.add(
+            MovieStream(
+              id: 'fr_h264_$idx',
+              resolution: '1080',
+              format: 'HLS',
+              url: h264,
+            ),
+          );
+        }
+        if (m3u8.isNotEmpty && m3u8 != h264) {
+          qualities.add(
+            MovieStream(
+              id: 'fr_hls_$idx',
+              resolution: h264.isEmpty ? '1080' : '720',
+              format: 'HLS',
+              url: m3u8,
+            ),
+          );
+        }
         if (vUrl.isNotEmpty) {
           qualities.add(
             MovieStream(
@@ -182,26 +235,7 @@ class FreeReelsApiService {
             ),
           );
         }
-        if (h264.isNotEmpty) {
-          qualities.add(
-            MovieStream(
-              id: 'fr_h264_$idx',
-              resolution: '1080',
-              format: 'HLS',
-              url: h264,
-            ),
-          );
-        } else if (m3u8.isNotEmpty) {
-          qualities.add(
-            MovieStream(
-              id: 'fr_hls_$idx',
-              resolution: '720',
-              format: 'HLS',
-              url: m3u8,
-            ),
-          );
-        }
-        if (h265.isNotEmpty) {
+        if (h265.isNotEmpty && h265 != h264 && h265 != m3u8) {
           qualities.add(
             MovieStream(
               id: 'fr_h265_$idx',
@@ -219,16 +253,97 @@ class FreeReelsApiService {
             title: rawName.isNotEmpty ? rawName : 'Episode $idx',
             url: playUrl,
             durationSec: ep['duration'] is int ? ep['duration'] as int : 0,
-            qualities:
-                MovieStream.normalizeTopQualities(qualities, maxCount: 3),
+            qualities: qualities,
           ),
         );
       }
       episodes.sort((a, b) => a.index.compareTo(b.index));
+      if (episodes.isNotEmpty) {
+        final first = episodes.first;
+        final expandedFirst = await expandEpisodeQualities(first);
+        if (expandedFirst.isNotEmpty) {
+          episodes[0] = DramaEpisodeItem(
+            index: first.index,
+            id: first.id,
+            title: first.title,
+            url: expandedFirst.first.url,
+            thumb: first.thumb,
+            durationSec: first.durationSec,
+            subtitlesUrl: first.subtitlesUrl,
+            qualities: expandedFirst,
+          );
+        }
+      }
       return episodes;
     } catch (_) {
       return [];
     }
+  }
+
+  /// Expands FreeReels `.m3u8` master playlists into normalized top-3 quality options (1080p, 720p, 540p...).
+  static Future<List<MovieStream>> expandEpisodeQualities(
+    DramaEpisodeItem ep,
+  ) async {
+    final seed = List<MovieStream>.of(ep.qualities);
+    if (seed.isEmpty && ep.url.isNotEmpty) {
+      seed.add(
+        MovieStream(
+          id: 'fr_ep_${ep.index}',
+          resolution: '720',
+          format: ep.url.toLowerCase().contains('.m3u8') ? 'HLS' : 'MP4',
+          url: ep.url,
+        ),
+      );
+    }
+
+    final hlsUrls = <String>[];
+    for (final s in seed) {
+      if (s.url.toLowerCase().contains('.m3u8') && !hlsUrls.contains(s.url)) {
+        hlsUrls.add(s.url);
+      }
+    }
+    if (ep.url.toLowerCase().contains('.m3u8') && !hlsUrls.contains(ep.url)) {
+      hlsUrls.add(ep.url);
+    }
+
+    final expanded = <MovieStream>[];
+    for (final s in seed) {
+      if (!s.url.toLowerCase().contains('.m3u8')) {
+        expanded.add(s);
+      }
+    }
+
+    for (final masterUrl in hlsUrls) {
+      var hlsVariants = await StoryTvApiService.fetchHlsStreamQualities(
+        masterUrl,
+        headers: const {
+          'User-Agent': 'okhttp/4.12.0',
+          'Accept': '*/*',
+        },
+      );
+      if (hlsVariants.length <= 1) {
+        final withAuth = await StoryTvApiService.fetchHlsStreamQualities(
+          masterUrl,
+          headers: _headers,
+        );
+        if (withAuth.length > hlsVariants.length) {
+          hlsVariants = withAuth;
+        }
+      }
+      if (hlsVariants.length > 1) {
+        expanded.addAll(hlsVariants);
+      } else {
+        final matchingSeeds = seed.where((s) => s.url == masterUrl).toList();
+        if (matchingSeeds.isNotEmpty) {
+          expanded.addAll(matchingSeeds);
+        } else if (hlsVariants.isNotEmpty) {
+          expanded.addAll(hlsVariants);
+        }
+      }
+    }
+
+    final targetList = expanded.isNotEmpty ? expanded : seed;
+    return MovieStream.normalizeTopQualities(targetList, maxCount: 3);
   }
 
   static Future<List<String>> fetchSearchKeywords(String keyword) async {

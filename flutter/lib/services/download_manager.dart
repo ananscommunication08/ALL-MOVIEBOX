@@ -410,7 +410,10 @@ class DownloadManager extends ChangeNotifier {
       final eps = await FreeReelsApiService.fetchEpisodes(task.subjectId);
       final ep = eps.where((e) => e.index == episode).firstOrNull;
       if (ep != null) {
-        if (ep.qualities.isNotEmpty) {
+        final expanded = await FreeReelsApiService.expandEpisodeQualities(ep);
+        if (expanded.isNotEmpty) {
+          streams = expanded;
+        } else if (ep.qualities.isNotEmpty) {
           streams = ep.qualities;
         } else if (ep.url.isNotEmpty) {
           return ep.url;
