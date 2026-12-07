@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 import '../models/movie_models.dart';
+import 'local_hls_proxy_service.dart';
 
 class StoryTvApiService {
   StoryTvApiService._();
@@ -10,7 +11,6 @@ class StoryTvApiService {
       'Bearer eyJhbGciOiJIUzI1NiJ9.eyJjcmVhdGVkRGF0ZSI6IkZyaSBKdW4gMTIgMDc6MDQ6MTAgVVRDIDIwMjYiLCJzZXNzaW9uSWQiOiIxNTI0MDExNDMiLCJkZXZpY2VJZCI6IjI4MDhkNDliN2UwOGI3MTYiLCJzdWIiOiIxMTYwMDQ2NDciLCJleHAiOjE3ODE1MDcwNTB9._GKqF_5WtYkgAIJVhkt3L27t9fvgLkFtfgaOLSPsrOA';
 
   static int activeLanguageId = 2;
-  static final Map<String, String> _episodeStreamCache = {};
   static final Map<int, bool> _initializedLangs = {};
   static final List<String> _cachedExploreTitles = [];
 
@@ -174,10 +174,6 @@ class StoryTvApiService {
             contentInfo?['index'] is int ? contentInfo!['index'] as int : 1;
         final rawEpsUrl = _pickFirstUrl(contentInfo);
         final epsUrl = (epsIdx <= 1) ? rawEpsUrl : '';
-        final cleanId = _cleanShowId(showId);
-        if (epsUrl.isNotEmpty && cleanId.isNotEmpty) {
-          _episodeStreamCache['${cleanId}_1'] = epsUrl;
-        }
         final realTag = genre.isNotEmpty
             ? genre
             : (tagsList.isNotEmpty ? tagsList.first : 'Drama');
@@ -249,9 +245,6 @@ class StoryTvApiService {
               : null;
           var streamUrl = _pickFirstUrl(obj);
           if (streamUrl.isEmpty) streamUrl = _pickFirstUrl(contentInfo);
-          if (streamUrl.isNotEmpty) {
-            _episodeStreamCache['${cleanId}_$idx'] = streamUrl;
-          }
           eps.add(
             DramaEpisodeItem(
               index: idx,
@@ -319,12 +312,6 @@ class StoryTvApiService {
         final thumb =
             (obj['thumb'] ?? obj['imageUrl'] ?? '').toString().trim();
         final subTxt = (obj['subTxt'] ?? '').toString().trim();
-        if (streamUrl.isNotEmpty) {
-          _episodeStreamCache['${cleanId}_$idx'] = streamUrl;
-          if (rawIdx != null && rawIdx > 0 && rawIdx != idx) {
-            _episodeStreamCache['${cleanId}_$rawIdx'] = streamUrl;
-          }
-        }
         list.add(
           DramaEpisodeItem(
             index: idx,
@@ -345,15 +332,10 @@ class StoryTvApiService {
   static Future<String?> fetchEpisodeStream(
     String showId,
     int episodeIndex, {
-    bool forceRefresh = false,
+    bool forceRefresh = true,
   }) async {
     final cleanId = _cleanShowId(showId);
     if (cleanId.isEmpty) return null;
-    final cacheKey = '${cleanId}_$episodeIndex';
-    if (!forceRefresh) {
-      final cached = _episodeStreamCache[cacheKey];
-      if (cached != null && cached.isNotEmpty) return cached;
-    }
 
     if (activeLanguageId > 0 && _initializedLangs[activeLanguageId] != true) {
       await selectLanguage(activeLanguageId);
@@ -375,7 +357,6 @@ class StoryTvApiService {
                   (episodeIndex == 1 && e.index == 0)))
           .firstOrNull;
       if (found != null) {
-        _episodeStreamCache[cacheKey] = found.url;
         return found.url;
       }
     }
@@ -390,20 +371,29 @@ class StoryTvApiService {
         .where((e) => e.url.isNotEmpty && e.index == episodeIndex)
         .firstOrNull;
     if (noDirFound != null) {
-      _episodeStreamCache[cacheKey] = noDirFound.url;
       return noDirFound.url;
     }
 
-    // Final fallback: pick first non-empty url from episode/list if present
+    // Final fallback: pick fresh url from episode/list if present
     final (_, epList) = await fetchEpisodeList(cleanId);
     final fromList = epList
         .where((e) => e.index == episodeIndex && e.url.isNotEmpty)
         .firstOrNull;
     if (fromList != null) {
-      _episodeStreamCache[cacheKey] = fromList.url;
       return fromList.url;
     }
     return null;
+  }
+
+  static Uri _resolveHlsUri(Uri base, String rawRef) {
+    var resolved =
+        (rawRef.startsWith('http://') || rawRef.startsWith('https://'))
+            ? Uri.parse(rawRef)
+            : base.resolve(rawRef);
+    if (base.hasQuery && !resolved.hasQuery) {
+      resolved = resolved.replace(query: base.query);
+    }
+    return resolved;
   }
 
   static Future<List<MovieStream>> fetchHlsStreamQualities(
@@ -431,14 +421,43 @@ class StoryTvApiService {
           !resp.body.contains('#EXT-X-STREAM-INF')) {
         return [masterFallback];
       }
-      final streams = <MovieStream>[];
+
       final lines = resp.body.split('\n');
+      final mediaLines = <String>[];
+      final headerMetaLines = <String>[];
+      var hasExternalAudio = false;
+
+      for (final rawLine in lines) {
+        final line = rawLine.trim();
+        if (line.startsWith('#EXT-X-VERSION:') ||
+            line.startsWith('#EXT-X-INDEPENDENT-SEGMENTS')) {
+          headerMetaLines.add(line);
+        } else if (line.startsWith('#EXT-X-MEDIA:')) {
+          if (line.contains('TYPE=AUDIO')) {
+            hasExternalAudio = true;
+          }
+          final updated = line.replaceAllMapped(
+            RegExp(r'URI="([^"]+)"'),
+            (m) {
+              final rawUri = m.group(1) ?? '';
+              if (rawUri.isEmpty) return m.group(0)!;
+              final abs = _resolveHlsUri(masterUri, rawUri);
+              return 'URI="$abs"';
+            },
+          );
+          mediaLines.add(updated);
+        }
+      }
+
+      final streams = <MovieStream>[];
+      var currentInfLine = '';
       var currentRes = '';
       var currentBw = 0;
 
       for (final rawLine in lines) {
         final line = rawLine.trim();
         if (line.startsWith('#EXT-X-STREAM-INF:')) {
+          currentInfLine = line;
           final resM = RegExp(r'RESOLUTION=(\d+)[xX×](\d+)').firstMatch(line);
           if (resM != null) {
             currentRes = MovieStream.normalizeResolutionDigits(
@@ -462,23 +481,40 @@ class StoryTvApiService {
           }
         } else if (line.isNotEmpty && !line.startsWith('#')) {
           if (currentRes.isNotEmpty) {
-            var resolvedUri = (line.startsWith('http://') ||
-                    line.startsWith('https://'))
-                ? Uri.parse(line)
-                : masterUri.resolve(line);
-            if (masterUri.hasQuery && !resolvedUri.hasQuery) {
-              resolvedUri = resolvedUri.replace(query: masterUri.query);
+            final resolvedUri = _resolveHlsUri(masterUri, line);
+            var streamUrl = resolvedUri.toString();
+            if (hasExternalAudio &&
+                mediaLines.isNotEmpty &&
+                currentInfLine.isNotEmpty) {
+              final singleVariantM3u8 = StringBuffer()
+                ..writeln('#EXTM3U');
+              for (final h in headerMetaLines) {
+                singleVariantM3u8.writeln(h);
+              }
+              for (final m in mediaLines) {
+                singleVariantM3u8.writeln(m);
+              }
+              singleVariantM3u8
+                ..writeln(currentInfLine)
+                ..writeln(streamUrl);
+              try {
+                streamUrl = await LocalHlsProxyService.instance
+                    .registerPlaylist(singleVariantM3u8.toString());
+              } catch (_) {
+                streamUrl = trimmedMaster;
+              }
             }
             streams.add(
               MovieStream(
                 id: 'storytv_hls_${currentRes}_${streams.length}',
                 resolution: currentRes,
                 format: 'HLS',
-                url: resolvedUri.toString(),
+                url: streamUrl,
                 bandwidth: currentBw,
               ),
             );
           }
+          currentInfLine = '';
           currentRes = '';
           currentBw = 0;
         }

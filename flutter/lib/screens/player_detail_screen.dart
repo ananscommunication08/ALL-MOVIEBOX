@@ -98,6 +98,30 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
   List<MovieStream> _streams = [];
   MovieStream? _selectedStream;
 
+  static const MethodChannel _deviceControlsChannel =
+      MethodChannel('com.aistudio.moviebox.clay/device_controls');
+  final ValueNotifier<int> _liveMetaRevision = ValueNotifier<int>(0);
+  late final ValueNotifier<PlayerDownloadSnapshot> _downloadSnapshotNotifier =
+      ValueNotifier<PlayerDownloadSnapshot>(_buildDownloadSnapshot());
+
+  double _brightness = 0.65;
+  double _volume = 0.70;
+  bool _deviceLevelsSynced = false;
+  bool _isFastSpeed = false;
+  Offset _lastDoubleTapLocal = Offset.zero;
+  double _gestureStartXFrac = 0.5;
+  double _gestureStartH = 1.0;
+  double _horizontalSeekAccumDx = 0.0;
+  Duration _horizontalSeekStartPos = Duration.zero;
+  Duration? _horizontalSeekPreviewPos;
+  int _horizontalSeekDeltaSec = 0;
+
+  IconData? _hudIcon;
+  String? _hudLabel;
+  double? _hudProgress;
+  Alignment _hudAlignment = Alignment.center;
+  Timer? _hudTimer;
+
   @override
   void initState() {
     super.initState();
@@ -206,9 +230,163 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
     }
   }
 
+  PlayerDownloadSnapshot _buildDownloadSnapshot() {
+    return PlayerDownloadSnapshot(
+      title: _activeTitle,
+      subjectId: _activeSubjectId,
+      detailPath: _activeDetailPath,
+      posterUrl: _activeCoverUrl,
+      isSeries: _isSeries || _seasons.isNotEmpty || _totalEpisodesCount > 0,
+      seasons: List<SeasonInfo>.of(_seasons),
+      totalEpisodes: _totalEpisodesCount,
+      dramaEpisodes: List<DramaEpisodeItem>.of(_dramaEpisodes),
+      dubs: List<DubLanguage>.of(_dubs),
+      selectedDubIndex: _selectedDubIndex,
+      streams: List<MovieStream>.of(_streams),
+      headers: Map<String, String>.of(_playbackHeaders),
+    );
+  }
+
+  void _notifyLiveMetadata() {
+    _liveMetaRevision.value++;
+    _downloadSnapshotNotifier.value = _buildDownloadSnapshot();
+  }
+
+  Future<void> _syncDeviceLevelsOnce() async {
+    if (_deviceLevelsSynced) return;
+    _deviceLevelsSynced = true;
+    try {
+      final b =
+          await _deviceControlsChannel.invokeMethod<double>('getBrightness');
+      final v = await _deviceControlsChannel.invokeMethod<double>('getVolume');
+      if (!mounted) return;
+      if (b != null) _brightness = b.clamp(0.02, 1.0);
+      if (v != null) _volume = v.clamp(0.0, 1.0);
+    } catch (_) {
+      // Ignore when running in test harness or non-Android platforms
+    }
+  }
+
+  void _setDeviceBrightness(double value) {
+    _brightness = value.clamp(0.02, 1.0);
+    try {
+      unawaited(
+        _deviceControlsChannel.invokeMethod<bool>(
+          'setBrightness',
+          {'value': _brightness},
+        ),
+      );
+    } catch (_) {}
+  }
+
+  void _setDeviceVolume(double value) {
+    _volume = value.clamp(0.0, 1.0);
+    try {
+      unawaited(
+        _deviceControlsChannel.invokeMethod<bool>(
+          'setVolume',
+          {'value': _volume},
+        ),
+      );
+    } catch (_) {}
+  }
+
+  void _showGestureHud({
+    required IconData icon,
+    required String label,
+    double? progress,
+    Alignment alignment = Alignment.center,
+    Duration duration = const Duration(milliseconds: 900),
+    bool autoHide = true,
+  }) {
+    _hudTimer?.cancel();
+    setState(() {
+      _hudIcon = icon;
+      _hudLabel = label;
+      _hudProgress = progress;
+      _hudAlignment = alignment;
+    });
+    if (autoHide) {
+      _hudTimer = Timer(duration, () {
+        if (!mounted) return;
+        setState(() {
+          _hudIcon = null;
+          _hudLabel = null;
+          _hudProgress = null;
+        });
+      });
+    }
+  }
+
+  void _clearGestureHud() {
+    _hudTimer?.cancel();
+    if (!mounted) return;
+    setState(() {
+      _hudIcon = null;
+      _hudLabel = null;
+      _hudProgress = null;
+    });
+  }
+
+  void _handleZoneDoubleTap(double width) {
+    final w = width > 0 ? width : 1.0;
+    final normX = (_lastDoubleTapLocal.dx / w).clamp(0.0, 1.0);
+    if (normX < 0.34) {
+      _seekRelative(-10);
+      _showGestureHud(
+        icon: Icons.fast_rewind_rounded,
+        label: '-10s',
+        alignment: Alignment.centerLeft,
+      );
+    } else if (normX > 0.66) {
+      _seekRelative(10);
+      _showGestureHud(
+        icon: Icons.fast_forward_rounded,
+        label: '+10s',
+        alignment: Alignment.centerRight,
+      );
+    } else {
+      _togglePlayPause();
+      final playing = _controller?.value.isPlaying ?? false;
+      _showGestureHud(
+        icon: playing ? Icons.play_arrow_rounded : Icons.pause_rounded,
+        label: playing ? 'Playing' : 'Paused',
+        alignment: Alignment.center,
+      );
+    }
+  }
+
+  void _startFastSpeed() {
+    if (_isLocked) return;
+    setState(() => _isFastSpeed = true);
+    final ctrl = _controller;
+    if (ctrl != null && ctrl.value.isInitialized) {
+      unawaited(ctrl.setPlaybackSpeed(2.0));
+    }
+    _showGestureHud(
+      icon: Icons.fast_forward_rounded,
+      label: '2x Speed',
+      alignment: Alignment.topCenter,
+      autoHide: false,
+    );
+  }
+
+  void _stopFastSpeed() {
+    if (!_isFastSpeed) return;
+    setState(() => _isFastSpeed = false);
+    final ctrl = _controller;
+    if (ctrl != null && ctrl.value.isInitialized) {
+      unawaited(ctrl.setPlaybackSpeed(1.0));
+    }
+    _clearGestureHud();
+  }
+
   @override
   void dispose() {
     _hideControlsTimer?.cancel();
+    _hudTimer?.cancel();
+    _liveMetaRevision.dispose();
+    _downloadSnapshotNotifier.dispose();
     _reelPageController?.dispose();
     _restoreSystemUi();
     final c = _controller;
@@ -250,6 +428,8 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
 
   void _exitFullscreen() {
     _hideControlsTimer?.cancel();
+    _stopFastSpeed();
+    _clearGestureHud();
     setState(() {
       _isFullscreen = false;
       _isLocked = false;
@@ -359,6 +539,7 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
         _isLoadingStream = true;
         _streamError = null;
       });
+      _notifyLiveMetadata();
       await _loadDetailAndInitialStream();
       return;
     }
@@ -518,6 +699,7 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
         needReloadStreams = true;
       }
       _recordWatchHistory();
+      _notifyLiveMetadata();
       if (mounted) setState(() {});
     }
 
@@ -623,15 +805,18 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
         ? _activeSubjectId
         : _activeDetailPath;
     final listFuture = StoryTvApiService.fetchEpisodeList(showId);
-    final ep1Future = _currentMovie.directUrl.isNotEmpty
-        ? Future<String?>.value(_currentMovie.directUrl)
-        : StoryTvApiService.fetchEpisodeStream(showId, _selectedEpisode);
+    // Always fetch a brand new StoryTV episode URL live per play (never reuse cached/directUrl)
+    final epFuture = StoryTvApiService.fetchEpisodeStream(
+      showId,
+      _selectedEpisode,
+      forceRefresh: true,
+    );
 
-    final results = await Future.wait<dynamic>([listFuture, ep1Future]);
+    final results = await Future.wait<dynamic>([listFuture, epFuture]);
     if (!mounted || activeGen != _streamLoadGeneration) return;
 
     final (epCount, list) = results[0] as (int, List<DramaEpisodeItem>);
-    final prefetchedEp1Url = results[1] as String?;
+    final freshEpUrl = results[1] as String?;
 
     final effectiveCount = epCount > 0
         ? epCount
@@ -646,14 +831,17 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
     setState(() {
       _isSeries = true;
       _dramaEpisodes = episodes;
-      _selectedEpisode = episodes.first.index;
+      if (!_dramaEpisodes.any((e) => e.index == _selectedEpisode)) {
+        _selectedEpisode = episodes.first.index;
+      }
     });
+    _notifyLiveMetadata();
     _jumpReelToZeroSafely();
 
     await _loadDramaEpisodeStream(
       _selectedEpisode,
       generation: activeGen,
-      prefetchedUrl: prefetchedEp1Url,
+      prefetchedUrl: freshEpUrl,
     );
   }
 
@@ -683,6 +871,7 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
         _dramaEpisodes = [fallbackEp];
         _selectedEpisode = 1;
       });
+      _notifyLiveMetadata();
       await _applyStreamsAndPlay(fallbackEp.qualities, generation: activeGen);
       return;
     }
@@ -692,6 +881,7 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
       _dramaEpisodes = list;
       _selectedEpisode = list.isNotEmpty ? list.first.index : 1;
     });
+    _notifyLiveMetadata();
     _jumpReelToZeroSafely();
 
     if (list.isNotEmpty) {
@@ -718,6 +908,7 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
       _streams = [];
       _selectedStream = null;
     });
+    _notifyLiveMetadata();
 
     if (_isFreeReels) {
       final ep = _dramaEpisodes.where((e) => e.index == epIndex).firstOrNull;
@@ -738,16 +929,14 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
     final showId = _activeSubjectId.isNotEmpty
         ? _activeSubjectId
         : _activeDetailPath;
-    String? url = (prefetchedUrl != null && prefetchedUrl.isNotEmpty)
+    // StoryTV always fetches a brand new URL live for each episode play
+    final String? url = (prefetchedUrl != null && prefetchedUrl.isNotEmpty)
         ? prefetchedUrl
-        : ((epIndex == 1 && _currentMovie.directUrl.isNotEmpty)
-            ? _currentMovie.directUrl
-            : await StoryTvApiService.fetchEpisodeStream(showId, epIndex));
-    url ??= await StoryTvApiService.fetchEpisodeStream(
-      showId,
-      epIndex,
-      forceRefresh: true,
-    );
+        : await StoryTvApiService.fetchEpisodeStream(
+            showId,
+            epIndex,
+            forceRefresh: true,
+          );
     if (!mounted || activeGen != _streamLoadGeneration) return;
     if (url == null || url.isEmpty) {
       setState(() {
@@ -770,9 +959,6 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
       ];
     }
     await _applyStreamsAndPlay(qualities, generation: activeGen);
-    if (mounted && activeGen == _streamLoadGeneration && epIndex + 1 <= _totalEpisodesCount) {
-      unawaited(StoryTvApiService.fetchEpisodeStream(showId, epIndex + 1));
-    }
   }
 
   Future<void> _loadVideoStreamsForCurrentSelection({
@@ -892,6 +1078,7 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
       _streams = sorted;
       _selectedStream = chosen;
     });
+    _notifyLiveMetadata();
 
     await _startStreamUrl(
       chosen.url,
@@ -953,6 +1140,7 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
       if (seekTo > Duration.zero && seekTo < ctrl.value.duration) {
         await ctrl.seekTo(seekTo);
       }
+      await ctrl.setVolume(1.0);
       if (!mounted || activeGen != _streamLoadGeneration) {
         await ctrl.dispose();
         return;
@@ -1207,17 +1395,21 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
       backgroundColor: Colors.transparent,
       isScrollControlled: true,
       useSafeArea: true,
-      builder: (_) => ClayShortsSettingsSheet(
-        streams: _streams,
-        selectedStream: _selectedStream,
-        onSelectStream: (s) async {
-          final pos = _controller?.value.position ?? Duration.zero;
-          setState(() => _selectedStream = s);
-          await _startStreamUrl(s.url, seekTo: pos);
-        },
-        dubs: _dubs,
-        selectedDubIndex: _selectedDubIndex,
-        onSelectDub: _switchDub,
+      builder: (_) => ValueListenableBuilder<int>(
+        valueListenable: _liveMetaRevision,
+        builder: (ctx, _, __) => ClayShortsSettingsSheet(
+          streams: _streams,
+          selectedStream: _selectedStream,
+          onSelectStream: (s) async {
+            final pos = _controller?.value.position ?? Duration.zero;
+            setState(() => _selectedStream = s);
+            _notifyLiveMetadata();
+            await _startStreamUrl(s.url, seekTo: pos);
+          },
+          dubs: _dubs,
+          selectedDubIndex: _selectedDubIndex,
+          onSelectDub: _switchDub,
+        ),
       ),
     );
   }
@@ -1229,102 +1421,108 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
       backgroundColor: Colors.transparent,
       isScrollControlled: true,
       useSafeArea: true,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setSheetState) {
-          final epNums = _dramaEpisodes.isNotEmpty
-              ? _dramaEpisodes.map((e) => e.index).toList()
-              : List.generate(
-                  _totalEpisodesCount > 0 ? _totalEpisodesCount : 1,
-                  (i) => i + 1,
-                );
-          return SafeArea(
-            top: false,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
-              child: ConstrainedBox(
-                constraints: BoxConstraints(
-                  maxHeight: MediaQuery.sizeOf(ctx).height * 0.78,
-                ),
-                child: Container(
-                  decoration: BoxDecoration(
-                    color: ClayPalette.playerLavender,
-                    borderRadius: BorderRadius.circular(10),
+      builder: (ctx) => ValueListenableBuilder<int>(
+        valueListenable: _liveMetaRevision,
+        builder: (ctx, _, __) => StatefulBuilder(
+          builder: (ctx, setSheetState) {
+            final epNums = _dramaEpisodes.isNotEmpty
+                ? _dramaEpisodes.map((e) => e.index).toList()
+                : List.generate(
+                    _totalEpisodesCount > 0 ? _totalEpisodesCount : 1,
+                    (i) => i + 1,
+                  );
+            return SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxHeight: MediaQuery.sizeOf(ctx).height * 0.78,
                   ),
-                  padding: const EdgeInsets.fromLTRB(14, 10, 14, 14),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Container(
-                        width: 44,
-                        height: 5,
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFB7AEDF),
-                          borderRadius: BorderRadius.circular(999),
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: ClayPalette.playerLavender,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    padding: const EdgeInsets.fromLTRB(14, 10, 14, 14),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          width: 44,
+                          height: 5,
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFB7AEDF),
+                            borderRadius: BorderRadius.circular(999),
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 10),
-                      Flexible(
-                        child: ClayEpisodesPickerContent(
-                          seasons: _seasons,
-                          selectedSeason: _selectedSeason,
-                          onSelectSeason: (se) {
-                            setState(() {
-                              _selectedSeason = se;
-                              _selectedEpisode = 1;
-                            });
-                            setSheetState(() {});
-                            if (_isShortsMode &&
-                                _reelPageController != null &&
-                                _reelPageController!.hasClients) {
-                              _reelPageController!.jumpToPage(0);
-                            }
-                            if (widget.autoLoad) {
-                              _loadVideoStreamsForCurrentSelection();
-                            }
-                          },
-                          episodeNumbers: epNums,
-                          selectedEpisode: _selectedEpisode,
-                          crossAxisCount: 5,
-                          onSelectEpisode: (ep) {
-                            Navigator.of(ctx).pop();
-                            if (_isShortsMode &&
-                                _reelPageController != null &&
-                                _reelPageController!.hasClients &&
-                                !_usePlaylistForReels) {
-                              final targetPage = (_isStoryTv || _isFreeReels)
-                                  ? _dramaEpisodes
-                                      .indexWhere((e) => e.index == ep)
-                                      .clamp(0, _reelItemCount - 1)
-                                  : (ep - 1).clamp(0, _reelItemCount - 1);
-                              if (targetPage != _currentReelIndex) {
-                                _reelPageController!.jumpToPage(targetPage);
-                                return;
+                        const SizedBox(height: 10),
+                        Flexible(
+                          child: ClayEpisodesPickerContent(
+                            seasons: _seasons,
+                            selectedSeason: _selectedSeason,
+                            onSelectSeason: (se) {
+                              setState(() {
+                                _selectedSeason = se;
+                                _selectedEpisode = 1;
+                              });
+                              _notifyLiveMetadata();
+                              setSheetState(() {});
+                              if (_isShortsMode &&
+                                  _reelPageController != null &&
+                                  _reelPageController!.hasClients) {
+                                _reelPageController!.jumpToPage(0);
                               }
-                            }
-                            if (_isStoryTv || _isFreeReels) {
-                              _loadDramaEpisodeStream(ep);
-                            } else {
-                              setState(() => _selectedEpisode = ep);
                               if (widget.autoLoad) {
                                 _loadVideoStreamsForCurrentSelection();
                               }
-                            }
-                          },
+                            },
+                            episodeNumbers: epNums,
+                            selectedEpisode: _selectedEpisode,
+                            crossAxisCount: 5,
+                            onSelectEpisode: (ep) {
+                              Navigator.of(ctx).pop();
+                              if (_isShortsMode &&
+                                  _reelPageController != null &&
+                                  _reelPageController!.hasClients &&
+                                  !_usePlaylistForReels) {
+                                final targetPage = (_isStoryTv || _isFreeReels)
+                                    ? _dramaEpisodes
+                                        .indexWhere((e) => e.index == ep)
+                                        .clamp(0, _reelItemCount - 1)
+                                    : (ep - 1).clamp(0, _reelItemCount - 1);
+                                if (targetPage != _currentReelIndex) {
+                                  _reelPageController!.jumpToPage(targetPage);
+                                  return;
+                                }
+                              }
+                              if (_isStoryTv || _isFreeReels) {
+                                _loadDramaEpisodeStream(ep);
+                              } else {
+                                setState(() => _selectedEpisode = ep);
+                                _notifyLiveMetadata();
+                                if (widget.autoLoad) {
+                                  _loadVideoStreamsForCurrentSelection();
+                                }
+                              }
+                            },
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),
-            ),
-          );
-        },
+            );
+          },
+        ),
       ),
     );
   }
 
   void _openDownloadSheet() {
     _hideControlsTimer?.cancel();
+    _downloadSnapshotNotifier.value = _buildDownloadSnapshot();
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => DownloadPickerScreen(
@@ -1344,6 +1542,7 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
           initialDubIndex: _selectedDubIndex,
           initialStreams: _streams,
           headers: _playbackHeaders,
+          liveSnapshotListenable: _downloadSnapshotNotifier,
         ),
       ),
     );
@@ -1395,104 +1594,238 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
       },
       child: Scaffold(
         backgroundColor: Colors.black,
-        body: GestureDetector(
-          behavior: HitTestBehavior.translucent,
-          onVerticalDragStart: (!_isShortsMode && !_isLocked)
-              ? (_) => _verticalDragAccum = 0.0
-              : null,
-          onVerticalDragUpdate: (!_isShortsMode && !_isLocked)
-              ? (d) => _verticalDragAccum += d.delta.dy
-              : null,
-          onVerticalDragEnd: (!_isShortsMode && !_isLocked)
-              ? (d) {
-                  final vy = d.primaryVelocity ?? 0.0;
-                  if (_verticalDragAccum > 44 || vy > 360) {
-                    _exitFullscreen();
-                  }
-                }
-              : null,
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              if (_isShortsMode && _reelPageController != null)
-                PageView.builder(
-                  controller: _reelPageController,
-                  scrollDirection: Axis.vertical,
-                  physics: _isLocked
-                      ? const NeverScrollableScrollPhysics()
-                      : const PageScrollPhysics(),
-                  itemCount: _reelItemCount,
-                  onPageChanged: _onReelPageChanged,
-                  itemBuilder: (context, index) {
-                    final isActivePage = index == _currentReelIndex;
-                    final pageCover = _reelCoverForIndex(index);
-                    final coverFit = _aspectMode == VideoAspectMode.fit
-                        ? BoxFit.contain
-                        : BoxFit.cover;
-                    return Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        if (pageCover.isNotEmpty)
-                          Opacity(
-                            opacity: isActivePage && initialized ? 0.0 : 1.0,
-                            child: CachedNetworkImage(
-                              imageUrl: pageCover,
-                              fit: coverFit,
-                              errorWidget: (_, __, ___) =>
-                                  const SizedBox.shrink(),
-                            ),
+        body: Stack(
+          fit: StackFit.expand,
+          children: [
+            if (_isShortsMode && _reelPageController != null)
+              PageView.builder(
+                controller: _reelPageController,
+                scrollDirection: Axis.vertical,
+                physics: _isLocked
+                    ? const NeverScrollableScrollPhysics()
+                    : const PageScrollPhysics(),
+                itemCount: _reelItemCount,
+                onPageChanged: _onReelPageChanged,
+                itemBuilder: (context, index) {
+                  final isActivePage = index == _currentReelIndex;
+                  final pageCover = _reelCoverForIndex(index);
+                  final coverFit = _aspectMode == VideoAspectMode.fit
+                      ? BoxFit.contain
+                      : BoxFit.cover;
+                  return Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      if (pageCover.isNotEmpty)
+                        Opacity(
+                          opacity: isActivePage && initialized ? 0.0 : 1.0,
+                          child: CachedNetworkImage(
+                            imageUrl: pageCover,
+                            fit: coverFit,
+                            errorWidget: (_, __, ___) =>
+                                const SizedBox.shrink(),
                           ),
-                        if (isActivePage && initialized)
-                          _buildAspectAwareVideo(ctrl),
-                      ],
-                    );
-                  },
-                )
-              else if (initialized)
-                _buildAspectAwareVideo(ctrl)
-              else if (_activeBackdrop.isNotEmpty)
-                Opacity(
-                  opacity: 0.45,
-                  child: CachedNetworkImage(
-                    imageUrl: _activeBackdrop,
-                    fit: BoxFit.cover,
-                    errorWidget: (_, __, ___) => const SizedBox.shrink(),
-                  ),
+                        ),
+                      if (isActivePage && initialized)
+                        _buildAspectAwareVideo(ctrl),
+                    ],
+                  );
+                },
+              )
+            else if (initialized)
+              _buildAspectAwareVideo(ctrl)
+            else if (_activeBackdrop.isNotEmpty)
+              Opacity(
+                opacity: 0.45,
+                child: CachedNetworkImage(
+                  imageUrl: _activeBackdrop,
+                  fit: BoxFit.cover,
+                  errorWidget: (_, __, ___) => const SizedBox.shrink(),
                 ),
+              ),
+            if (_isShortsMode)
               GestureDetector(
                 behavior: HitTestBehavior.translucent,
                 onTap: _toggleControls,
                 child: const SizedBox.expand(),
+              )
+            else
+              LayoutBuilder(
+                builder: (ctx, box) {
+                  return GestureDetector(
+                    behavior: HitTestBehavior.translucent,
+                    onTap: _toggleControls,
+                    onDoubleTapDown: (d) =>
+                        _lastDoubleTapLocal = d.localPosition,
+                    onDoubleTap: _isLocked
+                        ? null
+                        : () => _handleZoneDoubleTap(box.maxWidth),
+                    onLongPressStart:
+                        _isLocked ? null : (_) => _startFastSpeed(),
+                    onLongPressEnd: _isLocked ? null : (_) => _stopFastSpeed(),
+                    onLongPressCancel: _isLocked ? null : _stopFastSpeed,
+                    onHorizontalDragStart: _isLocked
+                        ? null
+                        : (_) {
+                            _horizontalSeekAccumDx = 0.0;
+                            _horizontalSeekDeltaSec = 0;
+                            _horizontalSeekStartPos =
+                                _controller?.value.position ?? Duration.zero;
+                            _horizontalSeekPreviewPos = _horizontalSeekStartPos;
+                          },
+                    onHorizontalDragUpdate: _isLocked
+                        ? null
+                        : (d) {
+                            final c = _controller;
+                            final totalDur = (c != null && c.value.isInitialized)
+                                ? c.value.duration
+                                : Duration.zero;
+                            _horizontalSeekAccumDx += d.delta.dx;
+                            final w =
+                                box.maxWidth > 0 ? box.maxWidth : 1.0;
+                            final deltaSec =
+                                ((_horizontalSeekAccumDx / w) * 90).round();
+                            _horizontalSeekDeltaSec = deltaSec;
+                            final sign = deltaSec >= 0 ? '+' : '';
+                            if (totalDur > Duration.zero) {
+                              final rawTarget = _horizontalSeekStartPos +
+                                  Duration(seconds: deltaSec);
+                              final clamped = rawTarget < Duration.zero
+                                  ? Duration.zero
+                                  : (rawTarget > totalDur
+                                      ? totalDur
+                                      : rawTarget);
+                              _horizontalSeekPreviewPos = clamped;
+                              _showGestureHud(
+                                icon: deltaSec >= 0
+                                    ? Icons.fast_forward_rounded
+                                    : Icons.fast_rewind_rounded,
+                                label:
+                                    '$sign${deltaSec}s • ${_formatDuration(clamped)}',
+                                alignment: Alignment.center,
+                                autoHide: false,
+                              );
+                            } else {
+                              _showGestureHud(
+                                icon: deltaSec >= 0
+                                    ? Icons.fast_forward_rounded
+                                    : Icons.fast_rewind_rounded,
+                                label: '$sign${deltaSec}s',
+                                alignment: Alignment.center,
+                                autoHide: false,
+                              );
+                            }
+                          },
+                    onHorizontalDragEnd: _isLocked
+                        ? null
+                        : (_) {
+                            final c = _controller;
+                            final preview = _horizontalSeekPreviewPos;
+                            if (c != null &&
+                                c.value.isInitialized &&
+                                preview != null) {
+                              c.seekTo(preview);
+                              _scheduleHideControls();
+                            } else if (_horizontalSeekDeltaSec != 0) {
+                              _seekRelative(_horizontalSeekDeltaSec);
+                            }
+                            _horizontalSeekPreviewPos = null;
+                            _clearGestureHud();
+                          },
+                    onVerticalDragStart: _isLocked
+                        ? null
+                        : (d) {
+                            _verticalDragAccum = 0.0;
+                            _gestureStartH =
+                                box.maxHeight > 0 ? box.maxHeight : 320.0;
+                            final w =
+                                box.maxWidth > 0 ? box.maxWidth : 1.0;
+                            _gestureStartXFrac =
+                                (d.localPosition.dx / w).clamp(0.0, 1.0);
+                            unawaited(_syncDeviceLevelsOnce());
+                          },
+                    onVerticalDragUpdate: _isLocked
+                        ? null
+                        : (d) {
+                            final dy = d.delta.dy;
+                            _verticalDragAccum += dy;
+                            final deltaFrac = -dy / (_gestureStartH * 0.72);
+                            if (_gestureStartXFrac < 0.36) {
+                              _setDeviceBrightness(_brightness + deltaFrac);
+                              final pct =
+                                  (_brightness * 100).round().clamp(1, 100);
+                              _showGestureHud(
+                                icon: Icons.brightness_6_rounded,
+                                label: 'Brightness $pct%',
+                                progress: _brightness,
+                                alignment: Alignment.centerLeft,
+                                autoHide: false,
+                              );
+                            } else if (_gestureStartXFrac > 0.64) {
+                              _setDeviceVolume(_volume + deltaFrac);
+                              final pct =
+                                  (_volume * 100).round().clamp(0, 100);
+                              _showGestureHud(
+                                icon: _volume <= 0.01
+                                    ? Icons.volume_off_rounded
+                                    : Icons.volume_up_rounded,
+                                label: 'Volume $pct%',
+                                progress: _volume,
+                                alignment: Alignment.centerRight,
+                                autoHide: false,
+                              );
+                            }
+                          },
+                    onVerticalDragEnd: _isLocked
+                        ? null
+                        : (d) {
+                            final vy = d.primaryVelocity ?? 0.0;
+                            if (_gestureStartXFrac >= 0.36 &&
+                                _gestureStartXFrac <= 0.64 &&
+                                (_verticalDragAccum > 44 || vy > 360)) {
+                              _clearGestureHud();
+                              _exitFullscreen();
+                            } else if (_gestureStartXFrac < 0.36 ||
+                                _gestureStartXFrac > 0.64) {
+                              _hudTimer?.cancel();
+                              _hudTimer = Timer(
+                                const Duration(milliseconds: 650),
+                                _clearGestureHud,
+                              );
+                            }
+                          },
+                    child: const SizedBox.expand(),
+                  );
+                },
               ),
-              if (_isLoadingStream || (initialized && ctrl.value.isBuffering))
-                const Center(
-                  child: CircularProgressIndicator(
-                    color: ClayPalette.coralPink,
-                    strokeWidth: 3.4,
-                  ),
+            if (!_isShortsMode) _buildGestureHudOverlay(),
+            if (_isLoadingStream || (initialized && ctrl.value.isBuffering))
+              const Center(
+                child: CircularProgressIndicator(
+                  color: ClayPalette.coralPink,
+                  strokeWidth: 3.4,
                 ),
-              if (_streamError != null && !_isLoadingStream)
-                _buildErrorOverlay(),
-              if (_isLocked)
-                _buildLockedOverlay()
-              else if (_isShortsMode)
-                _buildShortsPlayerOverlay(
-                  initialized: initialized,
-                  isPlaying: ctrl?.value.isPlaying ?? false,
-                  pos: pos,
-                  dur: dur,
-                )
-              else
-                _buildLandscapePlayerOverlay(
-                  initialized: initialized,
-                  isPlaying: ctrl?.value.isPlaying ?? false,
-                  pos: pos,
-                  dur: dur,
-                ),
-              if (!_isShortsMode && _activePanel != _LandscapePanel.none)
-                _buildLandscapeBottomPanel(),
-            ],
-          ),
+              ),
+            if (_streamError != null && !_isLoadingStream)
+              _buildErrorOverlay(),
+            if (_isLocked)
+              _buildLockedOverlay()
+            else if (_isShortsMode)
+              _buildShortsPlayerOverlay(
+                initialized: initialized,
+                isPlaying: ctrl?.value.isPlaying ?? false,
+                pos: pos,
+                dur: dur,
+              )
+            else
+              _buildLandscapePlayerOverlay(
+                initialized: initialized,
+                isPlaying: ctrl?.value.isPlaying ?? false,
+                pos: pos,
+                dur: dur,
+              ),
+            if (!_isShortsMode && _activePanel != _LandscapePanel.none)
+              _buildLandscapeBottomPanel(),
+          ],
         ),
       ),
     );
@@ -1564,27 +1897,24 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
                                     errorWidget: (_, __, ___) =>
                                         const SizedBox.shrink(),
                                   ),
-                                GestureDetector(
-                                  behavior: HitTestBehavior.translucent,
-                                  onTap: _toggleControls,
-                                  child: const SizedBox.expand(),
+                                LayoutBuilder(
+                                  builder: (ctx, box) {
+                                    return GestureDetector(
+                                      behavior: HitTestBehavior.translucent,
+                                      onTap: _toggleControls,
+                                      onDoubleTapDown: (d) =>
+                                          _lastDoubleTapLocal = d.localPosition,
+                                      onDoubleTap: () =>
+                                          _handleZoneDoubleTap(box.maxWidth),
+                                      onLongPressStart: (_) =>
+                                          _startFastSpeed(),
+                                      onLongPressEnd: (_) => _stopFastSpeed(),
+                                      onLongPressCancel: _stopFastSpeed,
+                                      child: const SizedBox.expand(),
+                                    );
+                                  },
                                 ),
-                                if (_showControls)
-                                  IgnorePointer(
-                                    child: DecoratedBox(
-                                      decoration: BoxDecoration(
-                                        gradient: LinearGradient(
-                                          begin: Alignment.topCenter,
-                                          end: Alignment.bottomCenter,
-                                          colors: [
-                                            Colors.black.withValues(alpha: 0.28),
-                                            Colors.black.withValues(alpha: 0.14),
-                                            Colors.black.withValues(alpha: 0.40),
-                                          ],
-                                        ),
-                                      ),
-                                    ),
-                                  ),
+                                _buildGestureHudOverlay(),
                                 if (_isLoadingStream ||
                                     (initialized && ctrl!.value.isBuffering))
                                   const Center(
@@ -1623,54 +1953,56 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
                                     child: Row(
                                       mainAxisSize: MainAxisSize.min,
                                       children: [
-                                        if (_isSeries)
+                                        if (_isSeries) ...[
                                           Opacity(
                                             opacity: _hasPrevEpisode ? 1.0 : 0.45,
                                             child: ClayCleanPlayerIconButton(
                                               icon: Icons.skip_previous_rounded,
                                               tooltip: 'Previous Episode',
-                                              iconSize: 30,
+                                              iconSize: 34,
                                               onTap: _hasPrevEpisode
                                                   ? _goToPrevEpisode
                                                   : () {},
                                             ),
-                                          )
-                                        else
-                                          ClayCleanDirectionButton(
-                                            isForward: false,
-                                            tooltip: 'Replay 10s',
-                                            iconSize: 28,
-                                            onTap: () => _seekRelative(-10),
                                           ),
-                                        const SizedBox(width: 18),
+                                          const SizedBox(width: 6),
+                                        ],
+                                        ClayCleanDirectionButton(
+                                          isForward: false,
+                                          tooltip: 'Replay 10s',
+                                          iconSize: 34,
+                                          onTap: () => _seekRelative(-10),
+                                        ),
+                                        const SizedBox(width: 10),
                                         ClayCleanPlayerIconButton(
                                           icon: isPlaying
                                               ? Icons.pause_rounded
                                               : Icons.play_arrow_rounded,
                                           tooltip: isPlaying ? 'Pause' : 'Play',
-                                          iconSize: 48,
+                                          iconSize: 34,
                                           onTap: _togglePlayPause,
                                         ),
-                                        const SizedBox(width: 18),
-                                        if (_isSeries)
+                                        const SizedBox(width: 10),
+                                        ClayCleanDirectionButton(
+                                          isForward: true,
+                                          tooltip: 'Forward 10s',
+                                          iconSize: 34,
+                                          onTap: () => _seekRelative(10),
+                                        ),
+                                        if (_isSeries) ...[
+                                          const SizedBox(width: 6),
                                           Opacity(
                                             opacity: _hasNextEpisode ? 1.0 : 0.45,
                                             child: ClayCleanPlayerIconButton(
                                               icon: Icons.skip_next_rounded,
                                               tooltip: 'Next Episode',
-                                              iconSize: 30,
+                                              iconSize: 34,
                                               onTap: _hasNextEpisode
                                                   ? _goToNextEpisode
                                                   : () {},
                                             ),
-                                          )
-                                        else
-                                          ClayCleanDirectionButton(
-                                            isForward: true,
-                                            tooltip: 'Forward 10s',
-                                            iconSize: 28,
-                                            onTap: () => _seekRelative(10),
                                           ),
+                                        ],
                                       ],
                                     ),
                                   ),
@@ -2336,32 +2668,15 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
         ? 'S$_selectedSeason • Ep $_selectedEpisode'
         : 'Movie';
 
-    return SafeArea(
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          IgnorePointer(
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [
-                    Colors.black.withValues(alpha: 0.45),
-                    Colors.transparent,
-                    Colors.black.withValues(alpha: 0.55),
-                  ],
-                  stops: const [0.0, 0.45, 1.0],
-                ),
-              ),
-            ),
-          ),
-          // Top Bar: Title/Sub on left, clean control icons on right (No back button)
-          Positioned(
-            top: 10,
-            left: 16,
-            right: 12,
-            child: Row(
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        // Top Bar: 100% full width across notch/cutout (no SafeArea clipping or dark gradient filter)
+        Positioned(
+          top: 12,
+          left: 16,
+          right: 16,
+          child: Row(
               children: [
                 Expanded(
                   child: Column(
@@ -2459,7 +2774,7 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
             ),
           ),
           // Center Controls: Uniform equal-size buttons (36px) for Series & Movies
-          if (initialized && !_isLoadingStream && _activePanel == _LandscapePanel.none)
+          if (!_isLoadingStream && _activePanel == _LandscapePanel.none)
             Center(
               child: Row(
                 mainAxisSize: MainAxisSize.min,
@@ -2515,9 +2830,9 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
             ),
           // Bottom Single-Row Thin Progress Bar with Time on Both Sides
           Positioned(
-            left: 18,
-            right: 18,
-            bottom: 10,
+            left: 16,
+            right: 16,
+            bottom: 12,
             child: Row(
               children: [
                 Text(
@@ -2526,6 +2841,9 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
                     color: Colors.white,
                     fontSize: 12,
                     fontWeight: FontWeight.w700,
+                    shadows: [
+                      Shadow(color: Colors.black54, blurRadius: 4),
+                    ],
                   ),
                 ),
                 const SizedBox(width: 10),
@@ -2546,14 +2864,16 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
                     color: Colors.white,
                     fontSize: 12,
                     fontWeight: FontWeight.w700,
+                    shadows: [
+                      Shadow(color: Colors.black54, blurRadius: 4),
+                    ],
                   ),
                 ),
               ],
             ),
           ),
         ],
-      ),
-    );
+      );
   }
 
   Widget _buildLandscapeBottomPanel() {
@@ -2563,6 +2883,9 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
             (i) => i + 1);
 
     return SafeArea(
+      top: false,
+      left: false,
+      right: false,
       child: Stack(
         children: [
           Positioned.fill(
@@ -2650,6 +2973,71 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
             },
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildGestureHudOverlay() {
+    if (_hudIcon == null && _hudLabel == null) {
+      return const SizedBox.shrink();
+    }
+    final margin = switch (_hudAlignment) {
+      Alignment.centerLeft => const EdgeInsets.only(left: 24),
+      Alignment.centerRight => const EdgeInsets.only(right: 24),
+      Alignment.topCenter => const EdgeInsets.only(top: 16),
+      _ => EdgeInsets.zero,
+    };
+    return IgnorePointer(
+      child: Align(
+        alignment: _hudAlignment,
+        child: Container(
+          margin: margin,
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          decoration: BoxDecoration(
+            color: Colors.black.withValues(alpha: 0.72),
+            borderRadius: BorderRadius.circular(14),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (_hudIcon != null) ...[
+                    Icon(_hudIcon, color: Colors.white, size: 22),
+                    const SizedBox(width: 7),
+                  ],
+                  if (_hudLabel != null)
+                    Text(
+                      _hudLabel!,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                ],
+              ),
+              if (_hudProgress != null) ...[
+                const SizedBox(height: 8),
+                SizedBox(
+                  width: 112,
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(999),
+                    child: LinearProgressIndicator(
+                      value: _hudProgress!.clamp(0.0, 1.0),
+                      minHeight: 5,
+                      backgroundColor: Colors.white.withValues(alpha: 0.28),
+                      valueColor: const AlwaysStoppedAnimation<Color>(
+                        ClayPalette.coralPink,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
       ),
     );
   }

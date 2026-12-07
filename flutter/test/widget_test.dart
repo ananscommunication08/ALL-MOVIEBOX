@@ -311,14 +311,19 @@ void main() {
     expect(find.byType(ImageFiltered), findsOneWidget);
     expect(find.text('Playing'), findsOneWidget);
     expect(find.text('Now playing'), findsNothing);
+    expect(find.byIcon(Icons.arrow_back_rounded), findsNothing);
+    expect(find.byIcon(Icons.more_vert_rounded), findsNothing);
+    expect(find.byTooltip('Replay 10s'), findsNothing);
+    expect(find.byTooltip('Forward 10s'), findsNothing);
     expect(find.text('Shaam Ki Hawa'), findsOneWidget);
     expect(find.text('Arijit Singh'), findsOneWidget);
     expect(find.byTooltip('Shuffle'), findsOneWidget);
-    expect(find.byTooltip('Previous'), findsOneWidget);
-    expect(find.byTooltip('Replay 10s'), findsOneWidget);
-    expect(find.byTooltip('Forward 10s'), findsOneWidget);
-    expect(find.byTooltip('Next'), findsOneWidget);
     expect(find.byTooltip('Repeat'), findsOneWidget);
+    expect(find.byTooltip('Download'), findsOneWidget);
+    expect(find.byTooltip('Previous'), findsOneWidget);
+    expect(find.byTooltip('Play'), findsOneWidget);
+    expect(find.byTooltip('Next'), findsOneWidget);
+    expect(find.byTooltip('Queue'), findsOneWidget);
 
     await tester.tap(find.byTooltip('Queue'));
     await tester.pumpAndSettle();
@@ -561,6 +566,21 @@ void main() {
     expect(find.byTooltip('Exit Fullscreen'), findsNothing);
     expect(find.byType(ClayCleanDirectionButton), findsNWidgets(2));
 
+    // Uniform Mini-Player center control icon sizes (34.0)
+    final miniPlayBtn = tester.widget<ClayCleanPlayerIconButton>(
+      find.ancestor(
+        of: find.byTooltip('Play'),
+        matching: find.byType(ClayCleanPlayerIconButton),
+      ),
+    );
+    final miniDirBtns = tester
+        .widgetList<ClayCleanDirectionButton>(
+          find.byType(ClayCleanDirectionButton),
+        )
+        .toList();
+    expect(miniPlayBtn.iconSize, 34);
+    expect(miniDirBtns.every((b) => b.iconSize == 34), isTrue);
+
     final miniPlayerRect = tester.getRect(find.byType(AspectRatio).first);
     final seekBarRect = tester.getRect(find.byType(ClayThinSeekBar).first);
     expect(seekBarRect.left, closeTo(miniPlayerRect.left, 1.0));
@@ -568,6 +588,29 @@ void main() {
     expect(seekBarRect.center.dy, closeTo(miniPlayerRect.bottom, 1.5));
     expect(seekBarRect.top, lessThan(miniPlayerRect.bottom));
     expect(seekBarRect.bottom, greaterThan(miniPlayerRect.bottom));
+
+    // Mini-Player double-tap left shows -10s HUD, right shows +10s HUD
+    await tester.tapAt(
+      Offset(miniPlayerRect.left + 20, miniPlayerRect.center.dy),
+    );
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.tapAt(
+      Offset(miniPlayerRect.left + 20, miniPlayerRect.center.dy),
+    );
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(find.text('-10s'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 1));
+
+    await tester.tapAt(
+      Offset(miniPlayerRect.right - 20, miniPlayerRect.center.dy),
+    );
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.tapAt(
+      Offset(miniPlayerRect.right - 20, miniPlayerRect.center.dy),
+    );
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(find.text('+10s'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 1));
 
     // Scroll ListView to inspect Languages, Overview, and uniform rectangular Cast Grid
     await tester.drag(find.byType(ListView), const Offset(0, -120));
@@ -595,11 +638,34 @@ void main() {
       tester.getSize(castImages.at(1)),
     );
 
-    // Swiping UP on Mini-Player enters Fullscreen without back icon
+    // Swiping UP on Mini-Player enters Fullscreen without back icon or SafeArea notch margins
     await tester.drag(find.byType(AspectRatio).first, const Offset(0, -100));
     await tester.pump();
     expect(find.byTooltip('Exit Fullscreen'), findsWidgets);
     expect(find.byTooltip('Back'), findsNothing);
+    final fullPlayBtn = tester.widget<ClayCleanPlayerIconButton>(
+      find.ancestor(
+        of: find.byTooltip('Play'),
+        matching: find.byType(ClayCleanPlayerIconButton),
+      ),
+    );
+    final fullDirBtns = tester
+        .widgetList<ClayCleanDirectionButton>(
+          find.byType(ClayCleanDirectionButton),
+        )
+        .toList();
+    expect(fullPlayBtn.iconSize, 36);
+    expect(fullDirBtns.every((b) => b.iconSize == 36), isTrue);
+
+    // Fullscreen gesture: left vertical drag triggers Brightness HUD
+    final fullScreenSize = tester.getSize(find.byType(PlayerDetailScreen));
+    await tester.dragFrom(
+      Offset(fullScreenSize.width * 0.12, fullScreenSize.height * 0.65),
+      const Offset(0, -90),
+    );
+    await tester.pump();
+    expect(find.textContaining('Brightness'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 1));
 
     // Tapping Exit Fullscreen returns seamlessly to Portrait Detail Page
     await tester.tap(find.byTooltip('Exit Fullscreen').first);
@@ -866,6 +932,63 @@ void main() {
     await tester.tap(find.text('Select All'));
     await tester.pump();
     expect(find.text('2 selected'), findsOneWidget);
+
+    // Live reactive snapshot updates DownloadPickerScreen immediately while open
+    final liveNotifier = ValueNotifier<PlayerDownloadSnapshot>(
+      const PlayerDownloadSnapshot(
+        title: 'Live Film',
+        subjectId: 'lv1',
+        detailPath: '',
+        posterUrl: '',
+        isSeries: false,
+        seasons: [],
+        totalEpisodes: 0,
+        dramaEpisodes: [],
+        dubs: [],
+        selectedDubIndex: 0,
+        streams: [],
+        headers: {},
+      ),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildMovieBoxClayLightTheme(),
+        home: DownloadPickerScreen(
+          key: const ValueKey('live_snapshot_picker'),
+          title: 'Live Film',
+          server: AppServer.server1,
+          subjectId: 'lv1',
+          liveSnapshotListenable: liveNotifier,
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('MP4 • Ready'), findsOneWidget);
+
+    liveNotifier.value = const PlayerDownloadSnapshot(
+      title: 'Live Film',
+      subjectId: 'lv1',
+      detailPath: '',
+      posterUrl: '',
+      isSeries: false,
+      seasons: [],
+      totalEpisodes: 0,
+      dramaEpisodes: [],
+      dubs: [],
+      selectedDubIndex: 0,
+      streams: [
+        MovieStream(
+          id: 'lv_1080',
+          resolution: '1080',
+          url: 'https://x/lv1080.mp4',
+          size: 524288000,
+        ),
+      ],
+      headers: {},
+    );
+    await tester.pump();
+    expect(find.text('1080P'), findsOneWidget);
+    liveNotifier.dispose();
 
     // DownloadsScreen active & completed progress
     DownloadManager.instance.clearForTest();

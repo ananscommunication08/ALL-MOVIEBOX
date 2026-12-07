@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../models/movie_models.dart';
 import '../services/download_manager.dart';
@@ -11,6 +12,36 @@ import '../services/storytv_api_service.dart';
 import '../theme/clay_theme.dart';
 import '../widgets/clay_widgets.dart';
 import 'downloads_screen.dart';
+
+class PlayerDownloadSnapshot {
+  const PlayerDownloadSnapshot({
+    required this.title,
+    required this.subjectId,
+    required this.detailPath,
+    required this.posterUrl,
+    required this.isSeries,
+    required this.seasons,
+    required this.totalEpisodes,
+    required this.dramaEpisodes,
+    required this.dubs,
+    required this.selectedDubIndex,
+    required this.streams,
+    required this.headers,
+  });
+
+  final String title;
+  final String subjectId;
+  final String detailPath;
+  final String posterUrl;
+  final bool isSeries;
+  final List<SeasonInfo> seasons;
+  final int totalEpisodes;
+  final List<DramaEpisodeItem> dramaEpisodes;
+  final List<DubLanguage> dubs;
+  final int selectedDubIndex;
+  final List<MovieStream> streams;
+  final Map<String, String> headers;
+}
 
 class DownloadPickerScreen extends StatefulWidget {
   const DownloadPickerScreen({
@@ -31,6 +62,7 @@ class DownloadPickerScreen extends StatefulWidget {
     this.initialStreams = const [],
     this.initialEpisodeStreams = const {},
     this.headers = const {},
+    this.liveSnapshotListenable,
   });
 
   final String title;
@@ -49,14 +81,28 @@ class DownloadPickerScreen extends StatefulWidget {
   final List<MovieStream> initialStreams;
   final Map<int, List<MovieStream>> initialEpisodeStreams;
   final Map<String, String> headers;
+  final ValueListenable<PlayerDownloadSnapshot>? liveSnapshotListenable;
 
   @override
   State<DownloadPickerScreen> createState() => _DownloadPickerScreenState();
 }
 
 class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
-  late int _selectedDubIndex = widget.dubs.isNotEmpty
-      ? widget.initialDubIndex.clamp(0, widget.dubs.length - 1)
+  late String _activeTitle = widget.title;
+  late String _activeSubjectId = widget.subjectId;
+  late String _activeDetailPath = widget.detailPath;
+  late String _activePosterUrl = widget.posterUrl;
+  late bool _activeIsSeries = widget.isSeries;
+  late List<SeasonInfo> _activeSeasons = List<SeasonInfo>.of(widget.seasons);
+  late int _activeTotalEpisodes = widget.totalEpisodes;
+  late List<DramaEpisodeItem> _activeDramaEpisodes =
+      List<DramaEpisodeItem>.of(widget.dramaEpisodes);
+  late List<DubLanguage> _activeDubs = List<DubLanguage>.of(widget.dubs);
+  late Map<String, String> _activeHeaders =
+      Map<String, String>.of(widget.headers);
+
+  late int _selectedDubIndex = _activeDubs.isNotEmpty
+      ? widget.initialDubIndex.clamp(0, _activeDubs.length - 1)
       : 0;
   late int _selectedSeason = widget.initialSeason;
   late List<MovieStream> _streams = List<MovieStream>.of(widget.initialStreams)
@@ -79,6 +125,13 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
   @override
   void initState() {
     super.initState();
+    widget.liveSnapshotListenable?.addListener(_onLiveSnapshotUpdated);
+    if (widget.liveSnapshotListenable != null) {
+      _applyLiveSnapshot(
+        widget.liveSnapshotListenable!.value,
+        notify: false,
+      );
+    }
     _seedInitialCaches();
     _kickoffBackgroundLoading();
   }
@@ -86,15 +139,29 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
   @override
   void didUpdateWidget(covariant DownloadPickerScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.liveSnapshotListenable != widget.liveSnapshotListenable) {
+      oldWidget.liveSnapshotListenable?.removeListener(_onLiveSnapshotUpdated);
+      widget.liveSnapshotListenable?.addListener(_onLiveSnapshotUpdated);
+    }
     if (oldWidget.subjectId != widget.subjectId ||
         oldWidget.initialStreams != widget.initialStreams ||
         oldWidget.initialEpisodeStreams != widget.initialEpisodeStreams) {
       _fetchGeneration++;
+      _activeTitle = widget.title;
+      _activeSubjectId = widget.subjectId;
+      _activeDetailPath = widget.detailPath;
+      _activePosterUrl = widget.posterUrl;
+      _activeIsSeries = widget.isSeries;
+      _activeSeasons = List<SeasonInfo>.of(widget.seasons);
+      _activeTotalEpisodes = widget.totalEpisodes;
+      _activeDramaEpisodes = List<DramaEpisodeItem>.of(widget.dramaEpisodes);
+      _activeDubs = List<DubLanguage>.of(widget.dubs);
+      _activeHeaders = Map<String, String>.of(widget.headers);
       _streams = List<MovieStream>.of(widget.initialStreams)
         ..sort((a, b) => b.numericResolution.compareTo(a.numericResolution));
       _selectedQualityIndex = 0;
-      _selectedDubIndex = widget.dubs.isNotEmpty
-          ? widget.initialDubIndex.clamp(0, widget.dubs.length - 1)
+      _selectedDubIndex = _activeDubs.isNotEmpty
+          ? widget.initialDubIndex.clamp(0, _activeDubs.length - 1)
           : 0;
       _selectedSeason = widget.initialSeason;
       _selectedEpisodes.clear();
@@ -108,19 +175,82 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
 
   @override
   void dispose() {
+    widget.liveSnapshotListenable?.removeListener(_onLiveSnapshotUpdated);
     _fetchGeneration++;
     super.dispose();
   }
 
+  void _onLiveSnapshotUpdated() {
+    if (!mounted || widget.liveSnapshotListenable == null) return;
+    _applyLiveSnapshot(widget.liveSnapshotListenable!.value, notify: true);
+  }
+
+  void _applyLiveSnapshot(PlayerDownloadSnapshot snap, {required bool notify}) {
+    final prevEpLen = _activeDramaEpisodes.length;
+    final prevSeasonLen = _activeSeasons.length;
+    final prevDubLen = _activeDubs.length;
+    final prevStreamsLen = _streams.length;
+    final prevIsSeries = _activeIsSeries;
+    final prevTotalEps = _activeTotalEpisodes;
+
+    if (snap.title.isNotEmpty) _activeTitle = snap.title;
+    if (snap.subjectId.isNotEmpty) _activeSubjectId = snap.subjectId;
+    if (snap.detailPath.isNotEmpty) _activeDetailPath = snap.detailPath;
+    if (snap.posterUrl.isNotEmpty) _activePosterUrl = snap.posterUrl;
+    if (snap.isSeries) _activeIsSeries = true;
+    if (snap.seasons.isNotEmpty) {
+      _activeSeasons = List<SeasonInfo>.of(snap.seasons);
+      if (!_activeSeasons.any((s) => s.seasonNumber == _selectedSeason)) {
+        _selectedSeason = _activeSeasons.first.seasonNumber;
+      }
+    }
+    if (snap.totalEpisodes > _activeTotalEpisodes) {
+      _activeTotalEpisodes = snap.totalEpisodes;
+    }
+    if (snap.dramaEpisodes.length > _activeDramaEpisodes.length) {
+      _activeDramaEpisodes = List<DramaEpisodeItem>.of(snap.dramaEpisodes);
+    }
+    if (snap.dubs.length > _activeDubs.length) {
+      _activeDubs = List<DubLanguage>.of(snap.dubs);
+      _selectedDubIndex = snap.selectedDubIndex.clamp(0, _activeDubs.length - 1);
+    }
+    if (snap.headers.isNotEmpty) {
+      _activeHeaders = Map<String, String>.of(snap.headers);
+    }
+    if (snap.streams.isNotEmpty && _streams.isEmpty) {
+      _streams = List<MovieStream>.of(snap.streams)
+        ..sort((a, b) => b.numericResolution.compareTo(a.numericResolution));
+      _selectedQualityIndex = 0;
+    }
+
+    _seedInitialCaches();
+
+    final expandedEpisodes = _activeDramaEpisodes.length != prevEpLen ||
+        _activeSeasons.length != prevSeasonLen ||
+        _activeTotalEpisodes != prevTotalEps ||
+        _activeIsSeries != prevIsSeries;
+    final expandedStreams = _streams.length != prevStreamsLen;
+    final expandedDubs = _activeDubs.length != prevDubLen;
+
+    if (notify && (expandedEpisodes || expandedStreams || expandedDubs)) {
+      if (mounted) setState(() {});
+      if (expandedEpisodes || (_activeIsSeries && expandedStreams)) {
+        unawaited(_loadSeriesEpisodeStreamsBatch());
+      } else if (!_activeIsSeries && expandedStreams) {
+        _probeStreamSizes(_streams);
+      }
+    }
+  }
+
   void _seedInitialCaches() {
-    if (widget.initialStreams.isNotEmpty && widget.isSeries) {
+    if (widget.initialStreams.isNotEmpty && _activeIsSeries) {
       final sorted = List<MovieStream>.of(widget.initialStreams)
         ..sort((a, b) => b.numericResolution.compareTo(a.numericResolution));
-      _episodeStreamsCache[_epKey(widget.initialSeason, widget.initialEpisode)] =
+      _episodeStreamsCache[_epKey(widget.initialSeason, widget.initialEpisode)] ??=
           sorted;
     }
 
-    for (final ep in widget.dramaEpisodes) {
+    for (final ep in _activeDramaEpisodes) {
       final list = <MovieStream>[];
       if (ep.qualities.isNotEmpty) {
         list.addAll(ep.qualities);
@@ -136,7 +266,7 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
       }
       if (list.isNotEmpty) {
         list.sort((a, b) => b.numericResolution.compareTo(a.numericResolution));
-        _episodeStreamsCache[_epKey(_selectedSeason, ep.index)] = list;
+        _episodeStreamsCache[_epKey(_selectedSeason, ep.index)] ??= list;
         if (_streams.isEmpty) {
           _streams = List<MovieStream>.of(list);
         }
@@ -154,7 +284,7 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
   }
 
   void _kickoffBackgroundLoading() {
-    if (!widget.isSeries) {
+    if (!_activeIsSeries) {
       if (_streams.isEmpty) {
         unawaited(_loadMovieStreamsBackground());
       } else {
@@ -172,15 +302,15 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
   }
 
   (String subjectId, String detailPath) _activeSourceIds() {
-    if (widget.dubs.isNotEmpty) {
+    if (_activeDubs.isNotEmpty) {
       final dub =
-          widget.dubs[_selectedDubIndex.clamp(0, widget.dubs.length - 1)];
+          _activeDubs[_selectedDubIndex.clamp(0, _activeDubs.length - 1)];
       return (
-        dub.subjectId.isNotEmpty ? dub.subjectId : widget.subjectId,
-        dub.detailPath.isNotEmpty ? dub.detailPath : widget.detailPath,
+        dub.subjectId.isNotEmpty ? dub.subjectId : _activeSubjectId,
+        dub.detailPath.isNotEmpty ? dub.detailPath : _activeDetailPath,
       );
     }
-    return (widget.subjectId, widget.detailPath);
+    return (_activeSubjectId, _activeDetailPath);
   }
 
   Future<void> _loadMovieStreamsBackground() async {
@@ -227,11 +357,17 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
 
     // FreeReels episodes use HLS master playlists; expand them like Story TV
     if (widget.server == AppServer.server5) {
-      var epsList = List<DramaEpisodeItem>.of(widget.dramaEpisodes);
+      var epsList = List<DramaEpisodeItem>.of(_activeDramaEpisodes);
       if (epsList.isEmpty) {
         epsList = await FreeReelsApiService.fetchEpisodes(sid);
         if (!mounted || gen != _fetchGeneration || season != _selectedSeason) {
           return;
+        }
+        if (epsList.isNotEmpty) {
+          setState(() {
+            _activeDramaEpisodes = epsList;
+            _activeTotalEpisodes = epsList.length;
+          });
         }
       }
       const frBatchSize = 5;
@@ -277,7 +413,29 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
       return;
     }
 
-    final pending = eps
+    if (widget.server == AppServer.server4 && _activeDramaEpisodes.isEmpty) {
+      final (epCount, list) = await StoryTvApiService.fetchEpisodeList(sid);
+      if (!mounted || gen != _fetchGeneration || season != _selectedSeason) {
+        return;
+      }
+      if (list.isNotEmpty || epCount > 0) {
+        final effectiveCount =
+            epCount > 0 ? epCount : (list.isNotEmpty ? list.length : 1);
+        final resolvedList = list.isNotEmpty
+            ? list
+            : List.generate(
+                effectiveCount,
+                (i) => DramaEpisodeItem(index: i + 1, title: 'Episode ${i + 1}'),
+              );
+        setState(() {
+          _activeDramaEpisodes = resolvedList;
+          _activeTotalEpisodes = effectiveCount;
+        });
+      }
+    }
+
+    final refreshedEps = List<int>.of(_episodeNumbers);
+    final pending = refreshedEps
         .where((e) => !_episodeStreamsCache.containsKey(_epKey(season, e)))
         .toList();
     if (pending.isEmpty) {
@@ -360,8 +518,11 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
         return list;
       }
       if (widget.server == AppServer.server4) {
-        final rawUrl =
-            await StoryTvApiService.fetchEpisodeStream(sid, episode);
+        final rawUrl = await StoryTvApiService.fetchEpisodeStream(
+          sid,
+          episode,
+          forceRefresh: true,
+        );
         if (rawUrl == null || rawUrl.isEmpty) return null;
         final hls = await StoryTvApiService.fetchHlsStreamQualities(rawUrl);
         return hls.isNotEmpty
@@ -419,7 +580,7 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
 
   Future<String?> _fetchUrlText(HttpClient client, Uri uri) async {
     final req = await client.getUrl(uri);
-    widget.headers.forEach((k, v) => req.headers.set(k, v));
+    _activeHeaders.forEach((k, v) => req.headers.set(k, v));
     final resp = await req.close().timeout(const Duration(seconds: 7));
     if (resp.statusCode < 200 || resp.statusCode >= 300) {
       await resp.drain<void>();
@@ -585,7 +746,7 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
     }
 
     addAll(_streams);
-    if (widget.isSeries) {
+    if (_activeIsSeries) {
       for (final ep in _episodeNumbers) {
         final list = _episodeStreamsCache[_epKey(_selectedSeason, ep)];
         if (list != null) addAll(list);
@@ -631,19 +792,19 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
   }
 
   int get _effectiveTotalEpisodes {
-    if (widget.dramaEpisodes.isNotEmpty) return widget.dramaEpisodes.length;
-    if (widget.seasons.isNotEmpty) {
-      final s = widget.seasons
+    if (_activeDramaEpisodes.isNotEmpty) return _activeDramaEpisodes.length;
+    if (_activeSeasons.isNotEmpty) {
+      final s = _activeSeasons
           .where((e) => e.seasonNumber == _selectedSeason)
           .firstOrNull;
       if (s != null && s.maxEp > 0) return s.maxEp;
     }
-    return widget.totalEpisodes > 0 ? widget.totalEpisodes : 1;
+    return _activeTotalEpisodes > 0 ? _activeTotalEpisodes : 1;
   }
 
   List<int> get _episodeNumbers {
-    if (widget.dramaEpisodes.isNotEmpty) {
-      return widget.dramaEpisodes.map((e) => e.index).toList();
+    if (_activeDramaEpisodes.isNotEmpty) {
+      return _activeDramaEpisodes.map((e) => e.index).toList();
     }
     return List.generate(_effectiveTotalEpisodes, (i) => i + 1);
   }
@@ -709,7 +870,7 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
   }
 
   Future<void> _switchDub(int index) async {
-    if (index < 0 || index >= widget.dubs.length) return;
+    if (index < 0 || index >= _activeDubs.length) return;
     _fetchGeneration++;
     setState(() {
       _selectedDubIndex = index;
@@ -718,25 +879,25 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
       _episodeStreamsCache.clear();
       _loadingEpisodes.clear();
     });
-    final dub = widget.dubs[index];
-    final sid = dub.subjectId.isNotEmpty ? dub.subjectId : widget.subjectId;
-    final path = dub.detailPath.isNotEmpty ? dub.detailPath : widget.detailPath;
+    final dub = _activeDubs[index];
+    final sid = dub.subjectId.isNotEmpty ? dub.subjectId : _activeSubjectId;
+    final path = dub.detailPath.isNotEmpty ? dub.detailPath : _activeDetailPath;
 
     List<MovieStream> fetched;
     if (widget.server == AppServer.server3) {
       fetched = await LookrApiService.fetchStreams(
         subjectId: sid,
         detailPath: path,
-        se: widget.isSeries ? _selectedSeason : 0,
-        ep: widget.isSeries ? 1 : 0,
+        se: _activeIsSeries ? _selectedSeason : 0,
+        ep: _activeIsSeries ? 1 : 0,
       );
     } else {
       final res = await MovieBoxApiService.fetchPlayStreams(
         subjectId: sid,
         detailPath: path,
-        isShort: widget.isSeries,
-        season: widget.isSeries ? _selectedSeason : 0,
-        episode: widget.isSeries ? 1 : 0,
+        isShort: _activeIsSeries,
+        season: _activeIsSeries ? _selectedSeason : 0,
+        episode: _activeIsSeries ? 1 : 0,
       );
       fetched = res.streams;
     }
@@ -745,14 +906,14 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
     setState(() {
       if (fetched.isNotEmpty) {
         _streams = fetched;
-        if (widget.isSeries) {
+        if (_activeIsSeries) {
           _episodeStreamsCache[_epKey(_selectedSeason, 1)] = fetched;
         }
         _selectedQualityIndex = 0;
       }
       _isLoadingStreams = false;
     });
-    if (widget.isSeries) {
+    if (_activeIsSeries) {
       unawaited(_loadSeriesEpisodeStreamsBatch());
     } else {
       _probeStreamSizes(fetched);
@@ -867,21 +1028,21 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
   }
 
   void _startDownload() {
-    final dub = widget.dubs.isNotEmpty
-        ? widget.dubs[_selectedDubIndex.clamp(0, widget.dubs.length - 1)]
+    final dub = _activeDubs.isNotEmpty
+        ? _activeDubs[_selectedDubIndex.clamp(0, _activeDubs.length - 1)]
         : null;
     final activeSid = (dub != null && dub.subjectId.isNotEmpty)
         ? dub.subjectId
-        : widget.subjectId;
+        : _activeSubjectId;
     final activePath = (dub != null && dub.detailPath.isNotEmpty)
         ? dub.detailPath
-        : widget.detailPath;
+        : _activeDetailPath;
     final dubSuffix = (dub != null && !dub.original)
         ? ' [${dub.displayName}]'
         : (dub != null && dub.displayName != 'Audio' ? ' [${dub.displayName}]' : '');
-    final displayTitle = '${widget.title}$dubSuffix';
+    final displayTitle = '$_activeTitle$dubSuffix';
 
-    if (!widget.isSeries) {
+    if (!_activeIsSeries) {
       final stream = _activeStream ??
           MovieStream(
             id: 'auto_$_activeQualityLabel',
@@ -895,8 +1056,8 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
         subjectId: activeSid,
         detailPath: activePath,
         stream: stream,
-        posterUrl: widget.posterUrl,
-        headers: widget.headers,
+        posterUrl: _activePosterUrl,
+        headers: _activeHeaders,
       );
     } else {
       final selectable = _selectableEpisodeNumbers;
@@ -908,7 +1069,7 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
       final targets = chosenNums.map((epNum) {
         final matched = _matchStreamForEpisode(epNum).stream;
         final dramaMatch =
-            widget.dramaEpisodes.where((d) => d.index == epNum).firstOrNull;
+            _activeDramaEpisodes.where((d) => d.index == epNum).firstOrNull;
         return DownloadEpisodeTarget(
           seasonNumber: _selectedSeason,
           episodeNumber: epNum,
@@ -926,8 +1087,8 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
         resolution: _activeQualityLabel,
         episodes: targets,
         allInOne: _isAllInOne,
-        posterUrl: widget.posterUrl,
-        headers: widget.headers,
+        posterUrl: _activePosterUrl,
+        headers: _activeHeaders,
       );
     }
 
@@ -944,7 +1105,7 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
     final qualities = _qualityLabels;
     final epNumbers = _episodeNumbers;
     final selectableCount = _selectableEpisodeNumbers.length;
-    final canDownload = widget.isSeries
+    final canDownload = _activeIsSeries
         ? (selectableCount > 0 && (_isAllInOne || _selectedEpisodes.isNotEmpty))
         : true;
 
@@ -978,16 +1139,16 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
               ),
             ),
 
-            if (widget.dubs.isNotEmpty)
+            if (_activeDubs.isNotEmpty)
               SizedBox(
                 height: 44,
                 child: ListView.separated(
                   scrollDirection: Axis.horizontal,
                   padding: const EdgeInsets.symmetric(horizontal: 14),
-                  itemCount: widget.dubs.length,
+                  itemCount: _activeDubs.length,
                   separatorBuilder: (_, __) => const SizedBox(width: 8),
                   itemBuilder: (_, i) {
-                    final dub = widget.dubs[i];
+                    final dub = _activeDubs[i];
                     final label = dub.original
                         ? 'Original Audio • ${dub.displayName}'
                         : '${dub.displayName} dub';
@@ -1004,17 +1165,17 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
                 ),
               ),
 
-            if (widget.isSeries && widget.seasons.length > 1) ...[
+            if (_activeIsSeries && _activeSeasons.length > 1) ...[
               const SizedBox(height: 6),
               SizedBox(
                 height: 40,
                 child: ListView.separated(
                   scrollDirection: Axis.horizontal,
                   padding: const EdgeInsets.symmetric(horizontal: 14),
-                  itemCount: widget.seasons.length,
+                  itemCount: _activeSeasons.length,
                   separatorBuilder: (_, __) => const SizedBox(width: 8),
                   itemBuilder: (_, i) {
-                    final s = widget.seasons[i];
+                    final s = _activeSeasons[i];
                     return Center(
                       child: ClayPillChip(
                         label: 'Season ${s.seasonNumber}',
@@ -1075,7 +1236,7 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
                         color: ClayPalette.coralPinkDark,
                       ),
                     )
-                  : !widget.isSeries
+                  : !_activeIsSeries
                       ? _buildMovieContent(clay)
                       : (_isAllInOne
                           ? _buildAllInOneCenter(clay, selectableCount)
@@ -1091,8 +1252,8 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
 
   Widget _buildMovieContent(ClayColors clay) {
     final stream = _activeStream;
-    final dub = widget.dubs.isNotEmpty
-        ? widget.dubs[_selectedDubIndex.clamp(0, widget.dubs.length - 1)]
+    final dub = _activeDubs.isNotEmpty
+        ? _activeDubs[_selectedDubIndex.clamp(0, _activeDubs.length - 1)]
         : null;
     final langTag = dub != null && dub.displayName.isNotEmpty
         ? ' [${dub.displayName}]'
@@ -1134,7 +1295,7 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        '${widget.title}$langTag • ${_activeQualityLabel.toLowerCase()}',
+                        '$_activeTitle$langTag • ${_activeQualityLabel.toLowerCase()}',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
@@ -1288,7 +1449,7 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (widget.isSeries) ...[
+          if (_activeIsSeries) ...[
             Row(
               children: [
                 Expanded(
@@ -1411,7 +1572,7 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
             const SizedBox(height: 10),
           ],
           Row(
-            mainAxisAlignment: widget.isSeries && _isAllInOne
+            mainAxisAlignment: _activeIsSeries && _isAllInOne
                 ? MainAxisAlignment.start
                 : MainAxisAlignment.end,
             children: [

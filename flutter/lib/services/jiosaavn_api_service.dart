@@ -647,6 +647,49 @@ class JioSaavnApiService {
     return searchSongs(item.title, limit: 20);
   }
 
+  static Future<String?> fetchLyrics(String songId) async {
+    final cleanId = songId.trim();
+    if (cleanId.isEmpty) return null;
+    final body = await _executeWithFailover(
+      '__call=lyrics.getLyrics&lyrics_id=${Uri.encodeQueryComponent(cleanId)}',
+    );
+    if (body == null || body.isEmpty) return null;
+    try {
+      final root = jsonDecode(body);
+      if (root is! Map<String, dynamic>) return null;
+      final raw = (root['lyrics'] ?? '').toString();
+      if (raw.trim().isEmpty) return null;
+      final withNewlines = raw.replaceAll(
+        RegExp(r'<br\s*/?>', caseSensitive: false),
+        '\n',
+      );
+      final cleaned = withNewlines
+          .replaceAll('&quot;', '"')
+          .replaceAll('&amp;', '&')
+          .replaceAll('&#039;', "'")
+          .replaceAll('&lt;', '<')
+          .replaceAll('&gt;', '>')
+          .replaceAll('&nbsp;', ' ')
+          .replaceAll(RegExp(r'<.*?>'), '')
+          .replaceAll(RegExp(r'\r\n?'), '\n')
+          .trim();
+      return cleaned.isNotEmpty ? cleaned : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<List<SaavnSongTrack>> fetchRelatedTracks(
+    SaavnSongTrack track,
+  ) async {
+    final seedQuery = track.artist.isNotEmpty
+        ? track.artist.split(',').first.trim()
+        : track.title;
+    if (seedQuery.isEmpty) return [];
+    final results = await searchSongs(seedQuery, page: 1, limit: 25);
+    return results.where((t) => t.id != track.id).toList();
+  }
+
   static List<SaavnSongTrack> _parseTracklistBody(String? body) {
     if (body == null || body.isEmpty) return [];
     try {

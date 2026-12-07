@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import '../models/movie_models.dart';
 import 'freereels_api_service.dart';
+import 'jiosaavn_api_service.dart';
 import 'lookr_api_service.dart';
 import 'moviebox_api_service.dart';
 import 'storytv_api_service.dart';
@@ -180,6 +181,32 @@ class DownloadManager extends ChangeNotifier {
     unawaited(_runTask(task));
   }
 
+  Future<void> enqueueAudioDownload(SaavnSongTrack track) async {
+    var streamUrl = track.streamUrl;
+    if (streamUrl.isEmpty && track.encryptedMediaUrl.isNotEmpty) {
+      streamUrl =
+          JioSaavnApiService.decryptMediaUrl(track.encryptedMediaUrl) ?? '';
+    }
+    final id = 'dl_${DateTime.now().microsecondsSinceEpoch}';
+    final label = track.artist.isNotEmpty
+        ? '${track.title} - ${track.artist} • 320kbps'
+        : '${track.title} • 320kbps';
+    final task = DownloadTask(
+      id: id,
+      title: label,
+      server: AppServer.server6,
+      subjectId: track.id,
+      resolution: '320kbps',
+      posterUrl: track.imageUrl,
+      directUrl: streamUrl,
+      isSeries: false,
+      status: DownloadTaskStatus.downloading,
+    );
+    _tasks.insert(0, task);
+    notifyListeners();
+    unawaited(_runTask(task));
+  }
+
   Future<void> enqueueEpisodesDownload({
     required String title,
     required AppServer server,
@@ -265,7 +292,8 @@ class DownloadManager extends ChangeNotifier {
         }
         final safeName =
             task.title.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
-        final outFile = File('${dir.path}/${task.id}_$safeName.mp4');
+        final ext = task.server == AppServer.server6 ? 'm4a' : 'mp4';
+        final outFile = File('${dir.path}/${task.id}_$safeName.$ext');
         await _downloadSingleUrl(
           task: task,
           url: movieUrl,
@@ -369,6 +397,17 @@ class DownloadManager extends ChangeNotifier {
         se: 0,
         ep: 0,
       );
+    } else if (task.server == AppServer.server6) {
+      final details = await JioSaavnApiService.getSongDetails(task.subjectId);
+      if (details != null && details.streamUrl.isNotEmpty) {
+        return MovieStream(
+          id: details.id,
+          resolution: '320kbps',
+          format: 'M4A',
+          url: details.streamUrl,
+        );
+      }
+      return null;
     } else {
       final res = await MovieBoxApiService.fetchPlayStreams(
         subjectId: task.subjectId,
@@ -396,8 +435,11 @@ class DownloadManager extends ChangeNotifier {
         ep: episode,
       );
     } else if (task.server == AppServer.server4) {
-      final rawUrl =
-          await StoryTvApiService.fetchEpisodeStream(task.subjectId, episode);
+      final rawUrl = await StoryTvApiService.fetchEpisodeStream(
+        task.subjectId,
+        episode,
+        forceRefresh: true,
+      );
       if (rawUrl != null && rawUrl.isNotEmpty) {
         final hls = await StoryTvApiService.fetchHlsStreamQualities(rawUrl);
         if (hls.isNotEmpty) {

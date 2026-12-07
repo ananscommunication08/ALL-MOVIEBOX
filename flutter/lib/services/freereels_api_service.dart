@@ -205,23 +205,23 @@ class FreeReelsApiService {
           }
         }
 
-        if (h264.isNotEmpty) {
+        if (m3u8.isNotEmpty) {
+          qualities.add(
+            MovieStream(
+              id: 'fr_hls_$idx',
+              resolution: '1080',
+              format: 'HLS',
+              url: m3u8,
+            ),
+          );
+        }
+        if (h264.isNotEmpty && h264 != m3u8) {
           qualities.add(
             MovieStream(
               id: 'fr_h264_$idx',
               resolution: '1080',
               format: 'HLS',
               url: h264,
-            ),
-          );
-        }
-        if (m3u8.isNotEmpty && m3u8 != h264) {
-          qualities.add(
-            MovieStream(
-              id: 'fr_hls_$idx',
-              resolution: h264.isEmpty ? '1080' : '720',
-              format: 'HLS',
-              url: m3u8,
             ),
           );
         }
@@ -235,7 +235,7 @@ class FreeReelsApiService {
             ),
           );
         }
-        if (h265.isNotEmpty && h265 != h264 && h265 != m3u8) {
+        if (qualities.isEmpty && h265.isNotEmpty) {
           qualities.add(
             MovieStream(
               id: 'fr_h265_$idx',
