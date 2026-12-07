@@ -704,9 +704,10 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
     });
     _notifyLiveMetadata();
 
+    VideoPlayerController? pendingCtrl;
     try {
       final file = File(target.path);
-      if (!await file.exists()) {
+      if (!file.existsSync()) {
         if (!mounted || activeGen != _streamLoadGeneration) return;
         setState(() {
           _isLoadingStream = false;
@@ -715,6 +716,7 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
         return;
       }
       final ctrl = VideoPlayerController.file(file);
+      pendingCtrl = ctrl;
       await ctrl.initialize().timeout(const Duration(seconds: 9));
       if (!mounted || activeGen != _streamLoadGeneration) {
         await ctrl.dispose();
@@ -742,12 +744,14 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
         await ctrl.dispose();
         return;
       }
+      pendingCtrl = null;
       setState(() {
         _controller = ctrl;
         _isLoadingStream = false;
       });
       _scheduleHideControls();
     } catch (_) {
+      unawaited(pendingCtrl?.dispose());
       if (!mounted || activeGen != _streamLoadGeneration) return;
       setState(() {
         _isLoadingStream = false;

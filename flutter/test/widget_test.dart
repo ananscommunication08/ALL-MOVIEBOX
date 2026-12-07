@@ -1788,25 +1788,34 @@ void main() {
 
       // Tap Movie download -> opens fullscreen PlayerDetailScreen
       await tester.tap(find.text('Offline Film • 720p'));
-      await tester.pumpAndSettle();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump();
       expect(find.byType(PlayerDetailScreen), findsOneWidget);
       expect(find.byTooltip('Exit Fullscreen'), findsOneWidget);
       await tester.tap(find.byTooltip('Exit Fullscreen'));
-      await tester.pumpAndSettle();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
       expect(find.byType(DownloadsScreen), findsOneWidget);
 
       // Tap TV Series download -> opens fullscreen PlayerDetailScreen with Episodes controls
       await tester.tap(find.text('Offline Drama • 2 episodes'));
-      await tester.pumpAndSettle();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump();
       expect(find.byType(PlayerDetailScreen), findsOneWidget);
       expect(find.byTooltip('Exit Fullscreen'), findsOneWidget);
       expect(find.byTooltip('Episodes'), findsOneWidget);
       await tester.tap(find.byTooltip('Exit Fullscreen'));
-      await tester.pumpAndSettle();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.byType(DownloadsScreen), findsOneWidget);
 
       // Tap Music download -> opens MusicPlayerScreen
       await tester.tap(find.text('Offline Song - Singer'));
-      await tester.pumpAndSettle();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump();
       expect(find.byType(MusicPlayerScreen), findsOneWidget);
       expect(find.text('Offline Song'), findsOneWidget);
     } finally {
