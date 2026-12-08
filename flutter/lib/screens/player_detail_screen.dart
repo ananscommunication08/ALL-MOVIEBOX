@@ -2233,8 +2233,7 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
                                 if (_streamError != null && !_isLoadingStream)
                                   Center(
                                     child: ClayTapScale(
-                                      onTap:
-                                          _loadVideoStreamsForCurrentSelection,
+                                      onTap: _retryCurrentStream,
                                       child: Container(
                                         padding: const EdgeInsets.symmetric(
                                           horizontal: 14,
@@ -2688,6 +2687,16 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
     }
   }
 
+  void _retryCurrentStream() {
+    if (_isOfflineMode) {
+      unawaited(_playOfflineAt(_offlineCurrentIndex));
+    } else if (_isStoryTv || _isFreeReels) {
+      _loadDramaEpisodeStream(_selectedEpisode);
+    } else {
+      _loadVideoStreamsForCurrentSelection();
+    }
+  }
+
   Widget _buildErrorOverlay() {
     return Center(
       child: Container(
@@ -2723,15 +2732,7 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
             ),
             const SizedBox(height: 12),
             ClayTapScale(
-              onTap: () {
-                if (_isOfflineMode) {
-                  unawaited(_playOfflineAt(_offlineCurrentIndex));
-                } else if (_isStoryTv || _isFreeReels) {
-                  _loadDramaEpisodeStream(_selectedEpisode);
-                } else {
-                  _loadVideoStreamsForCurrentSelection();
-                }
-              },
+              onTap: _retryCurrentStream,
               child: Container(
                 padding:
                     const EdgeInsets.symmetric(horizontal: 18, vertical: 10),

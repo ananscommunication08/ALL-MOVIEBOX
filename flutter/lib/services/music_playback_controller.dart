@@ -476,6 +476,18 @@ class MusicPlaybackController extends ChangeNotifier {
   }
 
   Future<void> _loadLyricsForTrack(SaavnSongTrack track) async {
+    final u = track.streamUrl.trim();
+    final isLocalTrack = u.isNotEmpty &&
+        !u.startsWith('http://') &&
+        !u.startsWith('https://');
+    if (_isOffline || isLocalTrack) {
+      _lyricsTrackKey = '';
+      if (_currentLyrics != null) {
+        _currentLyrics = null;
+        notifyListeners();
+      }
+      return;
+    }
     final key = '${track.id}:${track.title}';
     if (key == _lyricsTrackKey) return;
     _lyricsTrackKey = key;

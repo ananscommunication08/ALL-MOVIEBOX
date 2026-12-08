@@ -177,6 +177,7 @@ class _HomeScreenState extends State<HomeScreen> {
       _isStoryTvLoading = true;
       _storyTvPage = 0;
     });
+    final startedLangId = StoryTvApiService.activeLanguageId;
     final langsFuture = _storyTvLanguages.isEmpty
         ? StoryTvApiService.fetchLanguages(forceRefresh: forceRefresh)
         : Future.value(_storyTvLanguages);
@@ -187,16 +188,25 @@ class _HomeScreenState extends State<HomeScreen> {
 
     final langs = await langsFuture;
     if (!mounted) return;
+    var languageChanged = false;
     if (_storyTvLanguages.isEmpty && langs.isNotEmpty) {
       _storyTvLanguages = langs;
       _selectedStoryTvLang ??= langs.firstWhere(
         (l) => l.langId == 2 || l.isPreSelected,
         orElse: () => langs.first,
       );
-      StoryTvApiService.activeLanguageId = _selectedStoryTvLang!.langId;
+      if (StoryTvApiService.activeLanguageId != _selectedStoryTvLang!.langId) {
+        StoryTvApiService.activeLanguageId = _selectedStoryTvLang!.langId;
+        languageChanged = _selectedStoryTvLang!.langId != startedLangId;
+      }
     }
 
-    final (items, hasMore) = await showsFuture;
+    final (items, hasMore) = languageChanged
+        ? await StoryTvApiService.fetchExploreShows(
+            page: 0,
+            forceRefresh: true,
+          )
+        : await showsFuture;
     if (!mounted) return;
     setState(() {
       _storyTvItems = items;
@@ -660,33 +670,48 @@ class _HomeScreenState extends State<HomeScreen> {
         (media != null && media.type == SaavnMediaType.song)) {
       final playableTracks = <SaavnSongTrack>[];
       var initialIndex = 0;
+      SaavnSongTrack? tappedTrack;
       for (final m in sectionItems) {
-        final track = m.saavnTrack ??
-            (m.saavnMediaItem != null &&
-                    m.saavnMediaItem!.type == SaavnMediaType.song &&
-                    m.saavnMediaItem!.encryptedMediaUrl.isNotEmpty
-                ? SaavnSongTrack(
-                    id: m.saavnMediaItem!.id,
-                    title: m.saavnMediaItem!.title,
-                    artist: m.saavnMediaItem!.subtitle,
-                    durationSec: m.saavnMediaItem!.durationSec,
-                    imageUrl: m.saavnMediaItem!.imageUrl,
-                    encryptedMediaUrl: m.saavnMediaItem!.encryptedMediaUrl,
-                    streamUrl: JioSaavnApiService.decryptMediaUrl(
-                          m.saavnMediaItem!.encryptedMediaUrl,
-                        ) ??
-                        '',
-                    language: m.saavnMediaItem!.language,
-                  )
-                : null);
-        if (track != null) {
-          if (m.id == movie.id) initialIndex = playableTracks.length;
+        SaavnSongTrack? track = m.saavnTrack;
+        if (track == null &&
+            m.saavnMediaItem != null &&
+            m.saavnMediaItem!.type == SaavnMediaType.song &&
+            m.saavnMediaItem!.encryptedMediaUrl.isNotEmpty) {
+          final decrypted = JioSaavnApiService.decryptMediaUrl(
+                m.saavnMediaItem!.encryptedMediaUrl,
+              ) ??
+              '';
+          if (decrypted.isNotEmpty || m.saavnMediaItem!.id.isNotEmpty) {
+            track = SaavnSongTrack(
+              id: m.saavnMediaItem!.id,
+              title: m.saavnMediaItem!.title,
+              artist: m.saavnMediaItem!.subtitle,
+              durationSec: m.saavnMediaItem!.durationSec,
+              imageUrl: m.saavnMediaItem!.imageUrl,
+              encryptedMediaUrl: m.saavnMediaItem!.encryptedMediaUrl,
+              streamUrl: decrypted,
+              language: m.saavnMediaItem!.language,
+            );
+          }
+        }
+        if (track != null &&
+            (track.streamUrl.isNotEmpty || track.id.isNotEmpty)) {
+          if (m.id == movie.id) {
+            initialIndex = playableTracks.length;
+            tappedTrack = track;
+          }
           playableTracks.add(track);
         }
       }
+      final useResolvedMedia =
+          (tappedTrack == null || tappedTrack.streamUrl.isEmpty) &&
+              media != null;
+      if (!useResolvedMedia && playableTracks.isEmpty && media == null) {
+        return;
+      }
       Navigator.of(context).push(
         MaterialPageRoute<void>(
-          builder: (_) => playableTracks.isNotEmpty
+          builder: (_) => (!useResolvedMedia && playableTracks.isNotEmpty)
               ? MusicPlayerScreen(
                   initialTracks: playableTracks,
                   initialIndex: initialIndex,

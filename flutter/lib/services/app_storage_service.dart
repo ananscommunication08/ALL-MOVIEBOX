@@ -385,7 +385,9 @@ class AppStorageService extends ChangeNotifier {
       watchedAtMs: DateTime.now().millisecondsSinceEpoch,
     );
 
-    _history.removeWhere((h) => !h.isAudio && h.id == keyId);
+    _history.removeWhere(
+      (h) => !h.isAudio && h.id == keyId && h.serverId == server.id,
+    );
     _history.insert(0, entry);
     if (_history.length > 100) {
       _history.removeRange(100, _history.length);

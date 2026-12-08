@@ -175,6 +175,18 @@ class _ViewMoreScreenState extends State<ViewMoreScreen> {
     }
   }
 
+  Future<void> _retryLoad() async {
+    if (widget.section.genreTopId.trim().isNotEmpty) {
+      await _loadInitialRanking();
+    } else if (_isSaavnSection) {
+      setState(() => _isLoadingInitial = _items.isEmpty);
+      await _handleRefresh();
+      if (mounted) {
+        setState(() => _isLoadingInitial = false);
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final clay = context.clay;
@@ -262,57 +274,70 @@ class _ViewMoreScreenState extends State<ViewMoreScreen> {
                                           media.type == SaavnMediaType.song)) {
                                     final playableTracks = <SaavnSongTrack>[];
                                     var initialIdx = 0;
+                                    SaavnSongTrack? tappedTrack;
                                     for (final m in _items) {
-                                      final t = m.saavnTrack ??
-                                          (m.saavnMediaItem != null &&
-                                                  m.saavnMediaItem!.type ==
-                                                      SaavnMediaType.song &&
-                                                  m.saavnMediaItem!
-                                                      .encryptedMediaUrl
-                                                      .isNotEmpty
-                                              ? SaavnSongTrack(
-                                                  id: m.saavnMediaItem!.id,
-                                                  title:
-                                                      m.saavnMediaItem!.title,
-                                                  artist: m.saavnMediaItem!
-                                                      .subtitle,
-                                                  durationSec: m
-                                                      .saavnMediaItem!
-                                                      .durationSec,
-                                                  imageUrl: m
-                                                      .saavnMediaItem!.imageUrl,
-                                                  encryptedMediaUrl: m
-                                                      .saavnMediaItem!
-                                                      .encryptedMediaUrl,
-                                                  streamUrl: JioSaavnApiService
-                                                          .decryptMediaUrl(
-                                                        m.saavnMediaItem!
-                                                            .encryptedMediaUrl,
-                                                      ) ??
-                                                      '',
-                                                  language: m
-                                                      .saavnMediaItem!.language,
-                                                )
-                                              : null);
-                                      if (t != null) {
+                                      SaavnSongTrack? t = m.saavnTrack;
+                                      if (t == null &&
+                                          m.saavnMediaItem != null &&
+                                          m.saavnMediaItem!.type ==
+                                              SaavnMediaType.song &&
+                                          m.saavnMediaItem!.encryptedMediaUrl
+                                              .isNotEmpty) {
+                                        final decrypted = JioSaavnApiService
+                                                .decryptMediaUrl(
+                                              m.saavnMediaItem!
+                                                  .encryptedMediaUrl,
+                                            ) ??
+                                            '';
+                                        if (decrypted.isNotEmpty ||
+                                            m.saavnMediaItem!.id.isNotEmpty) {
+                                          t = SaavnSongTrack(
+                                            id: m.saavnMediaItem!.id,
+                                            title: m.saavnMediaItem!.title,
+                                            artist: m.saavnMediaItem!.subtitle,
+                                            durationSec:
+                                                m.saavnMediaItem!.durationSec,
+                                            imageUrl:
+                                                m.saavnMediaItem!.imageUrl,
+                                            encryptedMediaUrl: m.saavnMediaItem!
+                                                .encryptedMediaUrl,
+                                            streamUrl: decrypted,
+                                            language:
+                                                m.saavnMediaItem!.language,
+                                          );
+                                        }
+                                      }
+                                      if (t != null &&
+                                          (t.streamUrl.isNotEmpty ||
+                                              t.id.isNotEmpty)) {
                                         if (m.id == movie.id) {
                                           initialIdx = playableTracks.length;
+                                          tappedTrack = t;
                                         }
                                         playableTracks.add(t);
                                       }
                                     }
+                                    final useResolvedMedia =
+                                        (tappedTrack == null ||
+                                                tappedTrack
+                                                    .streamUrl.isEmpty) &&
+                                            media != null;
+                                    if (!useResolvedMedia &&
+                                        playableTracks.isEmpty &&
+                                        media == null) {
+                                      return;
+                                    }
                                     Navigator.of(context).push(
                                       MaterialPageRoute<void>(
-                                        builder: (_) =>
-                                            playableTracks.isNotEmpty
-                                                ? MusicPlayerScreen(
-                                                    initialTracks:
-                                                        playableTracks,
-                                                    initialIndex: initialIdx,
-                                                  )
-                                                : MusicPlayerScreen(
-                                                    mediaItem: media,
-                                                  ),
+                                        builder: (_) => (!useResolvedMedia &&
+                                                playableTracks.isNotEmpty)
+                                            ? MusicPlayerScreen(
+                                                initialTracks: playableTracks,
+                                                initialIndex: initialIdx,
+                                              )
+                                            : MusicPlayerScreen(
+                                                mediaItem: media,
+                                              ),
                                       ),
                                     );
                                     return;
@@ -416,14 +441,17 @@ class _ViewMoreScreenState extends State<ViewMoreScreen> {
                   fontSize: 12.5,
                 ),
               ),
-              const SizedBox(height: 16),
-              ClayPillChip(
-                label: 'Retry',
-                icon: Icons.refresh_rounded,
-                selected: true,
-                accentColor: widget.accentColor,
-                onTap: _loadInitialRanking,
-              ),
+              if (_isSaavnSection ||
+                  widget.section.genreTopId.trim().isNotEmpty) ...[
+                const SizedBox(height: 16),
+                ClayPillChip(
+                  label: 'Retry',
+                  icon: Icons.refresh_rounded,
+                  selected: true,
+                  accentColor: widget.accentColor,
+                  onTap: _retryLoad,
+                ),
+              ],
             ],
           ),
         ),

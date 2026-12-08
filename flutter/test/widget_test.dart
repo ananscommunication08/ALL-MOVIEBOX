@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
@@ -2396,6 +2397,171 @@ void main() {
       expect(find.byTooltip('Play'), findsOneWidget);
       expect(find.byTooltip('Next'), findsOneWidget);
     } finally {
+      if (tempDir.existsSync()) {
+        tempDir.deleteSync(recursive: true);
+      }
+    }
+  });
+
+  testWidgets(
+      'AppStorageService isolates watch history by server, DownloadsScreen aligns missing episode files, ViewMore hides unretryable retry chip, and SearchScreen guards stale load-more results',
+      (WidgetTester tester) async {
+    final tempDir =
+        Directory.systemTemp.createTempSync('clay_minor_bugs_regression_');
+    try {
+      // 1. Cross-server WatchHistory entries sharing same id stay distinct
+      await tester.runAsync(() async {
+        AppStorageService.instance.configureForTest(tempDir);
+        await AppStorageService.instance.recordVideoHistory(
+          const MovieItem(id: 'shared_42', title: 'MovieBox Entry'),
+          AppServer.server1,
+        );
+        await AppStorageService.instance.recordVideoHistory(
+          const MovieItem(id: 'shared_42', title: 'Lookr Entry'),
+          AppServer.server3,
+        );
+        await AppStorageService.instance.recordVideoHistory(
+          const MovieItem(id: 'shared_42', title: 'MovieBox Updated'),
+          AppServer.server1,
+        );
+        await AppStorageService.instance.reloadFromDiskForTest();
+      });
+      final history = AppStorageService.instance.history;
+      expect(
+        history.where((h) => h.id == 'shared_42').length,
+        2,
+      );
+      expect(
+        history.any(
+          (h) => h.serverId == AppServer.server1.id && h.title == 'MovieBox Updated',
+        ),
+        isTrue,
+      );
+      expect(
+        history.any(
+          (h) => h.serverId == AppServer.server3.id && h.title == 'Lookr Entry',
+        ),
+        isTrue,
+      );
+
+      // 2. Deleted earlier offline episode keeps remaining S2E3 metadata aligned
+      final survivingEp = File('${tempDir.path}/ep_s2_e3.mp4')
+        ..writeAsBytesSync(const [1, 2, 3]);
+      DownloadManager.instance.clearForTest();
+      DownloadManager.instance.addTaskForTest(
+        DownloadTask(
+          id: 'dl_aligned_ser',
+          title: 'Aligned Drama • 2 episodes',
+          server: AppServer.server1,
+          subjectId: 'aligned_ser_1',
+          resolution: '720p',
+          isSeries: true,
+          episodes: const [
+            DownloadEpisodeTarget(seasonNumber: 1, episodeNumber: 1),
+            DownloadEpisodeTarget(seasonNumber: 2, episodeNumber: 3),
+          ],
+          completedEpisodes: 2,
+          status: DownloadTaskStatus.completed,
+          progress: 1.0,
+          savedFilePaths: [
+            '${tempDir.path}/deleted_ep_1.mp4',
+            survivingEp.path,
+          ],
+        ),
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildMovieBoxClayLightTheme(),
+          home: const DownloadsScreen(),
+        ),
+      );
+      await tester.pump();
+      await tester.tap(find.text('Aligned Drama • 2 episodes'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump();
+      expect(find.byType(PlayerDetailScreen), findsOneWidget);
+      expect(find.text('S2 • Ep 3 • Offline'), findsOneWidget);
+      expect(find.text('S1 • Ep 1 • Offline'), findsNothing);
+
+      // 3. ViewMoreScreen hides Retry chip when no reload endpoint applies
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildMovieBoxClayLightTheme(),
+          home: const ViewMoreScreen(
+            server: AppServer.server1,
+            section: CategorySection(
+              id: 'static_empty',
+              title: 'Empty Static Section',
+              type: 'MOVIE',
+              items: [],
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(find.text('No titles available yet'), findsOneWidget);
+      expect(find.text('Retry'), findsNothing);
+
+      // 4. SearchScreen discards stale page-2 load-more response after new query
+      final staleAlphaPage2 = Completer<(List<MovieItem>, bool)>();
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildMovieBoxClayLightTheme(),
+          home: SearchScreen(
+            initialServer: AppServer.server3,
+            lookrSearchOverride: (query, page) async {
+              if (query == 'alpha' && page == 1) {
+                return (
+                  const [
+                    MovieItem(id: 'a1', title: 'Alpha One', source: 'lookr'),
+                    MovieItem(id: 'a2', title: 'Alpha Two', source: 'lookr'),
+                  ],
+                  true,
+                );
+              }
+              if (query == 'alpha' && page == 2) {
+                return staleAlphaPage2.future;
+              }
+              return (
+                const [
+                  MovieItem(id: 'b1', title: 'Beta One', source: 'lookr'),
+                  MovieItem(id: 'b2', title: 'Beta Two', source: 'lookr'),
+                ],
+                false,
+              );
+            },
+          ),
+        ),
+      );
+      await tester.pump();
+
+      await tester.enterText(find.byType(TextField), 'alpha');
+      await tester.tap(find.text('Go'));
+      await tester.pumpAndSettle();
+      expect(find.text('Alpha One'), findsOneWidget);
+      expect(find.text('Load More Titles'), findsOneWidget);
+
+      await tester.tap(find.text('Load More Titles'));
+      await tester.pump();
+
+      await tester.enterText(find.byType(TextField), 'beta');
+      await tester.tap(find.text('Go'));
+      await tester.pumpAndSettle();
+      expect(find.text('Beta One'), findsOneWidget);
+
+      staleAlphaPage2.complete((
+        const [
+          MovieItem(id: 'a3', title: 'Stale Alpha Three', source: 'lookr'),
+        ],
+        true,
+      ));
+      await tester.pumpAndSettle();
+      expect(find.text('Stale Alpha Three'), findsNothing);
+      expect(find.text('Beta One'), findsOneWidget);
+    } finally {
+      DownloadManager.instance.clearForTest();
+      AppStorageService.instance.configureForTest(null);
       if (tempDir.existsSync()) {
         tempDir.deleteSync(recursive: true);
       }

@@ -162,13 +162,32 @@ class JioSaavnApiService {
             defaultType: SaavnMediaType.playlist,
           );
 
-          // Scan dynamic promo/module blocks by title and key
+          // Scan dynamic promo/module blocks by title and key without re-scanning static keys
+          const staticRootKeys = {
+            'new_trending',
+            'top_playlists',
+            'new_albums',
+            'charts',
+            'browse_discover',
+            'artist_recos',
+            'top_artists',
+            'tag_mixes',
+            'radio',
+            'featured_stations',
+            'modules',
+            'global_config',
+          };
+          final scannedKeys = <String>{};
           final modules = root['modules'];
           void scanPromoList(dynamic container) {
             if (container is Map<String, dynamic>) {
               for (final entry in container.entries) {
                 final val = entry.value;
                 final keyLower = entry.key.toLowerCase();
+                if (staticRootKeys.contains(keyLower) ||
+                    !scannedKeys.add(keyLower)) {
+                  continue;
+                }
                 final modTitle = val is Map<String, dynamic>
                     ? (val['title'] ?? '').toString().toLowerCase()
                     : '';

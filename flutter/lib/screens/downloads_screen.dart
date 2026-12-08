@@ -44,9 +44,21 @@ class DownloadsScreen extends StatelessWidget {
       return;
     }
 
-    final existingPaths = task.savedFilePaths
-        .where((p) => p.trim().isNotEmpty && File(p).existsSync())
-        .toList();
+    final existingPaths = <String>[];
+    final alignedEpisodes = <DownloadEpisodeTarget>[];
+    for (var i = 0; i < task.savedFilePaths.length; i++) {
+      final p = task.savedFilePaths[i];
+      if (p.trim().isNotEmpty && File(p).existsSync()) {
+        existingPaths.add(p);
+        if (i < task.episodes.length) {
+          alignedEpisodes.add(task.episodes[i]);
+        } else if (task.episodes.isNotEmpty) {
+          alignedEpisodes.add(
+            DownloadEpisodeTarget(seasonNumber: 1, episodeNumber: i + 1),
+          );
+        }
+      }
+    }
     if (existingPaths.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -89,7 +101,7 @@ class DownloadsScreen extends StatelessWidget {
         task.server == AppServer.server4 ||
         task.server == AppServer.server5;
     final isSeries =
-        task.isSeries || task.episodes.isNotEmpty || isShortTask;
+        task.isSeries || alignedEpisodes.isNotEmpty || isShortTask;
     final movie = MovieItem(
       id: task.subjectId,
       title: baseTitle,
@@ -102,7 +114,7 @@ class DownloadsScreen extends StatelessWidget {
       isFreeReelsServer: task.server == AppServer.server5,
       source: _sourceNameForServer(task.server),
       subjectType: isShortTask ? 7 : (isSeries ? 2 : 1),
-      totalEpisodes: task.episodes.length,
+      totalEpisodes: alignedEpisodes.length,
     );
     Navigator.of(context).push(
       MaterialPageRoute<void>(
@@ -111,7 +123,7 @@ class DownloadsScreen extends StatelessWidget {
           server: task.server,
           startFullscreen: !isShortTask,
           localFilePaths: existingPaths,
-          initialDownloadEpisodes: task.episodes,
+          initialDownloadEpisodes: alignedEpisodes,
         ),
       ),
     );

@@ -20,6 +20,7 @@ import android.media.MediaMetadata
 import android.media.MediaPlayer
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
+import android.net.Uri
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Handler
@@ -524,6 +525,19 @@ class MusicPlaybackService : Service() {
                 }
                 setOnErrorListener { _, _, _ ->
                     if (gen != playGeneration) return@setOnErrorListener true
+                    val currentUrl = tracks.getOrNull(currentIndex)?.streamUrl?.trim().orEmpty()
+                    val isLocalSource = currentUrl.isNotEmpty() &&
+                        !currentUrl.startsWith("http://") &&
+                        !currentUrl.startsWith("https://")
+                    if (isLocalSource) {
+                        isBuffering = false
+                        isPlayingState = false
+                        updatePowerLocks(keepActive = false)
+                        errorMessage = "Could not play downloaded audio file"
+                        persistState()
+                        emitSnapshot(updateNotification = true)
+                        return@setOnErrorListener true
+                    }
                     val resumeAt = currentPositionMs().coerceAtLeast(pendingSeekMs)
                     if (streamRetryCount < 2 && tracks.isNotEmpty()) {
                         streamRetryCount++
@@ -634,6 +648,31 @@ class MusicPlaybackService : Service() {
         lastArtworkUrl = url
         bgExecutor.execute {
             try {
+                if (!url.startsWith("http://") && !url.startsWith("https://")) {
+                    val bmp = when {
+                        url.startsWith("content://") ->
+                            contentResolver.openInputStream(Uri.parse(url))?.use {
+                                BitmapFactory.decodeStream(it)
+                            }
+                        url.startsWith("file://") -> {
+                            val filePath = Uri.parse(url).path
+                            if (!filePath.isNullOrEmpty() && File(filePath).exists()) {
+                                BitmapFactory.decodeFile(filePath)
+                            } else null
+                        }
+                        File(url).exists() -> BitmapFactory.decodeFile(url)
+                        else -> null
+                    }
+                    if (bmp != null) {
+                        mainHandler.post {
+                            if (lastArtworkUrl == url && tracks.isNotEmpty()) {
+                                cachedArtworkBitmap = bmp
+                                emitSnapshot(updateNotification = true)
+                            }
+                        }
+                    }
+                    return@execute
+                }
                 val conn = (URL(url).openConnection() as HttpURLConnection).apply {
                     connectTimeout = 7000
                     readTimeout = 7000

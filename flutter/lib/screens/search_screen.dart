@@ -67,6 +67,7 @@ class _SearchScreenState extends State<SearchScreen> {
   bool _hasSearched = false;
   bool _hasMore = false;
   int _page = 1;
+  int _searchGeneration = 0;
   String _activeQuery = '';
   String? _freeReelsCursor;
 
@@ -87,6 +88,7 @@ class _SearchScreenState extends State<SearchScreen> {
 
   @override
   void dispose() {
+    _searchGeneration++;
     _suggestDebounce?.cancel();
     _queryController.dispose();
     _focusNode.dispose();
@@ -199,13 +201,19 @@ class _SearchScreenState extends State<SearchScreen> {
     }
   }
 
-  Future<void> _executeSaavnSearch(String query, {required int page}) async {
+  Future<void> _executeSaavnSearch(
+    String query, {
+    required int page,
+    int? generation,
+  }) async {
+    final requestGen = generation ?? (page == 1 ? ++_searchGeneration : _searchGeneration);
     final filterTab = _selectedSaavnFilter;
     final mediaType = _activeSaavnMediaType;
 
     if (page == 1) {
       setState(() {
         _isSearching = true;
+        _isLoadingMore = false;
         _page = 1;
         _hasMore = false;
         _saavnResults = [];
@@ -218,6 +226,7 @@ class _SearchScreenState extends State<SearchScreen> {
           ? await widget.saavnSearchOverride!(query, page)
           : await JioSaavnApiService.searchSongs(query, page: page);
       if (!mounted ||
+          requestGen != _searchGeneration ||
           _activeQuery != query ||
           _selectedSaavnFilter != filterTab) {
         return;
@@ -255,6 +264,7 @@ class _SearchScreenState extends State<SearchScreen> {
           };
 
     if (!mounted ||
+        requestGen != _searchGeneration ||
         _activeQuery != query ||
         _selectedSaavnFilter != filterTab) {
       return;
@@ -288,10 +298,13 @@ class _SearchScreenState extends State<SearchScreen> {
     _queryController.selection =
         TextSelection.fromPosition(TextPosition(offset: trimmed.length));
 
+    final requestGen = ++_searchGeneration;
+
     setState(() {
       _activeQuery = trimmed;
       _hasSearched = true;
       _isSearching = true;
+      _isLoadingMore = false;
       _suggestions = [];
       _page = _selectedServer == AppServer.server4 ? 0 : 1;
       _hasMore = false;
@@ -304,7 +317,7 @@ class _SearchScreenState extends State<SearchScreen> {
     unawaited(AppStorageService.instance.addRecentSearch(_selectedServer, trimmed));
 
     if (_selectedServer == AppServer.server6) {
-      await _executeSaavnSearch(trimmed, page: 1);
+      await _executeSaavnSearch(trimmed, page: 1, generation: requestGen);
       return;
     }
 
@@ -340,7 +353,9 @@ class _SearchScreenState extends State<SearchScreen> {
         break;
     }
 
-    if (!mounted || _activeQuery != trimmed) return;
+    if (!mounted || requestGen != _searchGeneration || _activeQuery != trimmed) {
+      return;
+    }
     setState(() {
       _videoResults = results;
       _freeReelsCursor = frCursor;
@@ -366,11 +381,17 @@ class _SearchScreenState extends State<SearchScreen> {
     if (_isLoadingMore || _isSearching || !_hasMore || _activeQuery.isEmpty) {
       return;
     }
+    final requestGen = _searchGeneration;
+    final requestQuery = _activeQuery;
     setState(() => _isLoadingMore = true);
     final nextPage = _page + 1;
 
     if (_selectedServer == AppServer.server6) {
-      await _executeSaavnSearch(_activeQuery, page: nextPage);
+      await _executeSaavnSearch(
+        requestQuery,
+        page: nextPage,
+        generation: requestGen,
+      );
       return;
     }
 
@@ -381,25 +402,25 @@ class _SearchScreenState extends State<SearchScreen> {
     switch (_selectedServer) {
       case AppServer.server1:
         final (items, m) = await MovieBoxApiService.searchMoviesPage(
-          _activeQuery,
+          requestQuery,
           page: nextPage,
         );
         fetched = items;
         more = m;
       case AppServer.server3:
         final (items, m) = widget.lookrSearchOverride != null
-            ? await widget.lookrSearchOverride!(_activeQuery, nextPage)
+            ? await widget.lookrSearchOverride!(requestQuery, nextPage)
             : await LookrApiService.searchMovies(
-                _activeQuery,
+                requestQuery,
                 page: nextPage,
               );
         fetched = items;
         more = m;
       case AppServer.server4:
         final (items, m) = widget.storyTvSearchOverride != null
-            ? await widget.storyTvSearchOverride!(_activeQuery, nextPage)
+            ? await widget.storyTvSearchOverride!(requestQuery, nextPage)
             : await StoryTvApiService.searchShowsPage(
-                _activeQuery,
+                requestQuery,
                 page: nextPage,
               );
         fetched = items;
@@ -409,7 +430,7 @@ class _SearchScreenState extends State<SearchScreen> {
         if (cursor.isNotEmpty) {
           final (items, newCursor, m) =
               await FreeReelsApiService.searchDramasPage(
-            _activeQuery,
+            requestQuery,
             nextCursor: cursor,
           );
           fetched = items;
@@ -420,7 +441,11 @@ class _SearchScreenState extends State<SearchScreen> {
         break;
     }
 
-    if (!mounted) return;
+    if (!mounted ||
+        requestGen != _searchGeneration ||
+        _activeQuery != requestQuery) {
+      return;
+    }
     setState(() {
       final existing = _videoResults.map((e) => e.id).toSet();
       _videoResults = [
