@@ -71,15 +71,7 @@ jobs:
 
           def googleCentralMirror = "https://maven-central.storage-download.googleapis.com/maven2/"
 
-          void patchRepos(RepositoryHandler repos, boolean includePluginPortal, String mirrorUrl) {
-              repos.google()
-              repos.maven {
-                  name = "GoogleMavenCentralMirror"
-                  url = java.net.URI.create(mirrorUrl)
-              }
-              if (includePluginPortal) {
-                  repos.gradlePluginPortal()
-              }
+          void rewriteCentralRepos(RepositoryHandler repos, String mirrorUrl) {
               repos.withType(MavenArtifactRepository).configureEach { repo ->
                   def u = repo.url?.toString() ?: ""
                   if (u.contains("repo.maven.apache.org/maven2") || u.contains("repo1.maven.org/maven2")) {
@@ -93,18 +85,13 @@ jobs:
           }
 
           gradle.beforeSettings { settings ->
-              patchRepos(settings.pluginManagement.repositories, true, googleCentralMirror)
-              settings.dependencyResolutionManagement.repositories.withType(MavenArtifactRepository).configureEach { repo ->
-                  def u = repo.url?.toString() ?: ""
-                  if (u.contains("repo.maven.apache.org/maven2") || u.contains("repo1.maven.org/maven2")) {
-                      repo.setUrl(java.net.URI.create(googleCentralMirror))
-                  }
-              }
+              rewriteCentralRepos(settings.pluginManagement.repositories, googleCentralMirror)
+              rewriteCentralRepos(settings.dependencyResolutionManagement.repositories, googleCentralMirror)
           }
 
           gradle.beforeProject { project ->
-              patchRepos(project.buildscript.repositories, true, googleCentralMirror)
-              patchRepos(project.repositories, false, googleCentralMirror)
+              rewriteCentralRepos(project.buildscript.repositories, googleCentralMirror)
+              rewriteCentralRepos(project.repositories, googleCentralMirror)
           }
           EOF
 
