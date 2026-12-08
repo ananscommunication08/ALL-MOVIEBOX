@@ -151,7 +151,13 @@ class JioSaavnApiService {
             defaultType: SaavnMediaType.artist,
           );
           _parseMediaArray(
-            _extractArray(root, 'tag_mixes') ?? _extractArray(root, 'radio'),
+            _extractArray(root, 'tag_mixes'),
+            genresAndMoods,
+            defaultType: SaavnMediaType.playlist,
+          );
+          _parseMediaArray(
+            _extractArray(root, 'radio') ??
+                _extractArray(root, 'featured_stations'),
             genresAndMoods,
             defaultType: SaavnMediaType.playlist,
           );
@@ -317,6 +323,25 @@ class JioSaavnApiService {
 
       // Parallel topic fill for missing curated Hindi/90s/Artist/Genre sections
       final missingFetches = <Future<void>>[
+        if (trendingNow.isEmpty)
+          searchSongs('Trending Hindi', limit: 15).then((tracks) {
+            for (final t in tracks) {
+              trendingNow.add(
+                SaavnMediaItem(
+                  id: t.id,
+                  title: t.title,
+                  subtitle: t.artist,
+                  imageUrl: t.imageUrl,
+                  type: SaavnMediaType.song,
+                  language: t.language,
+                  encryptedMediaUrl: t.encryptedMediaUrl,
+                  durationSec: t.durationSec,
+                ),
+              );
+            }
+          }),
+        if (editorialPicks.isEmpty)
+          searchPlaylists('Bollywood Hits', limit: 15).then(editorialPicks.addAll),
         if (newReleasesPopHindi.isEmpty)
           searchSongs('Pop Hindi', limit: 15).then((tracks) {
             for (final t in tracks) {
@@ -334,16 +359,30 @@ class JioSaavnApiService {
               );
             }
           }),
+        if (newTrendingAlbums.isEmpty)
+          searchAlbums('Hindi', limit: 15).then(newTrendingAlbums.addAll),
         if (popHindiAlbums.isEmpty)
           searchAlbums('Pop Hindi', limit: 15).then(popHindiAlbums.addAll),
+        if (topCharts.isEmpty)
+          searchPlaylists('Top Charts', limit: 15).then(topCharts.addAll),
         if (topArtists.isEmpty)
           searchArtists('Hindi', limit: 15).then(topArtists.addAll),
         if (freeHits.isEmpty)
           searchPlaylists('Hindi Hits', limit: 15).then(freeHits.addAll),
         if (bestOf90s.isEmpty)
           searchPlaylists('90s Hindi', limit: 15).then(bestOf90s.addAll),
-        if (genresAndMoods.isEmpty)
-          searchPlaylists('Mood', limit: 15).then(genresAndMoods.addAll),
+        if (genresAndMoods.length < 4)
+          searchPlaylists('Hindi Mood', limit: 15).then((list) {
+            for (final item in list) {
+              if (!genresAndMoods.any(
+                (e) =>
+                    (item.id.isNotEmpty && e.id == item.id) ||
+                    e.title.toLowerCase() == item.title.toLowerCase(),
+              )) {
+                genresAndMoods.add(item);
+              }
+            }
+          }),
       ];
       if (missingFetches.isNotEmpty) {
         await Future.wait(missingFetches).timeout(
@@ -385,7 +424,11 @@ class JioSaavnApiService {
       for (final raw in results) {
         if (raw is Map<String, dynamic>) {
           final track = _parseSongObject(raw);
-          if (track.title.isNotEmpty) out.add(track);
+          if (!isJunkSampleTrack(track) &&
+              (track.streamUrl.isNotEmpty ||
+                  track.encryptedMediaUrl.isNotEmpty)) {
+            out.add(track);
+          }
         }
       }
       return out;
@@ -510,7 +553,11 @@ class JioSaavnApiService {
       for (final raw in arr) {
         if (raw is Map<String, dynamic>) {
           final track = _parseSongObject(raw);
-          if (track.title.isNotEmpty) out.add(track);
+          if (!isJunkSampleTrack(track) &&
+              (track.streamUrl.isNotEmpty ||
+                  track.encryptedMediaUrl.isNotEmpty)) {
+            out.add(track);
+          }
         }
       }
       return out;
@@ -527,8 +574,18 @@ class JioSaavnApiService {
     if (page <= 1) {
       return resolveTracksForMediaItem(item);
     }
+    if (item.isRadioOrStation) {
+      final radioMore = await getRadioStationTracks(item, k: limit);
+      if (radioMore.isNotEmpty) return radioMore;
+      final query = item.language.isNotEmpty
+          ? '${item.title} ${item.language}'
+          : item.title;
+      return searchSongs(query, page: page, limit: limit);
+    }
     if (item.type == SaavnMediaType.playlist) {
-      return getPlaylistDetails(item.id, page: page, limit: limit);
+      final list = await getPlaylistDetails(item.id, page: page, limit: limit);
+      if (list.isNotEmpty) return list;
+      return searchSongs(item.title, page: page, limit: limit);
     }
     if (item.type == SaavnMediaType.artist) {
       final fromArtist = await getArtistDetails(
@@ -640,17 +697,276 @@ class JioSaavnApiService {
       if (root is Map<String, dynamic>) {
         final direct = root[cleanId];
         if (direct is Map<String, dynamic>) {
-          return _parseSongObject(direct);
+          final track = _parseSongObject(direct);
+          return isJunkSampleTrack(track) ? null : track;
         }
         final songs = root['songs'];
         if (songs is List &&
             songs.isNotEmpty &&
             songs.first is Map<String, dynamic>) {
-          return _parseSongObject(songs.first as Map<String, dynamic>);
+          final track = _parseSongObject(songs.first as Map<String, dynamic>);
+          return isJunkSampleTrack(track) ? null : track;
         }
       }
     } catch (_) {}
     return null;
+  }
+
+  @visibleForTesting
+  static bool isJunkSampleTrack(SaavnSongTrack track) {
+    final titleLower = track.title.trim().toLowerCase();
+    if (titleLower.isEmpty) return true;
+    return titleLower == 'this is a sample track' ||
+        titleLower.startsWith('this is a sample tr') ||
+        titleLower == 'sample track' ||
+        titleLower == 'test track';
+  }
+
+  static bool _isJunkMediaTitle(String rawTitle) {
+    final lower = rawTitle.trim().toLowerCase();
+    return lower.isEmpty ||
+        lower == 'this is a sample track' ||
+        lower.startsWith('this is a sample tr') ||
+        lower == 'sample track' ||
+        lower == 'test track';
+  }
+
+  @visibleForTesting
+  static List<SaavnSongTrack> parseWebRadioSongsBody(String? body) {
+    if (body == null || body.isEmpty) return [];
+    try {
+      final decoded = jsonDecode(body);
+      final out = <SaavnSongTrack>[];
+
+      void tryAddRaw(dynamic raw) {
+        if (raw is! Map<String, dynamic>) return;
+        final nested = raw['song'] is Map<String, dynamic>
+            ? raw['song'] as Map<String, dynamic>
+            : raw;
+        final track = _parseSongObject(nested);
+        if (!isJunkSampleTrack(track) &&
+            (track.streamUrl.isNotEmpty ||
+                track.encryptedMediaUrl.isNotEmpty)) {
+          out.add(track);
+        }
+      }
+
+      if (decoded is List) {
+        for (final entry in decoded) {
+          tryAddRaw(entry);
+        }
+        return out;
+      }
+
+      if (decoded is Map<String, dynamic>) {
+        final directList = decoded['songs'] ?? decoded['list'];
+        if (directList is List) {
+          for (final entry in directList) {
+            tryAddRaw(entry);
+          }
+          if (out.isNotEmpty) return out;
+        }
+        for (final entry in decoded.entries) {
+          if (entry.key == 'stationid' || entry.key == 'error') continue;
+          tryAddRaw(entry.value);
+        }
+      }
+      return out;
+    } catch (_) {
+      return [];
+    }
+  }
+
+  static Future<List<SaavnSongTrack>> getRadioStationTracks(
+    SaavnMediaItem item, {
+    int k = 25,
+  }) async {
+    final lang = item.language.trim().isNotEmpty
+        ? item.language.trim().toLowerCase()
+        : 'hindi';
+    final nameCandidates = <String>[
+      if (item.stationQuery.trim().isNotEmpty) item.stationQuery.trim(),
+      if (item.title.trim().isNotEmpty) item.title.trim(),
+    ];
+
+    String stationId = '';
+    for (final name in nameCandidates) {
+      final qName = Uri.encodeQueryComponent(name);
+      final qLang = Uri.encodeQueryComponent(lang);
+      final createBody = await _executeWithFailover(
+        '__call=webradio.createFeaturedStation&language=$qLang&name=$qName&pid=&query=$qName&mode=&artistid=',
+      );
+      if (createBody != null && createBody.isNotEmpty) {
+        try {
+          final root = jsonDecode(createBody);
+          if (root is Map<String, dynamic>) {
+            final sid = (root['stationid'] ?? '').toString().trim();
+            if (sid.isNotEmpty) {
+              stationId = sid;
+              break;
+            }
+          }
+        } catch (_) {}
+      }
+    }
+
+    if (stationId.isEmpty &&
+        item.id.trim().isNotEmpty &&
+        !item.id.startsWith('http')) {
+      final entityBody = await _executeWithFailover(
+        '__call=webradio.createEntityStation&entity_id=${Uri.encodeQueryComponent(item.id.trim())}&entity_type=queue&language=${Uri.encodeQueryComponent(lang)}',
+      );
+      if (entityBody != null && entityBody.isNotEmpty) {
+        try {
+          final root = jsonDecode(entityBody);
+          if (root is Map<String, dynamic>) {
+            final sid = (root['stationid'] ?? '').toString().trim();
+            if (sid.isNotEmpty) stationId = sid;
+          }
+        } catch (_) {}
+      }
+    }
+
+    if (stationId.isEmpty) return [];
+    final songsBody = await _executeWithFailover(
+      '__call=webradio.getSong&stationid=${Uri.encodeQueryComponent(stationId)}&k=$k&next=1',
+    );
+    return parseWebRadioSongsBody(songsBody);
+  }
+
+  static Future<List<SaavnSongTrack>> getDetailsFromPermaUrl(
+    String permaUrl,
+  ) async {
+    final raw = permaUrl.trim();
+    if (raw.isEmpty || !raw.contains('http')) return [];
+    final uri = Uri.tryParse(raw);
+    if (uri == null || uri.pathSegments.isEmpty) return [];
+    final segments = uri.pathSegments.where((s) => s.isNotEmpty).toList();
+    if (segments.isEmpty) return [];
+    final token = segments.last.trim();
+    if (token.isEmpty) return [];
+
+    final lowerPath = uri.path.toLowerCase();
+    final candidateTypes = <String>[
+      if (lowerPath.contains('/album/')) 'album',
+      if (lowerPath.contains('/playlist/') || lowerPath.contains('/featured/'))
+        'playlist',
+      if (lowerPath.contains('/mix/')) 'mix',
+      if (lowerPath.contains('/channel/')) 'channel',
+      if (lowerPath.contains('/artist/')) 'artist',
+      if (lowerPath.contains('/song/')) 'song',
+    ];
+    if (candidateTypes.isEmpty) {
+      candidateTypes.addAll(const ['playlist', 'album', 'mix', 'channel']);
+    }
+
+    for (final t in candidateTypes) {
+      final body = await _executeWithFailover(
+        '__call=webapi.get&token=${Uri.encodeQueryComponent(token)}&type=$t&includeMetaTags=0&n=40&p=1',
+      );
+      if (body == null || body.isEmpty) continue;
+      final directTracks = _parseTracklistBody(body);
+      if (directTracks.isNotEmpty) return directTracks;
+
+      try {
+        final root = jsonDecode(body);
+        if (root is Map<String, dynamic>) {
+          final songs = _parseRadioOrNestedTracks(root);
+          if (songs.isNotEmpty) return songs;
+
+          final nestedId =
+              (root['listid'] ?? root['albumid'] ?? root['id'] ?? '')
+                  .toString()
+                  .trim();
+          if (nestedId.isNotEmpty && !nestedId.startsWith('http')) {
+            if (t == 'album') {
+              final alb = await getAlbumDetails(nestedId);
+              if (alb.isNotEmpty) return alb;
+            } else {
+              final pl = await getPlaylistDetails(nestedId);
+              if (pl.isNotEmpty) return pl;
+            }
+          }
+
+          // Channel / discover pages often list playlists instead of raw songs
+          final rawList = root['list'] ?? root['data'] ?? root['playlists'];
+          if (rawList is List) {
+            for (final entry in rawList) {
+              if (entry is Map<String, dynamic>) {
+                final subId = (entry['id'] ?? entry['listid'] ?? '')
+                    .toString()
+                    .trim();
+                if (subId.isNotEmpty && !subId.startsWith('http')) {
+                  final subTracks = await getPlaylistDetails(subId, limit: 25);
+                  if (subTracks.isNotEmpty) return subTracks;
+                }
+              }
+            }
+          }
+        }
+      } catch (_) {}
+    }
+    return [];
+  }
+
+  static List<SaavnSongTrack> _parseRadioOrNestedTracks(
+    Map<String, dynamic> root,
+  ) {
+    final out = <SaavnSongTrack>[];
+    for (final key in ['songs', 'topSongs', 'top_songs', 'list']) {
+      final val = root[key];
+      final list = val is List
+          ? val
+          : (val is Map<String, dynamic>
+              ? (val['songs'] as List? ?? val['list'] as List?)
+              : null);
+      if (list != null) {
+        for (final raw in list) {
+          if (raw is Map<String, dynamic>) {
+            final track = _parseSongObject(raw);
+            if (!isJunkSampleTrack(track) &&
+                (track.streamUrl.isNotEmpty ||
+                    track.encryptedMediaUrl.isNotEmpty)) {
+              out.add(track);
+            }
+          }
+        }
+      }
+      if (out.isNotEmpty) return out;
+    }
+    return out;
+  }
+
+  static Future<List<SaavnSongTrack>> getChannelDetails(String channelId) async {
+    final cleanId = channelId.trim();
+    if (cleanId.isEmpty || cleanId.startsWith('http')) return [];
+    final body = await _executeWithFailover(
+      '__call=channel.getDetails&channel_id=${Uri.encodeQueryComponent(cleanId)}',
+    );
+    if (body == null || body.isEmpty) return [];
+    final direct = _parseTracklistBody(body);
+    if (direct.isNotEmpty) return direct;
+    try {
+      final root = jsonDecode(body);
+      if (root is Map<String, dynamic>) {
+        final nested = _parseRadioOrNestedTracks(root);
+        if (nested.isNotEmpty) return nested;
+        final pls = root['playlists'] ?? root['data'] ?? root['top_playlists'];
+        if (pls is List) {
+          for (final entry in pls) {
+            if (entry is Map<String, dynamic>) {
+              final pid =
+                  (entry['id'] ?? entry['listid'] ?? '').toString().trim();
+              if (pid.isNotEmpty) {
+                final sub = await getPlaylistDetails(pid, limit: 25);
+                if (sub.isNotEmpty) return sub;
+              }
+            }
+          }
+        }
+      }
+    } catch (_) {}
+    return [];
   }
 
   static Future<List<SaavnSongTrack>> resolveTracksForMediaItem(
@@ -659,19 +975,32 @@ class JioSaavnApiService {
     if (item.encryptedMediaUrl.isNotEmpty) {
       final url = decryptMediaUrl(item.encryptedMediaUrl) ?? '';
       if (url.isNotEmpty) {
-        return [
-          SaavnSongTrack(
-            id: item.id,
-            title: item.title,
-            artist: item.subtitle,
-            durationSec: item.durationSec,
-            imageUrl: item.imageUrl,
-            encryptedMediaUrl: item.encryptedMediaUrl,
-            streamUrl: url,
-            language: item.language,
-          ),
-        ];
+        final direct = SaavnSongTrack(
+          id: item.id,
+          title: item.title,
+          artist: item.subtitle,
+          durationSec: item.durationSec,
+          imageUrl: item.imageUrl,
+          encryptedMediaUrl: item.encryptedMediaUrl,
+          streamUrl: url,
+          language: item.language,
+        );
+        if (!isJunkSampleTrack(direct)) return [direct];
       }
+    }
+
+    if (item.isRadioOrStation) {
+      final radioTracks = await getRadioStationTracks(item);
+      if (radioTracks.isNotEmpty) return radioTracks;
+      if (item.permaUrl.isNotEmpty) {
+        final viaPerma = await getDetailsFromPermaUrl(item.permaUrl);
+        if (viaPerma.isNotEmpty) return viaPerma;
+      }
+    }
+
+    if (item.rawType == 'channel') {
+      final chTracks = await getChannelDetails(item.id);
+      if (chTracks.isNotEmpty) return chTracks;
     }
 
     if (item.type == SaavnMediaType.album) {
@@ -685,12 +1014,18 @@ class JioSaavnApiService {
     if (item.type == SaavnMediaType.artist) {
       final tracks = await getArtistDetails(item.id);
       if (tracks.isNotEmpty) return tracks;
-      return searchSongs(item.title, limit: 20);
     }
 
-    final single = await getSongDetails(item.id);
-    if (single != null && single.streamUrl.isNotEmpty) {
-      return [single];
+    if (item.permaUrl.isNotEmpty) {
+      final viaPerma = await getDetailsFromPermaUrl(item.permaUrl);
+      if (viaPerma.isNotEmpty) return viaPerma;
+    }
+
+    if (item.type == SaavnMediaType.song) {
+      final single = await getSongDetails(item.id);
+      if (single != null && single.streamUrl.isNotEmpty) {
+        return [single];
+      }
     }
 
     final fallbackAlbum = await getAlbumDetails(item.id);
@@ -700,7 +1035,42 @@ class JioSaavnApiService {
     final fallbackArtist = await getArtistDetails(item.id);
     if (fallbackArtist.isNotEmpty) return fallbackArtist;
 
-    return searchSongs(item.title, limit: 20);
+    // Collection fallback: search matching playlists before falling back to song search
+    if (item.type != SaavnMediaType.song) {
+      final matchedPlaylists = await searchPlaylists(item.title, limit: 4);
+      for (final pl in matchedPlaylists) {
+        final plTracks = await getPlaylistDetails(pl.id, limit: 25);
+        if (plTracks.isNotEmpty) return plTracks;
+      }
+      if (item.type == SaavnMediaType.album) {
+        final matchedAlbums = await searchAlbums(item.title, limit: 3);
+        for (final alb in matchedAlbums) {
+          final albTracks = await getAlbumDetails(alb.id);
+          if (albTracks.isNotEmpty) return albTracks;
+        }
+      }
+    }
+
+    final directSongs = await searchSongs(item.title, limit: 20);
+    if (directSongs.isNotEmpty) return directSongs;
+
+    if (item.language.trim().isNotEmpty) {
+      final langSongs = await searchSongs(
+        '${item.title} ${item.language.trim()}',
+        limit: 20,
+      );
+      if (langSongs.isNotEmpty) return langSongs;
+    }
+
+    final words = item.title
+        .trim()
+        .split(RegExp(r'\s+'))
+        .where((w) => w.isNotEmpty)
+        .toList();
+    if (words.length > 1) {
+      return searchSongs(words.take(2).join(' '), limit: 20);
+    }
+    return [];
   }
 
   static Future<String?> fetchLyrics(
@@ -957,7 +1327,11 @@ class JioSaavnApiService {
       for (final raw in arr) {
         if (raw is Map<String, dynamic>) {
           final track = _parseSongObject(raw);
-          if (track.title.isNotEmpty) songs.add(track);
+          if (!isJunkSampleTrack(track) &&
+              (track.streamUrl.isNotEmpty ||
+                  track.encryptedMediaUrl.isNotEmpty)) {
+            songs.add(track);
+          }
         }
       }
       return songs;
@@ -1057,9 +1431,9 @@ class JioSaavnApiService {
     for (final raw in arr) {
       if (raw is! Map<String, dynamic>) continue;
       final parsed = _parseMediaItem(raw, defaultType: defaultType);
-      if (parsed.title.isNotEmpty &&
+      if (!_isJunkMediaTitle(parsed.title) &&
           !target.any((e) =>
-              e.id == parsed.id ||
+              (parsed.id.isNotEmpty && e.id == parsed.id) ||
               e.title.toLowerCase() == parsed.title.toLowerCase())) {
         target.add(parsed);
       }
@@ -1079,6 +1453,15 @@ class JioSaavnApiService {
             '')
         .toString()
         .trim();
+    final permaUrl =
+        (obj['perma_url'] ?? moreInfo?['perma_url'] ?? '').toString().trim();
+    final stationQuery = _cleanText(
+      (moreInfo?['query'] ??
+              moreInfo?['featured_station_type'] ??
+              obj['station_display_text'] ??
+              '')
+          .toString(),
+    );
 
     SaavnMediaType type;
     if (encrypted.isNotEmpty || rawType == 'song' || rawType == 'track') {
@@ -1087,7 +1470,11 @@ class JioSaavnApiService {
       type = SaavnMediaType.album;
     } else if (rawType == 'playlist' ||
         rawType == 'chart' ||
-        rawType == 'channel') {
+        rawType == 'channel' ||
+        rawType == 'mix' ||
+        rawType.contains('radio') ||
+        rawType == 'featured' ||
+        rawType == 'station') {
       type = SaavnMediaType.playlist;
     } else if (rawType == 'artist') {
       type = SaavnMediaType.artist;
@@ -1102,9 +1489,9 @@ class JioSaavnApiService {
             obj['artistid'] ??
             obj['artistId'] ??
             moreInfo?['listid'] ??
-            obj['perma_url'] ??
-            '')
-        .toString();
+            permaUrl)
+        .toString()
+        .trim();
     final title = _cleanText((obj['title'] ?? obj['name'] ?? '').toString());
     final subtitle = _cleanText(
       (obj['subtitle'] ??
@@ -1122,6 +1509,9 @@ class JioSaavnApiService {
         .replaceFirst('http://', 'https://');
     final durStr =
         (moreInfo?['duration'] ?? obj['duration'] ?? '0').toString();
+    final lang = _cleanText(
+      (moreInfo?['language'] ?? obj['language'] ?? 'hindi').toString(),
+    );
 
     return SaavnMediaItem(
       id: id,
@@ -1129,9 +1519,12 @@ class JioSaavnApiService {
       subtitle: subtitle,
       imageUrl: hdImg,
       type: type,
-      language: _cleanText((obj['language'] ?? 'hindi').toString()),
+      language: lang.isNotEmpty ? lang : 'hindi',
       encryptedMediaUrl: encrypted,
       durationSec: int.tryParse(durStr) ?? 0,
+      permaUrl: permaUrl,
+      rawType: rawType,
+      stationQuery: stationQuery,
     );
   }
 

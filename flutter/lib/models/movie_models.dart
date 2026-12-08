@@ -1044,6 +1044,9 @@ class SaavnMediaItem {
     this.badge = '',
     this.encryptedMediaUrl = '',
     this.durationSec = 0,
+    this.permaUrl = '',
+    this.rawType = '',
+    this.stationQuery = '',
   });
 
   final String id;
@@ -1055,6 +1058,21 @@ class SaavnMediaItem {
   final String badge;
   final String encryptedMediaUrl;
   final int durationSec;
+  final String permaUrl;
+  final String rawType;
+  final String stationQuery;
+
+  bool get isRadioOrStation {
+    final rt = rawType.toLowerCase();
+    final sub = subtitle.toLowerCase();
+    final url = permaUrl.toLowerCase();
+    return rt.contains('radio') ||
+        rt == 'featured' ||
+        rt == 'station' ||
+        sub.contains('radio') ||
+        url.contains('/featured/') ||
+        url.contains('/radio/');
+  }
 
   MovieItem toMovieItem() => MovieItem(
         id: id,

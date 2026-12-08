@@ -2769,9 +2769,7 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    if (!_isOfflineMode ||
-                        _streams.isNotEmpty ||
-                        _dubs.isNotEmpty) ...[
+                    if (!_isOfflineMode) ...[
                       ClayShortsActionButton(
                         icon: Icons.settings_outlined,
                         label: 'Settings',
@@ -3003,20 +3001,22 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
                     });
                   },
                 ),
-                ClayCleanPlayerIconButton(
-                  icon: Icons.settings_outlined,
-                  tooltip: 'Settings',
-                  iconSize: 22,
-                  isActive: _activePanel == _LandscapePanel.settings,
-                  onTap: () {
-                    _hideControlsTimer?.cancel();
-                    setState(() {
-                      _activePanel = _activePanel == _LandscapePanel.settings
-                          ? _LandscapePanel.none
-                          : _LandscapePanel.settings;
-                    });
-                  },
-                ),
+                if (!_isOfflineMode)
+                  ClayCleanPlayerIconButton(
+                    icon: Icons.settings_outlined,
+                    tooltip: 'Settings',
+                    iconSize: 22,
+                    isActive: _activePanel == _LandscapePanel.settings,
+                    onTap: () {
+                      _hideControlsTimer?.cancel();
+                      setState(() {
+                        _activePanel =
+                            _activePanel == _LandscapePanel.settings
+                                ? _LandscapePanel.none
+                                : _LandscapePanel.settings;
+                      });
+                    },
+                  ),
                 ClayCleanPlayerIconButton(
                   icon: Icons.fullscreen_exit_rounded,
                   tooltip: 'Exit Fullscreen',

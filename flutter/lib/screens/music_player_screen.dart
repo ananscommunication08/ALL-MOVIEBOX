@@ -358,67 +358,81 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
         final clay = context.clay;
         final sheetBg =
             clay.isDark ? clay.surfaceElevated : ClayPalette.playerLavender;
+        final screenSize = MediaQuery.sizeOf(ctx);
+        final fixedWidth = (screenSize.width - 24).clamp(260.0, 600.0);
         return SafeArea(
           top: false,
           child: Padding(
             padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
-            child: Container(
-              height: MediaQuery.sizeOf(ctx).height * 0.68,
-              decoration: BoxDecoration(
-                color: sheetBg,
-                borderRadius: BorderRadius.circular(18),
-              ),
-              padding: const EdgeInsets.fromLTRB(18, 12, 18, 18),
-              child: Column(
-                children: [
-                  Container(
-                    width: 44,
-                    height: 5,
-                    decoration: BoxDecoration(
-                      color: clay.textMuted.withValues(alpha: 0.4),
-                      borderRadius: BorderRadius.circular(999),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  Text(
-                    track?.title ?? 'Lyrics',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: clay.textPrimary,
-                      fontSize: 17,
-                      fontWeight: FontWeight.w900,
-                    ),
-                  ),
-                  if ((track?.artist ?? '').isNotEmpty) ...[
-                    const SizedBox(height: 2),
-                    Text(
-                      track!.artist,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: clay.textSecondary,
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ],
-                  const SizedBox(height: 14),
-                  Expanded(
-                    child: SingleChildScrollView(
-                      child: Text(
-                        lyrics,
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          color: clay.textPrimary,
-                          fontSize: 15,
-                          fontWeight: FontWeight.w700,
-                          height: 1.65,
+            child: SizedBox(
+              width: fixedWidth,
+              height: screenSize.height * 0.68,
+              child: Container(
+                width: double.infinity,
+                decoration: BoxDecoration(
+                  color: sheetBg,
+                  borderRadius: BorderRadius.circular(18),
+                ),
+                padding: const EdgeInsets.fromLTRB(18, 12, 18, 18),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Center(
+                      child: Container(
+                        width: 44,
+                        height: 5,
+                        decoration: BoxDecoration(
+                          color: clay.textMuted.withValues(alpha: 0.4),
+                          borderRadius: BorderRadius.circular(999),
                         ),
                       ),
                     ),
-                  ),
-                ],
+                    const SizedBox(height: 12),
+                    Text(
+                      track?.title ?? 'Lyrics',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        color: clay.textPrimary,
+                        fontSize: 17,
+                        fontWeight: FontWeight.w900,
+                      ),
+                    ),
+                    if ((track?.artist ?? '').isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        track!.artist,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: clay.textSecondary,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 14),
+                    Expanded(
+                      child: SingleChildScrollView(
+                        child: SizedBox(
+                          width: double.infinity,
+                          child: Text(
+                            lyrics,
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              color: clay.textPrimary,
+                              fontSize: 15,
+                              fontWeight: FontWeight.w700,
+                              height: 1.65,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -444,17 +458,21 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
             clay.isDark ? clay.surfaceElevated : ClayPalette.playerLavender;
         final sheetWidth = MediaQuery.sizeOf(ctx).width;
         final crossAxisCount = sheetWidth >= 600 ? 6 : 4;
+        final fixedWidth = (sheetWidth - 24).clamp(260.0, 600.0);
         return SafeArea(
           top: false,
           child: Padding(
             padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
-            child: Container(
+            child: SizedBox(
+              width: fixedWidth,
               height: MediaQuery.sizeOf(ctx).height * 0.62,
-              decoration: BoxDecoration(
-                color: sheetBg,
-                borderRadius: BorderRadius.circular(18),
-              ),
-              padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+              child: Container(
+                width: double.infinity,
+                decoration: BoxDecoration(
+                  color: sheetBg,
+                  borderRadius: BorderRadius.circular(18),
+                ),
+                padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
               child: Column(
                 children: [
                   Container(
@@ -582,6 +600,7 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
                     ),
                   ),
                 ],
+              ),
               ),
             ),
           ),

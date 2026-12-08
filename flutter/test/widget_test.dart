@@ -823,7 +823,7 @@ void main() {
   });
 
   testWidgets(
-      'DownloadPickerScreen supports All-in-One & Custom episodes, and DownloadsScreen shows progress & menu',
+      'DownloadPickerScreen opens directly to custom episode grid, preserves cross-season selections, and DownloadsScreen shows progress & menu',
       (WidgetTester tester) async {
     await tester.pumpWidget(
       MaterialApp(
@@ -833,7 +833,10 @@ void main() {
           server: AppServer.server1,
           subjectId: 'j1',
           isSeries: true,
-          seasons: [SeasonInfo(seasonNumber: 1, maxEp: 61)],
+          seasons: [
+            SeasonInfo(seasonNumber: 1, maxEp: 61),
+            SeasonInfo(seasonNumber: 2, maxEp: 12),
+          ],
           initialStreams: [
             MovieStream(id: '1', resolution: '1080', url: 'https://x/1080.mp4'),
             MovieStream(id: '2', resolution: '720', url: 'https://x/720.mp4'),
@@ -846,13 +849,8 @@ void main() {
     expect(find.text('Download'), findsNWidgets(2));
     expect(find.text('1080P'), findsOneWidget);
     expect(find.text('720P'), findsOneWidget);
-    expect(find.text('All episodes • 61 episodes'), findsOneWidget);
-    expect(find.text('Will be merged into one video'), findsOneWidget);
-    expect(find.text('All in One Download'), findsOneWidget);
-    expect(find.text('Custom Download'), findsOneWidget);
-
-    await tester.tap(find.text('Custom Download'));
-    await tester.pumpAndSettle();
+    expect(find.text('All in One Download'), findsNothing);
+    expect(find.text('Custom Download'), findsNothing);
 
     expect(find.text('001'), findsOneWidget);
     expect(find.text('Select All'), findsOneWidget);
@@ -863,9 +861,23 @@ void main() {
     await tester.pump();
     expect(find.text('1 selected'), findsOneWidget);
 
+    // Switch to Season 2 and verify Season 1 selection is preserved
+    await tester.tap(find.text('Season 2'));
+    await tester.pump();
+    expect(find.text('1 selected'), findsOneWidget);
+    expect(find.text('Select All'), findsOneWidget);
+
+    await tester.tap(find.text('002'));
+    await tester.pump();
+    expect(find.text('2 selected'), findsOneWidget);
+
+    await tester.tap(find.text('Season 1'));
+    await tester.pump();
+    expect(find.text('2 selected'), findsOneWidget);
+
     await tester.tap(find.text('Select All'));
     await tester.pump();
-    expect(find.text('61 selected'), findsOneWidget);
+    expect(find.text('62 selected'), findsOneWidget);
     expect(find.text('Clear All'), findsOneWidget);
 
     // Movie mode (immediate download even before stream loads, never "Waiting for stream")
@@ -948,10 +960,7 @@ void main() {
       ),
     );
     await tester.pump();
-
-    expect(find.text('All episodes • 1 episodes'), findsOneWidget);
-    await tester.tap(find.text('Custom Download'));
-    await tester.pumpAndSettle();
+    expect(find.text('All in One Download'), findsNothing);
 
     expect(find.text('Episode'), findsNothing);
     expect(find.text('42.5 MB'), findsOneWidget);
@@ -2076,6 +2085,150 @@ void main() {
     final frEps = FreeReelsApiService.parseEpisodeListResponse(freeReelsJson);
     expect(frEps.map((e) => e.index).toList(), [1, 2]);
     expect(frEps[1].url, 'https://fr.example.com/2.mp4');
+  });
+
+  testWidgets(
+      'Offline downloaded video players hide Settings button while MusicPlayerScreen lyrics popup maintains fixed width',
+      (WidgetTester tester) async {
+    final tempDir = Directory.systemTemp.createTempSync('clay_offline_ui_');
+    try {
+      final f1 = File('${tempDir.path}/movie.mp4')
+        ..writeAsBytesSync(const [0, 1, 2, 3]);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildMovieBoxClayLightTheme(),
+          home: PlayerDetailScreen(
+            movie: const MovieItem(
+              id: 'off_m1',
+              title: 'Downloaded Film',
+              subjectType: 1,
+            ),
+            server: AppServer.server1,
+            autoLoad: false,
+            startFullscreen: true,
+            localFilePaths: [f1.path],
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(find.byTooltip('Settings'), findsNothing);
+      expect(find.byIcon(Icons.settings_outlined), findsNothing);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildMovieBoxClayLightTheme(),
+          home: PlayerDetailScreen(
+            movie: const MovieItem(
+              id: 'off_s1',
+              title: 'Downloaded Short',
+              isShort: true,
+              isStoryTvServer: true,
+              subjectType: 7,
+            ),
+            server: AppServer.server4,
+            autoLoad: false,
+            startFullscreen: false,
+            localFilePaths: [f1.path],
+            initialDownloadEpisodes: const [
+              DownloadEpisodeTarget(seasonNumber: 1, episodeNumber: 1),
+            ],
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(find.text('Settings'), findsNothing);
+      expect(find.byIcon(Icons.settings_outlined), findsNothing);
+
+      // MusicPlayerScreen lyrics popup uses full fixed width regardless of short lyric text
+      MusicPlaybackController.instance.setStateForTest(
+        tracks: const [
+          SaavnSongTrack(
+            id: 'lyr1',
+            title: 'Hi',
+            artist: 'A',
+            durationSec: 120,
+          ),
+        ],
+        isActive: true,
+        lyrics: 'Short line',
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildMovieBoxClayLightTheme(),
+          home: const MusicPlayerScreen(attachToController: true),
+        ),
+      );
+      await tester.pump();
+      await tester.tap(find.text('Swipe up for lyrics'));
+      await tester.pumpAndSettle();
+
+      final sheetTextFinder = find.text('Short line');
+      expect(sheetTextFinder, findsOneWidget);
+      final sheetBoxFinder = find.ancestor(
+        of: sheetTextFinder,
+        matching: find.byType(Container),
+      );
+      final sheetWidth = tester.getSize(sheetBoxFinder.first).width;
+      final screenWidth = tester.getSize(find.byType(Scaffold).first).width;
+      expect(sheetWidth, closeTo(screenWidth - 24, 1.0));
+    } finally {
+      if (tempDir.existsSync()) {
+        tempDir.deleteSync(recursive: true);
+      }
+    }
+  });
+
+  test(
+      'JioSaavnApiService filters sample dummy tracks and parses WebRadio station songs',
+      () {
+    expect(
+      JioSaavnApiService.isJunkSampleTrack(
+        const SaavnSongTrack(id: 'x', title: 'This is a sample track'),
+      ),
+      isTrue,
+    );
+    expect(
+      JioSaavnApiService.isJunkSampleTrack(
+        const SaavnSongTrack(
+          id: 'ok1',
+          title: 'Kesariya',
+          streamUrl: 'https://aac.saavncdn.com/test.mp4',
+        ),
+      ),
+      isFalse,
+    );
+
+    const webRadioJson = '''
+    {
+      "0": {
+        "song": {
+          "id": "bad1",
+          "title": "This is a sample track",
+          "more_info": {
+            "encrypted_media_url": "dummy",
+            "singers": "Unknown"
+          }
+        }
+      },
+      "1": {
+        "song": {
+          "id": "raga1",
+          "title": "Raag Yaman",
+          "more_info": {
+            "encrypted_media_url": "ID2ieOjCrwfgWvL5sXl4B1ImC5QfbsDy0n1l8bW2X6g=",
+            "singers": "Pt. Bhimsen Joshi",
+            "duration": "320"
+          }
+        }
+      },
+      "stationid": "st_123"
+    }
+    ''';
+    final parsed = JioSaavnApiService.parseWebRadioSongsBody(webRadioJson);
+    expect(parsed.length, 1);
+    expect(parsed.first.title, 'Raag Yaman');
+    expect(parsed.first.artist, 'Pt. Bhimsen Joshi');
   });
 }
 
