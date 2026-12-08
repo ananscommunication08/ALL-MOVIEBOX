@@ -847,8 +847,8 @@ void main() {
     await tester.pump();
 
     expect(find.text('Download'), findsNWidgets(2));
-    expect(find.text('1080P'), findsOneWidget);
-    expect(find.text('720P'), findsOneWidget);
+    expect(find.widgetWithText(ClayPillChip, '1080P'), findsOneWidget);
+    expect(find.widgetWithText(ClayPillChip, '720P'), findsOneWidget);
     expect(find.text('All in One Download'), findsNothing);
     expect(find.text('Custom Download'), findsNothing);
 
@@ -2171,7 +2171,8 @@ void main() {
       );
       final sheetWidth = tester.getSize(sheetBoxFinder.first).width;
       final screenWidth = tester.getSize(find.byType(Scaffold).first).width;
-      expect(sheetWidth, closeTo(screenWidth - 24, 1.0));
+      final expectedWidth = (screenWidth - 24).clamp(260.0, 600.0);
+      expect(sheetWidth, closeTo(expectedWidth, 1.0));
     } finally {
       if (tempDir.existsSync()) {
         tempDir.deleteSync(recursive: true);
