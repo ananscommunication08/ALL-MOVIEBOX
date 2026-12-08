@@ -452,11 +452,27 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
   void _applyOrientationForCurrentMode() {
     if (_isShortsMode) {
       SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+      SystemChrome.setSystemUIOverlayStyle(
+        const SystemUiOverlayStyle(
+          statusBarColor: Colors.transparent,
+          systemNavigationBarColor: Colors.transparent,
+          statusBarIconBrightness: Brightness.light,
+          systemNavigationBarIconBrightness: Brightness.light,
+        ),
+      );
       SystemChrome.setPreferredOrientations(const [
         DeviceOrientation.portraitUp,
       ]);
     } else if (_isFullscreen) {
       SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+      SystemChrome.setSystemUIOverlayStyle(
+        const SystemUiOverlayStyle(
+          statusBarColor: Colors.transparent,
+          systemNavigationBarColor: Colors.transparent,
+          statusBarIconBrightness: Brightness.light,
+          systemNavigationBarIconBrightness: Brightness.light,
+        ),
+      );
       SystemChrome.setPreferredOrientations(const [
         DeviceOrientation.landscapeLeft,
         DeviceOrientation.landscapeRight,
@@ -1844,11 +1860,20 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
           }
         }
       },
-      child: Scaffold(
-        backgroundColor: Colors.black,
-        body: Stack(
-          fit: StackFit.expand,
-          children: [
+      child: AnnotatedRegion<SystemUiOverlayStyle>(
+        value: const SystemUiOverlayStyle(
+          statusBarColor: Colors.transparent,
+          systemNavigationBarColor: Colors.transparent,
+          statusBarIconBrightness: Brightness.light,
+          systemNavigationBarIconBrightness: Brightness.light,
+        ),
+        child: Scaffold(
+          backgroundColor: Colors.black,
+          resizeToAvoidBottomInset: false,
+          body: SizedBox.expand(
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
             if (_isShortsMode && _reelPageController != null)
               PageView.builder(
                 controller: _reelPageController,
@@ -2058,9 +2083,11 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
                 initialized: initialized,
                 isPlaying: ctrl?.value.isPlaying ?? false,
               ),
-            if (!_isShortsMode && _activePanel != _LandscapePanel.none)
-              _buildLandscapeBottomPanel(),
-          ],
+              if (!_isShortsMode && _activePanel != _LandscapePanel.none)
+                _buildLandscapeBottomPanel(),
+              ],
+            ),
+          ),
         ),
       ),
     );
@@ -2715,26 +2742,11 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
         ? 'Episode $_selectedEpisode of $totalEps$offlineTag'
         : 'Episode $_selectedEpisode$offlineTag';
 
-    return SafeArea(
+    // 100% full-height overlay (covers punch-hole cutout area, no SafeArea clipping or dark gradient filter)
+    return SizedBox.expand(
       child: Stack(
         fit: StackFit.expand,
         children: [
-          IgnorePointer(
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [
-                    Colors.black.withValues(alpha: 0.25),
-                    Colors.transparent,
-                    Colors.black.withValues(alpha: 0.58),
-                  ],
-                  stops: const [0.0, 0.45, 1.0],
-                ),
-              ),
-            ),
-          ),
           // Normal Center Play/Pause Icon (no clay box)
           if (!_isLoadingStream)
             Center(
@@ -2805,7 +2817,7 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
           Positioned(
             left: 16,
             right: 16,
-            bottom: 8,
+            bottom: 10,
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -2848,9 +2860,12 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                            color: Colors.white.withValues(alpha: 0.82),
+                            color: Colors.white.withValues(alpha: 0.88),
                             fontSize: 12,
                             fontWeight: FontWeight.w500,
+                            shadows: const [
+                              Shadow(color: Colors.black54, blurRadius: 4),
+                            ],
                           ),
                         ),
                       ],
@@ -2882,6 +2897,9 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
                                 color: Colors.white,
                                 fontSize: 11.5,
                                 fontWeight: FontWeight.w700,
+                                shadows: [
+                                  Shadow(color: Colors.black54, blurRadius: 4),
+                                ],
                               ),
                             ),
                             Text(
@@ -2890,6 +2908,9 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
                                 color: Colors.white,
                                 fontSize: 11.5,
                                 fontWeight: FontWeight.w700,
+                                shadows: [
+                                  Shadow(color: Colors.black54, blurRadius: 4),
+                                ],
                               ),
                             ),
                           ],

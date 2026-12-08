@@ -2231,6 +2231,67 @@ void main() {
     expect(parsed.first.title, 'Raag Yaman');
     expect(parsed.first.artist, 'Pt. Bhimsen Joshi');
   });
+
+  testWidgets(
+      'Shorts player overlay spans 100% height including punch-hole cutout area and has no dark gradient filter',
+      (WidgetTester tester) async {
+    tester.view.padding = const FakeViewPadding(top: 120.0, bottom: 72.0);
+    tester.view.viewPadding = const FakeViewPadding(top: 120.0, bottom: 72.0);
+    addTearDown(() {
+      tester.view.resetPadding();
+      tester.view.resetViewPadding();
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildMovieBoxClayLightTheme(),
+        home: const PlayerDetailScreen(
+          autoLoad: false,
+          server: AppServer.server4,
+          movie: MovieItem(
+            id: 'sh_100_pct',
+            title: 'Full Height Short',
+            description: 'Testing 100% overlay height',
+            isShort: true,
+            isSeries: true,
+            isStoryTvServer: true,
+            subjectType: 7,
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    final screenSize = tester.getSize(find.byType(Scaffold).first);
+    final overlayStackFinder = find
+        .ancestor(
+          of: find.byTooltip('Episodes'),
+          matching: find.byType(Stack),
+        )
+        .first;
+    final overlayRect = tester.getRect(overlayStackFinder);
+    expect(overlayRect.top, equals(0.0));
+    expect(overlayRect.height, equals(screenSize.height));
+
+    // Must not use SafeArea around Shorts controls overlay or a dark gradient filter DecoratedBox
+    expect(
+      find.ancestor(
+        of: overlayStackFinder,
+        matching: find.byType(SafeArea),
+      ),
+      findsNothing,
+    );
+    final darkGradientFinder = find.descendant(
+      of: overlayStackFinder,
+      matching: find.byWidgetPredicate(
+        (w) =>
+            w is DecoratedBox &&
+            w.decoration is BoxDecoration &&
+            (w.decoration as BoxDecoration).gradient != null,
+      ),
+    );
+    expect(darkGradientFinder, findsNothing);
+  });
 }
 
 void _noopBanner(HeroBanner _) {}
