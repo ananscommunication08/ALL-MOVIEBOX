@@ -62,8 +62,56 @@ jobs:
         working-directory: flutter
         run: flutter test
 
+      - name: Configure Gradle Maven Mirror
+        run: |
+          mkdir -p "$HOME/.gradle/init.d"
+          cat << 'EOF' > "$HOME/.gradle/init.d/maven-mirror.init.gradle"
+          import org.gradle.api.artifacts.dsl.RepositoryHandler
+          import org.gradle.api.artifacts.repositories.MavenArtifactRepository
+
+          def googleCentralMirror = "https://maven-central.storage-download.googleapis.com/maven2/"
+
+          void patchRepos(RepositoryHandler repos, boolean includePluginPortal, String mirrorUrl) {
+              repos.google()
+              repos.maven {
+                  name = "GoogleMavenCentralMirror"
+                  url = java.net.URI.create(mirrorUrl)
+              }
+              if (includePluginPortal) {
+                  repos.gradlePluginPortal()
+              }
+              repos.withType(MavenArtifactRepository).configureEach { repo ->
+                  def u = repo.url?.toString() ?: ""
+                  if (u.contains("repo.maven.apache.org/maven2") || u.contains("repo1.maven.org/maven2")) {
+                      repo.setUrl(java.net.URI.create(mirrorUrl))
+                  }
+              }
+          }
+
+          if (gradle.startParameter.maxWorkerCount > 2) {
+              gradle.startParameter.maxWorkerCount = 2
+          }
+
+          gradle.beforeSettings { settings ->
+              patchRepos(settings.pluginManagement.repositories, true, googleCentralMirror)
+              settings.dependencyResolutionManagement.repositories.withType(MavenArtifactRepository).configureEach { repo ->
+                  def u = repo.url?.toString() ?: ""
+                  if (u.contains("repo.maven.apache.org/maven2") || u.contains("repo1.maven.org/maven2")) {
+                      repo.setUrl(java.net.URI.create(googleCentralMirror))
+                  }
+              }
+          }
+
+          gradle.beforeProject { project ->
+              patchRepos(project.buildscript.repositories, true, googleCentralMirror)
+              patchRepos(project.repositories, false, googleCentralMirror)
+          }
+          EOF
+
       - name: Build Release Testing APK
         working-directory: flutter
+        env:
+          GRADLE_OPTS: "-Dorg.gradle.internal.http.connectionTimeout=60000 -Dorg.gradle.internal.http.socketTimeout=60000"
         run: flutter build apk --release
 
       - name: Upload Test APK Artifact
