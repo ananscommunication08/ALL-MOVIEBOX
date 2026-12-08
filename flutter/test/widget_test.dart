@@ -1927,13 +1927,15 @@ void main() {
       await tester.pump(const Duration(milliseconds: 500));
       expect(find.byType(DownloadsScreen), findsOneWidget);
 
-      // Tap Music download -> opens MusicPlayerScreen
+      // Tap Music download -> opens MusicPlayerScreen without Download or Queue buttons
       await tester.tap(find.text('Offline Song - Singer'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
       await tester.pump();
       expect(find.byType(MusicPlayerScreen), findsOneWidget);
       expect(find.text('Offline Song'), findsOneWidget);
+      expect(find.byTooltip('Download'), findsNothing);
+      expect(find.byTooltip('Queue'), findsNothing);
     } finally {
       MusicPlaybackController.instance.resetForTest();
       DownloadManager.instance.clearForTest();
@@ -2291,6 +2293,113 @@ void main() {
       ),
     );
     expect(darkGradientFinder, findsNothing);
+  });
+
+  testWidgets(
+      'Offline multi-season series player builds per-season tabs and filters episodes cleanly while offline MusicPlayerScreen hides Download and Queue',
+      (WidgetTester tester) async {
+    final tempDir =
+        Directory.systemTemp.createTempSync('clay_multi_season_offline_');
+    try {
+      final paths = List.generate(
+        6,
+        (i) => (File('${tempDir.path}/ep_$i.mp4')..writeAsBytesSync([0, i]))
+            .path,
+      );
+      const targets = [
+        DownloadEpisodeTarget(seasonNumber: 1, episodeNumber: 1),
+        DownloadEpisodeTarget(seasonNumber: 1, episodeNumber: 2),
+        DownloadEpisodeTarget(seasonNumber: 2, episodeNumber: 2),
+        DownloadEpisodeTarget(seasonNumber: 2, episodeNumber: 3),
+        DownloadEpisodeTarget(seasonNumber: 3, episodeNumber: 1),
+        DownloadEpisodeTarget(seasonNumber: 3, episodeNumber: 5),
+      ];
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildMovieBoxClayLightTheme(),
+          home: PlayerDetailScreen(
+            autoLoad: false,
+            startFullscreen: true,
+            server: AppServer.server1,
+            movie: const MovieItem(
+              id: 'cls_elite',
+              title: 'Classroom of the Elite',
+              isSeries: true,
+              subjectType: 2,
+            ),
+            localFilePaths: paths,
+            initialDownloadEpisodes: targets,
+          ),
+        ),
+      );
+      await tester.pump();
+
+      expect(find.text('S1 • Ep 1 • Offline'), findsOneWidget);
+
+      await tester.tap(find.byTooltip('Episodes'));
+      await tester.pump();
+
+      // Season tabs appear for all downloaded seasons (1, 2, 3)
+      expect(find.text('Season 1'), findsOneWidget);
+      expect(find.text('Season 2'), findsOneWidget);
+      expect(find.text('Season 3'), findsOneWidget);
+
+      // Season 1 shows ONLY its episodes (1, 2) without mixing S2/S3 duplicates
+      expect(find.text('1'), findsOneWidget);
+      expect(find.text('2'), findsOneWidget);
+      expect(find.text('3'), findsNothing);
+      expect(find.text('5'), findsNothing);
+
+      // Switching to Season 2 shows S2 episodes (2, 3) without altering active playback
+      await tester.tap(find.text('Season 2'));
+      await tester.pump();
+      expect(find.text('S1 • Ep 1 • Offline'), findsOneWidget);
+      expect(find.text('1'), findsNothing);
+      expect(find.text('2'), findsOneWidget);
+      expect(find.text('3'), findsOneWidget);
+
+      // Tap Ep 3 in Season 2 -> updates playback to S2 Ep 3
+      await tester.tap(find.text('3'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.text('S2 • Ep 3 • Offline'), findsOneWidget);
+
+      // Offline MusicPlayerScreen (both explicit isOffline & local path) hides Download and Queue
+      final songFile = File('${tempDir.path}/track.m4a')
+        ..writeAsBytesSync(const [1, 2, 3]);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildMovieBoxClayLightTheme(),
+          home: MusicPlayerScreen(
+            autoStart: false,
+            isOffline: true,
+            initialTracks: [
+              SaavnSongTrack(
+                id: 'off_song_1',
+                title: 'Offline Melody',
+                artist: 'Artist',
+                streamUrl: songFile.path,
+              ),
+            ],
+          ),
+        ),
+      );
+      await tester.pump();
+
+      expect(find.text('Offline Melody'), findsOneWidget);
+      expect(find.byTooltip('Download'), findsNothing);
+      expect(find.byTooltip('Queue'), findsNothing);
+      expect(find.byTooltip('Shuffle'), findsOneWidget);
+      expect(find.byTooltip('Repeat'), findsOneWidget);
+      expect(find.byTooltip('Previous'), findsOneWidget);
+      expect(find.byTooltip('Play'), findsOneWidget);
+      expect(find.byTooltip('Next'), findsOneWidget);
+    } finally {
+      if (tempDir.existsSync()) {
+        tempDir.deleteSync(recursive: true);
+      }
+    }
   });
 }
 

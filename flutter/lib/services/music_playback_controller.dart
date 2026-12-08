@@ -41,6 +41,7 @@ class MusicPlaybackController extends ChangeNotifier {
   String? _currentLyrics;
   String _lyricsTrackKey = '';
   bool _isExpandingQueue = false;
+  bool _isOffline = false;
   SaavnMediaItem? _activeMediaItem;
 
   List<SaavnSongTrack> get tracks => List.unmodifiable(_tracks);
@@ -52,6 +53,7 @@ class MusicPlaybackController extends ChangeNotifier {
   bool get repeatOne => _repeatOne;
   String? get errorMessage => _errorMessage;
   String? get currentLyrics => _currentLyrics;
+  bool get isOffline => _isOffline;
   SaavnMediaItem? get activeMediaItem => _activeMediaItem;
   bool get isMiniPlayerSuppressed => suppressMiniPlayerCount.value > 0;
 
@@ -115,6 +117,7 @@ class MusicPlaybackController extends ChangeNotifier {
     _errorMessage = null;
     _currentLyrics = null;
     _lyricsTrackKey = '';
+    _isOffline = false;
     _activeMediaItem = null;
     suppressMiniPlayerCount.value = 0;
     progressNotifier.value = const MusicProgressState();
@@ -178,6 +181,7 @@ class MusicPlaybackController extends ChangeNotifier {
       _errorMessage = null;
       _currentLyrics = null;
       _lyricsTrackKey = '';
+      _isOffline = false;
       progressNotifier.value = const MusicProgressState();
       queueVersion.value++;
       notifyListeners();
@@ -266,11 +270,19 @@ class MusicPlaybackController extends ChangeNotifier {
     List<SaavnSongTrack> tracks, {
     int initialIndex = 0,
     SaavnMediaItem? mediaItem,
+    bool isOffline = false,
   }) async {
     if (tracks.isEmpty) return;
+    final allLocal = tracks.every((t) {
+      final u = t.streamUrl.trim();
+      return u.isNotEmpty &&
+          !u.startsWith('http://') &&
+          !u.startsWith('https://');
+    });
     _tracks = List<SaavnSongTrack>.of(tracks);
     _currentIndex = initialIndex.clamp(0, _tracks.length - 1);
     _activeMediaItem = mediaItem;
+    _isOffline = isOffline || allLocal;
     _isActive = true;
     _isBuffering = true;
     _errorMessage = null;
@@ -294,7 +306,9 @@ class MusicPlaybackController extends ChangeNotifier {
       notifyListeners();
     } catch (_) {}
 
-    unawaited(expandQueueIfNeeded(mediaItem));
+    if (!_isOffline) {
+      unawaited(expandQueueIfNeeded(mediaItem));
+    }
   }
 
   Future<void> expandQueueIfNeeded(SaavnMediaItem? item) async {
@@ -451,6 +465,7 @@ class MusicPlaybackController extends ChangeNotifier {
     _lyricsTrackKey = '';
     _tracks = [];
     _currentIndex = 0;
+    _isOffline = false;
     _activeMediaItem = null;
     progressNotifier.value = const MusicProgressState();
     queueVersion.value++;

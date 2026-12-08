@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../models/movie_models.dart';
 import '../theme/clay_theme.dart';
@@ -1110,7 +1111,7 @@ class _ClayEpisodesPickerContentState extends State<ClayEpisodesPickerContent> {
   void didUpdateWidget(covariant ClayEpisodesPickerContent oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.selectedSeason != widget.selectedSeason ||
-        oldWidget.episodeNumbers.length != widget.episodeNumbers.length ||
+        !listEquals(oldWidget.episodeNumbers, widget.episodeNumbers) ||
         oldWidget.pageSize != widget.pageSize) {
       _syncRangeWithSelectedEpisode();
     }

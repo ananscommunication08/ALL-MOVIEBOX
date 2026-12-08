@@ -78,6 +78,7 @@ class DownloadsScreen extends StatelessWidget {
           builder: (_) => MusicPlayerScreen(
             initialTracks: [track],
             initialIndex: 0,
+            isOffline: true,
           ),
         ),
       );

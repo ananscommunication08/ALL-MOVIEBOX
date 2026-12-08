@@ -78,6 +78,7 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
 
   bool get _isOfflineMode => widget.localFilePaths.isNotEmpty;
   int _offlineCurrentIndex = 0;
+  int? _offlineBrowseSeason;
   bool _miniPlayerSuppressed = false;
   bool _lastTickIsPlaying = false;
   bool _lastTickIsBuffering = false;
@@ -710,6 +711,34 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
     );
   }
 
+  List<({int index, int season, int episode})> get _offlineEntries {
+    return List.generate(widget.localFilePaths.length, (i) {
+      final t = _offlineTargetAt(i);
+      return (index: i, season: t.season, episode: t.episode);
+    });
+  }
+
+  List<SeasonInfo> get _offlineSeasons {
+    if (!_isOfflineMode || widget.localFilePaths.isEmpty) return const [];
+    final countsBySeason = <int, int>{};
+    for (final entry in _offlineEntries) {
+      countsBySeason[entry.season] = (countsBySeason[entry.season] ?? 0) + 1;
+    }
+    final sortedSeasons = countsBySeason.keys.toList()..sort();
+    return sortedSeasons
+        .map((s) => SeasonInfo(seasonNumber: s, maxEp: countsBySeason[s] ?? 0))
+        .toList();
+  }
+
+  List<({int index, int episode})> _offlineEpisodesForSeason(int season) {
+    final list = _offlineEntries
+        .where((e) => e.season == season)
+        .map((e) => (index: e.index, episode: e.episode))
+        .toList()
+      ..sort((a, b) => a.episode.compareTo(b.episode));
+    return list;
+  }
+
   Future<void> _playOfflineAt(
     int index, {
     Duration seekTo = Duration.zero,
@@ -731,6 +760,7 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
       _offlineCurrentIndex = index.clamp(0, widget.localFilePaths.length - 1);
       _selectedSeason = target.season;
       _selectedEpisode = target.episode;
+      _offlineBrowseSeason = null;
       _isSeries = widget.localFilePaths.length > 1 || widget.movie.isSeries;
       _streams = [];
       _selectedStream = null;
@@ -1678,6 +1708,7 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
 
   void _openShortsEpisodesSheet() {
     _hideControlsTimer?.cancel();
+    var sheetBrowseSeason = _selectedSeason;
     showModalBottomSheet<void>(
       context: context,
       backgroundColor: Colors.transparent,
@@ -1687,11 +1718,17 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
         valueListenable: _liveMetaRevision,
         builder: (ctx, _, __) => StatefulBuilder(
           builder: (ctx, setSheetState) {
+            final offlineSeasons = _isOfflineMode ? _offlineSeasons : _seasons;
+            final activeSeason = _isOfflineMode
+                ? (offlineSeasons.any((s) => s.seasonNumber == sheetBrowseSeason)
+                    ? sheetBrowseSeason
+                    : _selectedSeason)
+                : _selectedSeason;
+            final offlineSeasonEntries = _isOfflineMode
+                ? _offlineEpisodesForSeason(activeSeason)
+                : const <({int index, int episode})>[];
             final epNums = _isOfflineMode
-                ? List.generate(
-                    widget.localFilePaths.length,
-                    (i) => _offlineTargetAt(i).episode,
-                  )
+                ? offlineSeasonEntries.map((e) => e.episode).toList()
                 : (_dramaEpisodes.isNotEmpty
                     ? _dramaEpisodes.map((e) => e.index).toList()
                     : List.generate(
@@ -1726,9 +1763,13 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
                         const SizedBox(height: 10),
                         Flexible(
                           child: ClayEpisodesPickerContent(
-                            seasons: _isOfflineMode ? const [] : _seasons,
-                            selectedSeason: _selectedSeason,
+                            seasons: offlineSeasons,
+                            selectedSeason: activeSeason,
                             onSelectSeason: (se) {
+                              if (_isOfflineMode) {
+                                setSheetState(() => sheetBrowseSeason = se);
+                                return;
+                              }
                               setState(() {
                                 _selectedSeason = se;
                                 _selectedEpisode = 1;
@@ -1740,19 +1781,25 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
                                   _reelPageController!.hasClients) {
                                 _reelPageController!.jumpToPage(0);
                               }
-                              if (widget.autoLoad && !_isOfflineMode) {
+                              if (widget.autoLoad) {
                                 _loadVideoStreamsForCurrentSelection();
                               }
                             },
                             episodeNumbers: epNums,
-                            selectedEpisode: _selectedEpisode,
+                            selectedEpisode:
+                                (_isOfflineMode && activeSeason != _selectedSeason)
+                                    ? -1
+                                    : _selectedEpisode,
                             crossAxisCount: 5,
                             onSelectEpisode: (ep) {
                               Navigator.of(ctx).pop();
                               if (_isOfflineMode) {
-                                final targetIdx = epNums
-                                    .indexOf(ep)
-                                    .clamp(0, _reelItemCount - 1);
+                                final match = offlineSeasonEntries
+                                    .where((e) => e.episode == ep)
+                                    .firstOrNull;
+                                if (match == null) return;
+                                final targetIdx =
+                                    match.index.clamp(0, _reelItemCount - 1);
                                 _playOfflineAt(targetIdx);
                                 if (_reelPageController != null &&
                                     _reelPageController!.hasClients &&
@@ -2738,9 +2785,11 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
     if (!_showControls) return const SizedBox.shrink();
     final totalEps = _totalEpisodesCount;
     final offlineTag = _isOfflineMode ? ' • Offline' : '';
-    final epSubtitle = totalEps > 0
-        ? 'Episode $_selectedEpisode of $totalEps$offlineTag'
-        : 'Episode $_selectedEpisode$offlineTag';
+    final epSubtitle = (_isOfflineMode && _offlineSeasons.length > 1)
+        ? 'S$_selectedSeason • Ep $_selectedEpisode$offlineTag'
+        : (totalEps > 0
+            ? 'Episode $_selectedEpisode of $totalEps$offlineTag'
+            : 'Episode $_selectedEpisode$offlineTag');
 
     // 100% full-height overlay (covers punch-hole cutout area, no SafeArea clipping or dark gradient filter)
     return SizedBox.expand(
@@ -2988,6 +3037,7 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
                     onTap: () {
                       _hideControlsTimer?.cancel();
                       setState(() {
+                        _offlineBrowseSeason = null;
                         _activePanel =
                             _activePanel == _LandscapePanel.episodes
                                 ? _LandscapePanel.none
@@ -3155,12 +3205,20 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
   }
 
   Widget _buildLandscapeBottomPanel() {
+    final offlineSeasons = _isOfflineMode ? _offlineSeasons : _seasons;
+    final activeOfflineSeason = _isOfflineMode
+        ? ((_offlineBrowseSeason != null &&
+                offlineSeasons.any((s) => s.seasonNumber == _offlineBrowseSeason))
+            ? _offlineBrowseSeason!
+            : _selectedSeason)
+        : _selectedSeason;
+    final offlineSeasonEntries = _isOfflineMode
+        ? _offlineEpisodesForSeason(activeOfflineSeason)
+        : const <({int index, int episode})>[];
+
     final List<int> epNums;
     if (_isOfflineMode) {
-      epNums = List.generate(
-        widget.localFilePaths.length,
-        (i) => _offlineTargetAt(i).episode,
-      );
+      epNums = offlineSeasonEntries.map((e) => e.episode).toList();
     } else if (_dramaEpisodes.isNotEmpty) {
       epNums = _dramaEpisodes.map((e) => e.index).toList();
     } else {
@@ -3233,27 +3291,37 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
                     ],
                   ),
                   child: ClayEpisodesPickerContent(
-                    seasons: _isOfflineMode ? const [] : _seasons,
-                    selectedSeason: _selectedSeason,
+                    seasons: offlineSeasons,
+                    selectedSeason: activeOfflineSeason,
                     onSelectSeason: (se) {
+                      if (_isOfflineMode) {
+                        setState(() => _offlineBrowseSeason = se);
+                        return;
+                      }
                       setState(() {
                         _selectedSeason = se;
                         _selectedEpisode = 1;
                       });
-                      if (!_isOfflineMode) {
-                        _loadVideoStreamsForCurrentSelection();
-                      }
+                      _loadVideoStreamsForCurrentSelection();
                     },
                     episodeNumbers: epNums,
-                    selectedEpisode: _selectedEpisode,
+                    selectedEpisode:
+                        (_isOfflineMode && activeOfflineSeason != _selectedSeason)
+                            ? -1
+                            : _selectedEpisode,
                     pageSize: 50,
                     crossAxisCount: 25,
                     onSelectEpisode: (ep) {
-                      setState(() => _activePanel = _LandscapePanel.none);
+                      setState(() {
+                        _activePanel = _LandscapePanel.none;
+                        _offlineBrowseSeason = null;
+                      });
                       if (_isOfflineMode) {
-                        final matchIdx = epNums.indexOf(ep);
-                        if (matchIdx >= 0) {
-                          unawaited(_playOfflineAt(matchIdx));
+                        final match = offlineSeasonEntries
+                            .where((e) => e.episode == ep)
+                            .firstOrNull;
+                        if (match != null) {
+                          unawaited(_playOfflineAt(match.index));
                         }
                       } else if (_isStoryTv || _isFreeReels) {
                         _loadDramaEpisodeStream(ep);

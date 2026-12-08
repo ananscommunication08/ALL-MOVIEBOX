@@ -20,6 +20,7 @@ class MusicPlayerScreen extends StatefulWidget {
     this.initialIndex = 0,
     this.autoStart = true,
     this.attachToController = false,
+    this.isOffline = false,
   });
 
   final SaavnMediaItem? mediaItem;
@@ -27,6 +28,7 @@ class MusicPlayerScreen extends StatefulWidget {
   final int initialIndex;
   final bool autoStart;
   final bool attachToController;
+  final bool isOffline;
 
   @override
   State<MusicPlayerScreen> createState() => _MusicPlayerScreenState();
@@ -59,6 +61,20 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
 
   bool get _useGlobalController =>
       widget.autoStart || widget.attachToController;
+
+  bool _isLocalFileTrack(SaavnSongTrack track) {
+    final url = track.streamUrl.trim();
+    return url.isNotEmpty &&
+        !url.startsWith('http://') &&
+        !url.startsWith('https://');
+  }
+
+  bool get _isOfflinePlayback {
+    if (widget.isOffline) return true;
+    if (_useGlobalController && _controller.isOffline) return true;
+    if (_tracks.isNotEmpty && _tracks.every(_isLocalFileTrack)) return true;
+    return false;
+  }
 
   @override
   void initState() {
@@ -123,6 +139,7 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
         widget.initialTracks!,
         initialIndex: widget.initialIndex,
         mediaItem: widget.mediaItem,
+        isOffline: widget.isOffline,
       );
       final url = _currentArtworkUrl();
       if (url.isNotEmpty) _extractGlowColors(url);
@@ -897,13 +914,14 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                           children: [
-                            ClayPlayerCircleButton(
-                              icon: Icons.download_rounded,
-                              tooltip: 'Download',
-                              size: 46,
-                              iconSize: 21,
-                              onTap: _downloadCurrentTrack,
-                            ),
+                            if (!_isOfflinePlayback)
+                              ClayPlayerCircleButton(
+                                icon: Icons.download_rounded,
+                                tooltip: 'Download',
+                                size: 46,
+                                iconSize: 21,
+                                onTap: _downloadCurrentTrack,
+                              ),
                             ClayPlayerCircleButton(
                               icon: Icons.skip_previous_rounded,
                               tooltip: 'Previous',
@@ -966,13 +984,14 @@ class _MusicPlayerScreenState extends State<MusicPlayerScreen> {
                                 }
                               },
                             ),
-                            ClayPlayerCircleButton(
-                              icon: Icons.queue_music_rounded,
-                              tooltip: 'Queue',
-                              size: 46,
-                              iconSize: 21,
-                              onTap: _openQueueSheet,
-                            ),
+                            if (!_isOfflinePlayback)
+                              ClayPlayerCircleButton(
+                                icon: Icons.queue_music_rounded,
+                                tooltip: 'Queue',
+                                size: 46,
+                                iconSize: 21,
+                                onTap: _openQueueSheet,
+                              ),
                           ],
                         ),
                         const Spacer(),
