@@ -2426,7 +2426,7 @@ void main() {
         );
         await AppStorageService.instance.reloadFromDiskForTest();
       });
-      final history = AppStorageService.instance.history;
+      final history = AppStorageService.instance.watchHistory;
       expect(
         history.where((h) => h.id == 'shared_42').length,
         2,
@@ -2483,6 +2483,10 @@ void main() {
       expect(find.byType(PlayerDetailScreen), findsOneWidget);
       expect(find.text('S2 • Ep 3 • Offline'), findsOneWidget);
       expect(find.text('S1 • Ep 1 • Offline'), findsNothing);
+      await tester.tap(find.byTooltip('Exit Fullscreen'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.byType(DownloadsScreen), findsOneWidget);
 
       // 3. ViewMoreScreen hides Retry chip when no reload endpoint applies
       await tester.pumpWidget(
