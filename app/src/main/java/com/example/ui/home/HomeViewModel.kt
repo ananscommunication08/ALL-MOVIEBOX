@@ -377,7 +377,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                 }
 
                 opHasMore = opRes.hasMore
-                val hasEnoughContent = accumulatedBlocks.size >= 2 || accumulatedBanners.isNotEmpty()
+                val hasEnoughContent = accumulatedBlocks.size >= 3
                 if (!opHasMore || hasEnoughContent) {
                     break
                 }
@@ -405,7 +405,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             if (tab == MovieBoxBffTab.SHORTS || !opHasMore || !anyOperatingSucceeded) {
                 val (items, hasMore) = try {
                     if (tab == MovieBoxBffTab.SHORTS) {
-                        repository.fetchMobileBffShortsTrending(page = 1, sessionId = freshSessionId, perPage = 8)
+                        repository.fetchMobileBffShortsTrending(page = 1, sessionId = freshSessionId, perPage = 12)
                     } else {
                         repository.fetchMobileBffTrendingV2(tab = tab, page = 1, sessionId = freshSessionId, perPage = 12)
                     }
@@ -418,6 +418,26 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                     initialTrendingHasMore = hasMore
                 } else if (!anyOperatingSucceeded) {
                     initialTrendingHasMore = false
+                }
+            }
+
+            // Tabs without operating sections (e.g. Indian / Shorts): prefetch page 2 immediately so multiple horizontal rows populate
+            if (accumulatedBlocks.isEmpty() && initialTrendingHasMore && initialTrendingItems.isNotEmpty()) {
+                val (page2Items, page2HasMore) = try {
+                    if (tab == MovieBoxBffTab.SHORTS) {
+                        repository.fetchMobileBffShortsTrending(page = 2, sessionId = freshSessionId, perPage = 12)
+                    } else {
+                        repository.fetchMobileBffTrendingV2(tab = tab, page = 2, sessionId = freshSessionId, perPage = 12)
+                    }
+                } catch (_: Exception) {
+                    Pair(emptyList(), false)
+                }
+                if (page2Items.isNotEmpty()) {
+                    val existingKeys = initialTrendingItems.map { it.id.ifBlank { it.title } }.toSet()
+                    val uniquePage2 = page2Items.filter { it.id.ifBlank { it.title } !in existingKeys }
+                    initialTrendingItems = initialTrendingItems + uniquePage2
+                    initialTrendingPage = 2
+                    initialTrendingHasMore = page2HasMore
                 }
             }
 
@@ -613,16 +633,24 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         _uiState.update { it.copy(inlineRankingLoadingKeys = it.inlineRankingLoadingKeys + cacheKey) }
+        val isShortTab = _uiState.value.activeMobileTab == MovieBoxBffTab.SHORTS
         viewModelScope.launch {
-            val res = try {
-                repository.fetchMobileBffGenreTop(categoryType = categoryId, page = 1, perPage = 10)
+            val loadedItems = try {
+                val rankMultiItems = repository.fetchMobileBffOperatingRankListMulti(
+                    opId = rankingBlockId,
+                    categoryId = categoryId,
+                    isShortTab = isShortTab
+                )
+                rankMultiItems.ifEmpty {
+                    repository.fetchMobileBffGenreTop(categoryType = categoryId, page = 1, perPage = 12).items
+                }
             } catch (_: Exception) {
-                GenreTopPageResult()
+                emptyList()
             }
             _uiState.update { state ->
                 state.copy(
-                    inlineRankingCache = if (res.items.isNotEmpty()) {
-                        state.inlineRankingCache + (cacheKey to res.items)
+                    inlineRankingCache = if (loadedItems.isNotEmpty()) {
+                        state.inlineRankingCache + (cacheKey to loadedItems)
                     } else {
                         state.inlineRankingCache
                     },
@@ -1489,7 +1517,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                         emptyList()
                     }
                     val localSuggestions = if (remoteSuggestions.isEmpty()) {
-                        _uiState.value.feedData.sections.flatMap { it.items }
+                        (collectAllMobileBffItems() + _uiState.value.feedData.sections.flatMap { it.items })
                             .map { it.title }
                             .filter { it.contains(trimmed, ignoreCase = true) }
                             .distinct()
@@ -1634,7 +1662,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                 }
             } else {
                 // Server 1 search (MovieBox Server)
-                val localMatches = _uiState.value.feedData.sections.flatMap { it.items }
+                val localMatches = (collectAllMobileBffItems() + _uiState.value.feedData.sections.flatMap { it.items })
                     .distinctBy { it.id.ifBlank { it.title } }
                     .filter {
                         it.title.contains(q, ignoreCase = true) ||
@@ -1983,9 +2011,39 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         isShortsSection: Boolean = false,
         isLandscape: Boolean = false
     ) {
-        val effectiveIsShorts = isShortsSection || section.isHotShortTvSection
+        val effectiveIsShorts = isShortsSection || section.isHotShortTvSection || section.type == "MOBILE_SHORTS_TRENDING"
         val effectiveIsLandscape = isLandscape || section.isLandscapeDetected
+        val isMobileTrending = section.type == "MOBILE_TRENDING" || section.type == "MOBILE_SHORTS_TRENDING"
+        val isCustomCollection = section.type == "CUSTOM_COLLECTION"
 
+        if (isMobileTrending) {
+            val mobileTab = MovieBoxBffTab.entries.find {
+                "mobile_trending_${it.id}" == section.id || it.trendingTabId == section.genreTopId
+            } ?: _uiState.value.activeMobileTab
+            val tabState = _uiState.value.mobileTabStates[mobileTab]
+            val initialItems = tabState?.trendingItems?.takeIf { it.isNotEmpty() } ?: section.items
+            val currentPage = (tabState?.trendingPageNum ?: 1).coerceAtLeast(1)
+            val hasMore = tabState?.trendingHasMore ?: true
+
+            _uiState.update {
+                it.copy(
+                    selectedSectionPage = section,
+                    isGenrePageShorts = effectiveIsShorts,
+                    isGenrePageLandscape = effectiveIsLandscape,
+                    genrePageMovies = initialItems,
+                    genrePageCurrentPage = currentPage,
+                    genrePageHasMore = hasMore,
+                    isGenrePageLoading = initialItems.isEmpty() && hasMore,
+                    screenStack = it.screenStack + AppScreen.Genre(section, effectiveIsShorts, effectiveIsLandscape)
+                )
+            }
+            if (initialItems.size < 18 && hasMore) {
+                loadMoreGenreMovies()
+            }
+            return
+        }
+
+        val shouldFetchGenreTop = !isCustomCollection && section.genreTopId.isNotBlank()
         _uiState.update {
             it.copy(
                 selectedSectionPage = section,
@@ -1993,13 +2051,13 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                 isGenrePageLandscape = effectiveIsLandscape,
                 genrePageMovies = section.items,
                 genrePageCurrentPage = 1,
-                genrePageHasMore = section.genreTopId.isNotBlank(),
-                isGenrePageLoading = section.genreTopId.isNotBlank(),
+                genrePageHasMore = shouldFetchGenreTop,
+                isGenrePageLoading = shouldFetchGenreTop,
                 screenStack = it.screenStack + AppScreen.Genre(section, effectiveIsShorts, effectiveIsLandscape)
             )
         }
 
-        if (section.genreTopId.isNotBlank()) {
+        if (shouldFetchGenreTop) {
             viewModelScope.launch {
                 val (fetchedMovies, hasMore) = try {
                     repository.fetchGenreRanking(section.genreTopId, page = 1, perPage = 20)
@@ -2030,14 +2088,32 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     fun loadMoreGenreMovies() {
         val state = _uiState.value
         val section = state.selectedSectionPage ?: return
-        if (section.genreTopId.isBlank() || !state.genrePageHasMore || state.isGenrePageLoadingMore) return
+        val isMobileTrending = section.type == "MOBILE_TRENDING" || section.type == "MOBILE_SHORTS_TRENDING"
+        val isCustomCollection = section.type == "CUSTOM_COLLECTION"
+
+        if (!state.genrePageHasMore || state.isGenrePageLoadingMore) return
+        if (!isMobileTrending && (isCustomCollection || section.genreTopId.isBlank())) return
 
         val nextPage = state.genrePageCurrentPage + 1
         _uiState.update { it.copy(isGenrePageLoadingMore = true) }
 
         viewModelScope.launch {
             val (newMovies, hasMore) = try {
-                repository.fetchGenreRanking(section.genreTopId, page = nextPage, perPage = 20)
+                if (isMobileTrending) {
+                    val mobileTab = MovieBoxBffTab.entries.find {
+                        "mobile_trending_${it.id}" == section.id || it.trendingTabId == section.genreTopId
+                    } ?: state.activeMobileTab
+                    val sessionId = state.mobileTabStates[mobileTab]?.sessionId
+                        ?.takeIf { it.isNotBlank() }
+                        ?: java.util.UUID.randomUUID().toString()
+                    if (section.type == "MOBILE_SHORTS_TRENDING" || mobileTab == MovieBoxBffTab.SHORTS) {
+                        repository.fetchMobileBffShortsTrending(page = nextPage, sessionId = sessionId, perPage = 12)
+                    } else {
+                        repository.fetchMobileBffTrendingV2(tab = mobileTab, page = nextPage, sessionId = sessionId, perPage = 12)
+                    }
+                } else {
+                    repository.fetchGenreRanking(section.genreTopId, page = nextPage, perPage = 20)
+                }
             } catch (_: Exception) {
                 Pair(emptyList(), false)
             }
@@ -2048,11 +2124,12 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                     current.copy(
                         genrePageMovies = updatedList,
                         genrePageCurrentPage = nextPage,
-                        genrePageHasMore = hasMore,
+                        genrePageHasMore = hasMore && newMovies.isNotEmpty(),
+                        isGenrePageLoading = false,
                         isGenrePageLoadingMore = false
                     )
                 } else {
-                    current.copy(isGenrePageLoadingMore = false)
+                    current.copy(isGenrePageLoading = false, isGenrePageLoadingMore = false)
                 }
             }
         }
@@ -2205,5 +2282,37 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             }
             else -> result
         }
+    }
+
+    private fun collectAllMobileBffItems(): List<MovieItem> {
+        val state = _uiState.value
+        val items = mutableListOf<MovieItem>()
+        state.mobileTabStates.values.forEach { tabFeed ->
+            tabFeed.banners.forEach { banner ->
+                if (banner.subjectId.isNotBlank() || banner.detailPath.isNotBlank()) {
+                    items.add(banner.toMovieItem())
+                }
+            }
+            tabFeed.blocks.forEach { block ->
+                when (block) {
+                    is MobileBffBlock.CarouselSectionBlock -> items.addAll(block.section.items)
+                    is MobileBffBlock.MultiTabRankingUiBlock -> {
+                        block.ranking.tabs.forEach { items.addAll(it.subjects) }
+                    }
+                    is MobileBffBlock.CustomGridBlock -> {
+                        block.items.forEach { customItem ->
+                            customItem.subject?.let { items.add(it) }
+                        }
+                    }
+                    is MobileBffBlock.PromoBannerBlock -> {
+                        block.banner.subject?.let { items.add(it) }
+                    }
+                    is MobileBffBlock.FilterBarBlock -> Unit
+                }
+            }
+            items.addAll(tabFeed.trendingItems)
+        }
+        state.inlineRankingCache.values.forEach { items.addAll(it) }
+        return items
     }
 }

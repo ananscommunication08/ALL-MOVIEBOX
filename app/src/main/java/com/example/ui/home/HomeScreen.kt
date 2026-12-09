@@ -1339,6 +1339,7 @@ fun ShortsGemCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    var isImageLoaded by remember(movie.coverUrl) { mutableStateOf(false) }
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(8.dp))
@@ -1350,12 +1351,15 @@ fun ShortsGemCard(
                 .fillMaxWidth()
                 .aspectRatio(0.68f)
                 .clip(RoundedCornerShape(8.dp))
-                .background(Color(0xFF1B1D24))
+                .background(if (isImageLoaded) Color.Transparent else Color(0xFF1B1D24))
         ) {
             AsyncImage(
                 model = movie.coverUrl,
                 contentDescription = movie.title,
                 contentScale = ContentScale.Crop,
+                onSuccess = { isImageLoaded = true },
+                onLoading = { isImageLoaded = false },
+                onError = { isImageLoaded = false },
                 modifier = Modifier.fillMaxSize()
             )
 

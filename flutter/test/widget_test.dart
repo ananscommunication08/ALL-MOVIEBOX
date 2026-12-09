@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:moviebox_clay/main.dart';
 import 'package:moviebox_clay/models/movie_models.dart';
+import 'package:moviebox_clay/models/moviebox_bff_models.dart';
 import 'package:moviebox_clay/screens/download_picker_screen.dart';
 import 'package:moviebox_clay/screens/downloads_screen.dart';
 import 'package:moviebox_clay/screens/home_screen.dart';
@@ -19,12 +20,14 @@ import 'package:moviebox_clay/services/app_storage_service.dart';
 import 'package:moviebox_clay/services/download_manager.dart';
 import 'package:moviebox_clay/services/freereels_api_service.dart';
 import 'package:moviebox_clay/services/jiosaavn_api_service.dart';
+import 'package:moviebox_clay/services/moviebox_bff_service.dart';
 import 'package:moviebox_clay/services/music_playback_controller.dart';
 import 'package:moviebox_clay/services/storytv_api_service.dart';
 import 'package:moviebox_clay/theme/clay_theme.dart';
 import 'package:moviebox_clay/widgets/clay_hero_carousel.dart';
 import 'package:moviebox_clay/widgets/clay_movie_grid.dart';
 import 'package:moviebox_clay/widgets/clay_movie_row.dart';
+import 'package:moviebox_clay/widgets/clay_moviebox_bff_sections.dart';
 import 'package:moviebox_clay/widgets/clay_player_overlays.dart';
 import 'package:moviebox_clay/widgets/clay_widgets.dart';
 import 'package:moviebox_clay/widgets/global_music_mini_player.dart';
@@ -2570,6 +2573,347 @@ void main() {
         tempDir.deleteSync(recursive: true);
       }
     }
+  });
+
+  test(
+      'MovieBoxBffService signing, operating parsing, ranklistmulti, and deep links honor no-promo and no-forced-title rules',
+      () {
+    // 1. x-client-build and x-tr-signature signing format
+    final clientBuild = MovieBoxBffService.buildClientBuild(
+      1796814812570,
+      randomPart: 313,
+    );
+    expect(
+      clientBuild,
+      '1796814812570000313.8a5ef63e072bb8b59e62df227ddb5dc3',
+    );
+
+    final signedPath = MovieBoxBffService.buildSignedUrlPath(
+      'tab-operating-ranklistmulti',
+      const {'opId': '388125635899703992', 'categoryId': '9167640870324258216'},
+    );
+    expect(
+      signedPath,
+      '/wefeed-mobile-bff/tab-operating-ranklistmulti?categoryId=9167640870324258216&opId=388125635899703992',
+    );
+
+    final trSig = MovieBoxBffService.buildTrSignature(
+      method: 'GET',
+      acceptHeader: '',
+      contentTypeHeader: '',
+      bodyBytes: null,
+      timestampMs: 1796814812569,
+      endpoint: 'tab-operating-ranklistmulti',
+      queryParams: const {
+        'opId': '388125635899703992',
+        'categoryId': '9167640870324258216',
+      },
+    );
+    expect(trSig, '1796814812569|2|RvN0q3Me2QkXYx8UsljEQw==');
+
+    // 2. Parse operating page response: filter out promos/FILTER/SINGLE_IMAGE & image-less items
+    const sampleOperatingJson = '''
+{
+  "code": 0,
+  "data": {
+    "hasMore": true,
+    "version": "v_next_1",
+    "items": [
+      {
+        "type": "BANNER",
+        "opId": "b_op",
+        "banner": {
+          "banners": [
+            {
+              "id": "b_valid",
+              "title": "",
+              "image": {"url": "https://img.example.com/hero.jpg"},
+              "subjectId": "sub_1",
+              "detailPath": "hero-film"
+            },
+            {
+              "id": "b_promo",
+              "title": "Invite Friends Get Free Premium",
+              "image": {"url": "https://img.example.com/promo.jpg"},
+              "deepLink": "oneroom://web/web?url=https://movieboxhd.net/invite-friends"
+            }
+          ]
+        }
+      },
+      {
+        "type": "FILTER",
+        "opId": "f1",
+        "title": "All Movies"
+      },
+      {
+        "type": "SINGLE_IMAGE",
+        "opId": "si1",
+        "title": "Get Free Premium"
+      },
+      {
+        "type": "RANKING_LIST_MULTI_TAB",
+        "opId": "388125635899703992",
+        "title": "Trending Movies",
+        "deepLink": "oneroom://com.community.oneroom?type=/rank/all&tabId=0&rankingListId=rl_1",
+        "rankingListData": {
+          "rankingListId": "rl_1",
+          "items": [
+            {
+              "title": "South Indian",
+              "categoryId": "9167640870324258216",
+              "subjects": [
+                {
+                  "subjectId": "s1",
+                  "title": "Scene",
+                  "cover": {"url": "https://img.example.com/s1.jpg", "width": 300, "height": 450}
+                },
+                {
+                  "subjectId": "s_no_img",
+                  "title": "Missing Poster"
+                }
+              ]
+            },
+            {
+              "title": "Bollywood",
+              "categoryId": "111222"
+            }
+          ]
+        }
+      },
+      {
+        "type": "CUSTOM",
+        "opId": "cust_1",
+        "title": "",
+        "customData": {
+          "rowCount": 1,
+          "items": [
+            {
+              "id": "c1",
+              "title": "",
+              "image": {"url": "https://img.example.com/custom.jpg", "width": 400, "height": 225},
+              "subject": {
+                "subjectId": "linked_1",
+                "title": "Linked Title Should Not Leak"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "type": "SUBJECTS_MOVIE",
+        "opId": "row_1",
+        "title": "Popular Now",
+        "subjects": [
+          {
+            "subjectId": "m_land",
+            "title": "Landscape Hit",
+            "cover": {"url": "https://img.example.com/land.jpg", "width": 800, "height": 450}
+          }
+        ]
+      }
+    ]
+  }
+}
+''';
+
+    final parsed = MovieBoxBffService.parseOperatingResponse(
+      sampleOperatingJson,
+      MovieBoxBffTab.home,
+    );
+    expect(parsed.isSuccess, isTrue);
+    expect(parsed.hasMore, isTrue);
+    expect(parsed.version, 'v_next_1');
+    expect(parsed.banners.length, 1);
+    expect(parsed.banners.first.id, 'b_valid');
+    expect(parsed.banners.first.title, '');
+
+    expect(parsed.blocks.length, 3);
+    final rankingBlock = parsed.blocks[0] as MultiTabRankingUiBlock;
+    expect(rankingBlock.ranking.tabs.length, 2);
+    expect(rankingBlock.ranking.tabs.first.subjects.length, 1);
+    expect(rankingBlock.ranking.tabs.first.subjects.first.id, 's1');
+
+    final customBlock = parsed.blocks[1] as CustomGridBlock;
+    expect(customBlock.title, '');
+    expect(customBlock.items.first.title, '');
+    expect(
+      customBlock.items.first.imageUrl,
+      'https://img.example.com/custom.jpg',
+    );
+
+    final rowBlock = parsed.blocks[2] as CarouselSectionBlock;
+    expect(rowBlock.section.isLandscapeDetected, isTrue);
+    expect(rowBlock.section.items.length, 1);
+
+    // 3. Parse tab-operating-ranklistmulti response
+    const rankMultiJson = '''
+{
+  "code": 0,
+  "data": {
+    "subjects": [
+      {
+        "subjectId": "rm_1",
+        "title": "Kalki",
+        "cover": {"url": "https://img.example.com/kalki.jpg", "width": 300, "height": 450}
+      }
+    ]
+  }
+}
+''';
+    final rankMulti =
+        MovieBoxBffService.parseOperatingRankListMultiResponse(rankMultiJson);
+    expect(rankMulti.length, 1);
+    expect(rankMulti.first.title, 'Kalki');
+
+    // 4. Deep-link parser routes
+    expect(
+      MovieBoxDeepLinkParser.parse(
+        'oneroom://com.community.oneroom?type=/rank/all&tabId=2&rankingListId=rl_9&title=Top%20Action',
+      ),
+      isA<RankAllDeepLinkRoute>()
+          .having((r) => r.rankingListId, 'rankingListId', 'rl_9')
+          .having((r) => r.tabId, 'tabId', '2'),
+    );
+    expect(
+      MovieBoxDeepLinkParser.parse(
+        'oneroom://com.community.oneroom?type=/home/category&categoryType=25909&title=Thriller',
+      ),
+      isA<HomeCategoryDeepLinkRoute>()
+          .having((r) => r.categoryType, 'categoryType', '25909'),
+    );
+    expect(
+      MovieBoxDeepLinkParser.parse(
+        'oneroom://com.community.oneroom?type=/movie/staff&staffId=991&name=Actor',
+      ),
+      isA<StaffProfileDeepLinkRoute>()
+          .having((r) => r.staffId, 'staffId', '991'),
+    );
+    expect(
+      MovieBoxDeepLinkParser.parse(
+        'oneroom://com.community.oneroom?type=/movie/detail&subjectId=777&detailPath=sample',
+      ),
+      isA<MovieDetailDeepLinkRoute>()
+          .having((r) => r.subjectId, 'subjectId', '777'),
+    );
+  });
+
+  testWidgets(
+      'MovieBox BFF widgets render 6 tabs, multi-tab ranking sub-tabs, and omit empty titles cleanly',
+      (WidgetTester tester) async {
+    MovieBoxBffTab? selectedTab;
+    String? selectedSubCat;
+    var allTapped = false;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildMovieBoxClayLightTheme(),
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: Column(
+              children: [
+                ClayMobileTabSwitcher(
+                  activeTab: MovieBoxBffTab.home,
+                  onSelectTab: (t) => selectedTab = t,
+                ),
+                ClayMultiTabRankingSection(
+                  ranking: const MultiTabRankingBlock(
+                    id: 'op_1',
+                    title: 'Trending Movies',
+                    rankingListId: 'rl_1',
+                    tabs: [
+                      MultiTabRankingSubTab(
+                        categoryId: 'cat_1',
+                        title: 'South Indian',
+                        subjects: [
+                          MovieItem(
+                            id: 'm1',
+                            title: 'Pushpa',
+                            coverUrl: 'https://img.example.com/pushpa.jpg',
+                          ),
+                        ],
+                      ),
+                      MultiTabRankingSubTab(
+                        categoryId: 'cat_2',
+                        title: 'Bollywood',
+                      ),
+                    ],
+                  ),
+                  activeCategoryId: 'cat_1',
+                  items: const [
+                    MovieItem(
+                      id: 'm1',
+                      title: 'Pushpa',
+                      coverUrl: 'https://img.example.com/pushpa.jpg',
+                    ),
+                  ],
+                  isLoadingSubTab: false,
+                  onSelectSubTab: (sub) => selectedSubCat = sub.categoryId,
+                  onAllTap: () => allTapped = true,
+                  onMovieTap: _noopMovie,
+                ),
+                ClayCustomCollectionRow(
+                  block: const CustomGridBlock(
+                    blockId: 'c_1',
+                    title: '',
+                    deepLink: '',
+                    rowCount: 1,
+                    items: [
+                      CustomCollectionItem(
+                        id: 'ci_1',
+                        title: '',
+                        imageUrl: 'https://img.example.com/artwork.jpg',
+                        imageWidth: 400,
+                        imageHeight: 225,
+                      ),
+                    ],
+                  ),
+                  onItemTap: (_) {},
+                ),
+                const ClayHeroCarousel(
+                  banners: [
+                    HeroBanner(
+                      id: 'hb_untitled',
+                      title: '',
+                      backdropUrl: 'https://img.example.com/banner.jpg',
+                    ),
+                  ],
+                  onBannerTap: _noopBanner,
+                  onPlayTap: _noopBanner,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.text('Home'), findsOneWidget);
+    expect(find.text('Movies'), findsOneWidget);
+    expect(find.text('TV Series'), findsOneWidget);
+    expect(find.text('Anime'), findsOneWidget);
+    expect(find.text('Indian'), findsOneWidget);
+    expect(find.text('Shorts'), findsOneWidget);
+
+    await tester.tap(find.text('Anime'));
+    await tester.pump();
+    expect(selectedTab, MovieBoxBffTab.anime);
+
+    expect(find.text('Trending Movies'), findsOneWidget);
+    expect(find.text('#1'), findsOneWidget);
+    expect(find.text('Pushpa'), findsOneWidget);
+
+    await tester.tap(find.text('Bollywood'));
+    await tester.pump();
+    expect(selectedSubCat, 'cat_2');
+
+    await tester.tap(find.text('All'));
+    await tester.pump();
+    expect(allTapped, isTrue);
+
+    // Untitled hero banner omits overlay card & BackdropFilter
+    expect(find.byType(BackdropFilter), findsNothing);
+    expect(find.byType(ClayLandscapeMovieCard), findsOneWidget);
   });
 }
 

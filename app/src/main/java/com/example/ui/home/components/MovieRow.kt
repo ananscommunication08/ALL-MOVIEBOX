@@ -73,7 +73,10 @@ fun MovieRow(
     modifier: Modifier = Modifier,
     isLandscape: Boolean = false
 ) {
-    if (section.items.isEmpty()) return
+    val visibleItems = remember(section.items) {
+        section.items.filter { it.coverUrl.isNotBlank() || it.backdropUrl.isNotBlank() }
+    }
+    if (visibleItems.isEmpty()) return
 
     Column(
         modifier = modifier
@@ -81,60 +84,62 @@ fun MovieRow(
             .padding(vertical = 8.dp)
             .testTag("movie_section_${section.id}")
     ) {
-        // Section Header
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
+        // Section Header (only display title bar if API provided a section title)
+        if (section.title.isNotBlank()) {
             Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.weight(1f, fill = false)
-            ) {
-                // Red decorative accent bar
-                Box(
-                    modifier = Modifier
-                        .width(3.5.dp)
-                        .height(18.dp)
-                        .clip(RoundedCornerShape(2.dp))
-                        .background(MovieBoxRed)
-                )
-
-                Text(
-                    text = section.title,
-                    color = Color.White,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-
-            // "View More" button at the end of the row title
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
                 modifier = Modifier
-                    .clip(RoundedCornerShape(6.dp))
-                    .clickable { onViewMoreClick(section) }
-                    .padding(horizontal = 6.dp, vertical = 4.dp)
-                    .testTag("view_more_${section.id}")
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text(
-                    text = "View More",
-                    color = MovieBoxRed,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                    contentDescription = "View More",
-                    tint = MovieBoxRed,
-                    modifier = Modifier.size(13.dp)
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f, fill = false)
+                ) {
+                    // Red decorative accent bar
+                    Box(
+                        modifier = Modifier
+                            .width(3.5.dp)
+                            .height(18.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(MovieBoxRed)
+                    )
+
+                    Text(
+                        text = section.title,
+                        color = Color.White,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                // "View More" button at the end of the row title
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .clickable { onViewMoreClick(section) }
+                        .padding(horizontal = 6.dp, vertical = 4.dp)
+                        .testTag("view_more_${section.id}")
+                ) {
+                    Text(
+                        text = "View More",
+                        color = MovieBoxRed,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                        contentDescription = "View More",
+                        tint = MovieBoxRed,
+                        modifier = Modifier.size(13.dp)
+                    )
+                }
             }
         }
 
@@ -147,7 +152,7 @@ fun MovieRow(
             modifier = Modifier.fillMaxWidth()
         ) {
             itemsIndexed(
-                section.items,
+                visibleItems,
                 key = { index, movie -> "${section.id}_${movie.id.ifBlank { movie.title }}_$index" }
             ) { _, movie ->
                 if (isLandscape) {
@@ -174,14 +179,16 @@ fun MovieCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     useFixedDimension: Boolean = true,
-    forceShortsTag: Boolean = false
+    forceShortsTag: Boolean = false,
+    rank: Int? = null,
+    isCollectionTile: Boolean = false
 ) {
     var isFocused by remember { mutableStateOf(false) }
     val focusScale = if (isFocused) Modifier.scale(1.04f) else Modifier
 
-    // Standard cinema portrait poster dimensions (increased height according to portrait movie poster ratio)
-    val cardWidth = if (movie.isShort) 136.dp else 130.dp
-    val cardHeight = if (movie.isShort) 220.dp else 200.dp
+    // Uniform cinema portrait poster dimensions across all homepage rows
+    val cardWidth = 128.dp
+    val cardHeight = 192.dp
 
     val baseModifier = if (useFixedDimension) {
         modifier.width(cardWidth)
@@ -195,6 +202,11 @@ fun MovieCard(
         movie.subjectTypeInfo
     }
 
+    val imageModel = movie.coverUrl.ifBlank { movie.backdropUrl }
+    if (imageModel.isBlank()) return
+    var isImageLoaded by remember(imageModel) { mutableStateOf(false) }
+    val cardContainerColor = if (isImageLoaded) Color.Transparent else DarkSurface
+
     Column(
         modifier = baseModifier
             .then(focusScale)
@@ -203,10 +215,10 @@ fun MovieCard(
             .clickable(onClick = onClick)
             .testTag("movie_card_${movie.id}")
     ) {
-        // Poster Card with border when focused for TV remote navigation
+        // Poster Card with transparent background once loaded
         Card(
             shape = RoundedCornerShape(8.dp),
-            colors = CardDefaults.cardColors(containerColor = DarkSurface),
+            colors = CardDefaults.cardColors(containerColor = cardContainerColor),
             elevation = CardDefaults.cardElevation(defaultElevation = if (isFocused) 8.dp else 0.dp),
             border = if (isFocused) BorderStroke(3.dp, Color.White) else null,
             modifier = if (useFixedDimension) {
@@ -221,14 +233,37 @@ fun MovieCard(
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
                 AsyncImage(
-                    model = movie.coverUrl.ifBlank { movie.backdropUrl },
+                    model = imageModel,
                     contentDescription = movie.title,
                     contentScale = ContentScale.Crop,
+                    onSuccess = { isImageLoaded = true },
+                    onLoading = { isImageLoaded = false },
+                    onError = { isImageLoaded = false },
                     modifier = Modifier.fillMaxSize()
                 )
 
-                // Corner Tag (e.g. "HD", "English", "Hot")
-                if (movie.corner.isNotBlank()) {
+                // Rank badge takes TopStart priority if provided, otherwise Corner tag
+                if (rank != null) {
+                    val rankColor = when (rank) {
+                        1 -> Color(0xFFF59E0B)
+                        2 -> Color(0xFF94A3B8)
+                        3 -> Color(0xFFD97706)
+                        else -> Color(0xCC18181B)
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(bottomEnd = 8.dp),
+                        color = rankColor,
+                        modifier = Modifier.align(Alignment.TopStart)
+                    ) {
+                        Text(
+                            text = "#$rank",
+                            color = if (rank <= 2) Color.Black else Color.White,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                        )
+                    }
+                } else if (movie.corner.isNotBlank()) {
                     Surface(
                         shape = RoundedCornerShape(bottomEnd = 5.dp, topStart = 5.dp),
                         color = MovieBoxRed,
@@ -245,15 +280,17 @@ fun MovieCard(
                 }
 
                 // Distinct Subject Type Badge (Bottom Left)
-                SubjectTypeBadge(
-                    subjectTypeInfo = effectiveSubjectTypeInfo,
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .padding(5.dp)
-                )
+                if (!isCollectionTile) {
+                    SubjectTypeBadge(
+                        subjectTypeInfo = effectiveSubjectTypeInfo,
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(5.dp)
+                    )
+                }
 
                 // IMDb Rating Badge (Top Right)
-                if (movie.rating.isNotBlank() && movie.rating != "0") {
+                if (!isCollectionTile && movie.rating.isNotBlank() && movie.rating != "0") {
                     Surface(
                         shape = RoundedCornerShape(bottomStart = 5.dp, topEnd = 5.dp),
                         color = Color(0xCC000000),
@@ -282,52 +319,56 @@ fun MovieCard(
             }
         }
 
-        Spacer(modifier = Modifier.height(6.dp))
+        if (movie.title.isNotBlank()) {
+            Spacer(modifier = Modifier.height(6.dp))
 
-        // Title
-        Text(
-            text = movie.title,
-            color = Color(0xFFF4F4F5),
-            fontSize = 13.sp,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-
-        // Subtitle (Subject Type Icon + Release Year + Primary Genre or Duration)
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            Icon(
-                imageVector = effectiveSubjectTypeInfo.icon,
-                contentDescription = effectiveSubjectTypeInfo.title,
-                tint = effectiveSubjectTypeInfo.primaryColor,
-                modifier = Modifier.size(11.dp)
+            // Title
+            Text(
+                text = movie.title,
+                color = Color(0xFFF4F4F5),
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
-            if (movie.releaseYear.isNotBlank()) {
-                Text(
-                    text = movie.releaseYear,
-                    color = Color(0xFF71717A),
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Normal
+        }
+
+        // Subtitle (Subject Type Icon + Release Year + Primary Genre) only when title exists
+        if (!isCollectionTile && movie.title.isNotBlank() && (movie.releaseYear.isNotBlank() || movie.genre.isNotBlank())) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Icon(
+                    imageVector = effectiveSubjectTypeInfo.icon,
+                    contentDescription = effectiveSubjectTypeInfo.title,
+                    tint = effectiveSubjectTypeInfo.primaryColor,
+                    modifier = Modifier.size(11.dp)
                 )
-            }
-            if (movie.releaseYear.isNotBlank() && movie.genre.isNotBlank()) {
-                Text(
-                    text = "•",
-                    color = Color(0xFF52525B),
-                    fontSize = 11.sp
-                )
-            }
-            if (movie.genre.isNotBlank()) {
-                Text(
-                    text = movie.genre.split(",").firstOrNull() ?: "",
-                    color = Color(0xFFA1A1AA),
-                    fontSize = 11.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                if (movie.releaseYear.isNotBlank()) {
+                    Text(
+                        text = movie.releaseYear,
+                        color = Color(0xFF71717A),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Normal
+                    )
+                }
+                if (movie.releaseYear.isNotBlank() && movie.genre.isNotBlank()) {
+                    Text(
+                        text = "•",
+                        color = Color(0xFF52525B),
+                        fontSize = 11.sp
+                    )
+                }
+                if (movie.genre.isNotBlank()) {
+                    Text(
+                        text = movie.genre.split(",").firstOrNull() ?: "",
+                        color = Color(0xFFA1A1AA),
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
         }
     }
@@ -339,11 +380,13 @@ fun MovieLandscapeCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     useFixedDimension: Boolean = true,
-    forceShortsTag: Boolean = false
+    forceShortsTag: Boolean = false,
+    isCollectionTile: Boolean = false
 ) {
     var isFocused by remember { mutableStateOf(false) }
     val focusScale = if (isFocused) Modifier.scale(1.04f) else Modifier
 
+    // Uniform 16:9 widescreen landscape card dimensions across all homepage landscape rows
     val baseModifier = if (useFixedDimension) {
         modifier.width(210.dp)
     } else {
@@ -356,6 +399,11 @@ fun MovieLandscapeCard(
         movie.subjectTypeInfo
     }
 
+    val imageModel = movie.backdropUrl.ifBlank { movie.coverUrl }
+    if (imageModel.isBlank()) return
+    var isImageLoaded by remember(imageModel) { mutableStateOf(false) }
+    val cardContainerColor = if (isImageLoaded) Color.Transparent else DarkSurface
+
     Column(
         modifier = baseModifier
             .then(focusScale)
@@ -364,16 +412,16 @@ fun MovieLandscapeCard(
             .clickable(onClick = onClick)
             .testTag("movie_landscape_card_${movie.id}")
     ) {
-        // Landscape 16:9 widescreen card - 5px radius, NO border & NO border color
+        // Landscape 16:9 widescreen card - transparent background once image loads
         Card(
             shape = RoundedCornerShape(5.dp),
-            colors = CardDefaults.cardColors(containerColor = DarkSurface),
+            colors = CardDefaults.cardColors(containerColor = cardContainerColor),
             elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
             border = null,
             modifier = if (useFixedDimension) {
                 Modifier
                     .fillMaxWidth()
-                    .height(120.dp)
+                    .height(118.dp)
             } else {
                 Modifier
                     .fillMaxWidth()
@@ -382,9 +430,12 @@ fun MovieLandscapeCard(
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
                 AsyncImage(
-                    model = movie.backdropUrl.ifBlank { movie.coverUrl },
+                    model = imageModel,
                     contentDescription = movie.title,
                     contentScale = ContentScale.Crop,
+                    onSuccess = { isImageLoaded = true },
+                    onLoading = { isImageLoaded = false },
+                    onError = { isImageLoaded = false },
                     modifier = Modifier.fillMaxSize()
                 )
 
@@ -406,15 +457,17 @@ fun MovieLandscapeCard(
                 }
 
                 // Distinct Subject Type Badge (Bottom Left)
-                SubjectTypeBadge(
-                    subjectTypeInfo = effectiveLandscapeSubjectTypeInfo,
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .padding(5.dp)
-                )
+                if (!isCollectionTile) {
+                    SubjectTypeBadge(
+                        subjectTypeInfo = effectiveLandscapeSubjectTypeInfo,
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(5.dp)
+                    )
+                }
 
                 // IMDb Rating Badge (Top Right)
-                if (movie.rating.isNotBlank() && movie.rating != "0") {
+                if (!isCollectionTile && movie.rating.isNotBlank() && movie.rating != "0") {
                     Surface(
                         shape = RoundedCornerShape(bottomStart = 5.dp, topEnd = 5.dp),
                         color = Color(0xCC000000),
@@ -441,24 +494,26 @@ fun MovieLandscapeCard(
                     }
                 }
 
-                // Play icon pill at center
-                Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = Color(0x99000000),
-                    modifier = Modifier.align(Alignment.Center)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.PlayArrow,
-                        contentDescription = "Play",
-                        tint = Color.White,
-                        modifier = Modifier
-                            .size(32.dp)
-                            .padding(6.dp)
-                    )
+                // Play icon pill at center for media items
+                if (!isCollectionTile) {
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = Color(0x99000000),
+                        modifier = Modifier.align(Alignment.Center)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.PlayArrow,
+                            contentDescription = "Play",
+                            tint = Color.White,
+                            modifier = Modifier
+                                .size(32.dp)
+                                .padding(6.dp)
+                        )
+                    }
                 }
 
                 // Duration / Tag in bottom right if available
-                if (movie.duration.isNotBlank()) {
+                if (!isCollectionTile && movie.duration.isNotBlank()) {
                     Surface(
                         shape = RoundedCornerShape(4.dp),
                         color = Color(0xBB000000),
@@ -478,52 +533,56 @@ fun MovieLandscapeCard(
             }
         }
 
-        Spacer(modifier = Modifier.height(6.dp))
+        if (movie.title.isNotBlank()) {
+            Spacer(modifier = Modifier.height(6.dp))
 
-        // Title
-        Text(
-            text = movie.title,
-            color = Color(0xFFF4F4F5),
-            fontSize = 13.sp,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-
-        // Subtitle (Subject Type Icon + Release Year + Genre)
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            Icon(
-                imageVector = effectiveLandscapeSubjectTypeInfo.icon,
-                contentDescription = effectiveLandscapeSubjectTypeInfo.title,
-                tint = effectiveLandscapeSubjectTypeInfo.primaryColor,
-                modifier = Modifier.size(11.dp)
+            // Title
+            Text(
+                text = movie.title,
+                color = Color(0xFFF4F4F5),
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
-            if (movie.releaseYear.isNotBlank()) {
-                Text(
-                    text = movie.releaseYear,
-                    color = Color(0xFF71717A),
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Normal
+        }
+
+        // Subtitle (Subject Type Icon + Release Year + Genre) only when title exists
+        if (!isCollectionTile && movie.title.isNotBlank() && (movie.releaseYear.isNotBlank() || movie.genre.isNotBlank())) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Icon(
+                    imageVector = effectiveLandscapeSubjectTypeInfo.icon,
+                    contentDescription = effectiveLandscapeSubjectTypeInfo.title,
+                    tint = effectiveLandscapeSubjectTypeInfo.primaryColor,
+                    modifier = Modifier.size(11.dp)
                 )
-            }
-            if (movie.releaseYear.isNotBlank() && movie.genre.isNotBlank()) {
-                Text(
-                    text = "•",
-                    color = Color(0xFF52525B),
-                    fontSize = 11.sp
-                )
-            }
-            if (movie.genre.isNotBlank()) {
-                Text(
-                    text = movie.genre.split(",").firstOrNull() ?: "",
-                    color = Color(0xFFA1A1AA),
-                    fontSize = 11.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                if (movie.releaseYear.isNotBlank()) {
+                    Text(
+                        text = movie.releaseYear,
+                        color = Color(0xFF71717A),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Normal
+                    )
+                }
+                if (movie.releaseYear.isNotBlank() && movie.genre.isNotBlank()) {
+                    Text(
+                        text = "•",
+                        color = Color(0xFF52525B),
+                        fontSize = 11.sp
+                    )
+                }
+                if (movie.genre.isNotBlank()) {
+                    Text(
+                        text = movie.genre.split(",").firstOrNull() ?: "",
+                        color = Color(0xFFA1A1AA),
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
         }
     }

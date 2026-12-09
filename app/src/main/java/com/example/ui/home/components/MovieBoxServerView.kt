@@ -5,11 +5,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -21,17 +21,13 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
@@ -43,15 +39,12 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
 import com.example.data.model.CategorySection
 import com.example.data.model.CustomCollectionItem
 import com.example.data.model.HeroBanner
@@ -60,12 +53,7 @@ import com.example.data.model.MobileBffTabFeedState
 import com.example.data.model.MovieBoxBffTab
 import com.example.data.model.MovieItem
 import com.example.data.model.MultiTabRankingBlock
-import com.example.data.model.SingleImageBannerBlock
-import com.example.data.model.toMovieItem
-import com.example.ui.components.SubjectTypeBadge
-import com.example.ui.home.ShortsGemCard
 import com.example.ui.theme.DarkBackground
-import com.example.ui.theme.DarkSurface
 import com.example.ui.theme.DarkSurfaceVariant
 import com.example.ui.theme.MovieBoxGold
 import com.example.ui.theme.MovieBoxRed
@@ -127,11 +115,16 @@ fun MovieBoxServerView(
             }
     }
 
-    Column(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .background(DarkBackground)
     ) {
+        val gridColumns = if (maxWidth >= 600.dp) 5 else 3
+
+        Column(
+            modifier = Modifier.fillMaxSize()
+        ) {
         // 1. 6-Tab Top Switcher (Home, Movies, TV Series, Anime, Indian, Shorts)
         LazyRow(
             modifier = Modifier
@@ -251,8 +244,7 @@ fun MovieBoxServerView(
                             HeroBannerCarousel(
                                 banners = tabState.banners,
                                 onBannerClick = { banner ->
-                                    val asMovie = banner.toMovieItem()
-                                    if (asMovie.id.isNotBlank() || asMovie.detailPath.isNotBlank()) {
+                                    if (banner.subjectId.isNotBlank() || banner.detailPath.isNotBlank()) {
                                         onBannerClick(banner)
                                     } else if (banner.deepLink.isNotBlank()) {
                                         onDeepLinkClick(
@@ -262,11 +254,12 @@ fun MovieBoxServerView(
                                             "",
                                             ""
                                         )
+                                    } else {
+                                        onBannerClick(banner)
                                     }
                                 },
                                 onPlayClick = { banner ->
-                                    val asMovie = banner.toMovieItem()
-                                    if (asMovie.id.isNotBlank() || asMovie.detailPath.isNotBlank()) {
+                                    if (banner.subjectId.isNotBlank() || banner.detailPath.isNotBlank()) {
                                         onPlayBanner(banner)
                                     } else if (banner.deepLink.isNotBlank()) {
                                         onDeepLinkClick(
@@ -276,6 +269,8 @@ fun MovieBoxServerView(
                                             "",
                                             ""
                                         )
+                                    } else {
+                                        onPlayBanner(banner)
                                     }
                                 }
                             )
@@ -288,59 +283,9 @@ fun MovieBoxServerView(
                         key = { index, block -> "${activeTab.id}_${block.blockId}_$index" }
                     ) { _, block ->
                         when (block) {
-                            is MobileBffBlock.FilterBarBlock -> {
-                                LazyRow(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(vertical = 8.dp),
-                                    contentPadding = PaddingValues(horizontal = 16.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    itemsIndexed(block.filters) { fIdx, chip ->
-                                        Surface(
-                                            shape = RoundedCornerShape(14.dp),
-                                            color = DarkSurfaceVariant,
-                                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)),
-                                            modifier = Modifier
-                                                .clip(RoundedCornerShape(14.dp))
-                                                .clickable {
-                                                    onDeepLinkClick(
-                                                        chip.deepLink,
-                                                        chip.title,
-                                                        activeTab.operatingTabId,
-                                                        "",
-                                                        chip.categoryType
-                                                    )
-                                                }
-                                                .testTag("mobile_filter_chip_${fIdx}")
-                                        ) {
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-                                            ) {
-                                                if (chip.imageUrl.isNotBlank()) {
-                                                    AsyncImage(
-                                                        model = chip.imageUrl,
-                                                        contentDescription = chip.title,
-                                                        contentScale = ContentScale.Crop,
-                                                        modifier = Modifier
-                                                            .size(18.dp)
-                                                            .clip(CircleShape)
-                                                    )
-                                                    Spacer(modifier = Modifier.width(6.dp))
-                                                }
-                                                Text(
-                                                    text = chip.title,
-                                                    color = Color(0xFFE4E4E7),
-                                                    fontSize = 12.5.sp,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
+                            is MobileBffBlock.FilterBarBlock,
+                            is MobileBffBlock.PromoBannerBlock -> {
+                                // Standalone filter chip rows and promo/ad banners are omitted
                             }
 
                             is MobileBffBlock.MultiTabRankingUiBlock -> {
@@ -407,95 +352,116 @@ fun MovieBoxServerView(
                             }
 
                             is MobileBffBlock.CustomGridBlock -> {
-                                CustomCollectionBlockView(
-                                    block = block,
-                                    onHeaderClick = {
-                                        if (block.deepLink.isNotBlank()) {
-                                            onDeepLinkClick(
-                                                block.deepLink,
-                                                block.title,
-                                                activeTab.operatingTabId,
-                                                "",
-                                                ""
+                                val visibleCustomItems = block.items.filter { it.imageUrl.isNotBlank() }
+                                if (visibleCustomItems.isNotEmpty()) {
+                                    val filteredBlock = block.copy(items = visibleCustomItems)
+                                    val itemsWithDims = visibleCustomItems.filter { it.imageWidth > 0 && it.imageHeight > 0 }
+                                    val isLandscapeBlock = itemsWithDims.isNotEmpty() &&
+                                        itemsWithDims.count { it.imageWidth > it.imageHeight } * 2 >= itemsWithDims.size
+                                    val customMovieItems = visibleCustomItems.map { customItem ->
+                                        customItem.subject?.let { subj ->
+                                            subj.copy(
+                                                title = customItem.title,
+                                                coverUrl = customItem.imageUrl.ifBlank { subj.coverUrl },
+                                                backdropUrl = customItem.imageUrl.ifBlank { subj.backdropUrl },
+                                                coverWidth = if (subj.coverWidth > 0) subj.coverWidth else customItem.imageWidth,
+                                                coverHeight = if (subj.coverHeight > 0) subj.coverHeight else customItem.imageHeight
                                             )
-                                        }
-                                    },
-                                    onItemClick = { item ->
-                                        val subj = item.subject
-                                        if (subj != null && (subj.id.isNotBlank() || subj.detailPath.isNotBlank())) {
-                                            onMovieClick(subj, listOf(subj), subj.subjectType == 7 || activeTab == MovieBoxBffTab.SHORTS)
-                                        } else if (item.deepLink.isNotBlank()) {
-                                            onDeepLinkClick(
-                                                item.deepLink,
-                                                item.title.ifBlank { block.title },
-                                                activeTab.operatingTabId,
-                                                "",
-                                                ""
-                                            )
-                                        }
+                                        } ?: MovieItem(
+                                            id = customItem.id,
+                                            title = customItem.title,
+                                            coverUrl = customItem.imageUrl,
+                                            backdropUrl = customItem.imageUrl,
+                                            deepLink = customItem.deepLink,
+                                            coverWidth = customItem.imageWidth,
+                                            coverHeight = customItem.imageHeight,
+                                            subjectType = if (activeTab == MovieBoxBffTab.SHORTS) 7 else 1,
+                                            isShort = activeTab == MovieBoxBffTab.SHORTS
+                                        )
                                     }
-                                )
-                            }
-
-                            is MobileBffBlock.PromoBannerBlock -> {
-                                SinglePromoBannerView(
-                                    banner = block.banner,
-                                    onClick = {
-                                        val subj = block.banner.subject
-                                        if (subj != null && (subj.id.isNotBlank() || subj.detailPath.isNotBlank())) {
-                                            onMovieClick(subj, listOf(subj), subj.subjectType == 7)
-                                        } else if (block.banner.deepLink.isNotBlank()) {
-                                            onDeepLinkClick(
-                                                block.banner.deepLink,
-                                                block.banner.title,
-                                                activeTab.operatingTabId,
-                                                "",
-                                                ""
-                                            )
+                                    val playableItems = visibleCustomItems.mapNotNull { it.subject }
+                                    CustomHorizontalSectionView(
+                                        block = filteredBlock,
+                                        isLandscape = isLandscapeBlock,
+                                        onViewMoreClick = if (filteredBlock.deepLink.isNotBlank() || playableItems.isNotEmpty()) {
+                                            {
+                                                if (filteredBlock.deepLink.isNotBlank()) {
+                                                    onDeepLinkClick(
+                                                        filteredBlock.deepLink,
+                                                        filteredBlock.title,
+                                                        activeTab.operatingTabId,
+                                                        "",
+                                                        ""
+                                                    )
+                                                } else {
+                                                    onViewMoreSection(
+                                                        CategorySection(
+                                                            id = filteredBlock.blockId,
+                                                            title = filteredBlock.title,
+                                                            type = "CUSTOM_COLLECTION",
+                                                            items = playableItems.ifEmpty { customMovieItems }
+                                                        ),
+                                                        activeTab == MovieBoxBffTab.SHORTS,
+                                                        isLandscapeBlock
+                                                    )
+                                                }
+                                            }
+                                        } else null,
+                                        onItemClick = { item ->
+                                            val subj = item.subject
+                                            if (subj != null && (subj.id.isNotBlank() || subj.detailPath.isNotBlank())) {
+                                                val playlist = playableItems.ifEmpty { listOf(subj) }
+                                                onMovieClick(subj, playlist, subj.subjectType == 7 || activeTab == MovieBoxBffTab.SHORTS)
+                                            } else if (item.deepLink.isNotBlank()) {
+                                                onDeepLinkClick(
+                                                    item.deepLink,
+                                                    item.title.ifBlank { filteredBlock.title },
+                                                    activeTab.operatingTabId,
+                                                    "",
+                                                    ""
+                                                )
+                                            }
                                         }
-                                    }
-                                )
+                                    )
+                                }
                             }
                         }
                     }
 
-                    // C. Infinite Trending / Shorts Grid Header & 3-Column Grid
-                    if (tabState.trendingItems.isNotEmpty()) {
+                    // C. Bottom Trending Section in Vertical Grid (NOT horizontal row)
+                    val visibleTrendingItems = tabState.trendingItems.filter {
+                        it.coverUrl.isNotBlank() || it.backdropUrl.isNotBlank()
+                    }
+                    if (visibleTrendingItems.isNotEmpty()) {
+                        val isShortsFeed = activeTab == MovieBoxBffTab.SHORTS
+                        val trendingSectionType = if (isShortsFeed) "MOBILE_SHORTS_TRENDING" else "MOBILE_TRENDING"
+                        val trendingTitle = if (isShortsFeed) "Most Trending Shorts" else "Trending"
+
                         item(key = "mobile_trending_header_${activeTab.id}") {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .width(3.5.dp)
-                                        .height(18.dp)
-                                        .clip(RoundedCornerShape(2.dp))
-                                        .background(MovieBoxRed)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Icon(
-                                    imageVector = Icons.Default.LocalFireDepartment,
-                                    contentDescription = null,
-                                    tint = MovieBoxRed,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(5.dp))
-                                Text(
-                                    text = if (activeTab == MovieBoxBffTab.SHORTS) "Most Trending Shorts" else "Trending in ${activeTab.label}",
-                                    color = Color.White,
-                                    fontSize = 16.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
+                            TrendingGridHeader(
+                                title = trendingTitle,
+                                onViewMoreClick = {
+                                    onViewMoreSection(
+                                        CategorySection(
+                                            id = "mobile_trending_${activeTab.id}",
+                                            title = trendingTitle,
+                                            type = trendingSectionType,
+                                            items = visibleTrendingItems,
+                                            genreTopId = activeTab.trendingTabId
+                                        ),
+                                        isShortsFeed,
+                                        false
+                                    )
+                                }
+                            )
                         }
 
-                        val chunks = tabState.trendingItems.chunked(3)
+                        val gridRows = visibleTrendingItems.chunked(gridColumns)
                         itemsIndexed(
-                            items = chunks,
-                            key = { idx, _ -> "mobile_trending_row_${activeTab.id}_$idx" }
+                            items = gridRows,
+                            key = { rowIndex, rowItems ->
+                                "mobile_trending_grid_${activeTab.id}_${rowIndex}_${rowItems.firstOrNull()?.id ?: rowIndex}"
+                            }
                         ) { _, rowItems ->
                             Row(
                                 modifier = Modifier
@@ -504,27 +470,23 @@ fun MovieBoxServerView(
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 rowItems.forEach { movie ->
-                                    if (activeTab == MovieBoxBffTab.SHORTS || movie.subjectType == 7) {
-                                        ShortsGemCard(
-                                            movie = movie,
-                                            onClick = {
-                                                onMovieClick(movie, tabState.trendingItems, true)
-                                            },
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                    } else {
-                                        MovieCard(
-                                            movie = movie,
-                                            useFixedDimension = false,
-                                            onClick = {
-                                                onMovieClick(movie, tabState.trendingItems, false)
-                                            },
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                    }
+                                    MovieCard(
+                                        movie = movie,
+                                        onClick = {
+                                            onMovieClick(
+                                                movie,
+                                                visibleTrendingItems,
+                                                isShortsFeed || movie.subjectType == 7
+                                            )
+                                        },
+                                        modifier = Modifier.weight(1f),
+                                        useFixedDimension = false,
+                                        forceShortsTag = isShortsFeed || movie.subjectType == 7
+                                    )
                                 }
-                                if (rowItems.size < 3) {
-                                    repeat(3 - rowItems.size) {
+                                val missingSlots = gridColumns - rowItems.size
+                                if (missingSlots > 0) {
+                                    repeat(missingSlots) {
                                         Spacer(modifier = Modifier.weight(1f))
                                     }
                                 }
@@ -559,6 +521,7 @@ fun MovieBoxServerView(
                 }
             }
         }
+        }
     }
 }
 
@@ -577,56 +540,58 @@ private fun MultiTabRankingSectionView(
             .fillMaxWidth()
             .padding(vertical = 8.dp)
     ) {
-        // Section Header + "All >"
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
+        // Section Header + "All >" (only show title if provided by API)
+        if (ranking.title.isNotBlank()) {
             Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.weight(1f, fill = false)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .width(3.5.dp)
-                        .height(18.dp)
-                        .clip(RoundedCornerShape(2.dp))
-                        .background(MovieBoxGold)
-                )
-                Text(
-                    text = ranking.title,
-                    color = Color.White,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .clickable(onClick = onAllClick)
-                    .padding(horizontal = 8.dp, vertical = 6.dp)
-                    .testTag("ranking_all_${ranking.id}")
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text(
-                    text = "All",
-                    color = MovieBoxRed,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                    contentDescription = "All Rankings",
-                    tint = MovieBoxRed,
-                    modifier = Modifier.size(16.dp)
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f, fill = false)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .width(3.5.dp)
+                            .height(18.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(MovieBoxGold)
+                    )
+                    Text(
+                        text = ranking.title,
+                        color = Color.White,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(onClick = onAllClick)
+                        .padding(horizontal = 8.dp, vertical = 6.dp)
+                        .testTag("ranking_all_${ranking.id}")
+                ) {
+                    Text(
+                        text = "All",
+                        color = MovieBoxRed,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        contentDescription = "All Rankings",
+                        tint = MovieBoxRed,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
             }
         }
 
@@ -658,12 +623,12 @@ private fun MultiTabRankingSectionView(
             }
         }
 
-        // Ranked Horizontal Poster Row or Sub-Tab Loader
+        // Ranked Horizontal Poster Row using exact uniform Portrait Card
         if (isLoadingSubTab) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(180.dp),
+                    .height(192.dp),
                 contentAlignment = Alignment.Center
             ) {
                 CircularProgressIndicator(
@@ -682,9 +647,10 @@ private fun MultiTabRankingSectionView(
                     items = items,
                     key = { idx, movie -> "${ranking.id}_${activeCategoryId}_${movie.id}_$idx" }
                 ) { index, movie ->
-                    RankedPosterCard(
+                    MovieCard(
                         movie = movie,
                         rank = index + 1,
+                        useFixedDimension = true,
                         onClick = { onMovieClick(movie) }
                     )
                 }
@@ -701,115 +667,24 @@ fun RankedPosterCard(
     modifier: Modifier = Modifier,
     useFixedWidth: Boolean = true
 ) {
-    val rankColor = when (rank) {
-        1 -> Color(0xFFF59E0B) // Gold
-        2 -> Color(0xFF94A3B8) // Silver
-        3 -> Color(0xFFD97706) // Bronze
-        else -> Color(0xCC18181B)
-    }
-
-    Column(
-        modifier = (if (useFixedWidth) modifier.width(126.dp) else modifier.fillMaxWidth())
-            .clickable(onClick = onClick)
-            .testTag("ranked_card_${movie.id}")
-    ) {
-        Card(
-            shape = RoundedCornerShape(8.dp),
-            colors = CardDefaults.cardColors(containerColor = DarkSurface),
-            modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(2f / 3f)
-        ) {
-            Box(modifier = Modifier.fillMaxSize()) {
-                AsyncImage(
-                    model = movie.coverUrl.ifBlank { movie.backdropUrl },
-                    contentDescription = movie.title,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
-
-                // Rank Number Top-Start
-                Surface(
-                    shape = RoundedCornerShape(bottomEnd = 8.dp),
-                    color = rankColor,
-                    modifier = Modifier.align(Alignment.TopStart)
-                ) {
-                    Text(
-                        text = "#$rank",
-                        color = if (rank <= 2) Color.Black else Color.White,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                    )
-                }
-
-                // IMDb Rating Top-End
-                if (movie.rating.isNotBlank() && movie.rating != "0") {
-                    Surface(
-                        shape = RoundedCornerShape(bottomStart = 6.dp),
-                        color = Color(0xCC000000),
-                        modifier = Modifier.align(Alignment.TopEnd)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Star,
-                                contentDescription = null,
-                                tint = MovieBoxGold,
-                                modifier = Modifier.size(10.dp)
-                            )
-                            Spacer(modifier = Modifier.width(2.dp))
-                            Text(
-                                text = movie.rating,
-                                color = Color.White,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
-                }
-
-                SubjectTypeBadge(
-                    subjectTypeInfo = movie.subjectTypeInfo,
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .padding(5.dp)
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(6.dp))
-        Text(
-            text = movie.title,
-            color = Color(0xFFF4F4F5),
-            fontSize = 12.5.sp,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-        if (movie.genre.isNotBlank() || movie.releaseYear.isNotBlank()) {
-            Text(
-                text = listOfNotNull(
-                    movie.releaseYear.takeIf { it.isNotBlank() },
-                    movie.genre.split(",").firstOrNull()?.trim()?.takeIf { it.isNotBlank() }
-                ).joinToString(" • "),
-                color = Color(0xFF9CA3AF),
-                fontSize = 11.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-    }
+    MovieCard(
+        movie = movie,
+        onClick = onClick,
+        modifier = modifier,
+        useFixedDimension = useFixedWidth,
+        rank = rank
+    )
 }
 
 @Composable
-private fun CustomCollectionBlockView(
+private fun CustomHorizontalSectionView(
     block: MobileBffBlock.CustomGridBlock,
-    onHeaderClick: () -> Unit,
+    isLandscape: Boolean,
+    onViewMoreClick: (() -> Unit)?,
     onItemClick: (CustomCollectionItem) -> Unit
 ) {
+    if (block.items.isEmpty()) return
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -819,7 +694,7 @@ private fun CustomCollectionBlockView(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
@@ -845,23 +720,23 @@ private fun CustomCollectionBlockView(
                     )
                 }
 
-                if (block.deepLink.isNotBlank()) {
+                if (onViewMoreClick != null) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))
-                            .clickable(onClick = onHeaderClick)
+                            .clickable(onClick = onViewMoreClick)
                             .padding(horizontal = 6.dp, vertical = 4.dp)
                     ) {
                         Text(
-                            text = "Explore",
+                            text = "View More",
                             color = MovieBoxRed,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold
                         )
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                            contentDescription = "Explore",
+                            contentDescription = "View More",
                             tint = MovieBoxRed,
                             modifier = Modifier.size(15.dp)
                         )
@@ -870,43 +745,45 @@ private fun CustomCollectionBlockView(
             }
         }
 
-        if (block.rowCount >= 2 && block.items.size >= 4) {
-            // 2-column grid for multi-row custom blocks
-            val rows = block.items.chunked(2)
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 4.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                rows.forEach { pair ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        pair.forEach { item ->
-                            CustomCollectionTile(
-                                item = item,
-                                onClick = { onItemClick(item) },
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                        if (pair.size == 1) {
-                            Spacer(modifier = Modifier.weight(1f))
-                        }
-                    }
-                }
-            }
-        } else {
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                itemsIndexed(block.items, key = { idx, it -> "${block.blockId}_${it.id}_$idx" }) { _, item ->
-                    CustomCollectionTile(
-                        item = item,
+        // Always render horizontally on homepage with uniform Portrait or Landscape cards
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            itemsIndexed(block.items, key = { idx, it -> "${block.blockId}_${it.id}_$idx" }) { _, item ->
+                val hasNoTitle = item.title.isBlank()
+                val isCategoryArtworkTile = item.subject == null || hasNoTitle
+                val cardMovie = item.subject?.let { subj ->
+                    subj.copy(
+                        title = item.title,
+                        coverUrl = item.imageUrl.ifBlank { subj.coverUrl },
+                        backdropUrl = item.imageUrl.ifBlank { subj.backdropUrl },
+                        coverWidth = if (subj.coverWidth > 0) subj.coverWidth else item.imageWidth,
+                        coverHeight = if (subj.coverHeight > 0) subj.coverHeight else item.imageHeight
+                    )
+                } ?: MovieItem(
+                    id = item.id,
+                    title = item.title,
+                    coverUrl = item.imageUrl,
+                    backdropUrl = item.imageUrl,
+                    deepLink = item.deepLink,
+                    coverWidth = item.imageWidth,
+                    coverHeight = item.imageHeight
+                )
+                if (isLandscape) {
+                    MovieLandscapeCard(
+                        movie = cardMovie,
                         onClick = { onItemClick(item) },
-                        modifier = Modifier.width(156.dp)
+                        useFixedDimension = true,
+                        isCollectionTile = isCategoryArtworkTile
+                    )
+                } else {
+                    MovieCard(
+                        movie = cardMovie,
+                        onClick = { onItemClick(item) },
+                        useFixedDimension = true,
+                        isCollectionTile = isCategoryArtworkTile
                     )
                 }
             }
@@ -915,98 +792,65 @@ private fun CustomCollectionBlockView(
 }
 
 @Composable
-private fun CustomCollectionTile(
-    item: CustomCollectionItem,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
+private fun TrendingGridHeader(
+    title: String,
+    onViewMoreClick: () -> Unit
 ) {
-    Card(
-        shape = RoundedCornerShape(10.dp),
-        colors = CardDefaults.cardColors(containerColor = DarkSurface),
-        modifier = modifier
-            .aspectRatio(16f / 10f)
-            .clip(RoundedCornerShape(10.dp))
-            .clickable(onClick = onClick)
-            .testTag("custom_tile_${item.id}")
-    ) {
-        Box(modifier = Modifier.fillMaxSize()) {
-            AsyncImage(
-                model = item.imageUrl,
-                contentDescription = item.title,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
-            )
-            if (item.title.isNotBlank()) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .align(Alignment.BottomCenter)
-                        .background(
-                            Brush.verticalGradient(
-                                colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.84f))
-                            )
-                        )
-                        .padding(horizontal = 8.dp, vertical = 6.dp)
-                ) {
-                    Text(
-                        text = item.title,
-                        color = Color.White,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun SinglePromoBannerView(
-    banner: SingleImageBannerBlock,
-    onClick: () -> Unit
-) {
-    Card(
-        shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = DarkSurface),
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp)
-            .aspectRatio(2.6f)
-            .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
-            .testTag("single_promo_banner_${banner.id}")
+            .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Box(modifier = Modifier.fillMaxSize()) {
-            AsyncImage(
-                model = banner.imageUrl,
-                contentDescription = banner.title,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.weight(1f, fill = false)
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(3.5.dp)
+                    .height(18.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(MovieBoxRed)
             )
-            if (banner.title.isNotBlank()) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .align(Alignment.BottomStart)
-                        .background(
-                            Brush.verticalGradient(
-                                colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.78f))
-                            )
-                        )
-                        .padding(horizontal = 12.dp, vertical = 8.dp)
-                ) {
-                    Text(
-                        text = banner.title,
-                        color = Color.White,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
+            Spacer(modifier = Modifier.width(8.dp))
+            Icon(
+                imageVector = Icons.Default.LocalFireDepartment,
+                contentDescription = null,
+                tint = MovieBoxRed,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(5.dp))
+            Text(
+                text = title,
+                color = Color.White,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .clip(RoundedCornerShape(6.dp))
+                .clickable(onClick = onViewMoreClick)
+                .padding(horizontal = 6.dp, vertical = 4.dp)
+        ) {
+            Text(
+                text = "View More",
+                color = MovieBoxRed,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = "View More",
+                tint = MovieBoxRed,
+                modifier = Modifier.size(15.dp)
+            )
         }
     }
 }

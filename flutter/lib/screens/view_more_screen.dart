@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import '../models/movie_models.dart';
+import '../models/moviebox_bff_models.dart';
 import '../services/jiosaavn_api_service.dart';
 import '../services/moviebox_api_service.dart';
+import '../services/moviebox_bff_service.dart';
 import '../theme/clay_theme.dart';
 import '../widgets/clay_movie_grid.dart';
 import '../widgets/clay_widgets.dart';
@@ -35,22 +37,71 @@ class _ViewMoreScreenState extends State<ViewMoreScreen> {
   bool _hasMore = false;
 
   bool get _isSaavnSection => widget.server == AppServer.server6;
+  bool get _isMobileTrendingSection =>
+      widget.section.type == 'MOBILE_TRENDING' ||
+      widget.section.type == 'MOBILE_SHORTS_TRENDING';
+  String _sessionId = MobileBffTabFeedState.generateSessionId();
 
   @override
   void initState() {
     super.initState();
     _items = List<MovieItem>.of(widget.section.items);
-    _hasMore =
-        _isSaavnSection || widget.section.genreTopId.trim().isNotEmpty;
+    _hasMore = _isSaavnSection ||
+        _isMobileTrendingSection ||
+        widget.section.genreTopId.trim().isNotEmpty;
     if (_isSaavnSection) {
       _page = 0;
     }
     _scrollController.addListener(_onScroll);
-    if (widget.section.genreTopId.trim().isNotEmpty) {
+    if (_isMobileTrendingSection) {
+      if (_items.isEmpty) {
+        _loadInitialMobileTrending();
+      } else {
+        _page = (_items.length / 12).ceil().clamp(1, 100);
+      }
+    } else if (widget.section.genreTopId.trim().isNotEmpty) {
       _loadInitialRanking();
     } else if (_isSaavnSection && _items.isEmpty) {
       _loadMore();
     }
+  }
+
+  MovieBoxBffTab _resolveMobileTab() {
+    final topId = widget.section.genreTopId.trim();
+    return MovieBoxBffTab.values.firstWhere(
+      (t) => t.trendingTabId == topId || t.operatingTabId == topId,
+      orElse: () => MovieBoxBffTab.home,
+    );
+  }
+
+  Future<void> _loadInitialMobileTrending() async {
+    setState(() => _isLoadingInitial = _items.isEmpty);
+    _sessionId = MobileBffTabFeedState.generateSessionId();
+    final (fetched, hasMore) = widget.section.type == 'MOBILE_SHORTS_TRENDING'
+        ? await MovieBoxBffService.fetchShortsMostTrending(
+            page: 1,
+            sessionId: _sessionId,
+            perPage: 12,
+          )
+        : await MovieBoxBffService.fetchTrendingV2(
+            tab: _resolveMobileTab(),
+            page: 1,
+            sessionId: _sessionId,
+            perPage: 12,
+          );
+    if (!mounted) return;
+    setState(() {
+      if (fetched.isNotEmpty) {
+        final seen = fetched.map((m) => m.id).toSet();
+        _items = [
+          ...fetched,
+          ...widget.section.items.where((m) => !seen.contains(m.id)),
+        ];
+      }
+      _page = 1;
+      _hasMore = hasMore;
+      _isLoadingInitial = false;
+    });
   }
 
   @override
@@ -98,6 +149,34 @@ class _ViewMoreScreenState extends State<ViewMoreScreen> {
 
   Future<void> _loadMore() async {
     if (_isLoadingMore || !_hasMore) return;
+
+    if (_isMobileTrendingSection) {
+      setState(() => _isLoadingMore = true);
+      final nextPage = _page + 1;
+      final (fetched, hasMore) =
+          widget.section.type == 'MOBILE_SHORTS_TRENDING'
+              ? await MovieBoxBffService.fetchShortsMostTrending(
+                  page: nextPage,
+                  sessionId: _sessionId,
+                  perPage: 12,
+                )
+              : await MovieBoxBffService.fetchTrendingV2(
+                  tab: _resolveMobileTab(),
+                  page: nextPage,
+                  sessionId: _sessionId,
+                  perPage: 12,
+                );
+      if (!mounted) return;
+      setState(() {
+        final existing = _items.map((e) => e.id).toSet();
+        final unique = fetched.where((e) => !existing.contains(e.id)).toList();
+        _items = [..._items, ...unique];
+        _page = nextPage;
+        _hasMore = hasMore && fetched.isNotEmpty;
+        _isLoadingMore = false;
+      });
+      return;
+    }
 
     if (_isSaavnSection) {
       setState(() => _isLoadingMore = true);
@@ -155,7 +234,9 @@ class _ViewMoreScreenState extends State<ViewMoreScreen> {
   }
 
   Future<void> _handleRefresh() async {
-    if (widget.section.genreTopId.trim().isNotEmpty) {
+    if (_isMobileTrendingSection) {
+      await _loadInitialMobileTrending();
+    } else if (widget.section.genreTopId.trim().isNotEmpty) {
       await _loadInitialRanking();
     } else if (_isSaavnSection) {
       final fetched = await JioSaavnApiService.fetchSectionPage(
@@ -176,7 +257,9 @@ class _ViewMoreScreenState extends State<ViewMoreScreen> {
   }
 
   Future<void> _retryLoad() async {
-    if (widget.section.genreTopId.trim().isNotEmpty) {
+    if (_isMobileTrendingSection) {
+      await _loadInitialMobileTrending();
+    } else if (widget.section.genreTopId.trim().isNotEmpty) {
       await _loadInitialRanking();
     } else if (_isSaavnSection) {
       setState(() => _isLoadingInitial = _items.isEmpty);

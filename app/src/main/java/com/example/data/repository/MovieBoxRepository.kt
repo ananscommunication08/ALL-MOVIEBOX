@@ -269,6 +269,18 @@ class MovieBoxRepository(private val context: Context) {
         )
     }
 
+    suspend fun fetchMobileBffOperatingRankListMulti(
+        opId: String,
+        categoryId: String,
+        isShortTab: Boolean = false
+    ): List<MovieItem> {
+        return com.example.data.api.MovieBoxBffApiClient.fetchOperatingRankListMulti(
+            opId = opId,
+            categoryId = categoryId,
+            isShortTab = isShortTab
+        )
+    }
+
     suspend fun fetchMobileBffStaffInfo(
         staffId: String
     ): com.example.data.model.StaffProfileInfo? {

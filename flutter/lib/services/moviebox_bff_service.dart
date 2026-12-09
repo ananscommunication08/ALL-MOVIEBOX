@@ -1,0 +1,1502 @@
+import 'dart:convert';
+import 'dart:math' as math;
+import 'dart:typed_data';
+import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:http/http.dart' as http;
+import '../models/movie_models.dart';
+import '../models/moviebox_bff_models.dart';
+
+class MovieBoxBffService {
+  MovieBoxBffService._();
+
+  static const String _baseUrl = 'https://api6.aoneroom.com/wefeed-mobile-bff/';
+  static const String _clientBuildSalt =
+      '03d4b741632d136bc23e2de4c6adcdb7712f1980b619c183221801730bbd0410';
+  static const String _hmacKeyB64 = '76iRl07s0xSN9jqmEWAt79EBJZulIQIsV64FZr2O';
+  static const String _postContentType = 'application/json; charset=UTF-8';
+  static const String _userAgent =
+      'com.community.oneroom.clone1/50020134 (Linux; U; Android 14; en_IN; Infinix X6711; Build/UP1A.231005.007; Cronet/158.0.8127.36)';
+
+  static const String _primaryJwt =
+      'Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1aWQiOjkwOTk3NTkyODM3MjU2NTIwMDAsImV4cCI6MTgwNDIzNzIyNywiaWF0IjoxNzk2NDYwOTI3fQ.qzJxuNkASVwl1iBesAP33XGgsrPc5HWrRc-Xbj_SLFI';
+  static const String _secondaryJwt =
+      'Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1aWQiOjEzNzc5NDUxNDIxODgwNDAwNDgsImF0cCI6MywiZXh0IjoiMTc4OTkwNTk2NyIsImV4cCI6MTc5NzY4MTk2NywiaWF0IjoxNzg5OTA1NjY3fQ.nu-oeO3EcNKS1WUqxDeH2MKM7-v9-l1EPTvSmlQNiio';
+
+  static final http.Client _client = http.Client();
+  static final math.Random _rng = math.Random.secure();
+  static final Uint8List _hmacKeyBytes =
+      Uint8List.fromList(base64Decode(_hmacKeyB64));
+
+  static String _md5Hex(List<int> bytes) => md5.convert(bytes).toString();
+
+  static String buildClientBuild(
+    int timestampMs, {
+    int? randomPart,
+  }) {
+    final rand = randomPart ?? _rng.nextInt(1000);
+    final stamp = '${timestampMs}000$rand';
+    final hash = _md5Hex(utf8.encode('${_clientBuildSalt}oneroom$stamp'));
+    return '$stamp.$hash';
+  }
+
+  static String buildClientInfoJson(String clientBuild) {
+    return '{"package_name":"com.community.oneroom.clone1","version_name":"4.0.03.1029.03","version_code":50020134,"os":"android","os_version":"14","install_ch":"ps","device_id":"7687b2810a9648b3aeb459373125c9e4","install_store":"ps","gaid":"dfa2b45c-0134-49be-87b0-47203e73a707","brand":"Infinix","model":"Infinix X6711","system_language":"en","net":"NETWORK_WIFI","region":"IN","timezone":"Asia\\/Kolkata","sp_code":"405872","X-Child-UID":"","X-PM-Active":"true","X-Client-Build":"$clientBuild","X-PM-Level":"2","X-Lab-Info":"1","X-Play-Mode":"2","X-Idle-Data":"0","X-Family-Mode":"1","X-Content-Mode":"0"}';
+  }
+
+  static String buildSignedUrlPath(
+    String endpoint,
+    Map<String, String> queryParams,
+  ) {
+    final cleanEndpoint = endpoint.replaceFirst(RegExp(r'^/+'), '');
+    if (queryParams.isEmpty) {
+      return '/wefeed-mobile-bff/$cleanEndpoint';
+    }
+    final keys = queryParams.keys.toList()..sort();
+    final sortedQuery = keys.map((k) => '$k=${queryParams[k] ?? ''}').join('&');
+    return '/wefeed-mobile-bff/$cleanEndpoint?$sortedQuery';
+  }
+
+  static String buildCanonicalString({
+    required String method,
+    required String acceptHeader,
+    required String contentTypeHeader,
+    required List<int>? bodyBytes,
+    required int timestampMs,
+    required String endpoint,
+    required Map<String, String> queryParams,
+  }) {
+    final upperMethod = method.toUpperCase();
+    final bodyLength =
+        (upperMethod == 'GET' || bodyBytes == null) ? '' : '${bodyBytes.length}';
+    final String bodyMd5;
+    if (upperMethod == 'GET' || bodyBytes == null) {
+      bodyMd5 = '';
+    } else {
+      final slice = bodyBytes.length > 102400
+          ? bodyBytes.sublist(0, 102400)
+          : bodyBytes;
+      bodyMd5 = _md5Hex(slice);
+    }
+    final pathWithSortedQuery = buildSignedUrlPath(endpoint, queryParams);
+    return [
+      upperMethod,
+      acceptHeader,
+      contentTypeHeader,
+      bodyLength,
+      '$timestampMs',
+      bodyMd5,
+      pathWithSortedQuery,
+    ].join('\n');
+  }
+
+  static String buildTrSignature({
+    required String method,
+    required String acceptHeader,
+    required String contentTypeHeader,
+    required List<int>? bodyBytes,
+    required int timestampMs,
+    required String endpoint,
+    required Map<String, String> queryParams,
+  }) {
+    final canonical = buildCanonicalString(
+      method: method,
+      acceptHeader: acceptHeader,
+      contentTypeHeader: contentTypeHeader,
+      bodyBytes: bodyBytes,
+      timestampMs: timestampMs,
+      endpoint: endpoint,
+      queryParams: queryParams,
+    );
+    final hmac = Hmac(md5, _hmacKeyBytes);
+    final digest = hmac.convert(utf8.encode(canonical));
+    final signatureB64 = base64Encode(digest.bytes);
+    return '$timestampMs|2|$signatureB64';
+  }
+
+  static Uri _buildWireUri(String endpoint, Map<String, String> queryParams) {
+    final cleanEndpoint = endpoint.replaceFirst(RegExp(r'^/+'), '');
+    if (queryParams.isEmpty) {
+      return Uri.parse('$_baseUrl$cleanEndpoint');
+    }
+    final keys = queryParams.keys.toList()..sort();
+    final encodedQuery = keys
+        .map(
+          (k) =>
+              '${Uri.encodeQueryComponent(k)}=${Uri.encodeQueryComponent(queryParams[k] ?? '').replaceAll('+', '%20')}',
+        )
+        .join('&');
+    return Uri.parse('$_baseUrl$cleanEndpoint?$encodedQuery');
+  }
+
+  static Future<String?> _executeRequest({
+    required String method,
+    required String endpoint,
+    Map<String, String> queryParams = const {},
+    String? jsonBody,
+    String clientStatus = '1',
+  }) async {
+    const tokens = [_primaryJwt, _secondaryJwt];
+    for (final token in tokens) {
+      final timestampMs = DateTime.now().millisecondsSinceEpoch;
+      final clientBuild = buildClientBuild(timestampMs);
+      final clientInfo = buildClientInfoJson(clientBuild);
+      final upperMethod = method.toUpperCase();
+      final List<int>? bodyBytes =
+          upperMethod == 'POST' ? utf8.encode(jsonBody ?? '{}') : null;
+      final wireContentType = upperMethod == 'POST' ? _postContentType : '';
+
+      final trSignature = buildTrSignature(
+        method: upperMethod,
+        acceptHeader: '',
+        contentTypeHeader: wireContentType,
+        bodyBytes: bodyBytes,
+        timestampMs: timestampMs,
+        endpoint: endpoint,
+        queryParams: queryParams,
+      );
+
+      final request = http.Request(upperMethod, _buildWireUri(endpoint, queryParams));
+      if (upperMethod == 'POST' && bodyBytes != null) {
+        request.bodyBytes = bodyBytes;
+      }
+      request.headers.addAll({
+        'User-Agent': _userAgent,
+        'authorization': token,
+        'x-child-uid': '',
+        'x-pm-active': 'true',
+        'x-pm-level': '2',
+        'x-lab-info': '1',
+        'x-play-mode': '2',
+        'x-idle-data': '0',
+        'x-family-mode': '1',
+        'x-content-mode': '0',
+        'x-client-status': clientStatus,
+        'priority': 'u=1, i',
+        'x-client-build': clientBuild,
+        'x-client-info': clientInfo,
+        'x-tr-signature': trSignature,
+      });
+      if (upperMethod == 'POST') {
+        request.headers['Content-Type'] = wireContentType;
+      }
+
+      try {
+        final streamed =
+            await _client.send(request).timeout(const Duration(seconds: 15));
+        final resp = await http.Response.fromStream(streamed)
+            .timeout(const Duration(seconds: 15));
+        if (resp.statusCode >= 200 &&
+            resp.statusCode < 300 &&
+            resp.body.trim().isNotEmpty) {
+          final root = jsonDecode(resp.body);
+          if (root is Map<String, dynamic>) {
+            final code = _int(root['code']);
+            if (code == 0 && root['data'] != null) {
+              return resp.body;
+            }
+          }
+          if (token == _primaryJwt) continue;
+          return null;
+        } else {
+          if ((resp.statusCode == 401 ||
+                  resp.statusCode == 403 ||
+                  resp.statusCode == 407) &&
+              token == _primaryJwt) {
+            continue;
+          }
+          return null;
+        }
+      } catch (_) {
+        if (token == _primaryJwt) continue;
+        return null;
+      }
+    }
+    return null;
+  }
+
+  // 1) Main Paginated Sections (Home, Movies, TV Series, Anime, Indian)
+  static Future<MobileBffOperatingPageResult> fetchTabOperatingPage(
+    MovieBoxBffTab tab, {
+    int pageNum = 1,
+    String? version,
+    int pageSize = 8,
+  }) async {
+    if (tab == MovieBoxBffTab.shorts) {
+      return fetchShortsTabOperating(version: version ?? tab.initialVersion);
+    }
+    final jsonStr = await _executeRequest(
+      method: 'GET',
+      endpoint: 'tab-operating-page',
+      queryParams: {
+        'tabId': tab.operatingTabId,
+        'pageNum': '$pageNum',
+        'pageSize': '$pageSize',
+        'version': version ?? tab.initialVersion,
+      },
+    );
+    if (jsonStr == null) return const MobileBffOperatingPageResult();
+    return parseOperatingResponse(jsonStr, tab);
+  }
+
+  // 2) Shorts Sections (GET tab-operating?tabId=13&version="")
+  static Future<MobileBffOperatingPageResult> fetchShortsTabOperating({
+    String version = '',
+  }) async {
+    final jsonStr = await _executeRequest(
+      method: 'GET',
+      endpoint: 'tab-operating',
+      queryParams: {
+        'tabId': MovieBoxBffTab.shorts.operatingTabId,
+        'version': version,
+      },
+    );
+    if (jsonStr == null) return const MobileBffOperatingPageResult();
+    return parseOperatingResponse(jsonStr, MovieBoxBffTab.shorts);
+  }
+
+  // 3) Infinite Trending Grid (POST subject-api/trending/v2)
+  static Future<(List<MovieItem>, bool)> fetchTrendingV2({
+    required MovieBoxBffTab tab,
+    required int page,
+    required String sessionId,
+    int perPage = 12,
+  }) async {
+    final latestEvents = tab.disablePlaylist
+        ? <Map<String, dynamic>>[]
+        : List.generate(
+            3,
+            (_) => {
+              'groupId': '0',
+              'id': 1,
+              'playCount': 0,
+              'playDuration': 0,
+              'postId': '0',
+              'source': 1,
+              'subjectId': '0',
+            },
+          );
+    final bodyJson = jsonEncode({
+      'deepLink': '',
+      'disablePlaylist': tab.disablePlaylist,
+      'grade': null,
+      'latest_events': latestEvents,
+      'page': '$page',
+      'perPage': perPage,
+      'sessionId': sessionId,
+      'tabCode': null,
+      'tabId': tab.trendingTabId,
+    });
+
+    final jsonStr = await _executeRequest(
+      method: 'POST',
+      endpoint: 'subject-api/trending/v2',
+      jsonBody: bodyJson,
+      clientStatus: tab.trendingClientStatus,
+    );
+    if (jsonStr == null) return (const <MovieItem>[], false);
+
+    try {
+      final root = jsonDecode(jsonStr);
+      if (root is! Map<String, dynamic>) return (const <MovieItem>[], false);
+      final dataObj = _asMap(root['data']);
+      if (dataObj == null) return (const <MovieItem>[], false);
+
+      final items = <MovieItem>[];
+      final itemsArray = dataObj['items'];
+      if (itemsArray is List) {
+        for (final elem in itemsArray) {
+          if (elem is! Map<String, dynamic>) continue;
+          final subjectObj =
+              _asMap(elem['subject']) ?? _asMap(elem['info']) ?? elem;
+          final movie = parseBffMovieItem(
+            subjectObj,
+            defaultDeepLink: _str(elem['deepLink']),
+          );
+          if (movie.coverUrl.isNotEmpty || movie.backdropUrl.isNotEmpty) {
+            items.add(movie);
+          }
+        }
+      }
+      if (items.isEmpty) {
+        final subjectList = dataObj['subjectList'];
+        if (subjectList is List) {
+          for (final sObj in subjectList) {
+            if (sObj is! Map<String, dynamic>) continue;
+            final movie = parseBffMovieItem(sObj);
+            if (movie.coverUrl.isNotEmpty || movie.backdropUrl.isNotEmpty) {
+              items.add(movie);
+            }
+          }
+        }
+      }
+      final pager = _asMap(dataObj['pager']);
+      final hasMore = pager != null && pager['hasMore'] is bool
+          ? pager['hasMore'] as bool
+          : items.length >= perPage;
+      return (items, hasMore);
+    } catch (_) {
+      return (const <MovieItem>[], false);
+    }
+  }
+
+  // 4) Infinite Shorts Grid (POST shorts/most-trending)
+  static Future<(List<MovieItem>, bool)> fetchShortsMostTrending({
+    required int page,
+    required String sessionId,
+    int perPage = 8,
+  }) async {
+    final bodyJson = jsonEncode({
+      'deepLink': '',
+      'immersiveRecType': 0,
+      'page': '$page',
+      'perPage': perPage,
+      'postId': '',
+      'sessionId': sessionId,
+      'tabId': 0,
+      'userPrefer': '',
+    });
+
+    final jsonStr = await _executeRequest(
+      method: 'POST',
+      endpoint: 'shorts/most-trending',
+      jsonBody: bodyJson,
+    );
+    if (jsonStr == null) return (const <MovieItem>[], false);
+
+    try {
+      final root = jsonDecode(jsonStr);
+      if (root is! Map<String, dynamic>) return (const <MovieItem>[], false);
+      final dataObj = _asMap(root['data']);
+      if (dataObj == null) return (const <MovieItem>[], false);
+      final itemsArray = dataObj['items'];
+      final list = <MovieItem>[];
+      if (itemsArray is List) {
+        for (final obj in itemsArray) {
+          if (obj is! Map<String, dynamic>) continue;
+          final nestedSubj = _asMap(obj['subject']);
+          if (nestedSubj != null) {
+            final movie = parseBffMovieItem(
+              nestedSubj,
+              isShortCategory: true,
+              defaultDeepLink: _str(obj['deepLink']),
+            );
+            if (movie.coverUrl.isNotEmpty || movie.backdropUrl.isNotEmpty) {
+              list.add(movie);
+            }
+          } else {
+            final subjectId = _firstNonEmpty([
+              _str(obj['subjectId']),
+              _str(obj['postId']),
+            ]);
+            final title = _firstNonEmpty([
+              _str(obj['title']),
+              _str(obj['name']),
+            ]);
+            final coverObj = _asMap(obj['cover']);
+            final coverUrl = _firstNonEmpty([
+              _str(coverObj?['url']),
+              _str(obj['coverUrl']),
+              obj['cover'] is String ? _str(obj['cover']) : '',
+            ]);
+            final viewCount = _int(obj['viewCount']);
+            final cornerText = _firstNonEmpty([
+              _str(obj['corner']),
+              viewCount > 0 ? _formatViewCount(viewCount) : '',
+            ]);
+            final directUrl = _firstNonEmpty([
+              _str(_asMap(obj['videoAddress'])?['url']),
+              _str(obj['videoUrl']),
+            ]);
+            if (coverUrl.isNotEmpty) {
+              list.add(
+                MovieItem(
+                  id: subjectId,
+                  title: title,
+                  coverUrl: coverUrl,
+                  backdropUrl: coverUrl,
+                  corner: cornerText,
+                  detailPath: _str(obj['detailPath']),
+                  directUrl: directUrl,
+                  isShort: true,
+                  isSeries: true,
+                  subjectType: 7,
+                  coverWidth:
+                      _int(coverObj?['width']) > 0 ? _int(coverObj?['width']) : 540,
+                  coverHeight: _int(coverObj?['height']) > 0
+                      ? _int(coverObj?['height'])
+                      : 720,
+                  deepLink: _str(obj['deepLink']),
+                ),
+              );
+            }
+          }
+        }
+      }
+      final pager = _asMap(dataObj['pager']);
+      final hasMore = pager != null && pager['hasMore'] is bool
+          ? pager['hasMore'] as bool
+          : list.isNotEmpty;
+      return (list, hasMore);
+    } catch (_) {
+      return (const <MovieItem>[], false);
+    }
+  }
+
+  // 5) Sub-Tabs & Category Grid (POST subject-api/genre-top)
+  static Future<GenreTopPageResult> fetchGenreTop({
+    required String categoryType,
+    int page = 1,
+    int perPage = 10,
+  }) async {
+    if (categoryType.trim().isEmpty) return const GenreTopPageResult();
+    final bodyJson = jsonEncode({
+      'type': categoryType,
+      'page': page,
+      'perPage': perPage,
+    });
+
+    final jsonStr = await _executeRequest(
+      method: 'POST',
+      endpoint: 'subject-api/genre-top',
+      jsonBody: bodyJson,
+    );
+    if (jsonStr == null) return const GenreTopPageResult();
+
+    try {
+      final root = jsonDecode(jsonStr);
+      if (root is! Map<String, dynamic>) return const GenreTopPageResult();
+      final dataObj = _asMap(root['data']);
+      if (dataObj == null) return const GenreTopPageResult();
+
+      final desc = _str(dataObj['desc']).trim();
+      final listArr = dataObj['list'] ?? dataObj['items'];
+      final items = <MovieItem>[];
+      if (listArr is List) {
+        for (final elem in listArr) {
+          if (elem is! Map<String, dynamic>) continue;
+          final infoObj =
+              _asMap(elem['info']) ?? _asMap(elem['subject']) ?? elem;
+          final movie = parseBffMovieItem(
+            infoObj,
+            defaultDeepLink: _str(elem['deepLink']),
+          );
+          if (movie.coverUrl.isNotEmpty || movie.backdropUrl.isNotEmpty) {
+            items.add(movie);
+          }
+        }
+      }
+      final pager = _asMap(dataObj['pager']);
+      final hasMore = pager != null && pager['hasMore'] is bool
+          ? pager['hasMore'] as bool
+          : items.length >= perPage;
+      return GenreTopPageResult(
+        desc: desc,
+        items: items,
+        hasMore: hasMore,
+        isSuccess: true,
+      );
+    } catch (_) {
+      return const GenreTopPageResult();
+    }
+  }
+
+  // 6) Section "All >" Ranking List Page (GET tab/ranking-list)
+  static Future<RankingListPageResult> fetchTabRankingList({
+    required String tabId,
+    required String rankingListId,
+    String categoryType = '',
+    int page = 1,
+    int perPage = 12,
+  }) async {
+    final jsonStr = await _executeRequest(
+      method: 'GET',
+      endpoint: 'tab/ranking-list',
+      queryParams: {
+        'tabId': tabId,
+        'categoryType': categoryType,
+        'page': '$page',
+        'perPage': '$perPage',
+        'rankingListId': rankingListId,
+      },
+    );
+    if (jsonStr == null) return const RankingListPageResult();
+
+    try {
+      final root = jsonDecode(jsonStr);
+      if (root is! Map<String, dynamic>) return const RankingListPageResult();
+      final dataObj = _asMap(root['data']);
+      if (dataObj == null) return const RankingListPageResult();
+
+      final title = _str(dataObj['title']).trim();
+      final currentCategory = _str(dataObj['currentCategoryType']);
+      final catArray = dataObj['categoryList'];
+      final categories = <RankingCategoryTab>[];
+      if (catArray is List) {
+        for (final cObj in catArray) {
+          if (cObj is! Map<String, dynamic>) continue;
+          final cName = _str(cObj['name']).trim();
+          final cType = _str(cObj['type']);
+          if (cName.isNotEmpty) {
+            categories.add(RankingCategoryTab(name: cName, type: cType));
+          }
+        }
+      }
+      final subjects = _parseSubjectArray(
+        dataObj['subjects'],
+        isShortCategory: tabId == '13',
+      );
+      final pager = _asMap(dataObj['pager']);
+      final hasMore = pager != null && pager['hasMore'] is bool
+          ? pager['hasMore'] as bool
+          : subjects.length >= perPage;
+      final nextPage =
+          _int(pager?['nextPage']) > 0 ? _int(pager?['nextPage']) : page + 1;
+
+      return RankingListPageResult(
+        title: title,
+        categories: categories,
+        currentCategoryType: currentCategory,
+        subjects: subjects,
+        hasMore: hasMore,
+        nextPage: nextPage,
+        isSuccess: true,
+      );
+    } catch (_) {
+      return const RankingListPageResult();
+    }
+  }
+
+  // 6b) Inline Multi-Tab Ranking Sub-Tab Data (GET tab-operating-ranklistmulti)
+  static Future<List<MovieItem>> fetchOperatingRankListMulti({
+    required String opId,
+    required String categoryId,
+    bool isShortTab = false,
+  }) async {
+    if (opId.trim().isEmpty || categoryId.trim().isEmpty) return const [];
+    final jsonStr = await _executeRequest(
+      method: 'GET',
+      endpoint: 'tab-operating-ranklistmulti',
+      queryParams: {
+        'opId': opId,
+        'categoryId': categoryId,
+      },
+      clientStatus: '0',
+    );
+    if (jsonStr == null) return const [];
+    return parseOperatingRankListMultiResponse(
+      jsonStr,
+      isShortTab: isShortTab,
+    );
+  }
+
+  @visibleForTesting
+  static List<MovieItem> parseOperatingRankListMultiResponse(
+    String jsonStr, {
+    bool isShortTab = false,
+  }) {
+    try {
+      final root = jsonDecode(jsonStr);
+      if (root is! Map<String, dynamic>) return const [];
+      final dataObj = _asMap(root['data']);
+      if (dataObj == null) return const [];
+      final subjectsArr = dataObj['subjects'] ?? dataObj['items'];
+      return _parseSubjectArray(subjectsArr, isShortCategory: isShortTab);
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  // 7) Star / Actor Profile Details (GET subject-api/staff-info)
+  static Future<StaffProfileInfo?> fetchStaffInfo(String staffId) async {
+    if (staffId.trim().isEmpty) return null;
+    final jsonStr = await _executeRequest(
+      method: 'GET',
+      endpoint: 'subject-api/staff-info',
+      queryParams: {'staffId': staffId},
+    );
+    if (jsonStr == null) return null;
+
+    try {
+      final root = jsonDecode(jsonStr);
+      if (root is! Map<String, dynamic>) return null;
+      final dataObj = _asMap(root['data']);
+      if (dataObj == null) return null;
+
+      final typesArr = dataObj['staffTypes'];
+      final types = <String>[];
+      if (typesArr is List) {
+        for (final tObj in typesArr) {
+          if (tObj is! Map<String, dynamic>) continue;
+          final name = _str(tObj['name']).trim();
+          if (name.isNotEmpty) types.add(name);
+        }
+      }
+      return StaffProfileInfo(
+        staffId: _firstNonEmpty([_str(dataObj['staffId']), staffId]),
+        name: _str(dataObj['name']).trim(),
+        avatarUrl: _str(dataObj['avatarUrl']),
+        description: _str(dataObj['description']).trim(),
+        staffTypes: types,
+        subjectNum: _int(dataObj['subjectNum']),
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  // 8) Star Filmography List (GET subject-api/staff-subject-list)
+  static Future<StaffSubjectListResult> fetchStaffSubjectList({
+    required String staffId,
+    int start = 1,
+    int end = 9,
+  }) async {
+    if (staffId.trim().isEmpty) return const StaffSubjectListResult();
+    final jsonStr = await _executeRequest(
+      method: 'GET',
+      endpoint: 'subject-api/staff-subject-list',
+      queryParams: {
+        'staffId': staffId,
+        'start': '$start',
+        'end': '$end',
+        'pagerMode': '1',
+      },
+    );
+    if (jsonStr == null) return const StaffSubjectListResult();
+
+    try {
+      final root = jsonDecode(jsonStr);
+      if (root is! Map<String, dynamic>) {
+        return const StaffSubjectListResult();
+      }
+      final dataObj = _asMap(root['data']);
+      if (dataObj == null) return const StaffSubjectListResult();
+
+      final itemsArray = dataObj['items'] ?? dataObj['subjects'];
+      final items = _parseSubjectArray(itemsArray, isShortCategory: false);
+      final pager = _asMap(dataObj['pager']);
+      final totalCount = _int(pager?['totalCount']);
+      final hasMore = pager != null && pager['hasMore'] is bool
+          ? pager['hasMore'] as bool
+          : items.isNotEmpty;
+      return StaffSubjectListResult(
+        items: items,
+        hasMore: hasMore,
+        totalCount: totalCount,
+        isSuccess: true,
+      );
+    } catch (_) {
+      return const StaffSubjectListResult();
+    }
+  }
+
+  @visibleForTesting
+  static MobileBffOperatingPageResult parseOperatingResponse(
+    String jsonString,
+    MovieBoxBffTab tab,
+  ) {
+    try {
+      final root = jsonDecode(jsonString);
+      if (root is! Map<String, dynamic>) {
+        return const MobileBffOperatingPageResult();
+      }
+      final dataObj = _asMap(root['data']);
+      if (dataObj == null) return const MobileBffOperatingPageResult();
+
+      final hasMore = dataObj['hasMore'] == true;
+      final version = _str(dataObj['version']);
+      final itemsRaw = dataObj['items'] ?? dataObj['operatingList'];
+      final itemsArray = itemsRaw is List ? itemsRaw : const <dynamic>[];
+
+      final banners = <HeroBanner>[];
+      final blocks = <MobileBffBlock>[];
+      final isShortsTab = tab == MovieBoxBffTab.shorts;
+
+      for (var i = 0; i < itemsArray.length; i++) {
+        final opObj = itemsArray[i];
+        if (opObj is! Map<String, dynamic>) continue;
+
+        final type = _str(opObj['type']).trim().toUpperCase();
+        final title = _cleanTitle(_str(opObj['title']));
+        final opId = _firstNonEmpty([
+          _str(opObj['opId']),
+          _str(opObj['id']),
+          '$i',
+        ]);
+        final blockDeepLink = _str(opObj['deepLink']);
+        final playListData = _asMap(opObj['playListData']);
+        final genreTopId = _firstNonEmpty([
+          _str(opObj['genreTopId']),
+          _str(playListData?['genreTopId']),
+        ]);
+
+        switch (type) {
+          case 'BANNER':
+            final bannerObj = _asMap(opObj['banner']);
+            final bannerArr = bannerObj?['banners'] ?? bannerObj?['items'];
+            if (bannerArr is List) {
+              for (var bIdx = 0; bIdx < bannerArr.length; bIdx++) {
+                final bItem = bannerArr[bIdx];
+                if (bItem is! Map<String, dynamic>) continue;
+                final parsedBanner =
+                    _parseBannerItem(bItem, bIdx, isShortsTab);
+                final isNonMediaOrPromo = isPromoOrAdEntry(
+                      title: parsedBanner.title,
+                      deepLink: parsedBanner.deepLink,
+                    ) ||
+                    (parsedBanner.subjectId.isEmpty &&
+                        parsedBanner.detailPath.isEmpty) ||
+                    (parsedBanner.backdropUrl.isEmpty &&
+                        parsedBanner.posterUrl.isEmpty);
+                if (!isNonMediaOrPromo) {
+                  banners.add(parsedBanner);
+                }
+              }
+            }
+
+          case 'FILTER':
+          case 'SINGLE_IMAGE':
+            // Standalone filter chips & promotional / ad / refer-premium banners omitted
+            break;
+
+          case 'RANKING_LIST_MULTI_TAB':
+            final rankData = _asMap(opObj['rankingListData']);
+            final rankingListId = _firstNonEmpty([
+              _str(rankData?['rankingListId']),
+              _str(opObj['rankingListId']),
+              opId,
+            ]);
+            final rankDeepLink = _firstNonEmpty([
+              blockDeepLink,
+              _str(rankData?['deepLink']),
+            ]);
+            final rankTitle = _firstNonEmpty([
+              title,
+              _cleanTitle(_str(rankData?['title'])),
+            ]);
+            final subItemsArr = rankData?['items'];
+            final subTabs = <MultiTabRankingSubTab>[];
+            if (subItemsArr is List) {
+              for (final tObj in subItemsArr) {
+                if (tObj is! Map<String, dynamic>) continue;
+                final subTitle = _firstNonEmpty([
+                  _str(tObj['title']),
+                  _str(tObj['name']),
+                ]);
+                final catId = _firstNonEmpty([
+                  _str(tObj['categoryId']),
+                  _str(tObj['type']),
+                  _str(tObj['id']),
+                ]);
+                final subjects = _parseSubjectArray(
+                  tObj['subjects'],
+                  isShortCategory: isShortsTab,
+                );
+                if (subTitle.isNotEmpty) {
+                  subTabs.add(
+                    MultiTabRankingSubTab(
+                      categoryId: catId,
+                      title: subTitle,
+                      subjects: subjects,
+                    ),
+                  );
+                }
+              }
+            }
+            if (subTabs.isNotEmpty) {
+              blocks.add(
+                MultiTabRankingUiBlock(
+                  blockId: 'ranking_multi_${opId}_$i',
+                  ranking: MultiTabRankingBlock(
+                    id: opId,
+                    title: rankTitle,
+                    rankingListId: rankingListId,
+                    deepLink: rankDeepLink,
+                    tabId: tab.operatingTabId,
+                    tabs: subTabs,
+                  ),
+                ),
+              );
+            }
+
+          case 'SUBJECTS_MOVIE':
+          case 'SUBJECTS_TV':
+          case 'PLAY_LIST':
+          case 'APPOINTMENT_LIST':
+            final subjectsArr = opObj['subjects'] ??
+                playListData?['subjects'] ??
+                playListData?['items'] ??
+                opObj['subjectList'];
+            final resolvedTitle = _firstNonEmpty([
+              title,
+              _cleanTitle(_str(playListData?['label'])),
+            ]);
+            final isShortSection = isShortsTab ||
+                resolvedTitle.toLowerCase().contains('short');
+            final movies = _parseSubjectArray(
+              subjectsArr,
+              isShortCategory: isShortSection,
+            );
+            if (movies.isNotEmpty) {
+              blocks.add(
+                CarouselSectionBlock(
+                  blockId: 'sec_${type}_${opId}_$i',
+                  section: CategorySection(
+                    id: opId,
+                    title: resolvedTitle,
+                    type: type,
+                    items: movies,
+                    genreTopId: genreTopId,
+                    detailPath: _str(opObj['detailPath']),
+                    opId: opId,
+                    deepLink: blockDeepLink,
+                    rankingListId: _str(playListData?['rankingListId']),
+                  ),
+                ),
+              );
+            }
+
+          case 'CUSTOM':
+            final customData = _asMap(opObj['customData']);
+            final rawRowCount = _int(customData?['rowCount']);
+            final rowCount = rawRowCount > 0 ? rawRowCount : 1;
+            final customItemsArr = customData?['items'];
+            final parsedCustomItems = <CustomCollectionItem>[];
+            if (customItemsArr is List) {
+              for (var cIdx = 0; cIdx < customItemsArr.length; cIdx++) {
+                final cObj = customItemsArr[cIdx];
+                if (cObj is! Map<String, dynamic>) continue;
+                final parsed = _parseCustomItem(
+                  cObj: cObj,
+                  opId: opId,
+                  index: cIdx,
+                  sectionTitle: title,
+                  isShortsTab: isShortsTab,
+                  defaultRowCount: rowCount,
+                );
+                if (parsed != null) parsedCustomItems.add(parsed);
+              }
+            }
+            if (parsedCustomItems.isNotEmpty) {
+              blocks.add(
+                CustomGridBlock(
+                  blockId: 'custom_${opId}_$i',
+                  title: title,
+                  deepLink: blockDeepLink,
+                  rowCount: rowCount,
+                  items: parsedCustomItems,
+                ),
+              );
+            }
+
+          case 'SPORT_LIVE':
+            final liveArr = opObj['liveList'];
+            final liveMovies = <MovieItem>[];
+            if (liveArr is List) {
+              for (var lIdx = 0; lIdx < liveArr.length; lIdx++) {
+                final lObj = liveArr[lIdx];
+                if (lObj is! Map<String, dynamic>) continue;
+                final subjObj = _asMap(lObj['subject']);
+                final MovieItem movie;
+                if (subjObj != null) {
+                  final base = parseBffMovieItem(
+                    subjObj,
+                    defaultDeepLink: _str(lObj['deepLink']),
+                  );
+                  movie = MovieItem(
+                    id: base.id,
+                    title: base.title,
+                    description: base.description,
+                    coverUrl: base.coverUrl,
+                    backdropUrl: base.backdropUrl,
+                    rating: base.rating,
+                    releaseDate: base.releaseDate,
+                    releaseYear: base.releaseYear,
+                    genre: base.genre,
+                    country: base.country,
+                    corner: _firstNonEmpty([_str(lObj['corner']), 'LIVE']),
+                    duration: base.duration,
+                    isShort: base.isShort,
+                    detailPath: base.detailPath,
+                    directUrl: base.directUrl,
+                    source: base.source,
+                    uploadBy: base.uploadBy,
+                    coverWidth: base.coverWidth,
+                    coverHeight: base.coverHeight,
+                    totalEpisodes: base.totalEpisodes,
+                    isSeries: base.isSeries,
+                    subjectType: 9,
+                    dubs: base.dubs,
+                    language: base.language,
+                    deepLink: base.deepLink,
+                    appointmentDate: base.appointmentDate,
+                  );
+                } else {
+                  final t1 = _firstNonEmpty([
+                    _str(lObj['homeName']),
+                    _str(lObj['team1Name']),
+                  ]);
+                  final t2 = _firstNonEmpty([
+                    _str(lObj['awayName']),
+                    _str(lObj['team2Name']),
+                  ]);
+                  final lTitle = _firstNonEmpty([
+                    _str(lObj['title']),
+                    if (t1.isNotEmpty && t2.isNotEmpty) '$t1 vs $t2',
+                  ]);
+                  final lImg = _firstNonEmpty([
+                    _str(_asMap(lObj['image'])?['url']),
+                    _str(_asMap(lObj['cover'])?['url']),
+                    lObj['cover'] is String ? _str(lObj['cover']) : '',
+                    _str(lObj['coverUrl']),
+                  ]);
+                  movie = MovieItem(
+                    id: _firstNonEmpty([
+                      _str(lObj['matchId']),
+                      _str(lObj['id']),
+                      'live_${opId}_$lIdx',
+                    ]),
+                    title: lTitle,
+                    coverUrl: lImg,
+                    backdropUrl: lImg,
+                    genre: _str(lObj['leagueName']),
+                    corner: 'LIVE',
+                    subjectType: 9,
+                    deepLink: _str(lObj['deepLink']),
+                    coverWidth: 16,
+                    coverHeight: 9,
+                  );
+                }
+                if (movie.coverUrl.isNotEmpty || movie.backdropUrl.isNotEmpty) {
+                  liveMovies.add(movie);
+                }
+              }
+            }
+            if (liveMovies.isNotEmpty) {
+              blocks.add(
+                CarouselSectionBlock(
+                  blockId: 'sport_${opId}_$i',
+                  section: CategorySection(
+                    id: opId,
+                    title: title,
+                    type: type,
+                    items: liveMovies,
+                    genreTopId: genreTopId,
+                    deepLink: blockDeepLink,
+                  ),
+                ),
+              );
+            }
+
+          default:
+            final rankingObj = _asMap(opObj['rankingData']);
+            final fallbackArr = opObj['subjects'] ??
+                opObj['verticalStyleSubjects'] ??
+                opObj['postData'] ??
+                opObj['subjectList'] ??
+                opObj['rankings'] ??
+                opObj['items'] ??
+                playListData?['subjects'] ??
+                playListData?['items'] ??
+                rankingObj?['subjects'];
+            final movies = _parseSubjectArray(
+              fallbackArr,
+              isShortCategory: isShortsTab,
+            );
+            if (movies.isNotEmpty) {
+              blocks.add(
+                CarouselSectionBlock(
+                  blockId: 'other_${opId}_$i',
+                  section: CategorySection(
+                    id: opId,
+                    title: title,
+                    type: type,
+                    items: movies,
+                    genreTopId: genreTopId,
+                    deepLink: blockDeepLink,
+                  ),
+                ),
+              );
+            } else {
+              final altItems = _asMap(opObj['customData'])?['items'] ??
+                  opObj['groups'] ??
+                  opObj['icons'];
+              if (altItems is List && altItems.isNotEmpty) {
+                final parsedAlt = <CustomCollectionItem>[];
+                for (var aIdx = 0; aIdx < altItems.length; aIdx++) {
+                  final aObj = altItems[aIdx];
+                  if (aObj is! Map<String, dynamic>) continue;
+                  final parsed = _parseCustomItem(
+                    cObj: aObj,
+                    opId: opId,
+                    index: aIdx,
+                    sectionTitle: title,
+                    isShortsTab: isShortsTab,
+                    defaultRowCount: 1,
+                    allowIconImage: true,
+                  );
+                  if (parsed != null) parsedAlt.add(parsed);
+                }
+                if (parsedAlt.isNotEmpty) {
+                  blocks.add(
+                    CustomGridBlock(
+                      blockId: 'other_custom_${opId}_$i',
+                      title: title,
+                      deepLink: blockDeepLink,
+                      rowCount: 1,
+                      items: parsedAlt,
+                    ),
+                  );
+                }
+              }
+            }
+        }
+      }
+
+      return MobileBffOperatingPageResult(
+        banners: banners,
+        blocks: blocks,
+        version: version,
+        hasMore: hasMore,
+        isSuccess: true,
+      );
+    } catch (_) {
+      return const MobileBffOperatingPageResult();
+    }
+  }
+
+  static CustomCollectionItem? _parseCustomItem({
+    required Map<String, dynamic> cObj,
+    required String opId,
+    required int index,
+    required String sectionTitle,
+    required bool isShortsTab,
+    required int defaultRowCount,
+    bool allowIconImage = false,
+  }) {
+    final cSubjectObj = _asMap(cObj['subject']);
+    final cDeepLink = _str(cObj['deepLink']);
+    final cSubjectId = _str(cObj['subjectId']);
+    final cImgObj = _asMap(cObj['image']) ??
+        (allowIconImage ? _asMap(cObj['icon']) : null);
+    final wrapperImageUrl = _str(cImgObj?['url']).trim();
+
+    MovieItem? parsedSubject;
+    if (cSubjectObj != null) {
+      parsedSubject = parseBffMovieItem(
+        cSubjectObj,
+        isShortCategory:
+            isShortsTab || sectionTitle.toLowerCase().contains('short'),
+        defaultDeepLink: cDeepLink,
+      );
+    } else if (cSubjectId.isNotEmpty &&
+        (cDeepLink.isEmpty ||
+            cDeepLink.toLowerCase().contains('/movie/detail'))) {
+      parsedSubject = MovieItem(
+        id: cSubjectId,
+        title: _firstNonEmpty([
+          _str(cObj['title']),
+          _str(cObj['content']),
+        ]),
+        coverUrl: wrapperImageUrl,
+        backdropUrl: wrapperImageUrl,
+        deepLink: cDeepLink,
+      );
+    }
+
+    final cImg = _firstNonEmpty([
+      wrapperImageUrl,
+      parsedSubject?.coverUrl ?? '',
+    ]);
+    if (cImg.isEmpty) return null;
+
+    final rawWrapperTitle = _firstNonEmpty([
+      _str(cObj['title']),
+      _str(cObj['content']),
+      if (allowIconImage) _str(cObj['name']),
+    ]);
+    final cTitle = rawWrapperTitle.isNotEmpty
+        ? rawWrapperTitle
+        : (wrapperImageUrl.isEmpty ? (parsedSubject?.title ?? '') : '');
+
+    final promoCheckTitle =
+        cTitle.isNotEmpty ? cTitle : (parsedSubject?.title ?? '');
+    if (isPromoOrAdEntry(title: promoCheckTitle, deepLink: cDeepLink)) {
+      return null;
+    }
+
+    final cId = _firstNonEmpty([
+      _str(cObj['id']),
+      cSubjectId,
+      parsedSubject?.id ?? '',
+      '${opId}_$index',
+    ]);
+    final rawRowCount = _int(cObj['rowCount']);
+    return CustomCollectionItem(
+      id: cId,
+      title: cTitle,
+      imageUrl: cImg,
+      deepLink: cDeepLink,
+      subject: parsedSubject,
+      rowCount: rawRowCount > 0 ? rawRowCount : defaultRowCount,
+      imageWidth: _int(cImgObj?['width']),
+      imageHeight: _int(cImgObj?['height']),
+    );
+  }
+
+  static HeroBanner _parseBannerItem(
+    Map<String, dynamic> bItem,
+    int bIndex,
+    bool isShortTab,
+  ) {
+    final bSubject = _asMap(bItem['subject']);
+    final bImage = _asMap(bItem['image']);
+    final bannerTitle = _firstNonEmpty([
+      _str(bItem['title']),
+      _str(bSubject?['title']),
+    ]);
+    final backdropUrl = _firstNonEmpty([
+      _str(bImage?['url']),
+      _str(_asMap(bSubject?['stills'])?['url']),
+      _str(_asMap(bSubject?['cover'])?['url']),
+    ]);
+    final posterUrl = _firstNonEmpty([
+      _str(_asMap(bSubject?['cover'])?['url']),
+      backdropUrl,
+    ]);
+    final rDate = _str(bSubject?['releaseDate']);
+    final rYear = rDate.length >= 4 ? rDate.substring(0, 4) : '';
+    final bGenre = _str(bSubject?['genre']);
+    final bCorner = _str(bSubject?['corner']);
+
+    final rawSubjType = _int(bSubject?['subjectType']) > 0
+        ? _int(bSubject?['subjectType'])
+        : (_int(bItem['subjectType']) > 0
+            ? _int(bItem['subjectType'])
+            : (isShortTab ? 7 : 0));
+    final effectiveType = rawSubjType > 0
+        ? rawSubjType
+        : (bCorner.toLowerCase().contains('short')
+            ? 7
+            : (bGenre.toLowerCase().contains('tv series') ||
+                    bGenre.toLowerCase() == 'series'
+                ? 2
+                : 1));
+    final isSeries = effectiveType == 2 ||
+        effectiveType == 7 ||
+        RegExp(r'\b(\d+)\s*(?:EP|ep|Episodes|Ep)\b').hasMatch(bCorner) ||
+        bCorner.toLowerCase().contains('season');
+
+    final rawSubjectId = _firstNonEmpty([
+      _nonZero(_str(bSubject?['subjectId'])),
+      _nonZero(_str(bItem['subjectId'])),
+    ]);
+    final rawDetailPath = _firstNonEmpty([
+      _str(bSubject?['detailPath']),
+      _str(bItem['detailPath']),
+    ]);
+    final deepLink = _firstNonEmpty([
+      _str(bItem['deepLink']),
+      _str(bSubject?['deepLink']),
+    ]);
+    final rawRating = _str(bSubject?['imdbRatingValue']).trim();
+    final rating = (rawRating.isEmpty || rawRating == '0') ? '' : rawRating;
+
+    return HeroBanner(
+      id: rawSubjectId.isNotEmpty
+          ? rawSubjectId
+          : _str(bItem['id'], fallback: '$bIndex'),
+      title: bannerTitle,
+      description: _str(bSubject?['description']),
+      backdropUrl: backdropUrl.isNotEmpty ? backdropUrl : posterUrl,
+      posterUrl: posterUrl.isNotEmpty ? posterUrl : backdropUrl,
+      subjectId: rawSubjectId,
+      rating: rating,
+      genre: bGenre,
+      releaseDate: rDate,
+      releaseYear: rYear,
+      country: _str(bSubject?['countryName']),
+      corner: bCorner,
+      detailPath: rawDetailPath,
+      isSeries: isSeries,
+      subjectType: effectiveType,
+      deepLink: deepLink,
+    );
+  }
+
+  static List<MovieItem> _parseSubjectArray(
+    dynamic array, {
+    required bool isShortCategory,
+  }) {
+    if (array is! List) return const [];
+    final list = <MovieItem>[];
+    for (final sObj in array) {
+      if (sObj is! Map<String, dynamic>) continue;
+      final movie = parseBffMovieItem(sObj, isShortCategory: isShortCategory);
+      if (movie.coverUrl.isNotEmpty || movie.backdropUrl.isNotEmpty) {
+        list.add(movie);
+      }
+    }
+    return list;
+  }
+
+  @visibleForTesting
+  static MovieItem parseBffMovieItem(
+    Map<String, dynamic> sObj, {
+    bool isShortCategory = false,
+    String defaultDeepLink = '',
+  }) {
+    final subjectId = _firstNonEmpty([
+      _str(sObj['subjectId']),
+      _str(sObj['id']),
+    ]);
+    final title = _firstNonEmpty([
+      _str(sObj['title']),
+      _str(sObj['name']),
+    ]);
+    final description = _str(sObj['description']);
+    final releaseDate = _str(sObj['releaseDate']);
+    final releaseYear =
+        releaseDate.length >= 4 ? releaseDate.substring(0, 4) : '';
+    final rawRating = _firstNonEmpty([
+      _str(sObj['imdbRatingValue']),
+      _str(sObj['imdbRate']),
+    ]);
+    final rating = (rawRating.isEmpty || rawRating == '0') ? '' : rawRating;
+
+    final coverObj = _asMap(sObj['cover']);
+    final stillsObj = _asMap(sObj['stills']);
+    final imageObj = _asMap(sObj['image']);
+    final coverUrl = _firstNonEmpty([
+      _str(coverObj?['url']),
+      _str(imageObj?['url']),
+      _str(sObj['coverUrl']),
+    ]);
+    final stillsUrl = _firstNonEmpty([
+      _str(stillsObj?['url']),
+      coverUrl,
+    ]);
+    final coverWidth = _int(coverObj?['width']) > 0
+        ? _int(coverObj?['width'])
+        : _int(imageObj?['width']);
+    final coverHeight = _int(coverObj?['height']) > 0
+        ? _int(coverObj?['height'])
+        : _int(imageObj?['height']);
+
+    final genre = _str(sObj['genre']);
+    final country = _str(sObj['countryName']);
+    final appointmentDate = _str(sObj['appointmentDate']).trim();
+    final corner = _firstNonEmpty([
+      _extractCornerText(sObj['corner']),
+      _extractCornerText(sObj['tag']),
+      appointmentDate,
+    ]);
+    final durationFormatted = _formatDuration(_int(sObj['duration']));
+    final source = _str(sObj['source']);
+    final uploadBy = _str(sObj['uploadBy']);
+    final deepLink = _firstNonEmpty([
+      _str(sObj['deepLink']),
+      defaultDeepLink,
+    ]);
+
+    final dubsArray = sObj['dubs'];
+    final parsedDubs = <DubLanguage>[];
+    if (dubsArray is List) {
+      for (final dObj in dubsArray) {
+        if (dObj is! Map<String, dynamic>) continue;
+        final orig = dObj['original'] == true;
+        final dSubjId = _firstNonEmpty([
+          _str(dObj['subjectId']),
+          _str(dObj['id']),
+          orig ? subjectId : '',
+        ]);
+        final lanName = _str(dObj['lanName']);
+        final lanCode = _str(dObj['lanCode']);
+        final dDetailPath = _str(dObj['detailPath']);
+        if (lanName.isNotEmpty || dSubjId.isNotEmpty) {
+          parsedDubs.add(
+            DubLanguage(
+              subjectId: dSubjId,
+              lanName: lanName,
+              lanCode: lanCode,
+              original: orig,
+              detailPath: dDetailPath,
+            ),
+          );
+        }
+      }
+    }
+
+    final rawSubjectType = _int(sObj['subjectType']);
+    final epMatch =
+        RegExp(r'\b(\d+)\s*(?:EP|ep|Episodes|Ep)\b').firstMatch(corner);
+    final totalEpCount = int.tryParse(epMatch?.group(1) ?? '') ??
+        (_int(sObj['totalEpisodes']) > 0
+            ? _int(sObj['totalEpisodes'])
+            : _int(sObj['maxEp']));
+
+    final isShortMovie = isShortCategory ||
+        rawSubjectType == 7 ||
+        (source.toLowerCase() == 'ugc-anime.com' &&
+            uploadBy.toLowerCase() == 'minitv');
+
+    final effectiveSubjectType = rawSubjectType > 0
+        ? rawSubjectType
+        : (isShortMovie || corner.toLowerCase().contains('short')
+            ? 7
+            : (genre.toLowerCase().contains('music') ||
+                    genre.toLowerCase().contains('song')
+                ? 6
+                : (genre.toLowerCase().contains('kids') ||
+                        genre.toLowerCase().contains('cartoon')
+                    ? 5
+                    : (genre.toLowerCase().contains('sport') ||
+                            genre.toLowerCase().contains('live')
+                        ? 9
+                        : (totalEpCount > 1 ||
+                                corner.toLowerCase().contains('season') ||
+                                genre.toLowerCase().contains('tv series')
+                            ? 2
+                            : 1)))));
+
+    final isSeriesItem = effectiveSubjectType != 6 &&
+        effectiveSubjectType != 1 &&
+        (effectiveSubjectType == 2 ||
+            effectiveSubjectType == 7 ||
+            totalEpCount > 1 ||
+            epMatch != null ||
+            corner.toLowerCase().contains('season') ||
+            corner.toLowerCase().contains('series') ||
+            genre.toLowerCase().contains('tv series') ||
+            genre.toLowerCase().contains('tv show') ||
+            genre.toLowerCase().contains('drama series') ||
+            genre.toLowerCase() == 'series');
+
+    return MovieItem(
+      id: subjectId,
+      title: title,
+      description: description,
+      coverUrl: coverUrl,
+      backdropUrl: stillsUrl,
+      rating: rating,
+      releaseDate: releaseDate,
+      releaseYear: releaseYear,
+      genre: genre,
+      country: country,
+      corner: corner,
+      duration: durationFormatted,
+      isShort: isShortMovie || effectiveSubjectType == 7,
+      detailPath: _str(sObj['detailPath']),
+      source: source,
+      uploadBy: uploadBy,
+      coverWidth: coverWidth,
+      coverHeight: coverHeight,
+      dubs: parsedDubs,
+      totalEpisodes: totalEpCount,
+      isSeries: isSeriesItem,
+      subjectType: effectiveSubjectType,
+      deepLink: deepLink,
+      appointmentDate: appointmentDate,
+      language: _firstNonEmpty([
+        _str(sObj['language']),
+        _str(sObj['lanName']),
+        _str(sObj['lan']),
+        _str(sObj['lang']),
+        _str(sObj['dubLanguage']),
+        _str(sObj['audio']),
+      ]),
+    );
+  }
+
+  static bool isPromoOrAdEntry({
+    required String title,
+    required String deepLink,
+  }) {
+    final dl = deepLink.toLowerCase();
+    final t = title.toLowerCase();
+    return dl.contains('/web/web') ||
+        dl.contains('type=/web') ||
+        dl.contains('%2fweb%2f') ||
+        dl.contains('/post/detail') ||
+        dl.contains('type=/post') ||
+        dl.contains('%2fpost%2f') ||
+        dl.contains('invite-friends') ||
+        dl.contains('fission_reward') ||
+        dl.contains('spaactivity') ||
+        dl.contains('movieboxhd') ||
+        dl.contains('tvdownload') ||
+        dl.startsWith('http://') ||
+        dl.startsWith('https://') ||
+        t.contains('free premium') ||
+        t.contains('get premium') ||
+        t.contains('invite new friends') ||
+        t.contains('watch on tv');
+  }
+
+  static String _cleanTitle(String title) {
+    return title.replaceAll('Banner_Africa', 'Featured Releases').trim();
+  }
+
+  static String _formatDuration(int val) {
+    if (val <= 0) return '';
+    final seconds = val > 100000 ? val ~/ 1000 : val;
+    final hours = seconds ~/ 3600;
+    final minutes = (seconds % 3600) ~/ 60;
+    if (hours > 0) return '${hours}h ${minutes}m';
+    if (minutes > 0) return '${minutes}m';
+    return '${seconds}s';
+  }
+
+  static String _formatViewCount(int count) {
+    if (count >= 1000000) {
+      return '${(count / 1000000).toStringAsFixed(1)}M';
+    }
+    if (count >= 1000) {
+      return '${(count / 1000).toStringAsFixed(1)}K';
+    }
+    return '$count';
+  }
+
+  static String _extractCornerText(dynamic raw) {
+    if (raw == null) return '';
+    if (raw is String) return raw.trim();
+    if (raw is Map<String, dynamic>) {
+      return _firstNonEmpty([
+        _str(raw['text']),
+        _str(raw['name']),
+        _str(raw['title']),
+        _str(raw['label']),
+        _str(raw['desc']),
+      ]);
+    }
+    if (raw is List) {
+      return raw
+          .map(_extractCornerText)
+          .where((s) => s.isNotEmpty)
+          .join(' ');
+    }
+    return raw.toString().trim();
+  }
+
+  static Map<String, dynamic>? _asMap(dynamic v) =>
+      v is Map<String, dynamic> ? v : null;
+
+  static String _str(dynamic v, {String fallback = ''}) =>
+      v == null ? fallback : v.toString();
+
+  static int _int(dynamic v) {
+    if (v is int) return v;
+    if (v is num) return v.toInt();
+    if (v is String) return int.tryParse(v) ?? 0;
+    return 0;
+  }
+
+  static String _nonZero(String v) => (v.trim().isEmpty || v.trim() == '0') ? '' : v.trim();
+
+  static String _firstNonEmpty(List<String> values) {
+    for (final v in values) {
+      if (v.trim().isNotEmpty) return v.trim();
+    }
+    return '';
+  }
+}

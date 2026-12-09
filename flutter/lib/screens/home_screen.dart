@@ -2,20 +2,25 @@ import 'dart:ui' show ImageFilter;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../models/movie_models.dart';
+import '../models/moviebox_bff_models.dart';
 import '../services/app_storage_service.dart';
 import '../services/device_controls_bridge.dart';
 import '../services/freereels_api_service.dart';
 import '../services/jiosaavn_api_service.dart';
 import '../services/lookr_api_service.dart';
 import '../services/moviebox_api_service.dart';
+import '../services/moviebox_bff_service.dart';
 import '../services/music_playback_controller.dart';
 import '../services/storytv_api_service.dart';
 import '../theme/clay_theme.dart';
 import '../widgets/clay_hero_carousel.dart';
 import '../widgets/clay_movie_grid.dart';
+import '../widgets/clay_movie_row.dart';
+import '../widgets/clay_moviebox_bff_sections.dart';
 import '../widgets/clay_server_bottom_sheet.dart';
 import '../widgets/clay_widgets.dart';
 import 'downloads_screen.dart';
+import 'mobile_bff_pages.dart';
 import 'music_player_screen.dart';
 import 'player_detail_screen.dart';
 import 'saavn_collection_screen.dart';
@@ -46,9 +51,17 @@ class _HomeScreenState extends State<HomeScreen> {
 
   AppServer _activeServer = AppServer.server1;
 
-  // Server 1: MovieBox
+  // Server 1: MovieBox (Primary Mobile BFF + Classic H5 Fallback)
   HomeFeedData _movieBoxFeed = const HomeFeedData();
   bool _isMovieBoxLoading = true;
+  MovieBoxBffTab _activeMobileTab = MovieBoxBffTab.home;
+  final Map<MovieBoxBffTab, MobileBffTabFeedState> _mobileTabStates = {};
+  final Map<String, String> _selectedRankingSubTabs = {};
+  final Map<String, List<MovieItem>> _inlineRankingCache = {};
+  final Set<String> _inlineRankingLoadingKeys = {};
+  final Map<MovieBoxBffTab, int> _mobileLoadGen = {};
+  bool _isMobileBffActive = false;
+  bool _useMobileBffFallback = false;
 
   // Server 3: Lookr
   LookrCategory _selectedLookrCategory = LookrApiService.categories.first;
@@ -102,32 +115,603 @@ class _HomeScreenState extends State<HomeScreen> {
     super.dispose();
   }
 
+  MobileBffTabFeedState _mobileStateFor(MovieBoxBffTab tab) =>
+      _mobileTabStates[tab] ?? MobileBffTabFeedState(tab: tab);
+
   void _handleScrollPagination() {
     if (!_scrollController.hasClients) return;
     final pos = _scrollController.position;
     if (pos.pixels < pos.maxScrollExtent - 340) return;
 
     switch (_activeServer) {
+      case AppServer.server1:
+        if (_isMobileBffActive && !_useMobileBffFallback) {
+          _loadMoreMobileTab();
+        }
       case AppServer.server3:
         _loadMoreLookr();
       case AppServer.server4:
         _loadMoreStoryTv();
       case AppServer.server5:
         _loadMoreFreeReels();
-      case AppServer.server1:
       case AppServer.server6:
         break;
     }
   }
 
-  Future<void> _loadMovieBoxHome() async {
-    setState(() => _isMovieBoxLoading = true);
+  Future<void> _loadMovieBoxHome({bool forceRefresh = false}) async {
+    if (_useMobileBffFallback && _activeMobileTab == MovieBoxBffTab.home) {
+      setState(() {
+        _useMobileBffFallback = false;
+        _isMobileBffActive = true;
+      });
+    }
+    await _loadMobileBffTab(
+      _activeMobileTab,
+      isInitialLaunch:
+          _activeMobileTab == MovieBoxBffTab.home && !forceRefresh,
+      forceRefresh: forceRefresh,
+    );
+  }
+
+  Future<void> _refreshMobileBffTab([MovieBoxBffTab? targetTab]) async {
+    final tab = targetTab ?? _activeMobileTab;
+    if (_useMobileBffFallback && tab == MovieBoxBffTab.home) {
+      setState(() {
+        _useMobileBffFallback = false;
+        _isMobileBffActive = true;
+      });
+    }
+    await _loadMobileBffTab(
+      tab,
+      isInitialLaunch: tab == MovieBoxBffTab.home,
+      forceRefresh: true,
+    );
+  }
+
+  Future<void> _switchToClassicFallback() async {
+    setState(() {
+      _useMobileBffFallback = true;
+      _isMobileBffActive = false;
+      _isMovieBoxLoading = _movieBoxFeed.sections.isEmpty &&
+          _movieBoxFeed.heroBanners.isEmpty;
+    });
+    if (_movieBoxFeed.sections.isEmpty && _movieBoxFeed.heroBanners.isEmpty) {
+      await _loadClassicMovieBoxFallback();
+    }
+  }
+
+  Future<void> _loadClassicMovieBoxFallback() async {
+    if (mounted) {
+      setState(() => _isMovieBoxLoading = true);
+    }
     final live = await MovieBoxApiService.fetchHomeFeed();
     if (!mounted) return;
     setState(() {
       _movieBoxFeed = live;
       _isMovieBoxLoading = false;
     });
+  }
+
+  void _selectMobileTab(MovieBoxBffTab tab) {
+    setState(() => _activeMobileTab = tab);
+    if (_scrollController.hasClients) {
+      _scrollController.jumpTo(0);
+    }
+    final tabState = _mobileStateFor(tab);
+    if ((!tabState.hasLoadedOnce && !tabState.isLoadingInitial) ||
+        tabState.hasFailed) {
+      _loadMobileBffTab(tab, isInitialLaunch: false);
+    }
+  }
+
+  List<HeroBanner> _mergeBanners(
+    List<HeroBanner> existing,
+    List<HeroBanner> incoming,
+  ) {
+    if (incoming.isEmpty) return existing;
+    final seen = existing
+        .map((b) => b.id.trim().isNotEmpty ? b.id : b.title)
+        .toSet();
+    final result = List<HeroBanner>.of(existing);
+    for (final b in incoming) {
+      final key = b.id.trim().isNotEmpty ? b.id : b.title;
+      if (seen.add(key)) {
+        result.add(b);
+      }
+    }
+    return result;
+  }
+
+  List<MobileBffBlock> _mergeBlocks(
+    List<MobileBffBlock> existing,
+    List<MobileBffBlock> incoming,
+  ) {
+    if (incoming.isEmpty) return existing;
+    final seenIds = existing.map((b) => b.blockId).toSet();
+    final result = List<MobileBffBlock>.of(existing);
+    for (final block in incoming) {
+      if (seenIds.add(block.blockId)) {
+        result.add(block);
+      }
+    }
+    return result;
+  }
+
+  Future<void> _loadMobileBffTab(
+    MovieBoxBffTab tab, {
+    bool isInitialLaunch = false,
+    bool forceRefresh = false,
+  }) async {
+    final gen = (_mobileLoadGen[tab] ?? 0) + 1;
+    _mobileLoadGen[tab] = gen;
+    final freshSessionId = MobileBffTabFeedState.generateSessionId();
+
+    final prev = _mobileStateFor(tab);
+    setState(() {
+      _isMovieBoxLoading = true;
+      _mobileTabStates[tab] = prev.copyWith(
+        banners: forceRefresh ? const [] : prev.banners,
+        blocks: forceRefresh ? const [] : prev.blocks,
+        trendingItems: forceRefresh ? const [] : prev.trendingItems,
+        operatingPageNum: 1,
+        operatingVersion: tab.initialVersion,
+        operatingHasMore: tab != MovieBoxBffTab.shorts,
+        trendingPageNum: 0,
+        trendingHasMore: true,
+        sessionId: freshSessionId,
+        isLoadingInitial: true,
+        isLoadingMore: false,
+        hasFailed: false,
+      );
+    });
+
+    var accumulatedBanners = const <HeroBanner>[];
+    var accumulatedBlocks = const <MobileBffBlock>[];
+    var opPageNum = 1;
+    var opVersion = tab.initialVersion;
+    var opHasMore = tab != MovieBoxBffTab.shorts;
+    var anyOperatingSucceeded = false;
+
+    var attempts = 0;
+    while (attempts < 4) {
+      attempts++;
+      MobileBffOperatingPageResult opRes;
+      try {
+        opRes = await MovieBoxBffService.fetchTabOperatingPage(
+          tab,
+          pageNum: opPageNum,
+          version: opVersion,
+        );
+      } catch (_) {
+        opRes = const MobileBffOperatingPageResult();
+      }
+      if (!mounted || _mobileLoadGen[tab] != gen) return;
+
+      if (!opRes.isSuccess) {
+        if (attempts == 1) opHasMore = false;
+        break;
+      }
+
+      anyOperatingSucceeded = true;
+      accumulatedBanners = _mergeBanners(accumulatedBanners, opRes.banners);
+      accumulatedBlocks = _mergeBlocks(accumulatedBlocks, opRes.blocks);
+      if (opRes.version.trim().isNotEmpty) {
+        opVersion = opRes.version;
+      }
+
+      if (tab == MovieBoxBffTab.shorts) {
+        opHasMore = false;
+        break;
+      }
+
+      opHasMore = opRes.hasMore;
+      if (!opHasMore || accumulatedBlocks.length >= 3) {
+        break;
+      }
+      opPageNum++;
+    }
+
+    for (final block in accumulatedBlocks) {
+      if (block is MultiTabRankingUiBlock && block.ranking.tabs.isNotEmpty) {
+        final firstCatId = block.ranking.tabs.first.categoryId.trim();
+        if (firstCatId.isNotEmpty) {
+          _selectedRankingSubTabs.putIfAbsent(
+            block.ranking.id,
+            () => firstCatId,
+          );
+        }
+      }
+    }
+
+    var initialTrendingItems = const <MovieItem>[];
+    var initialTrendingHasMore = true;
+    var initialTrendingPage = 0;
+
+    if (tab == MovieBoxBffTab.shorts || !opHasMore || !anyOperatingSucceeded) {
+      (List<MovieItem>, bool) trendingRes;
+      try {
+        trendingRes = tab == MovieBoxBffTab.shorts
+            ? await MovieBoxBffService.fetchShortsMostTrending(
+                page: 1,
+                sessionId: freshSessionId,
+                perPage: 12,
+              )
+            : await MovieBoxBffService.fetchTrendingV2(
+                tab: tab,
+                page: 1,
+                sessionId: freshSessionId,
+                perPage: 12,
+              );
+      } catch (_) {
+        trendingRes = (const <MovieItem>[], false);
+      }
+      if (!mounted || _mobileLoadGen[tab] != gen) return;
+
+      final (items, hasMore) = trendingRes;
+      if (items.isNotEmpty) {
+        initialTrendingItems = items;
+        initialTrendingPage = 1;
+        initialTrendingHasMore = hasMore;
+      } else if (!anyOperatingSucceeded) {
+        initialTrendingHasMore = false;
+      }
+    }
+
+    if (accumulatedBlocks.isEmpty &&
+        initialTrendingHasMore &&
+        initialTrendingItems.isNotEmpty) {
+      (List<MovieItem>, bool) page2Res;
+      try {
+        page2Res = tab == MovieBoxBffTab.shorts
+            ? await MovieBoxBffService.fetchShortsMostTrending(
+                page: 2,
+                sessionId: freshSessionId,
+                perPage: 12,
+              )
+            : await MovieBoxBffService.fetchTrendingV2(
+                tab: tab,
+                page: 2,
+                sessionId: freshSessionId,
+                perPage: 12,
+              );
+      } catch (_) {
+        page2Res = (const <MovieItem>[], false);
+      }
+      if (!mounted || _mobileLoadGen[tab] != gen) return;
+
+      final (page2Items, page2HasMore) = page2Res;
+      if (page2Items.isNotEmpty) {
+        final existingKeys = initialTrendingItems
+            .map((m) => m.id.trim().isNotEmpty ? m.id : m.title)
+            .toSet();
+        final uniquePage2 = page2Items
+            .where((m) =>
+                !existingKeys.contains(m.id.trim().isNotEmpty ? m.id : m.title))
+            .toList();
+        initialTrendingItems = [...initialTrendingItems, ...uniquePage2];
+        initialTrendingPage = 2;
+        initialTrendingHasMore = page2HasMore;
+      }
+    }
+
+    final totalLoaded = accumulatedBanners.isNotEmpty ||
+        accumulatedBlocks.isNotEmpty ||
+        initialTrendingItems.isNotEmpty;
+
+    if (!totalLoaded) {
+      setState(() {
+        _mobileTabStates[tab] = _mobileStateFor(tab).copyWith(
+          isLoadingInitial: false,
+          isLoadingMore: false,
+          hasLoadedOnce: true,
+          hasFailed: true,
+          operatingHasMore: false,
+          trendingHasMore: false,
+        );
+        _isMovieBoxLoading = false;
+      });
+      if (isInitialLaunch && tab == MovieBoxBffTab.home) {
+        await _switchToClassicFallback();
+      }
+      return;
+    }
+
+    setState(() {
+      _mobileTabStates[tab] = _mobileStateFor(tab).copyWith(
+        banners: accumulatedBanners,
+        blocks: accumulatedBlocks,
+        trendingItems: initialTrendingItems,
+        operatingPageNum: opPageNum,
+        operatingVersion: opVersion,
+        operatingHasMore: opHasMore,
+        trendingPageNum: initialTrendingPage,
+        trendingHasMore: initialTrendingHasMore,
+        sessionId: freshSessionId,
+        isLoadingInitial: false,
+        isLoadingMore: false,
+        hasLoadedOnce: true,
+        hasFailed: false,
+      );
+      _isMobileBffActive = true;
+      _useMobileBffFallback = false;
+      _isMovieBoxLoading = false;
+    });
+  }
+
+  Future<void> _loadMoreMobileTab([MovieBoxBffTab? targetTab]) async {
+    final tab = targetTab ?? _activeMobileTab;
+    final tabState = _mobileTabStates[tab];
+    if (tabState == null ||
+        tabState.isLoadingInitial ||
+        tabState.isLoadingMore ||
+        tabState.hasFailed) {
+      return;
+    }
+    if (tab != MovieBoxBffTab.shorts && tabState.operatingHasMore) {
+      await _loadMoreMobileOperating(tab, tabState);
+    } else if (tabState.trendingHasMore) {
+      await _loadMoreMobileTrending(tab, tabState);
+    }
+  }
+
+  Future<void> _loadMoreMobileOperating(
+    MovieBoxBffTab tab,
+    MobileBffTabFeedState tabState,
+  ) async {
+    final gen = _mobileLoadGen[tab] ?? 0;
+    setState(() {
+      _mobileTabStates[tab] = tabState.copyWith(isLoadingMore: true);
+    });
+
+    var nextPage = tabState.operatingPageNum + 1;
+    var currentVersion = tabState.operatingVersion;
+    var currentBanners = tabState.banners;
+    var currentBlocks = tabState.blocks;
+    var stillHasMore = true;
+    var addedBlocksCount = 0;
+    var loopCount = 0;
+
+    while (stillHasMore && loopCount < 3) {
+      loopCount++;
+      MobileBffOperatingPageResult res;
+      try {
+        res = await MovieBoxBffService.fetchTabOperatingPage(
+          tab,
+          pageNum: nextPage,
+          version: currentVersion,
+        );
+      } catch (_) {
+        res = const MobileBffOperatingPageResult();
+      }
+      if (!mounted || (_mobileLoadGen[tab] ?? 0) != gen) return;
+
+      if (!res.isSuccess) {
+        stillHasMore = false;
+        break;
+      }
+      final beforeSize = currentBlocks.length;
+      currentBanners = _mergeBanners(currentBanners, res.banners);
+      currentBlocks = _mergeBlocks(currentBlocks, res.blocks);
+      addedBlocksCount += (currentBlocks.length - beforeSize);
+      if (res.version.trim().isNotEmpty) {
+        currentVersion = res.version;
+      }
+      stillHasMore = res.hasMore;
+      if (addedBlocksCount > 0 || !stillHasMore) {
+        break;
+      }
+      nextPage++;
+    }
+
+    for (final block in currentBlocks) {
+      if (block is MultiTabRankingUiBlock && block.ranking.tabs.isNotEmpty) {
+        final firstId = block.ranking.tabs.first.categoryId.trim();
+        if (firstId.isNotEmpty) {
+          _selectedRankingSubTabs.putIfAbsent(block.ranking.id, () => firstId);
+        }
+      }
+    }
+
+    var trendingItems = tabState.trendingItems;
+    var trendingPage = tabState.trendingPageNum;
+    var trendingHasMore = tabState.trendingHasMore;
+
+    if (!stillHasMore && addedBlocksCount == 0 && trendingHasMore) {
+      final nextTPage = trendingPage + 1;
+      (List<MovieItem>, bool) tRes;
+      try {
+        tRes = await MovieBoxBffService.fetchTrendingV2(
+          tab: tab,
+          page: nextTPage,
+          sessionId: tabState.sessionId,
+          perPage: 12,
+        );
+      } catch (_) {
+        tRes = (const <MovieItem>[], false);
+      }
+      if (!mounted || (_mobileLoadGen[tab] ?? 0) != gen) return;
+
+      final (items, tHasMore) = tRes;
+      final existingKeys = trendingItems
+          .map((m) => m.id.trim().isNotEmpty ? m.id : m.title)
+          .toSet();
+      final unique = items
+          .where((m) =>
+              !existingKeys.contains(m.id.trim().isNotEmpty ? m.id : m.title))
+          .toList();
+      trendingItems = [...trendingItems, ...unique];
+      trendingPage = nextTPage;
+      trendingHasMore = tHasMore && items.isNotEmpty;
+    }
+
+    setState(() {
+      _mobileTabStates[tab] = _mobileStateFor(tab).copyWith(
+        banners: currentBanners,
+        blocks: currentBlocks,
+        trendingItems: trendingItems,
+        operatingPageNum: nextPage,
+        operatingVersion: currentVersion,
+        operatingHasMore: stillHasMore,
+        trendingPageNum: trendingPage,
+        trendingHasMore: trendingHasMore,
+        isLoadingMore: false,
+      );
+    });
+  }
+
+  Future<void> _loadMoreMobileTrending(
+    MovieBoxBffTab tab,
+    MobileBffTabFeedState tabState,
+  ) async {
+    final gen = _mobileLoadGen[tab] ?? 0;
+    setState(() {
+      _mobileTabStates[tab] = tabState.copyWith(isLoadingMore: true);
+    });
+
+    final nextPage = tabState.trendingPageNum + 1;
+    (List<MovieItem>, bool) res;
+    try {
+      res = tab == MovieBoxBffTab.shorts
+          ? await MovieBoxBffService.fetchShortsMostTrending(
+              page: nextPage,
+              sessionId: tabState.sessionId,
+              perPage: 8,
+            )
+          : await MovieBoxBffService.fetchTrendingV2(
+              tab: tab,
+              page: nextPage,
+              sessionId: tabState.sessionId,
+              perPage: 12,
+            );
+    } catch (_) {
+      res = (const <MovieItem>[], false);
+    }
+    if (!mounted || (_mobileLoadGen[tab] ?? 0) != gen) return;
+
+    final (items, hasMore) = res;
+    setState(() {
+      final current = _mobileStateFor(tab);
+      final existingKeys = current.trendingItems
+          .map((m) => m.id.trim().isNotEmpty ? m.id : m.title)
+          .toSet();
+      final unique = items
+          .where((m) =>
+              !existingKeys.contains(m.id.trim().isNotEmpty ? m.id : m.title))
+          .toList();
+      _mobileTabStates[tab] = current.copyWith(
+        trendingItems: [...current.trendingItems, ...unique],
+        trendingPageNum: nextPage,
+        trendingHasMore: hasMore && items.isNotEmpty,
+        isLoadingMore: false,
+      );
+    });
+  }
+
+  Future<void> _selectInlineRankingSubTab(
+    String rankingBlockId,
+    String categoryId,
+    List<MovieItem> preloadedSubjects,
+  ) async {
+    setState(() {
+      _selectedRankingSubTabs[rankingBlockId] = categoryId;
+    });
+    if (preloadedSubjects.isNotEmpty || categoryId.trim().isEmpty) return;
+    final cacheKey = '${rankingBlockId}_$categoryId';
+    if (_inlineRankingCache.containsKey(cacheKey) ||
+        _inlineRankingLoadingKeys.contains(cacheKey)) {
+      return;
+    }
+
+    setState(() => _inlineRankingLoadingKeys.add(cacheKey));
+    final isShortTab = _activeMobileTab == MovieBoxBffTab.shorts;
+    List<MovieItem> loadedItems = const [];
+    try {
+      final rankMultiItems =
+          await MovieBoxBffService.fetchOperatingRankListMulti(
+        opId: rankingBlockId,
+        categoryId: categoryId,
+        isShortTab: isShortTab,
+      );
+      if (rankMultiItems.isNotEmpty) {
+        loadedItems = rankMultiItems;
+      } else {
+        final genreRes = await MovieBoxBffService.fetchGenreTop(
+          categoryType: categoryId,
+          page: 1,
+          perPage: 12,
+        );
+        loadedItems = genreRes.items;
+      }
+    } catch (_) {
+      loadedItems = const [];
+    }
+    if (!mounted) return;
+    setState(() {
+      if (loadedItems.isNotEmpty) {
+        _inlineRankingCache[cacheKey] = loadedItems;
+      }
+      _inlineRankingLoadingKeys.remove(cacheKey);
+    });
+  }
+
+  void _openMobileDeepLink(
+    String rawDeepLink, {
+    String fallbackTitle = '',
+    String? fallbackTabId,
+    String fallbackRankingListId = '',
+    String fallbackGenreTopId = '',
+  }) {
+    final route = MovieBoxDeepLinkParser.parse(
+      rawDeepLink,
+      fallbackTitle: fallbackTitle,
+      fallbackTabId: fallbackTabId ?? _activeMobileTab.operatingTabId,
+      fallbackRankingListId: fallbackRankingListId,
+      fallbackGenreTopId: fallbackGenreTopId,
+    );
+    switch (route) {
+      case RankAllDeepLinkRoute():
+        Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => MobileRankingScreen(
+              tabId: route.tabId,
+              rankingListId: route.rankingListId,
+              initialCategoryType: route.categoryType,
+              title: route.title,
+            ),
+          ),
+        );
+      case HomeCategoryDeepLinkRoute():
+        Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => MobileCategoryScreen(
+              categoryType: route.categoryType,
+              title: route.title,
+            ),
+          ),
+        );
+      case StaffProfileDeepLinkRoute():
+        Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => MobileStaffProfileScreen(
+              staffId: route.staffId,
+              initialName: route.name,
+            ),
+          ),
+        );
+      case MovieDetailDeepLinkRoute():
+        final target = MovieItem(
+          id: route.subjectId,
+          title: fallbackTitle.trim().isNotEmpty ? fallbackTitle : 'Details',
+          detailPath: route.detailPath,
+          deepLink: rawDeepLink,
+        );
+        _openPlayerScreen(target);
+      case null:
+        if (fallbackTitle.trim().isNotEmpty) {
+          _openSearchScreen();
+        }
+    }
   }
 
   Future<void> _loadLookrHome() async {
@@ -297,7 +881,15 @@ class _HomeScreenState extends State<HomeScreen> {
 
     switch (server) {
       case AppServer.server1:
-        if (_movieBoxFeed.sections.isEmpty) _loadMovieBoxHome();
+        final homeState = _mobileStateFor(MovieBoxBffTab.home);
+        if (_useMobileBffFallback) {
+          if (_movieBoxFeed.sections.isEmpty &&
+              _movieBoxFeed.heroBanners.isEmpty) {
+            _loadClassicMovieBoxFallback();
+          }
+        } else if (!homeState.hasLoadedOnce && !homeState.isLoadingInitial) {
+          _loadMovieBoxHome();
+        }
       case AppServer.server3:
         if (_lookrItems.isEmpty) _loadLookrHome();
       case AppServer.server4:
@@ -732,6 +1324,16 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Widget _buildMovieBoxView(BuildContext context, ClayColors clay) {
+    final tabState = _mobileStateFor(_activeMobileTab);
+    final showMobileBffUi = !_useMobileBffFallback &&
+        (_isMobileBffActive ||
+            tabState.isLoadingInitial ||
+            tabState.hasLoadedOnce);
+
+    if (showMobileBffUi) {
+      return _buildMobileBffMovieBoxView(context, clay, tabState);
+    }
+
     final sections = _movieBoxFeed.sections;
     final hasAnyData =
         sections.isNotEmpty || _movieBoxFeed.heroBanners.isNotEmpty;
@@ -744,7 +1346,7 @@ class _HomeScreenState extends State<HomeScreen> {
       return RefreshIndicator(
         color: ClayPalette.movieBoxRed,
         backgroundColor: clay.surfaceElevated,
-        onRefresh: _loadMovieBoxHome,
+        onRefresh: () => _refreshMobileBffTab(MovieBoxBffTab.home),
         child: ListView(
           physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.fromLTRB(24, 24, 24, 110),
@@ -786,7 +1388,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     icon: Icons.refresh_rounded,
                     selected: true,
                     accentColor: ClayPalette.movieBoxRed,
-                    onTap: _loadMovieBoxHome,
+                    onTap: () => _loadMovieBoxHome(forceRefresh: true),
                   ),
                 ],
               ),
@@ -799,7 +1401,7 @@ class _HomeScreenState extends State<HomeScreen> {
     return RefreshIndicator(
       color: ClayPalette.movieBoxRed,
       backgroundColor: clay.surfaceElevated,
-      onRefresh: _loadMovieBoxHome,
+      onRefresh: () => _refreshMobileBffTab(MovieBoxBffTab.home),
       child: CustomScrollView(
         controller: _scrollController,
         cacheExtent: 750,
@@ -815,24 +1417,341 @@ class _HomeScreenState extends State<HomeScreen> {
             )
           else
             const SliverToBoxAdapter(child: SizedBox(height: 8)),
-          for (final sec in sections) ...[
+          for (final sec in sections)
             SliverToBoxAdapter(
-              child: ClaySectionHeader(
-                title: sec.title,
-                onViewMoreTap: () => _openViewMoreScreen(sec),
+              child: ClayMovieRow(
+                section: sec,
+                isLandscape: sec.isLandscapeDetected,
+                onMovieTap: (movie) =>
+                    _openPlayerScreen(movie, playlist: sec.items),
+                onViewMoreTap: _openViewMoreScreen,
               ),
             ),
-            ClayMovieSliverGrid(
-              items: sec.items,
-              isLandscape: sec.isLandscapeDetected,
-              onMovieTap: (movie) =>
-                  _openPlayerScreen(movie, playlist: sec.items),
-            ),
-          ],
           const SliverToBoxAdapter(child: SizedBox(height: 108)),
         ],
       ),
     );
+  }
+
+  Widget _buildMobileBffMovieBoxView(
+    BuildContext context,
+    ClayColors clay,
+    MobileBffTabFeedState tabState,
+  ) {
+    final hasAnyTabContent = tabState.banners.isNotEmpty ||
+        tabState.blocks.isNotEmpty ||
+        tabState.trendingItems.isNotEmpty;
+
+    final visibleTrending = tabState.trendingItems
+        .where((m) =>
+            m.coverUrl.trim().isNotEmpty || m.backdropUrl.trim().isNotEmpty)
+        .toList();
+    final isShortsFeed = _activeMobileTab == MovieBoxBffTab.shorts;
+    final trendingTitle = isShortsFeed ? 'Most Trending Shorts' : 'Trending';
+    final trendingType =
+        isShortsFeed ? 'MOBILE_SHORTS_TRENDING' : 'MOBILE_TRENDING';
+    final stillHasMore =
+        (!isShortsFeed && tabState.operatingHasMore) || tabState.trendingHasMore;
+
+    return Column(
+      children: [
+        ClayMobileTabSwitcher(
+          activeTab: _activeMobileTab,
+          onSelectTab: _selectMobileTab,
+        ),
+        Expanded(
+          child: (tabState.isLoadingInitial && !hasAnyTabContent)
+              ? _buildClaySkeleton()
+              : (tabState.hasFailed && !hasAnyTabContent)
+                  ? RefreshIndicator(
+                      color: ClayPalette.movieBoxRed,
+                      backgroundColor: clay.surfaceElevated,
+                      onRefresh: () => _refreshMobileBffTab(_activeMobileTab),
+                      child: ListView(
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        padding: const EdgeInsets.fromLTRB(24, 24, 24, 110),
+                        children: [
+                          const SizedBox(height: 64),
+                          ClayContainer(
+                            radius: 20,
+                            padding: const EdgeInsets.all(24),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(
+                                  Icons.cloud_off_rounded,
+                                  size: 42,
+                                  color: ClayPalette.movieBoxRed,
+                                ),
+                                const SizedBox(height: 12),
+                                Text(
+                                  'Couldn\'t load ${_activeMobileTab.label}',
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    color: clay.textPrimary,
+                                    fontSize: 15.5,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                                const SizedBox(height: 6),
+                                Text(
+                                  'Check your connection or switch to the classic feed.',
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    color: clay.textSecondary,
+                                    fontSize: 12.5,
+                                  ),
+                                ),
+                                const SizedBox(height: 16),
+                                Wrap(
+                                  alignment: WrapAlignment.center,
+                                  spacing: 10,
+                                  runSpacing: 10,
+                                  children: [
+                                    ClayPillChip(
+                                      label: 'Retry',
+                                      icon: Icons.refresh_rounded,
+                                      selected: true,
+                                      accentColor: ClayPalette.movieBoxRed,
+                                      onTap: () =>
+                                          _refreshMobileBffTab(_activeMobileTab),
+                                    ),
+                                    ClayPillChip(
+                                      label: 'Classic Feed',
+                                      selected: false,
+                                      accentColor: ClayPalette.movieBoxRed,
+                                      onTap: _switchToClassicFallback,
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    )
+                  : RefreshIndicator(
+                      color: ClayPalette.movieBoxRed,
+                      backgroundColor: clay.surfaceElevated,
+                      onRefresh: () => _refreshMobileBffTab(_activeMobileTab),
+                      child: CustomScrollView(
+                        controller: _scrollController,
+                        cacheExtent: 750,
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        slivers: [
+                          if (tabState.banners.isNotEmpty)
+                            SliverToBoxAdapter(
+                              child: ClayHeroCarousel(
+                                banners: tabState.banners,
+                                onBannerTap: (b) {
+                                  if (b.subjectId.trim().isNotEmpty ||
+                                      b.detailPath.trim().isNotEmpty) {
+                                    _openPlayerScreen(b.toMovieItem());
+                                  } else if (b.deepLink.trim().isNotEmpty) {
+                                    _openMobileDeepLink(
+                                      b.deepLink,
+                                      fallbackTitle: b.title,
+                                    );
+                                  } else {
+                                    _openPlayerScreen(b.toMovieItem());
+                                  }
+                                },
+                                onPlayTap: (b) {
+                                  if (b.subjectId.trim().isNotEmpty ||
+                                      b.detailPath.trim().isNotEmpty) {
+                                    _openPlayerScreen(b.toMovieItem());
+                                  } else if (b.deepLink.trim().isNotEmpty) {
+                                    _openMobileDeepLink(
+                                      b.deepLink,
+                                      fallbackTitle: b.title,
+                                    );
+                                  } else {
+                                    _openPlayerScreen(b.toMovieItem());
+                                  }
+                                },
+                              ),
+                            )
+                          else
+                            const SliverToBoxAdapter(
+                              child: SizedBox(height: 6),
+                            ),
+                          for (final block in tabState.blocks)
+                            _buildMobileBffBlockSliver(block),
+                          if (visibleTrending.isNotEmpty) ...[
+                            SliverToBoxAdapter(
+                              child: ClaySectionHeader(
+                                title: trendingTitle,
+                                onViewMoreTap: () => _openViewMoreScreen(
+                                  CategorySection(
+                                    id: 'mobile_trending_${_activeMobileTab.id}',
+                                    title: trendingTitle,
+                                    type: trendingType,
+                                    items: visibleTrending,
+                                    genreTopId: _activeMobileTab.trendingTabId,
+                                  ),
+                                ),
+                              ),
+                            ),
+                            ClayMovieSliverGrid(
+                              items: visibleTrending,
+                              onMovieTap: (movie) => _openPlayerScreen(
+                                movie,
+                                playlist: visibleTrending,
+                              ),
+                            ),
+                          ],
+                          if (tabState.isLoadingMore || stillHasMore)
+                            ClayGridLoadMoreSliver(
+                              isLoadingMore: tabState.isLoadingMore,
+                              hasMore: stillHasMore,
+                              onLoadMore: _loadMoreMobileTab,
+                            ),
+                          const SliverToBoxAdapter(child: SizedBox(height: 108)),
+                        ],
+                      ),
+                    ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildMobileBffBlockSliver(MobileBffBlock block) {
+    switch (block) {
+      case MultiTabRankingUiBlock():
+        final ranking = block.ranking;
+        final activeSubCatId = _selectedRankingSubTabs[ranking.id] ??
+            (ranking.tabs.isNotEmpty ? ranking.tabs.first.categoryId : '');
+        final activeSubTab = ranking.tabs.cast<MultiTabRankingSubTab?>().firstWhere(
+              (t) => t?.categoryId == activeSubCatId,
+              orElse: () =>
+                  ranking.tabs.isNotEmpty ? ranking.tabs.first : null,
+            );
+        final cacheKey = '${ranking.id}_$activeSubCatId';
+        final resolvedItems =
+            (activeSubTab != null && activeSubTab.subjects.isNotEmpty)
+                ? activeSubTab.subjects
+                : (_inlineRankingCache[cacheKey] ?? const <MovieItem>[]);
+        final isLoadingSubTab =
+            _inlineRankingLoadingKeys.contains(cacheKey) &&
+                resolvedItems.isEmpty;
+
+        return SliverToBoxAdapter(
+          child: ClayMultiTabRankingSection(
+            ranking: ranking,
+            activeCategoryId: activeSubCatId,
+            items: resolvedItems,
+            isLoadingSubTab: isLoadingSubTab,
+            onSelectSubTab: (subTab) => _selectInlineRankingSubTab(
+              ranking.id,
+              subTab.categoryId,
+              subTab.subjects,
+            ),
+            onAllTap: () => _openMobileDeepLink(
+              ranking.deepLink,
+              fallbackTitle: ranking.title,
+              fallbackTabId: ranking.tabId.trim().isNotEmpty
+                  ? ranking.tabId
+                  : _activeMobileTab.operatingTabId,
+              fallbackRankingListId: ranking.rankingListId,
+            ),
+            onMovieTap: (movie) => _openPlayerScreen(
+              movie,
+              playlist: resolvedItems,
+            ),
+          ),
+        );
+
+      case CarouselSectionBlock():
+        final section = block.section;
+        final isLandscape = section.isLandscapeDetected;
+        return SliverToBoxAdapter(
+          child: ClayMovieRow(
+            section: section,
+            isLandscape: isLandscape,
+            onMovieTap: (movie) =>
+                _openPlayerScreen(movie, playlist: section.items),
+            onViewMoreTap: (clickedSection) {
+              if (clickedSection.deepLink.trim().isNotEmpty ||
+                  clickedSection.rankingListId.trim().isNotEmpty ||
+                  clickedSection.genreTopId.trim().isNotEmpty) {
+                _openMobileDeepLink(
+                  clickedSection.deepLink,
+                  fallbackTitle: clickedSection.title,
+                  fallbackTabId: _activeMobileTab.operatingTabId,
+                  fallbackRankingListId: clickedSection.rankingListId,
+                  fallbackGenreTopId: clickedSection.genreTopId,
+                );
+              } else {
+                _openViewMoreScreen(clickedSection);
+              }
+            },
+          ),
+        );
+
+      case CustomGridBlock():
+        final visibleItems = block.items
+            .where((it) => it.imageUrl.trim().isNotEmpty)
+            .toList();
+        if (visibleItems.isEmpty) {
+          return const SliverToBoxAdapter(child: SizedBox.shrink());
+        }
+        final filteredBlock = CustomGridBlock(
+          blockId: block.blockId,
+          title: block.title,
+          deepLink: block.deepLink,
+          rowCount: block.rowCount,
+          items: visibleItems,
+        );
+        final playableItems = visibleItems
+            .map((e) => e.subject)
+            .whereType<MovieItem>()
+            .toList();
+        return SliverToBoxAdapter(
+          child: ClayCustomCollectionRow(
+            block: filteredBlock,
+            onViewMoreTap: (filteredBlock.deepLink.trim().isNotEmpty ||
+                    playableItems.isNotEmpty)
+                ? () {
+                    if (filteredBlock.deepLink.trim().isNotEmpty) {
+                      _openMobileDeepLink(
+                        filteredBlock.deepLink,
+                        fallbackTitle: filteredBlock.title,
+                        fallbackTabId: _activeMobileTab.operatingTabId,
+                      );
+                    } else {
+                      _openViewMoreScreen(
+                        CategorySection(
+                          id: filteredBlock.blockId,
+                          title: filteredBlock.title,
+                          type: 'CUSTOM_COLLECTION',
+                          items: playableItems,
+                        ),
+                      );
+                    }
+                  }
+                : null,
+            onItemTap: (item) {
+              final subj = item.subject;
+              if (subj != null &&
+                  (subj.id.trim().isNotEmpty ||
+                      subj.detailPath.trim().isNotEmpty)) {
+                _openPlayerScreen(
+                  subj,
+                  playlist: playableItems.isNotEmpty ? playableItems : [subj],
+                );
+              } else if (item.deepLink.trim().isNotEmpty) {
+                _openMobileDeepLink(
+                  item.deepLink,
+                  fallbackTitle: item.title.trim().isNotEmpty
+                      ? item.title
+                      : filteredBlock.title,
+                  fallbackTabId: _activeMobileTab.operatingTabId,
+                );
+              }
+            },
+          ),
+        );
+    }
   }
 
   Widget _buildLookrView(BuildContext context, ClayColors clay) {

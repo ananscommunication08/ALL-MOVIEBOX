@@ -136,7 +136,7 @@ class MovieBoxBffTest {
     }
 
     @Test
-    fun parseOperatingResponse_handlesAllBlockTypes() {
+    fun parseOperatingResponse_filtersPromosAndFiltersWhileKeepingContentBlocks() {
         val sampleJson = """
             {
               "code": 0,
@@ -154,6 +154,12 @@ class MovieBoxBffTest {
                           "title": "Hero Title",
                           "image": { "url": "https://img.example/hero.jpg" },
                           "subject": { "subjectId": "s101", "title": "Hero Title", "subjectType": 1, "releaseDate": "2026-01-01" }
+                        },
+                        {
+                          "id": "102",
+                          "title": "Invite New Friends, Get Free Premium",
+                          "image": { "url": "https://img.example/refer.jpg" },
+                          "deepLink": "oneroom://com.community.oneroom?type=/web/web&url=https://activity.aoneroom.com/invite-friends"
                         }
                       ]
                     }
@@ -189,17 +195,18 @@ class MovieBoxBffTest {
                     "customData": {
                       "rowCount": 2,
                       "items": [
-                        { "id": "ci1", "title": "Marvel", "image": { "url": "https://img.example/c1.jpg" }, "deepLink": "oneroom://open?type=/home/category&categoryType=marvel&title=Marvel" }
+                        { "id": "ci1", "title": "Marvel", "image": { "url": "https://img.example/c1.jpg" }, "deepLink": "oneroom://open?type=/home/category&categoryType=marvel&title=Marvel" },
+                        { "id": "ci_ad", "title": "Watch on TV & Web", "image": { "url": "https://img.example/tv.jpg" }, "deepLink": "oneroom://com.community.oneroom?type=/web/web&url=https://movieboxhd.net" }
                       ]
                     }
                   },
                   {
                     "type": "SINGLE_IMAGE",
                     "opId": "si1",
-                    "title": "Promo",
+                    "title": "Watch on TV & Web",
                     "singleImage": {
                       "image": { "url": "https://img.example/promo.jpg" },
-                      "deepLink": "oneroom://open?type=/home/category&categoryType=promo&title=Promo"
+                      "deepLink": "oneroom://open?type=/web/web&url=https://movieboxhd.net"
                     }
                   },
                   {
@@ -221,14 +228,16 @@ class MovieBoxBffTest {
         assertEquals("ver_2", result.version)
         assertEquals(1, result.banners.size)
         assertEquals("s101", result.banners.first().subjectId)
-        assertEquals(5, result.blocks.size)
+        assertEquals(3, result.blocks.size)
 
-        assertTrue(result.blocks[0] is MobileBffBlock.FilterBarBlock)
-        assertTrue(result.blocks[1] is MobileBffBlock.MultiTabRankingUiBlock)
-        val custom = result.blocks[2] as MobileBffBlock.CustomGridBlock
+        assertTrue(result.blocks.none { it is MobileBffBlock.FilterBarBlock })
+        assertTrue(result.blocks.none { it is MobileBffBlock.PromoBannerBlock })
+        assertTrue(result.blocks[0] is MobileBffBlock.MultiTabRankingUiBlock)
+        val custom = result.blocks[1] as MobileBffBlock.CustomGridBlock
         assertEquals(2, custom.rowCount)
-        assertTrue(result.blocks[3] is MobileBffBlock.PromoBannerBlock)
-        val liveSection = (result.blocks[4] as MobileBffBlock.CarouselSectionBlock).section
+        assertEquals(1, custom.items.size)
+        assertEquals("ci1", custom.items.first().id)
+        val liveSection = (result.blocks[2] as MobileBffBlock.CarouselSectionBlock).section
         assertEquals("India vs Australia", liveSection.items.first().title)
         assertTrue(liveSection.items.first().isLive)
     }
@@ -240,5 +249,223 @@ class MovieBoxBffTest {
         assertTrue(MovieBoxBffTab.HOME.disablePlaylist)
         assertFalse(MovieBoxBffTab.MOVIES.disablePlaylist)
         assertNotNull(MovieBoxBffTab.SHORTS.operatingEndpoint)
+    }
+
+    @Test
+    fun liveApi_fetchHomeOperatingAndTrending_succeeds() = kotlinx.coroutines.runBlocking {
+        var homeFirstRankingBlock: MobileBffBlock.MultiTabRankingUiBlock? = null
+        for (tab in listOf(
+            MovieBoxBffTab.HOME,
+            MovieBoxBffTab.MOVIES,
+            MovieBoxBffTab.TV_SERIES,
+            MovieBoxBffTab.ANIME,
+            MovieBoxBffTab.INDIAN,
+            MovieBoxBffTab.SHORTS
+        )) {
+            var page = 1
+            var ver = tab.initialVersion
+            var op = MovieBoxBffApiClient.fetchTabOperatingPage(
+                tab = tab,
+                pageNum = page,
+                version = ver,
+                pageSize = 8
+            )
+            while (op.isSuccess && op.banners.isEmpty() && op.blocks.isEmpty() && op.hasMore && page < 5) {
+                page++
+                if (op.version.isNotBlank()) ver = op.version
+                op = MovieBoxBffApiClient.fetchTabOperatingPage(
+                    tab = tab,
+                    pageNum = page,
+                    version = ver,
+                    pageSize = 8
+                )
+            }
+            assertTrue("FilterBarBlock must be excluded on ${tab.label}", op.blocks.none { it is MobileBffBlock.FilterBarBlock })
+            assertTrue("PromoBannerBlock must be excluded on ${tab.label}", op.blocks.none { it is MobileBffBlock.PromoBannerBlock })
+            assertTrue(
+                "Promo/web banners must be excluded on ${tab.label}",
+                op.banners.none {
+                    it.deepLink.contains("invite-friends", ignoreCase = true) ||
+                        it.deepLink.contains("movieboxhd", ignoreCase = true) ||
+                        it.deepLink.contains("/web/web", ignoreCase = true) ||
+                        it.title.contains("free premium", ignoreCase = true)
+                }
+            )
+            if (tab == MovieBoxBffTab.HOME) {
+                homeFirstRankingBlock = op.blocks.filterIsInstance<MobileBffBlock.MultiTabRankingUiBlock>().firstOrNull()
+            }
+            if (tab == MovieBoxBffTab.INDIAN) {
+                assertTrue("Indian operating call should succeed", op.isSuccess)
+            } else {
+                assertTrue(
+                    "${tab.label} operating should succeed (banners=${op.banners.size}, blocks=${op.blocks.size})",
+                    op.isSuccess && (op.banners.isNotEmpty() || op.blocks.isNotEmpty())
+                )
+            }
+        }
+
+        val (trendingHome, _) = MovieBoxBffApiClient.fetchTrendingV2(
+            tab = MovieBoxBffTab.HOME,
+            page = 1,
+            sessionId = "90b175f1-dc6a-4e05-b6af-024c6eea87de",
+            perPage = 12
+        )
+        assertTrue("Home trending/v2 should return items (size=${trendingHome.size})", trendingHome.isNotEmpty())
+
+        val (trendingTv, _) = MovieBoxBffApiClient.fetchTrendingV2(
+            tab = MovieBoxBffTab.TV_SERIES,
+            page = 1,
+            sessionId = "90b175f1-dc6a-4e05-b6af-024c6eea87de",
+            perPage = 12
+        )
+        assertTrue("TV trending/v2 should return items (size=${trendingTv.size})", trendingTv.isNotEmpty())
+
+        val (trendingIndian, _) = MovieBoxBffApiClient.fetchTrendingV2(
+            tab = MovieBoxBffTab.INDIAN,
+            page = 1,
+            sessionId = "90b175f1-dc6a-4e05-b6af-024c6eea87de",
+            perPage = 12
+        )
+        assertTrue("Indian trending/v2 should return items (size=${trendingIndian.size})", trendingIndian.isNotEmpty())
+
+        val (shortsItems, _) = MovieBoxBffApiClient.fetchShortsMostTrending(
+            page = 1,
+            sessionId = "a1372913-a2d5-42c5-8901-0a0d6cab8ea9",
+            perPage = 8
+        )
+        assertTrue("Shorts most-trending should return items (size=${shortsItems.size})", shortsItems.isNotEmpty())
+
+        val genreRes = MovieBoxBffApiClient.fetchGenreTop("5324741664882279848", page = 1, perPage = 10)
+        assertTrue("Genre top should succeed (items=${genreRes.items.size})", genreRes.isSuccess && genreRes.items.isNotEmpty())
+
+        assertNotNull("Home should expose at least one ranking block", homeFirstRankingBlock)
+        val realRankRes = MovieBoxBffApiClient.fetchTabRankingList(
+            tabId = homeFirstRankingBlock!!.ranking.tabId,
+            rankingListId = homeFirstRankingBlock.ranking.rankingListId,
+            categoryType = homeFirstRankingBlock.ranking.tabs.firstOrNull()?.categoryId ?: "",
+            page = 1,
+            perPage = 12
+        )
+        assertTrue("tab/ranking-list should return subjects", realRankRes.isSuccess && realRankRes.subjects.isNotEmpty())
+
+        val staffInfo = MovieBoxBffApiClient.fetchStaffInfo("2096560681788000944")
+        assertNotNull("Staff info should return actor profile", staffInfo)
+        assertTrue("Staff name should be non-blank", !staffInfo?.name.isNullOrBlank())
+
+        val staffSubjects = MovieBoxBffApiClient.fetchStaffSubjectList("2096560681788000944", start = 1, end = 9)
+        assertTrue("Staff subject list should return filmography", staffSubjects.isSuccess && staffSubjects.items.isNotEmpty())
+
+        val secondSubTab = homeFirstRankingBlock.ranking.tabs.getOrNull(1)
+        if (secondSubTab != null && secondSubTab.categoryId.isNotBlank()) {
+            val subTabItems = MovieBoxBffApiClient.fetchOperatingRankListMulti(
+                opId = homeFirstRankingBlock.ranking.id,
+                categoryId = secondSubTab.categoryId
+            )
+            assertTrue(
+                "tab-operating-ranklistmulti should return items for opId=${homeFirstRankingBlock.ranking.id} categoryId=${secondSubTab.categoryId}",
+                subTabItems.isNotEmpty()
+            )
+        }
+    }
+
+    @Test
+    fun parseOperatingResponse_preservesUntitledImageItemsWithoutForcingTitles() {
+        val sampleJson = """
+            {
+              "code": 0,
+              "data": {
+                "hasMore": false,
+                "version": "ver_3",
+                "items": [
+                  {
+                    "type": "BANNER",
+                    "opId": "b_no_title",
+                    "banner": {
+                      "banners": [
+                        {
+                          "id": "b1",
+                          "title": "",
+                          "image": { "url": "https://img.example/banner_art.jpg" },
+                          "subject": { "subjectId": "s200", "title": "" }
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "type": "SUBJECTS_MOVIE",
+                    "opId": "sec_no_title",
+                    "title": "",
+                    "subjects": [
+                      { "subjectId": "m_img_only", "title": "", "cover": { "url": "https://img.example/only_cover.jpg" }, "subjectType": 1 },
+                      { "subjectId": "m_no_img", "title": "Should Be Excluded Because No Image", "subjectType": 1 }
+                    ]
+                  },
+                  {
+                    "type": "CUSTOM",
+                    "opId": "cu_art",
+                    "title": "Classic Anime Series",
+                    "customData": {
+                      "rowCount": 1,
+                      "items": [
+                        {
+                          "id": "c_art_1",
+                          "title": "",
+                          "image": { "url": "https://img.example/doraemon_art.jpg", "width": 315, "height": 402 },
+                          "subject": { "subjectId": "sub_1", "title": "Should Not Force On Custom Artwork", "cover": { "url": "https://img.example/other.jpg" } }
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+        """.trimIndent()
+
+        val result = MovieBoxBffApiClient.parseOperatingResponse(sampleJson, MovieBoxBffTab.ANIME)
+        assertTrue(result.isSuccess)
+        assertEquals(1, result.banners.size)
+        assertEquals("", result.banners.first().title)
+        assertEquals("https://img.example/banner_art.jpg", result.banners.first().backdropUrl)
+
+        assertEquals(2, result.blocks.size)
+        val movieSec = (result.blocks[0] as MobileBffBlock.CarouselSectionBlock).section
+        assertEquals("", movieSec.title)
+        assertEquals(1, movieSec.items.size)
+        assertEquals("", movieSec.items.first().title)
+        assertEquals("https://img.example/only_cover.jpg", movieSec.items.first().coverUrl)
+
+        val customSec = result.blocks[1] as MobileBffBlock.CustomGridBlock
+        assertEquals(1, customSec.items.size)
+        assertEquals("", customSec.items.first().title)
+        assertEquals("https://img.example/doraemon_art.jpg", customSec.items.first().imageUrl)
+    }
+
+    @Test
+    fun parseOperatingRankListMultiResponse_parsesSubjects() {
+        val sampleJson = """
+            {
+              "code": 0,
+              "message": "ok",
+              "data": {
+                "subjects": [
+                  {
+                    "subjectId": "103356882055843208",
+                    "title": "Clayface [Hindi]",
+                    "imdbRatingValue": "7.5",
+                    "subjectType": 1,
+                    "releaseDate": "2026-09-11",
+                    "genre": "Action, Adventure, Horror",
+                    "cover": { "url": "https://img.example/clayface.jpg", "width": 2024, "height": 3000 }
+                  }
+                ]
+              }
+            }
+        """.trimIndent()
+        val parsed = MovieBoxBffApiClient.parseOperatingRankListMultiResponse(sampleJson)
+        assertEquals(1, parsed.size)
+        assertEquals("103356882055843208", parsed.first().id)
+        assertEquals("Clayface [Hindi]", parsed.first().title)
+        assertEquals("7.5", parsed.first().rating)
+        assertEquals("https://img.example/clayface.jpg", parsed.first().coverUrl)
     }
 }

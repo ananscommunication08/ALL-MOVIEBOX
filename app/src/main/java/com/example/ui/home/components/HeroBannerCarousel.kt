@@ -113,7 +113,7 @@ fun HeroBannerCarousel(
             )
         }
 
-        // 2. Floating Card Carousel at the bottom with overhanging poster, title, meta & emerald play button
+        // 2. Floating Card Carousel at the bottom (only shown for banners with title/metadata from API)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -128,6 +128,10 @@ fun HeroBannerCarousel(
             ) { page ->
                 val actualIndex = (page % banners.size).coerceIn(0, banners.size - 1)
                 val banner = banners[actualIndex]
+                val metaParts = listOfNotNull(
+                    banner.releaseYear.takeIf { it.isNotBlank() },
+                    banner.genre.split(",").firstOrNull()?.trim()?.takeIf { it.isNotBlank() }
+                )
 
                 // Card Item with overhanging poster on the left
                 Box(
@@ -143,97 +147,107 @@ fun HeroBannerCarousel(
                         .testTag("hero_banner_card_$actualIndex"),
                     contentAlignment = Alignment.BottomStart
                 ) {
-                    // Dark Charcoal Card Container
-                    Surface(
-                        shape = RoundedCornerShape(5.dp),
-                        color = Color(0xFF222630),
-                        shadowElevation = 6.dp,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(62.dp)
-                    ) {
-                        Row(
+                    if (banner.title.isNotBlank() || metaParts.isNotEmpty()) {
+                        // Dark Charcoal Card Container
+                        Surface(
+                            shape = RoundedCornerShape(5.dp),
+                            color = Color(0xFF222630),
+                            shadowElevation = 6.dp,
                             modifier = Modifier
-                                .fillMaxSize()
-                                .padding(start = 60.dp, end = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                                .fillMaxWidth()
+                                .height(62.dp)
                         ) {
-                            // Title & Subtitle Info Column
-                            Column(
+                            Row(
                                 modifier = Modifier
-                                    .weight(1f)
-                                    .padding(end = 8.dp),
-                                verticalArrangement = Arrangement.Center
+                                    .fillMaxSize()
+                                    .padding(start = 60.dp, end = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Text(
-                                    text = banner.title,
-                                    color = Color.White,
-                                    fontSize = 13.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                                // Title & Subtitle Info Column
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(end = 8.dp),
+                                    verticalArrangement = Arrangement.Center
+                                ) {
+                                    if (banner.title.isNotBlank()) {
+                                        Text(
+                                            text = banner.title,
+                                            color = Color.White,
+                                            fontSize = 13.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
 
-                                Spacer(modifier = Modifier.height(2.dp))
+                                    if (metaParts.isNotEmpty()) {
+                                        if (banner.title.isNotBlank()) {
+                                            Spacer(modifier = Modifier.height(2.dp))
+                                        }
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Icon(
+                                                imageVector = if (banner.isSeries) Icons.Default.Tv else Icons.Default.Movie,
+                                                contentDescription = null,
+                                                tint = Color(0xFF9EA3AE),
+                                                modifier = Modifier.size(13.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text(
+                                                text = metaParts.joinToString(" | "),
+                                                color = Color(0xFF9EA3AE),
+                                                fontSize = 11.5.sp,
+                                                fontWeight = FontWeight.Normal,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                }
 
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically
+                                // Vibrant Red Play Button
+                                Box(
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(0xFFE50914))
+                                        .clickable(
+                                            interactionSource = remember { MutableInteractionSource() },
+                                            indication = null
+                                        ) {
+                                            onPlayClick?.invoke(banner) ?: onBannerClick(banner)
+                                        }
+                                        .testTag("hero_play_button_$actualIndex"),
+                                    contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
-                                        imageVector = if (banner.isSeries) Icons.Default.Tv else Icons.Default.Movie,
-                                        contentDescription = null,
-                                        tint = Color(0xFF9EA3AE),
-                                        modifier = Modifier.size(13.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text(
-                                        text = "| ${banner.releaseYear.ifBlank { "2026" }} | ${banner.genre.split(",").firstOrNull()?.trim() ?: "Action"}",
-                                        color = Color(0xFF9EA3AE),
-                                        fontSize = 11.5.sp,
-                                        fontWeight = FontWeight.Normal,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                        imageVector = Icons.Default.PlayArrow,
+                                        contentDescription = "Play",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(20.dp)
                                     )
                                 }
                             }
+                        }
 
-                            // Vibrant Red Play Button
-                            Box(
+                        // Overhanging Vertical Poster on the Left
+                        val leftPoster = banner.posterUrl.ifBlank { banner.backdropUrl }
+                        if (leftPoster.isNotBlank()) {
+                            AsyncImage(
+                                model = leftPoster,
+                                contentDescription = banner.title,
+                                contentScale = ContentScale.Crop,
                                 modifier = Modifier
-                                    .size(34.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(0xFFE50914))
-                                    .clickable(
-                                        interactionSource = remember { MutableInteractionSource() },
-                                        indication = null
-                                    ) {
-                                        onPlayClick?.invoke(banner) ?: onBannerClick(banner)
-                                    }
-                                    .testTag("hero_play_button_$actualIndex"),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.PlayArrow,
-                                    contentDescription = "Play",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
+                                    .padding(start = 8.dp, bottom = 3.dp)
+                                    .width(44.dp)
+                                    .height(68.dp)
+                                    .clip(RoundedCornerShape(5.dp))
+                            )
                         }
                     }
-
-                    // Overhanging Vertical Poster on the Left
-                    AsyncImage(
-                        model = banner.posterUrl.ifBlank { banner.backdropUrl },
-                        contentDescription = banner.title,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .padding(start = 8.dp, bottom = 3.dp)
-                            .width(44.dp)
-                            .height(68.dp)
-                            .clip(RoundedCornerShape(5.dp))
-                    )
                 }
             }
         }

@@ -82,32 +82,44 @@ class _ClayHeroCarouselState extends State<ClayHeroCarousel> {
     final totalPages = len > 1 ? len * _loopMultiplier : len;
 
     return RepaintBoundary(
-      child: SizedBox(
-        width: double.infinity,
-        child: AspectRatio(
-          aspectRatio: 16 / 11.2,
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              AnimatedSwitcher(
-                duration: const Duration(milliseconds: 300),
-                child: (currentBanner.backdropUrl.isNotEmpty ||
-                        currentBanner.posterUrl.isNotEmpty)
-                    ? CachedNetworkImage(
-                        key: ValueKey(
-                          currentBanner.id + currentBanner.backdropUrl,
-                        ),
-                        imageUrl: currentBanner.backdropUrl.isNotEmpty
-                            ? currentBanner.backdropUrl
-                            : currentBanner.posterUrl,
-                        memCacheWidth: 900,
-                        fadeInDuration: const Duration(milliseconds: 160),
-                        fit: BoxFit.fill,
-                        width: double.infinity,
-                        height: double.infinity,
-                        placeholder: (_, __) =>
-                            Container(color: clay.canvasDeep),
-                        errorWidget: (_, __, ___) => Container(
+      child: GestureDetector(
+        onTap: () => widget.onBannerTap(currentBanner),
+        child: SizedBox(
+          width: double.infinity,
+          child: AspectRatio(
+            aspectRatio: 16 / 11.2,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 300),
+                  child: (currentBanner.backdropUrl.isNotEmpty ||
+                          currentBanner.posterUrl.isNotEmpty)
+                      ? CachedNetworkImage(
+                          key: ValueKey(
+                            currentBanner.id + currentBanner.backdropUrl,
+                          ),
+                          imageUrl: currentBanner.backdropUrl.isNotEmpty
+                              ? currentBanner.backdropUrl
+                              : currentBanner.posterUrl,
+                          memCacheWidth: 900,
+                          fadeInDuration: const Duration(milliseconds: 160),
+                          fit: BoxFit.fill,
+                          width: double.infinity,
+                          height: double.infinity,
+                          placeholder: (_, __) =>
+                              Container(color: clay.canvasDeep),
+                          errorWidget: (_, __, ___) => Container(
+                            color: clay.surface,
+                            child: Icon(
+                              Icons.movie_filter_rounded,
+                              color: clay.textMuted,
+                              size: 40,
+                            ),
+                          ),
+                        )
+                      : Container(
+                          key: ValueKey(currentBanner.id),
                           color: clay.surface,
                           child: Icon(
                             Icons.movie_filter_rounded,
@@ -115,61 +127,37 @@ class _ClayHeroCarouselState extends State<ClayHeroCarousel> {
                             size: 40,
                           ),
                         ),
-                      )
-                    : Container(
-                        key: ValueKey(currentBanner.id),
-                        color: clay.surface,
-                        child: Icon(
-                          Icons.movie_filter_rounded,
-                          color: clay.textMuted,
-                          size: 40,
+                ),
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 10,
+                  height: 80,
+                  child: PageView.builder(
+                    controller: _controller,
+                    padEnds: false,
+                    itemCount: totalPages,
+                    onPageChanged: (virtualIdx) {
+                      setState(() => _currentIndex = virtualIdx % len);
+                    },
+                    itemBuilder: (context, virtualIndex) {
+                      final banner = widget.banners[virtualIndex % len];
+                      if (banner.title.trim().isEmpty) {
+                        return const SizedBox.shrink();
+                      }
+                      return Padding(
+                        padding: const EdgeInsets.only(left: 12, right: 6),
+                        child: _HeroClayOverlayCard(
+                          banner: banner,
+                          onTap: () => widget.onBannerTap(banner),
+                          onPlayTap: () => widget.onPlayTap(banner),
                         ),
-                      ),
-              ),
-              Positioned.fill(
-                child: IgnorePointer(
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: [
-                          Colors.black.withValues(alpha: 0.18),
-                          Colors.transparent,
-                          Colors.black.withValues(alpha: 0.48),
-                        ],
-                        stops: const [0.0, 0.45, 1.0],
-                      ),
-                    ),
+                      );
+                    },
                   ),
                 ),
-              ),
-              Positioned(
-                left: 0,
-                right: 0,
-                bottom: 10,
-                height: 80,
-                child: PageView.builder(
-                  controller: _controller,
-                  padEnds: false,
-                  itemCount: totalPages,
-                  onPageChanged: (virtualIdx) {
-                    setState(() => _currentIndex = virtualIdx % len);
-                  },
-                  itemBuilder: (context, virtualIndex) {
-                    final banner = widget.banners[virtualIndex % len];
-                    return Padding(
-                      padding: const EdgeInsets.only(left: 12, right: 6),
-                      child: _HeroClayOverlayCard(
-                        banner: banner,
-                        onTap: () => widget.onBannerTap(banner),
-                        onPlayTap: () => widget.onPlayTap(banner),
-                      ),
-                    );
-                  },
-                ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

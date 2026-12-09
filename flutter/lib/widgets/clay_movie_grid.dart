@@ -20,6 +20,7 @@ class ClaySectionHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (title.trim().isEmpty) return const SizedBox.shrink();
     final clay = context.clay;
     return Padding(
       padding: padding,
@@ -73,11 +74,13 @@ class ClayMovieSliverGrid extends StatelessWidget {
     required this.items,
     required this.onMovieTap,
     this.isLandscape = false,
+    this.showRank = false,
   });
 
   final List<MovieItem> items;
   final ValueChanged<MovieItem> onMovieTap;
   final bool isLandscape;
+  final bool showRank;
 
   @override
   Widget build(BuildContext context) {
@@ -117,6 +120,7 @@ class ClayMovieSliverGrid extends StatelessWidget {
               movie: movie,
               width: null,
               posterHeight: null,
+              rank: showRank ? index + 1 : null,
               onTap: () => onMovieTap(movie),
             );
           },

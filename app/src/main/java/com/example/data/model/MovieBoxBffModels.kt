@@ -191,7 +191,9 @@ object MovieBoxDeepLinkParser {
             }
         }
 
-        if (type.contains("/movie/detail") || lowerRaw.contains("type=/movie/detail") || lowerRaw.contains("%2fmovie%2fdetail")) {
+        if (type.contains("/movie/detail") || lowerRaw.contains("type=/movie/detail") || lowerRaw.contains("%2fmovie%2fdetail") ||
+            type.contains("/shorts/detail") || lowerRaw.contains("type=/shorts/detail") || lowerRaw.contains("%2fshorts%2fdetail")
+        ) {
             val subjectId = params["subjectId"]?.ifBlank { null }
                 ?: params["id"]?.ifBlank { null }
                 ?: ""
@@ -254,7 +256,9 @@ data class CustomCollectionItem(
     val imageUrl: String,
     val deepLink: String = "",
     val subject: MovieItem? = null,
-    val rowCount: Int = 1
+    val rowCount: Int = 1,
+    val imageWidth: Int = 0,
+    val imageHeight: Int = 0
 )
 
 data class SingleImageBannerBlock(

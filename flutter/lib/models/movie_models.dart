@@ -483,6 +483,8 @@ class MovieItem {
     this.dubs = const [],
     this.customHeaders = const {},
     this.language = '',
+    this.deepLink = '',
+    this.appointmentDate = '',
     this.saavnMediaItem,
     this.saavnTrack,
   });
@@ -514,6 +516,8 @@ class MovieItem {
   final List<DubLanguage> dubs;
   final Map<String, String> customHeaders;
   final String language;
+  final String deepLink;
+  final String appointmentDate;
   final SaavnMediaItem? saavnMediaItem;
   final SaavnSongTrack? saavnTrack;
 
@@ -880,6 +884,7 @@ class HeroBanner {
     this.isFreeReelsServer = false,
     this.subjectType = 1,
     this.directUrl = '',
+    this.deepLink = '',
   });
 
   final String id;
@@ -899,6 +904,7 @@ class HeroBanner {
   final bool isFreeReelsServer;
   final int subjectType;
   final String directUrl;
+  final String deepLink;
 
   MovieItem toMovieItem() {
     final realId =
@@ -919,6 +925,7 @@ class HeroBanner {
       corner: corner,
       detailPath: detailPath,
       directUrl: directUrl,
+      deepLink: deepLink,
       isSeries: isSeries,
       isFreeReelsServer: isFreeReelsServer,
       source: isFreeReelsServer ? 'freereels' : '',
@@ -950,6 +957,8 @@ class CategorySection {
     this.genreTopId = '',
     this.detailPath = '',
     this.opId = '',
+    this.deepLink = '',
+    this.rankingListId = '',
   });
 
   final String id;
@@ -959,6 +968,8 @@ class CategorySection {
   final String genreTopId;
   final String detailPath;
   final String opId;
+  final String deepLink;
+  final String rankingListId;
 
   bool get isLandscapeDetected {
     final withDims =
