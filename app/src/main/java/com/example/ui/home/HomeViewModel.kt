@@ -10,11 +10,20 @@ import com.example.data.api.LookrSubTag
 import com.example.data.download.DownloadItem
 import com.example.data.model.AppServer
 import com.example.data.model.CategorySection
+import com.example.data.model.GenreTopPageResult
 import com.example.data.model.HeroBanner
 import com.example.data.model.HomeFeedData
+import com.example.data.model.MobileBffBlock
+import com.example.data.model.MobileBffOperatingPageResult
+import com.example.data.model.MobileBffTabFeedState
+import com.example.data.model.MovieBoxBffTab
+import com.example.data.model.MovieBoxDeepLinkParser
+import com.example.data.model.MovieBoxDeepLinkRoute
 import com.example.data.model.MovieItem
-import com.example.data.repository.MovieBoxRepository
+import com.example.data.model.RankingCategoryTab
+import com.example.data.model.StaffProfileInfo
 import com.example.data.model.toMovieItem
+import com.example.data.repository.MovieBoxRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -50,6 +59,21 @@ sealed interface AppScreen {
         val movie: MovieItem,
         val playlist: List<MovieItem> = emptyList(),
         val initialEpisode: Int = 1
+    ) : AppScreen
+    data class MobileRanking(
+        val tabId: String,
+        val rankingListId: String,
+        val categoryType: String = "",
+        val title: String = "Rankings"
+    ) : AppScreen
+    data class MobileCategory(
+        val categoryType: String,
+        val title: String = "Category"
+    ) : AppScreen
+    data class StarProfile(
+        val staffId: String,
+        val name: String = "",
+        val avatarUrl: String = ""
     ) : AppScreen
 }
 
@@ -111,7 +135,46 @@ data class HomeUiState(
     val isFreeReelsLoading: Boolean = false,
     val isFreeReelsLoadingMore: Boolean = false,
     val freeReelsHasMore: Boolean = true,
-    val freeReelsNextCursor: String = ""
+    val freeReelsNextCursor: String = "",
+    // MovieBox Mobile BFF Primary Homepage + Sub-pages
+    val isMobileBffActive: Boolean = true,
+    val useMobileBffFallback: Boolean = false,
+    val activeMobileTab: MovieBoxBffTab = MovieBoxBffTab.HOME,
+    val mobileTabStates: Map<MovieBoxBffTab, MobileBffTabFeedState> = MovieBoxBffTab.entries.associateWith {
+        MobileBffTabFeedState(tab = it, isLoadingInitial = it == MovieBoxBffTab.HOME)
+    },
+    val selectedRankingSubTabs: Map<String, String> = emptyMap(),
+    val inlineRankingCache: Map<String, List<MovieItem>> = emptyMap(),
+    val inlineRankingLoadingKeys: Set<String> = emptySet(),
+    // Dedicated Ranking All Page
+    val mobileRankingTitle: String = "Rankings",
+    val mobileRankingTabId: String = "0",
+    val mobileRankingListId: String = "",
+    val mobileRankingCategories: List<RankingCategoryTab> = emptyList(),
+    val mobileRankingSelectedCategoryType: String = "",
+    val mobileRankingItems: List<MovieItem> = emptyList(),
+    val isMobileRankingLoading: Boolean = false,
+    val isMobileRankingLoadingMore: Boolean = false,
+    val mobileRankingHasMore: Boolean = false,
+    val mobileRankingNextPage: Int = 2,
+    // Dedicated Category / Collection Grid Page
+    val mobileCategoryType: String = "",
+    val mobileCategoryTitle: String = "Category",
+    val mobileCategoryDesc: String = "",
+    val mobileCategoryItems: List<MovieItem> = emptyList(),
+    val isMobileCategoryLoading: Boolean = false,
+    val isMobileCategoryLoadingMore: Boolean = false,
+    val mobileCategoryHasMore: Boolean = false,
+    val mobileCategoryPage: Int = 1,
+    // Dedicated Star / Actor Profile & Filmography Page
+    val starProfileId: String = "",
+    val starProfileInfo: StaffProfileInfo? = null,
+    val starProfileItems: List<MovieItem> = emptyList(),
+    val isStarProfileLoading: Boolean = false,
+    val isStarProfileLoadingMore: Boolean = false,
+    val starProfileHasMore: Boolean = false,
+    val starProfileNextStart: Int = 1,
+    val starProfileTotalCount: Int = 0
 ) {
     val currentScreen: AppScreen get() = screenStack.lastOrNull() ?: AppScreen.Home
 }
@@ -127,6 +190,10 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     private var searchJob: Job? = null
     private var vskitAutoLoadJob: Job? = null
     private var lookrLoadJob: Job? = null
+    private var mobileTabLoadJobs: MutableMap<MovieBoxBffTab, Job> = mutableMapOf()
+    private var mobileRankingJob: Job? = null
+    private var mobileCategoryJob: Job? = null
+    private var starProfileJob: Job? = null
     private var movieBoxSearchPage = 1
     private var movieBoxSearchHasMore = false
     private var isMovieBoxSearchLoadingNextPage = false
@@ -141,6 +208,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun loadData() {
+        // Keep current MovieBox H5 + bundled feed warm in background as automatic fallback
         viewModelScope.launch(Dispatchers.IO) {
             repository.getHomeFeedStream().collectLatest { feed ->
                 val currentCategory = _uiState.value.selectedCategoryFilter
@@ -154,11 +222,713 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                     _uiState.update { state ->
                         state.copy(
                             feedData = feed,
-                            isLoading = false,
+                            isLoading = if (state.useMobileBffFallback) false else state.isLoading,
                             filteredSections = filtered
                         )
                     }
                 }
+            }
+        }
+
+        // Primary MovieBox Mobile BFF Home load
+        loadMobileBffTab(MovieBoxBffTab.HOME, isInitialLaunch = true)
+    }
+
+    fun selectMobileTab(tab: MovieBoxBffTab) {
+        _uiState.update { it.copy(activeMobileTab = tab) }
+        val tabState = _uiState.value.mobileTabStates[tab]
+        if (tabState == null || (!tabState.hasLoadedOnce && !tabState.isLoadingInitial) || tabState.hasFailed) {
+            loadMobileBffTab(tab, isInitialLaunch = false)
+        }
+    }
+
+    fun refreshMobileBffTab(tab: MovieBoxBffTab = _uiState.value.activeMobileTab) {
+        if (_uiState.value.useMobileBffFallback && tab == MovieBoxBffTab.HOME) {
+            // Also retry primary Mobile BFF when user pulls/taps refresh
+            _uiState.update { it.copy(useMobileBffFallback = false, isMobileBffActive = true) }
+        }
+        loadMobileBffTab(tab, isInitialLaunch = tab == MovieBoxBffTab.HOME, forceRefresh = true)
+    }
+
+    fun switchToClassicFallback() {
+        _uiState.update {
+            it.copy(
+                useMobileBffFallback = true,
+                isMobileBffActive = false,
+                isLoading = false,
+                isRefreshing = false
+            )
+        }
+        if (_uiState.value.feedData.sections.isEmpty()) {
+            viewModelScope.launch {
+                val fallbackFeed = repository.refreshHomeFeed()
+                _uiState.update { state ->
+                    state.copy(
+                        feedData = fallbackFeed,
+                        filteredSections = computeFilteredSections(
+                            fallbackFeed.sections,
+                            state.selectedCategoryFilter,
+                            state.selectedPlatform
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    private fun updateMobileTabState(
+        tab: MovieBoxBffTab,
+        transform: (MobileBffTabFeedState) -> MobileBffTabFeedState
+    ) {
+        _uiState.update { state ->
+            val current = state.mobileTabStates[tab] ?: MobileBffTabFeedState(tab = tab)
+            val updatedMap = state.mobileTabStates.toMutableMap()
+            updatedMap[tab] = transform(current)
+            state.copy(mobileTabStates = updatedMap)
+        }
+    }
+
+    private fun mergeBanners(existing: List<HeroBanner>, incoming: List<HeroBanner>): List<HeroBanner> {
+        if (incoming.isEmpty()) return existing
+        val seen = existing.map { it.id.ifBlank { it.title } }.toMutableSet()
+        val result = existing.toMutableList()
+        for (b in incoming) {
+            val key = b.id.ifBlank { b.title }
+            if (seen.add(key)) {
+                result.add(b)
+            }
+        }
+        return result
+    }
+
+    private fun mergeBlocks(existing: List<MobileBffBlock>, incoming: List<MobileBffBlock>): List<MobileBffBlock> {
+        if (incoming.isEmpty()) return existing
+        val seenIds = existing.map { it.blockId }.toMutableSet()
+        val result = existing.toMutableList()
+        for (block in incoming) {
+            if (seenIds.add(block.blockId)) {
+                result.add(block)
+            }
+        }
+        return result
+    }
+
+    fun loadMobileBffTab(
+        tab: MovieBoxBffTab,
+        isInitialLaunch: Boolean = false,
+        forceRefresh: Boolean = false
+    ) {
+        mobileTabLoadJobs[tab]?.cancel()
+        val freshSessionId = java.util.UUID.randomUUID().toString()
+        updateMobileTabState(tab) { prev ->
+            prev.copy(
+                banners = if (forceRefresh) emptyList() else prev.banners,
+                blocks = if (forceRefresh) emptyList() else prev.blocks,
+                trendingItems = if (forceRefresh) emptyList() else prev.trendingItems,
+                operatingPageNum = 1,
+                operatingVersion = tab.initialVersion,
+                operatingHasMore = tab != MovieBoxBffTab.SHORTS,
+                trendingPageNum = 0,
+                trendingHasMore = true,
+                sessionId = freshSessionId,
+                isLoadingInitial = true,
+                isLoadingMore = false,
+                hasFailed = false
+            )
+        }
+
+        mobileTabLoadJobs[tab] = viewModelScope.launch {
+            var accumulatedBanners = emptyList<HeroBanner>()
+            var accumulatedBlocks = emptyList<MobileBffBlock>()
+            var opPageNum = 1
+            var opVersion = tab.initialVersion
+            var opHasMore = tab != MovieBoxBffTab.SHORTS
+            var anyOperatingSucceeded = false
+
+            // Fetch page 1 (and auto-advance if page returns empty while hasMore == true)
+            var attempts = 0
+            while (attempts < 4) {
+                attempts++
+                val opRes = try {
+                    repository.fetchMobileBffTabOperatingPage(
+                        tab = tab,
+                        pageNum = opPageNum,
+                        version = opVersion
+                    )
+                } catch (_: Exception) {
+                    MobileBffOperatingPageResult(isSuccess = false)
+                }
+
+                if (!opRes.isSuccess) {
+                    if (attempts == 1) opHasMore = false
+                    break
+                }
+
+                anyOperatingSucceeded = true
+                accumulatedBanners = mergeBanners(accumulatedBanners, opRes.banners)
+                accumulatedBlocks = mergeBlocks(accumulatedBlocks, opRes.blocks)
+                if (opRes.version.isNotBlank()) {
+                    opVersion = opRes.version
+                }
+
+                if (tab == MovieBoxBffTab.SHORTS) {
+                    opHasMore = false
+                    break
+                }
+
+                opHasMore = opRes.hasMore
+                val hasEnoughContent = accumulatedBlocks.size >= 2 || accumulatedBanners.isNotEmpty()
+                if (!opHasMore || hasEnoughContent) {
+                    break
+                }
+                opPageNum++
+            }
+
+            // Initialize default active sub-tabs for MultiTabRankingUiBlock
+            val defaultSubTabs = mutableMapOf<String, String>()
+            accumulatedBlocks.filterIsInstance<MobileBffBlock.MultiTabRankingUiBlock>().forEach { block ->
+                val firstCatId = block.ranking.tabs.firstOrNull()?.categoryId
+                if (!firstCatId.isNullOrBlank()) {
+                    defaultSubTabs[block.ranking.id] = firstCatId
+                }
+            }
+            if (defaultSubTabs.isNotEmpty()) {
+                _uiState.update { state ->
+                    state.copy(selectedRankingSubTabs = defaultSubTabs + state.selectedRankingSubTabs)
+                }
+            }
+
+            // If Shorts tab OR operating already exhausted OR operating failed, fetch trending/shorts grid page 1 immediately
+            var initialTrendingItems = emptyList<MovieItem>()
+            var initialTrendingHasMore = true
+            var initialTrendingPage = 0
+            if (tab == MovieBoxBffTab.SHORTS || !opHasMore || !anyOperatingSucceeded) {
+                val (items, hasMore) = try {
+                    if (tab == MovieBoxBffTab.SHORTS) {
+                        repository.fetchMobileBffShortsTrending(page = 1, sessionId = freshSessionId, perPage = 8)
+                    } else {
+                        repository.fetchMobileBffTrendingV2(tab = tab, page = 1, sessionId = freshSessionId, perPage = 12)
+                    }
+                } catch (_: Exception) {
+                    Pair(emptyList(), false)
+                }
+                if (items.isNotEmpty()) {
+                    initialTrendingItems = items
+                    initialTrendingPage = 1
+                    initialTrendingHasMore = hasMore
+                } else if (!anyOperatingSucceeded) {
+                    initialTrendingHasMore = false
+                }
+            }
+
+            val totalLoaded = accumulatedBanners.isNotEmpty() || accumulatedBlocks.isNotEmpty() || initialTrendingItems.isNotEmpty()
+
+            if (!totalLoaded) {
+                updateMobileTabState(tab) { prev ->
+                    prev.copy(
+                        isLoadingInitial = false,
+                        isLoadingMore = false,
+                        hasLoadedOnce = true,
+                        hasFailed = true,
+                        operatingHasMore = false,
+                        trendingHasMore = false
+                    )
+                }
+                if (isInitialLaunch && tab == MovieBoxBffTab.HOME) {
+                    Log.w("HomeViewModel", "Primary Mobile BFF Home failed/empty, activating fallback MovieBox feed")
+                    switchToClassicFallback()
+                } else {
+                    _uiState.update { it.copy(isLoading = false, isRefreshing = false) }
+                }
+                return@launch
+            }
+
+            updateMobileTabState(tab) { prev ->
+                prev.copy(
+                    banners = accumulatedBanners,
+                    blocks = accumulatedBlocks,
+                    trendingItems = initialTrendingItems,
+                    operatingPageNum = opPageNum,
+                    operatingVersion = opVersion,
+                    operatingHasMore = opHasMore,
+                    trendingPageNum = initialTrendingPage,
+                    trendingHasMore = initialTrendingHasMore,
+                    sessionId = freshSessionId,
+                    isLoadingInitial = false,
+                    isLoadingMore = false,
+                    hasLoadedOnce = true,
+                    hasFailed = false
+                )
+            }
+            _uiState.update {
+                it.copy(
+                    isMobileBffActive = true,
+                    useMobileBffFallback = false,
+                    isLoading = false,
+                    isRefreshing = false
+                )
+            }
+        }
+    }
+
+    fun loadMoreMobileTab(tab: MovieBoxBffTab = _uiState.value.activeMobileTab) {
+        val tabState = _uiState.value.mobileTabStates[tab] ?: return
+        if (tabState.isLoadingInitial || tabState.isLoadingMore || tabState.hasFailed) return
+        if (tab != MovieBoxBffTab.SHORTS && tabState.operatingHasMore) {
+            loadMoreMobileOperating(tab, tabState)
+        } else if (tabState.trendingHasMore) {
+            loadMoreMobileTrending(tab, tabState)
+        }
+    }
+
+    private fun loadMoreMobileOperating(tab: MovieBoxBffTab, tabState: MobileBffTabFeedState) {
+        updateMobileTabState(tab) { it.copy(isLoadingMore = true) }
+        viewModelScope.launch {
+            var nextPage = tabState.operatingPageNum + 1
+            var currentVersion = tabState.operatingVersion
+            var currentBanners = tabState.banners
+            var currentBlocks = tabState.blocks
+            var stillHasMore = true
+            var addedBlocksCount = 0
+            var loopCount = 0
+
+            // Keep advancing while hasMore == true if intermediate page returned empty blocks
+            while (stillHasMore && loopCount < 3) {
+                loopCount++
+                val res = try {
+                    repository.fetchMobileBffTabOperatingPage(
+                        tab = tab,
+                        pageNum = nextPage,
+                        version = currentVersion
+                    )
+                } catch (_: Exception) {
+                    MobileBffOperatingPageResult(isSuccess = false)
+                }
+                if (!res.isSuccess) {
+                    stillHasMore = false
+                    break
+                }
+                val beforeSize = currentBlocks.size
+                currentBanners = mergeBanners(currentBanners, res.banners)
+                currentBlocks = mergeBlocks(currentBlocks, res.blocks)
+                addedBlocksCount += (currentBlocks.size - beforeSize)
+                if (res.version.isNotBlank()) currentVersion = res.version
+                stillHasMore = res.hasMore
+                if (addedBlocksCount > 0 || !stillHasMore) {
+                    break
+                }
+                nextPage++
+            }
+
+            // Initialize default sub-tabs for newly arrived multi-tab rankings
+            val newSubTabs = mutableMapOf<String, String>()
+            currentBlocks.filterIsInstance<MobileBffBlock.MultiTabRankingUiBlock>().forEach { block ->
+                if (!_uiState.value.selectedRankingSubTabs.containsKey(block.ranking.id)) {
+                    block.ranking.tabs.firstOrNull()?.categoryId?.takeIf { it.isNotBlank() }?.let { firstId ->
+                        newSubTabs[block.ranking.id] = firstId
+                    }
+                }
+            }
+            if (newSubTabs.isNotEmpty()) {
+                _uiState.update { it.copy(selectedRankingSubTabs = it.selectedRankingSubTabs + newSubTabs) }
+            }
+
+            // Seamlessly transition into trending/v2 when operating finishes with no new blocks added
+            var trendingItems = tabState.trendingItems
+            var trendingPage = tabState.trendingPageNum
+            var trendingHasMore = tabState.trendingHasMore
+            if (!stillHasMore && addedBlocksCount == 0 && trendingHasMore) {
+                val nextTPage = trendingPage + 1
+                val (items, tHasMore) = try {
+                    repository.fetchMobileBffTrendingV2(tab = tab, page = nextTPage, sessionId = tabState.sessionId, perPage = 12)
+                } catch (_: Exception) {
+                    Pair(emptyList(), false)
+                }
+                val existingKeys = trendingItems.map { it.id.ifBlank { it.title } }.toSet()
+                val unique = items.filter { it.id.ifBlank { it.title } !in existingKeys }
+                trendingItems = trendingItems + unique
+                trendingPage = nextTPage
+                trendingHasMore = tHasMore && items.isNotEmpty()
+            }
+
+            updateMobileTabState(tab) { prev ->
+                prev.copy(
+                    banners = currentBanners,
+                    blocks = currentBlocks,
+                    trendingItems = trendingItems,
+                    operatingPageNum = nextPage,
+                    operatingVersion = currentVersion,
+                    operatingHasMore = stillHasMore,
+                    trendingPageNum = trendingPage,
+                    trendingHasMore = trendingHasMore,
+                    isLoadingMore = false
+                )
+            }
+        }
+    }
+
+    private fun loadMoreMobileTrending(tab: MovieBoxBffTab, tabState: MobileBffTabFeedState) {
+        updateMobileTabState(tab) { it.copy(isLoadingMore = true) }
+        val nextPage = tabState.trendingPageNum + 1
+        viewModelScope.launch {
+            val (items, hasMore) = try {
+                if (tab == MovieBoxBffTab.SHORTS) {
+                    repository.fetchMobileBffShortsTrending(page = nextPage, sessionId = tabState.sessionId, perPage = 8)
+                } else {
+                    repository.fetchMobileBffTrendingV2(tab = tab, page = nextPage, sessionId = tabState.sessionId, perPage = 12)
+                }
+            } catch (_: Exception) {
+                Pair(emptyList(), false)
+            }
+
+            updateMobileTabState(tab) { prev ->
+                val existingKeys = prev.trendingItems.map { it.id.ifBlank { it.title } }.toSet()
+                val unique = items.filter { it.id.ifBlank { it.title } !in existingKeys }
+                prev.copy(
+                    trendingItems = prev.trendingItems + unique,
+                    trendingPageNum = nextPage,
+                    trendingHasMore = hasMore && items.isNotEmpty(),
+                    isLoadingMore = false
+                )
+            }
+        }
+    }
+
+    fun selectInlineRankingSubTab(
+        rankingBlockId: String,
+        categoryId: String,
+        preloadedSubjects: List<MovieItem>
+    ) {
+        _uiState.update { state ->
+            state.copy(
+                selectedRankingSubTabs = state.selectedRankingSubTabs + (rankingBlockId to categoryId)
+            )
+        }
+        if (preloadedSubjects.isNotEmpty() || categoryId.isBlank()) return
+        val cacheKey = "${rankingBlockId}_$categoryId"
+        if (_uiState.value.inlineRankingCache.containsKey(cacheKey) ||
+            _uiState.value.inlineRankingLoadingKeys.contains(cacheKey)
+        ) {
+            return
+        }
+
+        _uiState.update { it.copy(inlineRankingLoadingKeys = it.inlineRankingLoadingKeys + cacheKey) }
+        viewModelScope.launch {
+            val res = try {
+                repository.fetchMobileBffGenreTop(categoryType = categoryId, page = 1, perPage = 10)
+            } catch (_: Exception) {
+                GenreTopPageResult()
+            }
+            _uiState.update { state ->
+                state.copy(
+                    inlineRankingCache = if (res.items.isNotEmpty()) {
+                        state.inlineRankingCache + (cacheKey to res.items)
+                    } else {
+                        state.inlineRankingCache
+                    },
+                    inlineRankingLoadingKeys = state.inlineRankingLoadingKeys - cacheKey
+                )
+            }
+        }
+    }
+
+    fun openDeepLink(
+        rawDeepLink: String,
+        fallbackTitle: String = "",
+        fallbackTabId: String = _uiState.value.activeMobileTab.operatingTabId,
+        fallbackRankingListId: String = "",
+        fallbackGenreTopId: String = ""
+    ) {
+        val route = MovieBoxDeepLinkParser.parse(
+            rawDeepLink = rawDeepLink,
+            fallbackTitle = fallbackTitle,
+            fallbackTabId = fallbackTabId,
+            fallbackRankingListId = fallbackRankingListId,
+            fallbackGenreTopId = fallbackGenreTopId
+        )
+        when (route) {
+            is MovieBoxDeepLinkRoute.RankAll -> openRankingPage(
+                tabId = route.tabId,
+                rankingListId = route.rankingListId,
+                categoryType = route.categoryType,
+                title = route.title
+            )
+            is MovieBoxDeepLinkRoute.HomeCategory -> openCategoryPage(
+                categoryType = route.categoryType,
+                title = route.title
+            )
+            is MovieBoxDeepLinkRoute.StaffProfile -> openStarProfile(
+                staffId = route.staffId,
+                name = route.name
+            )
+            is MovieBoxDeepLinkRoute.MovieDetail -> {
+                val targetMovie = MovieItem(
+                    id = route.subjectId,
+                    title = fallbackTitle.ifBlank { "Details" },
+                    detailPath = route.detailPath,
+                    deepLink = rawDeepLink
+                )
+                openMovieDetail(targetMovie)
+            }
+            null -> {
+                if (fallbackTitle.isNotBlank()) {
+                    openSearchWithQuery(fallbackTitle)
+                    submitSearch(fallbackTitle)
+                }
+            }
+        }
+    }
+
+    fun openRankingPage(
+        tabId: String,
+        rankingListId: String,
+        categoryType: String = "",
+        title: String = "Rankings"
+    ) {
+        mobileRankingJob?.cancel()
+        _uiState.update {
+            it.copy(
+                mobileRankingTitle = title,
+                mobileRankingTabId = tabId,
+                mobileRankingListId = rankingListId,
+                mobileRankingCategories = emptyList(),
+                mobileRankingSelectedCategoryType = categoryType,
+                mobileRankingItems = emptyList(),
+                isMobileRankingLoading = true,
+                isMobileRankingLoadingMore = false,
+                mobileRankingHasMore = false,
+                mobileRankingNextPage = 2,
+                screenStack = it.screenStack + AppScreen.MobileRanking(
+                    tabId = tabId,
+                    rankingListId = rankingListId,
+                    categoryType = categoryType,
+                    title = title
+                )
+            )
+        }
+        mobileRankingJob = viewModelScope.launch {
+            val res = try {
+                repository.fetchMobileBffRankingList(
+                    tabId = tabId,
+                    rankingListId = rankingListId,
+                    categoryType = categoryType,
+                    page = 1,
+                    perPage = 12
+                )
+            } catch (_: Exception) {
+                com.example.data.model.RankingListPageResult(isSuccess = false)
+            }
+            _uiState.update { state ->
+                val resolvedTitle = res.title.ifBlank { title }
+                val activeCat = res.currentCategoryType.ifBlank {
+                    categoryType.ifBlank { res.categories.firstOrNull()?.type ?: "" }
+                }
+                state.copy(
+                    mobileRankingTitle = resolvedTitle,
+                    mobileRankingCategories = res.categories,
+                    mobileRankingSelectedCategoryType = activeCat,
+                    mobileRankingItems = res.subjects,
+                    isMobileRankingLoading = false,
+                    mobileRankingHasMore = res.hasMore && res.subjects.isNotEmpty(),
+                    mobileRankingNextPage = res.nextPage
+                )
+            }
+        }
+    }
+
+    fun selectRankingCategory(categoryType: String) {
+        val state = _uiState.value
+        if (state.mobileRankingSelectedCategoryType == categoryType && state.mobileRankingItems.isNotEmpty()) return
+        mobileRankingJob?.cancel()
+        _uiState.update {
+            it.copy(
+                mobileRankingSelectedCategoryType = categoryType,
+                mobileRankingItems = emptyList(),
+                isMobileRankingLoading = true,
+                isMobileRankingLoadingMore = false,
+                mobileRankingHasMore = false,
+                mobileRankingNextPage = 2
+            )
+        }
+        mobileRankingJob = viewModelScope.launch {
+            val res = try {
+                repository.fetchMobileBffRankingList(
+                    tabId = state.mobileRankingTabId,
+                    rankingListId = state.mobileRankingListId,
+                    categoryType = categoryType,
+                    page = 1,
+                    perPage = 12
+                )
+            } catch (_: Exception) {
+                com.example.data.model.RankingListPageResult(isSuccess = false)
+            }
+            _uiState.update { current ->
+                current.copy(
+                    mobileRankingCategories = if (res.categories.isNotEmpty()) res.categories else current.mobileRankingCategories,
+                    mobileRankingSelectedCategoryType = res.currentCategoryType.ifBlank { categoryType },
+                    mobileRankingItems = res.subjects,
+                    isMobileRankingLoading = false,
+                    mobileRankingHasMore = res.hasMore && res.subjects.isNotEmpty(),
+                    mobileRankingNextPage = res.nextPage
+                )
+            }
+        }
+    }
+
+    fun loadMoreRankingPage() {
+        val state = _uiState.value
+        if (state.isMobileRankingLoading || state.isMobileRankingLoadingMore || !state.mobileRankingHasMore) return
+        val pageToLoad = state.mobileRankingNextPage
+        _uiState.update { it.copy(isMobileRankingLoadingMore = true) }
+        viewModelScope.launch {
+            val res = try {
+                repository.fetchMobileBffRankingList(
+                    tabId = state.mobileRankingTabId,
+                    rankingListId = state.mobileRankingListId,
+                    categoryType = state.mobileRankingSelectedCategoryType,
+                    page = pageToLoad,
+                    perPage = 12
+                )
+            } catch (_: Exception) {
+                com.example.data.model.RankingListPageResult(isSuccess = false)
+            }
+            _uiState.update { current ->
+                val existingKeys = current.mobileRankingItems.map { it.id.ifBlank { it.title } }.toSet()
+                val unique = res.subjects.filter { it.id.ifBlank { it.title } !in existingKeys }
+                current.copy(
+                    mobileRankingItems = current.mobileRankingItems + unique,
+                    isMobileRankingLoadingMore = false,
+                    mobileRankingHasMore = res.hasMore && res.subjects.isNotEmpty(),
+                    mobileRankingNextPage = res.nextPage
+                )
+            }
+        }
+    }
+
+    fun openCategoryPage(categoryType: String, title: String = "Category") {
+        mobileCategoryJob?.cancel()
+        _uiState.update {
+            it.copy(
+                mobileCategoryType = categoryType,
+                mobileCategoryTitle = title,
+                mobileCategoryDesc = "",
+                mobileCategoryItems = emptyList(),
+                isMobileCategoryLoading = true,
+                isMobileCategoryLoadingMore = false,
+                mobileCategoryHasMore = false,
+                mobileCategoryPage = 1,
+                screenStack = it.screenStack + AppScreen.MobileCategory(categoryType = categoryType, title = title)
+            )
+        }
+        mobileCategoryJob = viewModelScope.launch {
+            val res = try {
+                repository.fetchMobileBffGenreTop(categoryType = categoryType, page = 1, perPage = 12)
+            } catch (_: Exception) {
+                GenreTopPageResult()
+            }
+            _uiState.update {
+                it.copy(
+                    mobileCategoryDesc = res.desc,
+                    mobileCategoryItems = res.items,
+                    isMobileCategoryLoading = false,
+                    mobileCategoryHasMore = res.hasMore && res.items.isNotEmpty(),
+                    mobileCategoryPage = 1
+                )
+            }
+        }
+    }
+
+    fun loadMoreCategoryPage() {
+        val state = _uiState.value
+        if (state.isMobileCategoryLoading || state.isMobileCategoryLoadingMore || !state.mobileCategoryHasMore) return
+        val nextPage = state.mobileCategoryPage + 1
+        _uiState.update { it.copy(isMobileCategoryLoadingMore = true) }
+        viewModelScope.launch {
+            val res = try {
+                repository.fetchMobileBffGenreTop(categoryType = state.mobileCategoryType, page = nextPage, perPage = 12)
+            } catch (_: Exception) {
+                GenreTopPageResult()
+            }
+            _uiState.update { current ->
+                val existingKeys = current.mobileCategoryItems.map { it.id.ifBlank { it.title } }.toSet()
+                val unique = res.items.filter { it.id.ifBlank { it.title } !in existingKeys }
+                current.copy(
+                    mobileCategoryItems = current.mobileCategoryItems + unique,
+                    isMobileCategoryLoadingMore = false,
+                    mobileCategoryHasMore = res.hasMore && res.items.isNotEmpty(),
+                    mobileCategoryPage = nextPage
+                )
+            }
+        }
+    }
+
+    fun openStarProfile(staffId: String, name: String = "", avatarUrl: String = "") {
+        if (staffId.isBlank()) return
+        starProfileJob?.cancel()
+        val placeholderInfo = StaffProfileInfo(
+            staffId = staffId,
+            name = name.ifBlank { "Star Profile" },
+            avatarUrl = avatarUrl
+        )
+        _uiState.update {
+            it.copy(
+                starProfileId = staffId,
+                starProfileInfo = placeholderInfo,
+                starProfileItems = emptyList(),
+                isStarProfileLoading = true,
+                isStarProfileLoadingMore = false,
+                starProfileHasMore = false,
+                starProfileNextStart = 1,
+                starProfileTotalCount = 0,
+                screenStack = it.screenStack + AppScreen.StarProfile(staffId = staffId, name = name, avatarUrl = avatarUrl)
+            )
+        }
+        starProfileJob = viewModelScope.launch {
+            val infoDeferred = try {
+                repository.fetchMobileBffStaffInfo(staffId)
+            } catch (_: Exception) {
+                null
+            }
+            val listRes = try {
+                repository.fetchMobileBffStaffSubjects(staffId = staffId, start = 1, end = 9)
+            } catch (_: Exception) {
+                com.example.data.model.StaffSubjectListResult(isSuccess = false)
+            }
+            _uiState.update { current ->
+                val mergedInfo = infoDeferred ?: current.starProfileInfo
+                current.copy(
+                    starProfileInfo = mergedInfo,
+                    starProfileItems = listRes.items,
+                    isStarProfileLoading = false,
+                    starProfileHasMore = listRes.hasMore && listRes.items.isNotEmpty(),
+                    starProfileNextStart = 10,
+                    starProfileTotalCount = listRes.totalCount.takeIf { it > 0 } ?: (mergedInfo?.subjectNum ?: listRes.items.size)
+                )
+            }
+        }
+    }
+
+    fun loadMoreStarFilmography() {
+        val state = _uiState.value
+        if (state.isStarProfileLoading || state.isStarProfileLoadingMore || !state.starProfileHasMore) return
+        val start = state.starProfileNextStart
+        val end = start + 8
+        _uiState.update { it.copy(isStarProfileLoadingMore = true) }
+        viewModelScope.launch {
+            val res = try {
+                repository.fetchMobileBffStaffSubjects(staffId = state.starProfileId, start = start, end = end)
+            } catch (_: Exception) {
+                com.example.data.model.StaffSubjectListResult(isSuccess = false)
+            }
+            _uiState.update { current ->
+                val existingKeys = current.starProfileItems.map { it.id.ifBlank { it.title } }.toSet()
+                val unique = res.items.filter { it.id.ifBlank { it.title } !in existingKeys }
+                current.copy(
+                    starProfileItems = current.starProfileItems + unique,
+                    isStarProfileLoadingMore = false,
+                    starProfileHasMore = res.hasMore && res.items.isNotEmpty(),
+                    starProfileNextStart = end + 1
+                )
             }
         }
     }
@@ -592,6 +1362,8 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                 } catch (_: Exception) {
                     _uiState.update { it.copy(isRefreshing = false) }
                 }
+            } else if (_uiState.value.activeServer == AppServer.SERVER_1 && !_uiState.value.useMobileBffFallback) {
+                refreshMobileBffTab(_uiState.value.activeMobileTab)
             } else {
                 val updatedFeed = repository.refreshHomeFeed()
                 _uiState.update { state ->

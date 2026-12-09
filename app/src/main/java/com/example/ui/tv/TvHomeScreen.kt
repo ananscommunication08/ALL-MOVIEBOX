@@ -87,6 +87,9 @@ import com.example.data.api.StoryTvLanguage
 import com.example.data.model.AppServer
 import com.example.data.model.CategorySection
 import com.example.data.model.HeroBanner
+import com.example.data.model.MobileBffBlock
+import com.example.data.model.MobileBffTabFeedState
+import com.example.data.model.MovieBoxBffTab
 import com.example.data.model.MovieItem
 import com.example.ui.home.HomeUiState
 import com.example.ui.theme.DarkBackground
@@ -124,9 +127,21 @@ fun TvHomeMainFeedView(
     onSelectStoryTvLanguage: (StoryTvLanguage) -> Unit,
     onLoadMoreStoryTv: () -> Unit,
     onLoadMoreFreeReels: () -> Unit,
+    onSelectMobileTab: (MovieBoxBffTab) -> Unit = {},
+    onLoadMoreMobileTab: () -> Unit = {},
+    onDeepLinkClick: (String, String, String, String, String) -> Unit = { _, _, _, _, _ -> },
     modifier: Modifier = Modifier
 ) {
-    val banners = uiState.feedData.heroBanners
+    val useMobileBff = uiState.activeServer == AppServer.SERVER_1 &&
+        uiState.isMobileBffActive &&
+        !uiState.useMobileBffFallback
+    val activeMobileTabState = uiState.mobileTabStates[uiState.activeMobileTab]
+        ?: MobileBffTabFeedState(tab = uiState.activeMobileTab)
+    val banners = if (useMobileBff && activeMobileTabState.banners.isNotEmpty()) {
+        activeMobileTabState.banners
+    } else {
+        uiState.feedData.heroBanners
+    }
     var activeHeroBanner by remember(banners) {
         mutableStateOf(banners.firstOrNull())
     }
@@ -215,18 +230,133 @@ fun TvHomeMainFeedView(
         // 3. Category Rows (Matching Screenshot 2: 🔥 Cinema, Popular series, etc.)
         when (uiState.activeServer) {
             AppServer.SERVER_1 -> {
-                itemsIndexed(
-                    items = uiState.feedData.sections,
-                    key = { _, section -> "sec_${section.title}" }
-                ) { _, section ->
-                    TvCategoryRow(
-                        section = section,
-                        movies = section.items,
-                        onMovieClick = { movie -> onMovieClick(movie, section.items, section.isShortsSection) },
-                        onViewMoreClick = {
-                            onViewMoreClick(section, section.isShortsSection, section.isLandscapeDetected)
+                if (useMobileBff) {
+                    item(key = "tv_moviebox_tabs") {
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 32.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            itemsIndexed(MovieBoxBffTab.entries) { _, tab ->
+                                TvCategoryPill(
+                                    label = tab.label,
+                                    isSelected = tab == uiState.activeMobileTab,
+                                    onClick = { onSelectMobileTab(tab) }
+                                )
+                            }
                         }
-                    )
+                    }
+
+                    activeMobileTabState.blocks.forEachIndexed { idx, block ->
+                        when (block) {
+                            is MobileBffBlock.CarouselSectionBlock -> {
+                                val section = block.section
+                                item(key = "tv_bff_sec_${section.id}_$idx") {
+                                    TvCategoryRow(
+                                        section = section,
+                                        movies = section.items,
+                                        onMovieClick = { movie ->
+                                            onMovieClick(movie, section.items, uiState.activeMobileTab == MovieBoxBffTab.SHORTS || section.isShortsSection || movie.subjectType == 7)
+                                        },
+                                        onViewMoreClick = {
+                                            if (section.deepLink.isNotBlank() || section.rankingListId.isNotBlank() || section.genreTopId.isNotBlank()) {
+                                                onDeepLinkClick(
+                                                    section.deepLink,
+                                                    section.title,
+                                                    uiState.activeMobileTab.operatingTabId,
+                                                    section.rankingListId,
+                                                    section.genreTopId
+                                                )
+                                            } else {
+                                                onViewMoreClick(section, section.isShortsSection, section.isLandscapeDetected)
+                                            }
+                                        }
+                                    )
+                                }
+                            }
+                            is MobileBffBlock.MultiTabRankingUiBlock -> {
+                                val ranking = block.ranking
+                                val firstSubTab = ranking.tabs.firstOrNull()
+                                val items = firstSubTab?.subjects.orEmpty()
+                                if (items.isNotEmpty()) {
+                                    val sec = CategorySection(
+                                        id = ranking.id,
+                                        title = ranking.title,
+                                        type = "RANKING",
+                                        items = items,
+                                        deepLink = ranking.deepLink,
+                                        rankingListId = ranking.rankingListId
+                                    )
+                                    item(key = "tv_bff_rank_${ranking.id}_$idx") {
+                                        TvCategoryRow(
+                                            section = sec,
+                                            movies = items,
+                                            onMovieClick = { movie ->
+                                                onMovieClick(movie, items, movie.subjectType == 7)
+                                            },
+                                            onViewMoreClick = {
+                                                onDeepLinkClick(
+                                                    ranking.deepLink,
+                                                    ranking.title,
+                                                    ranking.tabId.ifBlank { uiState.activeMobileTab.operatingTabId },
+                                                    ranking.rankingListId,
+                                                    ""
+                                                )
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                            else -> Unit
+                        }
+                    }
+
+                    if (activeMobileTabState.trendingItems.isNotEmpty()) {
+                        item(key = "tv_bff_trending_${uiState.activeMobileTab.id}") {
+                            val trendingSection = CategorySection(
+                                id = "bff_trending_${uiState.activeMobileTab.id}",
+                                title = "🔥 Trending in ${uiState.activeMobileTab.label}",
+                                type = "TRENDING",
+                                items = activeMobileTabState.trendingItems
+                            )
+                            TvCategoryRow(
+                                section = trendingSection,
+                                movies = activeMobileTabState.trendingItems,
+                                onMovieClick = { movie ->
+                                    onMovieClick(
+                                        movie,
+                                        activeMobileTabState.trendingItems,
+                                        uiState.activeMobileTab == MovieBoxBffTab.SHORTS || movie.subjectType == 7
+                                    )
+                                },
+                                onViewMoreClick = { onLoadMoreMobileTab() }
+                            )
+                        }
+                    }
+
+                    if (!activeMobileTabState.isLoadingMore &&
+                        ((uiState.activeMobileTab != MovieBoxBffTab.SHORTS && activeMobileTabState.operatingHasMore) ||
+                            activeMobileTabState.trendingHasMore)
+                    ) {
+                        item(key = "tv_bff_load_more_${uiState.activeMobileTab.id}") {
+                            LaunchedEffect(uiState.activeMobileTab, activeMobileTabState.blocks.size, activeMobileTabState.trendingItems.size) {
+                                onLoadMoreMobileTab()
+                            }
+                        }
+                    }
+                } else {
+                    itemsIndexed(
+                        items = uiState.feedData.sections,
+                        key = { _, section -> "sec_${section.title}" }
+                    ) { _, section ->
+                        TvCategoryRow(
+                            section = section,
+                            movies = section.items,
+                            onMovieClick = { movie -> onMovieClick(movie, section.items, section.isShortsSection) },
+                            onViewMoreClick = {
+                                onViewMoreClick(section, section.isShortsSection, section.isLandscapeDetected)
+                            }
+                        )
+                    }
                 }
             }
             AppServer.SERVER_2 -> {

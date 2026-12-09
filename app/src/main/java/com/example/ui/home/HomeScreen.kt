@@ -92,10 +92,13 @@ import com.example.data.download.DownloadStatus
 import com.example.data.download.MovieDownloadManager
 import com.example.data.model.AppServer
 import com.example.data.model.CategorySection
+import com.example.data.model.MobileBffTabFeedState
+import com.example.data.model.MovieBoxBffTab
 import com.example.data.model.MovieItem
 import com.example.data.model.toMovieItem
 import com.example.ui.home.components.HeroBannerCarousel
 import com.example.ui.home.components.LookrServerView
+import com.example.ui.home.components.MovieBoxServerView
 import com.example.ui.home.components.StoryTvServerView
 import com.example.ui.home.components.FreeReelsServerView
 import com.example.ui.home.components.MovieRow
@@ -183,7 +186,12 @@ fun HomeScreen(
                         onLoadMoreLookr = { viewModel.loadMoreLookrItems() },
                         onSelectStoryTvLanguage = { viewModel.selectStoryTvLanguage(it) },
                         onLoadMoreStoryTv = { viewModel.loadMoreStoryTvItems() },
-                        onLoadMoreFreeReels = { viewModel.loadMoreFreeReelsItems() }
+                        onLoadMoreFreeReels = { viewModel.loadMoreFreeReelsItems() },
+                        onSelectMobileTab = { viewModel.selectMobileTab(it) },
+                        onLoadMoreMobileTab = { viewModel.loadMoreMobileTab() },
+                        onDeepLinkClick = { deepLink, title, tabId, rankingId, genreId ->
+                            viewModel.openDeepLink(deepLink, title, tabId, rankingId, genreId)
+                        }
                     )
                 } else {
                     HomeMainFeedView(
@@ -231,7 +239,17 @@ fun HomeScreen(
                         onLoadMoreLookr = { viewModel.loadMoreLookrItems() },
                         onSelectStoryTvLanguage = { viewModel.selectStoryTvLanguage(it) },
                         onLoadMoreStoryTv = { viewModel.loadMoreStoryTvItems() },
-                        onLoadMoreFreeReels = { viewModel.loadMoreFreeReelsItems() }
+                        onLoadMoreFreeReels = { viewModel.loadMoreFreeReelsItems() },
+                        onSelectMobileTab = { viewModel.selectMobileTab(it) },
+                        onRefreshMobileTab = { viewModel.refreshMobileBffTab() },
+                        onSwitchToClassicFallback = { viewModel.switchToClassicFallback() },
+                        onLoadMoreMobileTab = { viewModel.loadMoreMobileTab() },
+                        onSelectInlineRankingSubTab = { blockId, catId, preloaded ->
+                            viewModel.selectInlineRankingSubTab(blockId, catId, preloaded)
+                        },
+                        onDeepLinkClick = { deepLink, title, tabId, rankingId, genreId ->
+                            viewModel.openDeepLink(deepLink, title, tabId, rankingId, genreId)
+                        }
                     )
                 }
             }
@@ -359,7 +377,72 @@ fun HomeScreen(
                     initialSeekMs = screen.initialSeekMs,
                     isInWatchlist = uiState.watchlistIds.contains(movie.id),
                     onBackClick = { viewModel.navigateBack() },
-                    onToggleWatchlist = { viewModel.toggleWatchlist(it) }
+                    onToggleWatchlist = { viewModel.toggleWatchlist(it) },
+                    onActorClick = { actor ->
+                        viewModel.openStarProfile(actor.staffId, actor.name, actor.avatarUrl)
+                    }
+                )
+            }
+
+            is AppScreen.MobileRanking -> {
+                MobileRankingScreen(
+                    title = uiState.mobileRankingTitle.ifBlank { screen.title },
+                    categories = uiState.mobileRankingCategories,
+                    selectedCategoryType = uiState.mobileRankingSelectedCategoryType,
+                    items = uiState.mobileRankingItems,
+                    isLoading = uiState.isMobileRankingLoading,
+                    isLoadingMore = uiState.isMobileRankingLoadingMore,
+                    hasMore = uiState.mobileRankingHasMore,
+                    onSelectCategory = { catType -> viewModel.selectRankingCategory(catType) },
+                    onMovieClick = { movie, list, isShort ->
+                        if (isShort || movie.subjectType == 7) {
+                            viewModel.openShortsPlayer(movie, list)
+                        } else {
+                            viewModel.openMovieDetail(movie, playlist = list)
+                        }
+                    },
+                    onLoadMore = { viewModel.loadMoreRankingPage() },
+                    onBackClick = { viewModel.navigateBack() }
+                )
+            }
+
+            is AppScreen.MobileCategory -> {
+                MobileCategoryScreen(
+                    title = uiState.mobileCategoryTitle.ifBlank { screen.title },
+                    description = uiState.mobileCategoryDesc,
+                    items = uiState.mobileCategoryItems,
+                    isLoading = uiState.isMobileCategoryLoading,
+                    isLoadingMore = uiState.isMobileCategoryLoadingMore,
+                    hasMore = uiState.mobileCategoryHasMore,
+                    onMovieClick = { movie, list, isShort ->
+                        if (isShort || movie.subjectType == 7) {
+                            viewModel.openShortsPlayer(movie, list)
+                        } else {
+                            viewModel.openMovieDetail(movie, playlist = list)
+                        }
+                    },
+                    onLoadMore = { viewModel.loadMoreCategoryPage() },
+                    onBackClick = { viewModel.navigateBack() }
+                )
+            }
+
+            is AppScreen.StarProfile -> {
+                StarProfileScreen(
+                    staffInfo = uiState.starProfileInfo,
+                    items = uiState.starProfileItems,
+                    totalCount = uiState.starProfileTotalCount,
+                    isLoading = uiState.isStarProfileLoading,
+                    isLoadingMore = uiState.isStarProfileLoadingMore,
+                    hasMore = uiState.starProfileHasMore,
+                    onMovieClick = { movie, list, isShort ->
+                        if (isShort || movie.subjectType == 7) {
+                            viewModel.openShortsPlayer(movie, list)
+                        } else {
+                            viewModel.openMovieDetail(movie, playlist = list)
+                        }
+                    },
+                    onLoadMore = { viewModel.loadMoreStarFilmography() },
+                    onBackClick = { viewModel.navigateBack() }
                 )
             }
         }
@@ -406,6 +489,12 @@ private fun HomeMainFeedView(
     onSelectStoryTvLanguage: (StoryTvLanguage) -> Unit,
     onLoadMoreStoryTv: () -> Unit,
     onLoadMoreFreeReels: () -> Unit,
+    onSelectMobileTab: (MovieBoxBffTab) -> Unit,
+    onRefreshMobileTab: () -> Unit,
+    onSwitchToClassicFallback: () -> Unit,
+    onLoadMoreMobileTab: () -> Unit,
+    onSelectInlineRankingSubTab: (String, String, List<MovieItem>) -> Unit,
+    onDeepLinkClick: (String, String, String, String, String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     var isServerMenuOpen by remember { mutableStateOf(false) }
@@ -944,9 +1033,29 @@ private fun HomeMainFeedView(
             }
             AppServer.SERVER_1 -> {
                 // ==========================================
-                // SERVER 1: MOVIEBOX LAYOUT
+                // SERVER 1: MOVIEBOX MOBILE BFF (PRIMARY) WITH CLASSIC H5 FALLBACK
                 // ==========================================
-                if (uiState.isLoading) {
+                if (uiState.isMobileBffActive && !uiState.useMobileBffFallback) {
+                    val activeMobileState = uiState.mobileTabStates[uiState.activeMobileTab]
+                        ?: MobileBffTabFeedState(tab = uiState.activeMobileTab)
+                    MovieBoxServerView(
+                        activeTab = uiState.activeMobileTab,
+                        tabState = activeMobileState,
+                        selectedRankingSubTabs = uiState.selectedRankingSubTabs,
+                        inlineRankingCache = uiState.inlineRankingCache,
+                        inlineRankingLoadingKeys = uiState.inlineRankingLoadingKeys,
+                        onSelectTab = onSelectMobileTab,
+                        onRefreshTab = onRefreshMobileTab,
+                        onSwitchToClassic = onSwitchToClassicFallback,
+                        onLoadMore = onLoadMoreMobileTab,
+                        onSelectRankingSubTab = onSelectInlineRankingSubTab,
+                        onBannerClick = onBannerClick,
+                        onPlayBanner = onPlayBanner,
+                        onMovieClick = onMovieClick,
+                        onViewMoreSection = onViewMoreClick,
+                        onDeepLinkClick = onDeepLinkClick
+                    )
+                } else if (uiState.isLoading) {
                     Box(
                         modifier = Modifier.fillMaxSize(),
                         contentAlignment = Alignment.Center

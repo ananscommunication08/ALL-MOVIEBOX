@@ -197,4 +197,93 @@ class MovieBoxRepository(private val context: Context) {
     suspend fun searchFreeReels(query: String): List<MovieItem> {
         return com.example.data.api.FreeReelsApiClient.searchDramas(query)
     }
+
+    /**
+     * Server 1 Primary: MovieBox Mobile BFF APIs (https://api6.aoneroom.com/wefeed-mobile-bff/)
+     */
+    suspend fun fetchMobileBffTabOperatingPage(
+        tab: com.example.data.model.MovieBoxBffTab,
+        pageNum: Int = 1,
+        version: String = tab.initialVersion,
+        pageSize: Int = 8
+    ): com.example.data.model.MobileBffOperatingPageResult {
+        return com.example.data.api.MovieBoxBffApiClient.fetchTabOperatingPage(
+            tab = tab,
+            pageNum = pageNum,
+            version = version,
+            pageSize = pageSize
+        )
+    }
+
+    suspend fun fetchMobileBffTrendingV2(
+        tab: com.example.data.model.MovieBoxBffTab,
+        page: Int,
+        sessionId: String,
+        perPage: Int = 12
+    ): Pair<List<MovieItem>, Boolean> {
+        return com.example.data.api.MovieBoxBffApiClient.fetchTrendingV2(
+            tab = tab,
+            page = page,
+            sessionId = sessionId,
+            perPage = perPage
+        )
+    }
+
+    suspend fun fetchMobileBffShortsTrending(
+        page: Int,
+        sessionId: String,
+        perPage: Int = 8
+    ): Pair<List<MovieItem>, Boolean> {
+        return com.example.data.api.MovieBoxBffApiClient.fetchShortsMostTrending(
+            page = page,
+            sessionId = sessionId,
+            perPage = perPage
+        )
+    }
+
+    suspend fun fetchMobileBffGenreTop(
+        categoryType: String,
+        page: Int = 1,
+        perPage: Int = 10
+    ): com.example.data.model.GenreTopPageResult {
+        return com.example.data.api.MovieBoxBffApiClient.fetchGenreTop(
+            categoryType = categoryType,
+            page = page,
+            perPage = perPage
+        )
+    }
+
+    suspend fun fetchMobileBffRankingList(
+        tabId: String,
+        rankingListId: String,
+        categoryType: String = "",
+        page: Int = 1,
+        perPage: Int = 12
+    ): com.example.data.model.RankingListPageResult {
+        return com.example.data.api.MovieBoxBffApiClient.fetchTabRankingList(
+            tabId = tabId,
+            rankingListId = rankingListId,
+            categoryType = categoryType,
+            page = page,
+            perPage = perPage
+        )
+    }
+
+    suspend fun fetchMobileBffStaffInfo(
+        staffId: String
+    ): com.example.data.model.StaffProfileInfo? {
+        return com.example.data.api.MovieBoxBffApiClient.fetchStaffInfo(staffId)
+    }
+
+    suspend fun fetchMobileBffStaffSubjects(
+        staffId: String,
+        start: Int = 1,
+        end: Int = 9
+    ): com.example.data.model.StaffSubjectListResult {
+        return com.example.data.api.MovieBoxBffApiClient.fetchStaffSubjectList(
+            staffId = staffId,
+            start = start,
+            end = end
+        )
+    }
 }

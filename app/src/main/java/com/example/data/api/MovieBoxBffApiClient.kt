@@ -1,0 +1,1194 @@
+package com.example.data.api
+
+import android.util.Log
+import com.example.data.model.CategorySection
+import com.example.data.model.CustomCollectionItem
+import com.example.data.model.DubLanguage
+import com.example.data.model.GenreTopPageResult
+import com.example.data.model.HeroBanner
+import com.example.data.model.MobileBffBlock
+import com.example.data.model.MobileBffOperatingPageResult
+import com.example.data.model.MobileFilterChip
+import com.example.data.model.MovieBoxBffTab
+import com.example.data.model.MovieItem
+import com.example.data.model.MultiTabRankingBlock
+import com.example.data.model.MultiTabRankingSubTab
+import com.example.data.model.RankingCategoryTab
+import com.example.data.model.RankingListPageResult
+import com.example.data.model.SingleImageBannerBlock
+import com.example.data.model.StaffProfileInfo
+import com.example.data.model.StaffSubjectListResult
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.ConnectionPool
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.URLEncoder
+import java.security.MessageDigest
+import java.util.concurrent.ThreadLocalRandom
+import java.util.concurrent.TimeUnit
+import javax.crypto.Mac
+import javax.crypto.spec.SecretKeySpec
+
+object MovieBoxBffApiClient {
+    private const val TAG = "MovieBoxBffApiClient"
+    private const val BASE_URL = "https://api6.aoneroom.com/wefeed-mobile-bff/"
+    private const val CLIENT_BUILD_SALT =
+        "03d4b741632d136bc23e2de4c6adcdb7712f1980b619c183221801730bbd0410"
+    private const val HMAC_KEY_B64 = "76iRl07s0xSN9jqmEWAt79EBJZulIQIsV64FZr2O"
+    private const val POST_CONTENT_TYPE = "application/json; charset=UTF-8"
+    private const val USER_AGENT =
+        "com.community.oneroom.clone1/50020134 (Linux; U; Android 14; en_IN; Infinix X6711; Build/UP1A.231005.007; Cronet/158.0.8127.36)"
+
+    private const val PRIMARY_JWT =
+        "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1aWQiOjEzNzc5NDUxNDIxODgwNDAwNDgsImF0cCI6MywiZXh0IjoiMTc4OTkwNTk2NyIsImV4cCI6MTc5NzY4MTk2NywiaWF0IjoxNzg5OTA1NjY3fQ.nu-oeO3EcNKS1WUqxDeH2MKM7-v9-l1EPTvSmlQNiio"
+    private const val SECONDARY_JWT =
+        "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1aWQiOjY2MjE1MzIxNTUwMDcwOTI5ODQsImV4cCI6MTc5MjA4NTQyNywiaWF0IjoxNzg0MzA5MTI3fQ.tnk6Dd4Zf0AGywV95jtSEblaRusY7Hm2XY9btBpmGBg"
+
+    private val client: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectionPool(ConnectionPool(8, 5, TimeUnit.MINUTES))
+            .connectTimeout(12, TimeUnit.SECONDS)
+            .readTimeout(15, TimeUnit.SECONDS)
+            .writeTimeout(15, TimeUnit.SECONDS)
+            .build()
+    }
+
+    internal fun md5Hex(bytes: ByteArray): String {
+        val md = MessageDigest.getInstance("MD5")
+        val digest = md.digest(bytes)
+        val sb = StringBuilder(digest.size * 2)
+        for (b in digest) {
+            sb.append(String.format("%02x", b.toInt() and 0xFF))
+        }
+        return sb.toString()
+    }
+
+    private fun base64Decode(encoded: String): ByteArray {
+        return try {
+            java.util.Base64.getDecoder().decode(encoded)
+        } catch (_: Throwable) {
+            android.util.Base64.decode(encoded, android.util.Base64.DEFAULT)
+        }
+    }
+
+    private fun base64EncodeNoWrap(bytes: ByteArray): String {
+        return try {
+            java.util.Base64.getEncoder().encodeToString(bytes)
+        } catch (_: Throwable) {
+            android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
+        }
+    }
+
+    internal fun buildClientBuild(
+        timestampMs: Long,
+        randomPart: Int = ThreadLocalRandom.current().nextInt(1000)
+    ): String {
+        val stamp = "${timestampMs}000$randomPart"
+        val hash = md5Hex((CLIENT_BUILD_SALT + "oneroom" + stamp).toByteArray(Charsets.UTF_8))
+        return "$stamp.$hash"
+    }
+
+    internal fun buildClientInfoJson(clientBuild: String): String {
+        return JSONObject().apply {
+            put("package_name", "com.community.oneroom.clone1")
+            put("version_name", "5.0.02.0134")
+            put("version_code", 50020134)
+            put("os", "android")
+            put("os_version", "14")
+            put("install_ch", "google-play")
+            put("install_store", "gp")
+            put("brand", "Infinix")
+            put("model", "Infinix X6711")
+            put("system_language", "en")
+            put("net", "NETWORK_WIFI")
+            put("region", "IN")
+            put("timezone", "Asia/Kolkata")
+            put("X-Client-Build", clientBuild)
+        }.toString()
+    }
+
+    internal fun buildSignedUrlPath(endpoint: String, queryParams: Map<String, String>): String {
+        val cleanEndpoint = endpoint.trimStart('/')
+        if (queryParams.isEmpty()) {
+            return "/wefeed-mobile-bff/$cleanEndpoint"
+        }
+        val sortedQuery = queryParams.entries
+            .sortedBy { it.key }
+            .joinToString("&") { "${it.key}=${it.value}" }
+        return "/wefeed-mobile-bff/$cleanEndpoint?$sortedQuery"
+    }
+
+    internal fun buildCanonicalString(
+        method: String,
+        acceptHeader: String,
+        contentTypeHeader: String,
+        bodyBytes: ByteArray?,
+        timestampMs: Long,
+        endpoint: String,
+        queryParams: Map<String, String>
+    ): String {
+        val upperMethod = method.uppercase()
+        val bodyLength = if (upperMethod == "GET" || bodyBytes == null) "" else bodyBytes.size.toString()
+        val bodyMd5 = if (upperMethod == "GET" || bodyBytes == null) {
+            ""
+        } else {
+            val slice = if (bodyBytes.size > 102_400) bodyBytes.copyOf(102_400) else bodyBytes
+            md5Hex(slice)
+        }
+        val pathWithSortedQuery = buildSignedUrlPath(endpoint, queryParams)
+        return listOf(
+            upperMethod,
+            acceptHeader,
+            contentTypeHeader,
+            bodyLength,
+            timestampMs.toString(),
+            bodyMd5,
+            pathWithSortedQuery
+        ).joinToString("\n")
+    }
+
+    internal fun buildTrSignature(
+        method: String,
+        acceptHeader: String,
+        contentTypeHeader: String,
+        bodyBytes: ByteArray?,
+        timestampMs: Long,
+        endpoint: String,
+        queryParams: Map<String, String>
+    ): String {
+        val canonical = buildCanonicalString(
+            method = method,
+            acceptHeader = acceptHeader,
+            contentTypeHeader = contentTypeHeader,
+            bodyBytes = bodyBytes,
+            timestampMs = timestampMs,
+            endpoint = endpoint,
+            queryParams = queryParams
+        )
+        val keyBytes = base64Decode(HMAC_KEY_B64)
+        val mac = Mac.getInstance("HmacMD5")
+        mac.init(SecretKeySpec(keyBytes, "HmacMD5"))
+        val signatureB64 = base64EncodeNoWrap(mac.doFinal(canonical.toByteArray(Charsets.UTF_8)))
+        return "$timestampMs|2|$signatureB64"
+    }
+
+    private fun buildWireUrl(endpoint: String, queryParams: Map<String, String>): String {
+        val cleanEndpoint = endpoint.trimStart('/')
+        if (queryParams.isEmpty()) return "$BASE_URL$cleanEndpoint"
+        val encodedQuery = queryParams.entries
+            .sortedBy { it.key }
+            .joinToString("&") { (k, v) ->
+                "${URLEncoder.encode(k, "UTF-8")}=${URLEncoder.encode(v, "UTF-8").replace("+", "%20")}"
+            }
+        return "$BASE_URL$cleanEndpoint?$encodedQuery"
+    }
+
+    private fun executeRequest(
+        method: String,
+        endpoint: String,
+        queryParams: Map<String, String> = emptyMap(),
+        jsonBody: String? = null,
+        clientStatus: String = "1"
+    ): String? {
+        val tokens = listOf(PRIMARY_JWT, SECONDARY_JWT)
+        for (token in tokens) {
+            val timestampMs = System.currentTimeMillis()
+            val clientBuild = buildClientBuild(timestampMs)
+            val clientInfo = buildClientInfoJson(clientBuild)
+            val upperMethod = method.uppercase()
+            val bodyBytes = if (upperMethod == "POST") {
+                (jsonBody ?: "{}").toByteArray(Charsets.UTF_8)
+            } else {
+                null
+            }
+            val wireContentType = if (upperMethod == "POST") POST_CONTENT_TYPE else ""
+            val trSignature = buildTrSignature(
+                method = upperMethod,
+                acceptHeader = "",
+                contentTypeHeader = wireContentType,
+                bodyBytes = bodyBytes,
+                timestampMs = timestampMs,
+                endpoint = endpoint,
+                queryParams = queryParams
+            )
+
+            val reqBuilder = Request.Builder()
+                .url(buildWireUrl(endpoint, queryParams))
+                .header("User-Agent", USER_AGENT)
+                .header("authorization", token)
+                .header("x-client-status", clientStatus)
+                .header("x-child-uid", "")
+                .header("x-pm-active", "true")
+                .header("x-pm-level", "2")
+                .header("x-lab-info", "1")
+                .header("x-play-mode", "2")
+                .header("x-idle-data", "0")
+                .header("x-family-mode", "1")
+                .header("x-content-mode", "0")
+                .header("priority", "u=1, i")
+                .header("x-client-build", clientBuild)
+                .header("x-client-info", clientInfo)
+                .header("x-tr-signature", trSignature)
+
+            if (upperMethod == "POST" && bodyBytes != null) {
+                reqBuilder.header("Content-Type", wireContentType)
+                reqBuilder.post(bodyBytes.toRequestBody(wireContentType.toMediaType()))
+            } else {
+                reqBuilder.get()
+            }
+
+            try {
+                client.newCall(reqBuilder.build()).execute().use { resp ->
+                    val respText = resp.body?.string()
+                    if (resp.isSuccessful && !respText.isNullOrBlank()) {
+                        val root = JSONObject(respText)
+                        val code = root.optInt("code", 0)
+                        if (code == 0 || root.has("data")) {
+                            return respText
+                        }
+                        Log.w(TAG, "BFF API business error on $endpoint code=$code msg=${root.optString("message")}")
+                    } else {
+                        Log.w(TAG, "BFF API HTTP ${resp.code} on $endpoint")
+                        if (resp.code == 401 && token == PRIMARY_JWT) {
+                            return@use
+                        }
+                        return null
+                    }
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "BFF API exception on $endpoint: ${e.message}")
+                return null
+            }
+        }
+        return null
+    }
+
+    // 1) Main Paginated Sections (Home, Movies, TV Series, Anime, Indian)
+    suspend fun fetchTabOperatingPage(
+        tab: MovieBoxBffTab,
+        pageNum: Int = 1,
+        version: String = tab.initialVersion,
+        pageSize: Int = 8
+    ): MobileBffOperatingPageResult = withContext(Dispatchers.IO) {
+        if (tab == MovieBoxBffTab.SHORTS) {
+            return@withContext fetchShortsTabOperating(version)
+        }
+        val query = linkedMapOf(
+            "tabId" to tab.operatingTabId,
+            "pageNum" to pageNum.toString(),
+            "pageSize" to pageSize.toString(),
+            "version" to version
+        )
+        val jsonStr = executeRequest(
+            method = "GET",
+            endpoint = "tab-operating-page",
+            queryParams = query
+        ) ?: return@withContext MobileBffOperatingPageResult(isSuccess = false)
+
+        parseOperatingResponse(jsonStr, tab)
+    }
+
+    // 2) Shorts Sections (GET tab-operating?tabId=13&version="")
+    suspend fun fetchShortsTabOperating(
+        version: String = ""
+    ): MobileBffOperatingPageResult = withContext(Dispatchers.IO) {
+        val query = linkedMapOf(
+            "tabId" to MovieBoxBffTab.SHORTS.operatingTabId,
+            "version" to version
+        )
+        val jsonStr = executeRequest(
+            method = "GET",
+            endpoint = "tab-operating",
+            queryParams = query
+        ) ?: return@withContext MobileBffOperatingPageResult(isSuccess = false)
+
+        parseOperatingResponse(jsonStr, MovieBoxBffTab.SHORTS)
+    }
+
+    // 3) Infinite Trending Grid (POST subject-api/trending/v2)
+    suspend fun fetchTrendingV2(
+        tab: MovieBoxBffTab,
+        page: Int,
+        sessionId: String,
+        perPage: Int = 12
+    ): Pair<List<MovieItem>, Boolean> = withContext(Dispatchers.IO) {
+        val latestEvents = if (tab.disablePlaylist) {
+            JSONArray()
+        } else {
+            JSONArray().put(
+                JSONObject().apply {
+                    put("groupId", "0")
+                    put("id", 1)
+                    put("playCount", 0)
+                    put("playDuration", 0)
+                    put("postId", "0")
+                    put("source", 1)
+                    put("subjectId", "0")
+                }
+            )
+        }
+        val bodyJson = JSONObject().apply {
+            put("deepLink", "")
+            put("disablePlaylist", tab.disablePlaylist)
+            put("grade", JSONObject.NULL)
+            put("latest_events", latestEvents)
+            put("page", page.toString())
+            put("perPage", perPage)
+            put("sessionId", sessionId)
+            put("tabCode", JSONObject.NULL)
+            put("tabId", tab.trendingTabId)
+        }.toString()
+
+        val jsonStr = executeRequest(
+            method = "POST",
+            endpoint = "subject-api/trending/v2",
+            jsonBody = bodyJson,
+            clientStatus = tab.trendingClientStatus
+        ) ?: return@withContext Pair(emptyList(), false)
+
+        try {
+            val root = JSONObject(jsonStr)
+            val dataObj = root.optJSONObject("data") ?: return@withContext Pair(emptyList(), false)
+            val items = mutableListOf<MovieItem>()
+            val itemsArray = dataObj.optJSONArray("items")
+            if (itemsArray != null) {
+                for (i in 0 until itemsArray.length()) {
+                    val elem = itemsArray.optJSONObject(i) ?: continue
+                    val subjectObj = elem.optJSONObject("subject") ?: elem.optJSONObject("info") ?: elem
+                    val movie = parseBffMovieItem(subjectObj, defaultDeepLink = elem.optString("deepLink"))
+                    if (movie.title.isNotBlank() && movie.coverUrl.isNotBlank()) {
+                        items.add(movie)
+                    }
+                }
+            }
+            if (items.isEmpty()) {
+                val subjectList = dataObj.optJSONArray("subjectList") ?: JSONArray()
+                for (i in 0 until subjectList.length()) {
+                    val sObj = subjectList.optJSONObject(i) ?: continue
+                    val movie = parseBffMovieItem(sObj)
+                    if (movie.title.isNotBlank() && movie.coverUrl.isNotBlank()) {
+                        items.add(movie)
+                    }
+                }
+            }
+            val pager = dataObj.optJSONObject("pager")
+            val hasMore = pager?.optBoolean("hasMore", items.isNotEmpty()) ?: (items.size >= perPage)
+            Pair(items, hasMore)
+        } catch (e: Exception) {
+            Log.e(TAG, "Error parsing trending/v2", e)
+            Pair(emptyList(), false)
+        }
+    }
+
+    // 4) Infinite Shorts Grid (POST shorts/most-trending)
+    suspend fun fetchShortsMostTrending(
+        page: Int,
+        sessionId: String,
+        perPage: Int = 8
+    ): Pair<List<MovieItem>, Boolean> = withContext(Dispatchers.IO) {
+        val bodyJson = JSONObject().apply {
+            put("deepLink", "")
+            put("immersiveRecType", 0)
+            put("page", page.toString())
+            put("perPage", perPage)
+            put("postId", "")
+            put("sessionId", sessionId)
+            put("tabId", 0)
+            put("userPrefer", "")
+        }.toString()
+
+        val jsonStr = executeRequest(
+            method = "POST",
+            endpoint = "shorts/most-trending",
+            jsonBody = bodyJson
+        ) ?: return@withContext Pair(emptyList(), false)
+
+        try {
+            val root = JSONObject(jsonStr)
+            val dataObj = root.optJSONObject("data") ?: return@withContext Pair(emptyList(), false)
+            val itemsArray = dataObj.optJSONArray("items") ?: JSONArray()
+            val list = mutableListOf<MovieItem>()
+            for (i in 0 until itemsArray.length()) {
+                val obj = itemsArray.optJSONObject(i) ?: continue
+                val nestedSubj = obj.optJSONObject("subject")
+                if (nestedSubj != null) {
+                    val movie = parseBffMovieItem(
+                        nestedSubj,
+                        isShortCategory = true,
+                        defaultDeepLink = obj.optString("deepLink")
+                    )
+                    if (movie.title.isNotBlank() && movie.coverUrl.isNotBlank()) {
+                        list.add(movie)
+                    }
+                } else {
+                    val subjectId = obj.optString("subjectId").ifBlank { obj.optString("postId") }
+                    val title = obj.optString("title").ifBlank { obj.optString("name", "Short") }
+                    val coverObj = obj.optJSONObject("cover")
+                    val coverUrl = coverObj?.optString("url")
+                        ?.ifBlank { obj.optString("coverUrl") }
+                        ?: obj.optString("cover")
+                    val viewCount = obj.optLong("viewCount", 0L)
+                    val cornerText = obj.optString("corner").ifBlank {
+                        if (viewCount > 0) formatViewCount(viewCount) else "Shorts"
+                    }
+                    val directUrl = obj.optJSONObject("videoAddress")?.optString("url")
+                        ?.ifBlank { obj.optString("videoUrl") }
+                        ?: ""
+                    if (subjectId.isNotBlank() && coverUrl.isNotBlank()) {
+                        list.add(
+                            MovieItem(
+                                id = subjectId,
+                                title = title,
+                                coverUrl = coverUrl,
+                                backdropUrl = coverUrl,
+                                corner = cornerText,
+                                detailPath = obj.optString("detailPath"),
+                                directUrl = directUrl,
+                                isShort = true,
+                                isSeries = true,
+                                subjectType = 7,
+                                coverWidth = coverObj?.optInt("width", 540) ?: 540,
+                                coverHeight = coverObj?.optInt("height", 720) ?: 720,
+                                deepLink = obj.optString("deepLink")
+                            )
+                        )
+                    }
+                }
+            }
+            val pager = dataObj.optJSONObject("pager")
+            val hasMore = pager?.optBoolean("hasMore", list.isNotEmpty()) ?: (list.isNotEmpty())
+            Pair(list, hasMore)
+        } catch (e: Exception) {
+            Log.e(TAG, "Error parsing shorts/most-trending", e)
+            Pair(emptyList(), false)
+        }
+    }
+
+    // 5) Sub-Tabs & Category / Unknown Collection Grid (POST subject-api/genre-top)
+    suspend fun fetchGenreTop(
+        categoryType: String,
+        page: Int = 1,
+        perPage: Int = 10
+    ): GenreTopPageResult = withContext(Dispatchers.IO) {
+        if (categoryType.isBlank()) return@withContext GenreTopPageResult()
+        val bodyJson = JSONObject().apply {
+            put("type", categoryType)
+            put("page", page)
+            put("perPage", perPage)
+        }.toString()
+
+        val jsonStr = executeRequest(
+            method = "POST",
+            endpoint = "subject-api/genre-top",
+            jsonBody = bodyJson
+        ) ?: return@withContext GenreTopPageResult(isSuccess = false)
+
+        try {
+            val root = JSONObject(jsonStr)
+            val dataObj = root.optJSONObject("data") ?: return@withContext GenreTopPageResult(isSuccess = false)
+            val desc = dataObj.optString("desc").trim()
+            val listArr = dataObj.optJSONArray("list") ?: dataObj.optJSONArray("items") ?: JSONArray()
+            val items = mutableListOf<MovieItem>()
+            for (i in 0 until listArr.length()) {
+                val elem = listArr.optJSONObject(i) ?: continue
+                val infoObj = elem.optJSONObject("info") ?: elem.optJSONObject("subject") ?: elem
+                val movie = parseBffMovieItem(infoObj, defaultDeepLink = elem.optString("deepLink"))
+                if (movie.title.isNotBlank() && movie.coverUrl.isNotBlank()) {
+                    items.add(movie)
+                }
+            }
+            val pager = dataObj.optJSONObject("pager")
+            val hasMore = pager?.optBoolean("hasMore", items.size >= perPage) ?: (items.size >= perPage)
+            GenreTopPageResult(
+                desc = desc,
+                items = items,
+                hasMore = hasMore,
+                isSuccess = true
+            )
+        } catch (e: Exception) {
+            Log.e(TAG, "Error parsing genre-top for $categoryType", e)
+            GenreTopPageResult(isSuccess = false)
+        }
+    }
+
+    // 6) Section "All >" Ranking List Page (GET tab/ranking-list)
+    suspend fun fetchTabRankingList(
+        tabId: String,
+        rankingListId: String,
+        categoryType: String = "",
+        page: Int = 1,
+        perPage: Int = 12
+    ): RankingListPageResult = withContext(Dispatchers.IO) {
+        val query = linkedMapOf(
+            "tabId" to tabId,
+            "categoryType" to categoryType,
+            "page" to page.toString(),
+            "perPage" to perPage.toString(),
+            "rankingListId" to rankingListId
+        )
+        val jsonStr = executeRequest(
+            method = "GET",
+            endpoint = "tab/ranking-list",
+            queryParams = query
+        ) ?: return@withContext RankingListPageResult(isSuccess = false)
+
+        try {
+            val root = JSONObject(jsonStr)
+            val dataObj = root.optJSONObject("data") ?: return@withContext RankingListPageResult(isSuccess = false)
+            val title = dataObj.optString("title").trim()
+            val currentCategory = dataObj.optString("currentCategoryType")
+            val catArray = dataObj.optJSONArray("categoryList") ?: JSONArray()
+            val categories = mutableListOf<RankingCategoryTab>()
+            for (i in 0 until catArray.length()) {
+                val cObj = catArray.optJSONObject(i) ?: continue
+                val cName = cObj.optString("name").trim()
+                val cType = cObj.optString("type")
+                if (cName.isNotBlank()) {
+                    categories.add(RankingCategoryTab(name = cName, type = cType))
+                }
+            }
+            val subjectsArray = dataObj.optJSONArray("subjects") ?: JSONArray()
+            val subjects = parseSubjectArray(subjectsArray, isShortCategory = tabId == "13")
+            val pager = dataObj.optJSONObject("pager")
+            val hasMore = pager?.optBoolean("hasMore", subjects.size >= perPage) ?: (subjects.size >= perPage)
+            val nextPage = pager?.optInt("nextPage", page + 1) ?: (page + 1)
+            RankingListPageResult(
+                title = title,
+                categories = categories,
+                currentCategoryType = currentCategory,
+                subjects = subjects,
+                hasMore = hasMore,
+                nextPage = nextPage,
+                isSuccess = true
+            )
+        } catch (e: Exception) {
+            Log.e(TAG, "Error parsing tab/ranking-list", e)
+            RankingListPageResult(isSuccess = false)
+        }
+    }
+
+    // 7) Star / Actor Profile Details (GET subject-api/staff-info)
+    suspend fun fetchStaffInfo(staffId: String): StaffProfileInfo? = withContext(Dispatchers.IO) {
+        if (staffId.isBlank()) return@withContext null
+        val jsonStr = executeRequest(
+            method = "GET",
+            endpoint = "subject-api/staff-info",
+            queryParams = mapOf("staffId" to staffId)
+        ) ?: return@withContext null
+
+        try {
+            val root = JSONObject(jsonStr)
+            val dataObj = root.optJSONObject("data") ?: return@withContext null
+            val typesArr = dataObj.optJSONArray("staffTypes") ?: JSONArray()
+            val types = mutableListOf<String>()
+            for (i in 0 until typesArr.length()) {
+                val tObj = typesArr.optJSONObject(i) ?: continue
+                val name = tObj.optString("name").trim()
+                if (name.isNotBlank()) types.add(name)
+            }
+            StaffProfileInfo(
+                staffId = dataObj.optString("staffId").ifBlank { staffId },
+                name = dataObj.optString("name").trim(),
+                avatarUrl = dataObj.optString("avatarUrl"),
+                description = dataObj.optString("description").trim(),
+                staffTypes = types,
+                subjectNum = dataObj.optInt("subjectNum", 0)
+            )
+        } catch (e: Exception) {
+            Log.e(TAG, "Error parsing staff-info for $staffId", e)
+            null
+        }
+    }
+
+    // 8) Star Filmography List (GET subject-api/staff-subject-list)
+    suspend fun fetchStaffSubjectList(
+        staffId: String,
+        start: Int = 1,
+        end: Int = 9
+    ): StaffSubjectListResult = withContext(Dispatchers.IO) {
+        if (staffId.isBlank()) return@withContext StaffSubjectListResult()
+        val query = linkedMapOf(
+            "staffId" to staffId,
+            "start" to start.toString(),
+            "end" to end.toString(),
+            "pagerMode" to "1"
+        )
+        val jsonStr = executeRequest(
+            method = "GET",
+            endpoint = "subject-api/staff-subject-list",
+            queryParams = query
+        ) ?: return@withContext StaffSubjectListResult(isSuccess = false)
+
+        try {
+            val root = JSONObject(jsonStr)
+            val dataObj = root.optJSONObject("data") ?: return@withContext StaffSubjectListResult(isSuccess = false)
+            val itemsArray = dataObj.optJSONArray("items") ?: dataObj.optJSONArray("subjects") ?: JSONArray()
+            val items = parseSubjectArray(itemsArray, isShortCategory = false)
+            val pager = dataObj.optJSONObject("pager")
+            val totalCount = pager?.optInt("totalCount", 0) ?: 0
+            val hasMore = pager?.optBoolean("hasMore", items.isNotEmpty()) ?: false
+            StaffSubjectListResult(
+                items = items,
+                hasMore = hasMore,
+                totalCount = totalCount,
+                isSuccess = true
+            )
+        } catch (e: Exception) {
+            Log.e(TAG, "Error parsing staff-subject-list for $staffId", e)
+            StaffSubjectListResult(isSuccess = false)
+        }
+    }
+
+    internal fun parseOperatingResponse(
+        jsonString: String,
+        tab: MovieBoxBffTab
+    ): MobileBffOperatingPageResult {
+        return try {
+            val root = JSONObject(jsonString)
+            val dataObj = root.optJSONObject("data")
+                ?: return MobileBffOperatingPageResult(isSuccess = false)
+            val hasMore = dataObj.optBoolean("hasMore", false)
+            val version = dataObj.optString("version")
+            val itemsArray = dataObj.optJSONArray("items")
+                ?: dataObj.optJSONArray("operatingList")
+                ?: JSONArray()
+
+            val banners = mutableListOf<HeroBanner>()
+            val blocks = mutableListOf<MobileBffBlock>()
+            val isShortsTab = tab == MovieBoxBffTab.SHORTS
+
+            for (i in 0 until itemsArray.length()) {
+                val opObj = itemsArray.optJSONObject(i) ?: continue
+                val type = opObj.optString("type").trim().uppercase()
+                val title = cleanTitle(opObj.optString("title"))
+                val opId = opObj.optString("opId", opObj.optString("id", "$i"))
+                val blockDeepLink = opObj.optString("deepLink")
+                val playListData = opObj.optJSONObject("playListData")
+                val genreTopId = opObj.optString("genreTopId")
+                    .ifBlank { playListData?.optString("genreTopId") ?: "" }
+
+                when (type) {
+                    "BANNER" -> {
+                        val bannerObj = opObj.optJSONObject("banner")
+                        val bannerArr = bannerObj?.optJSONArray("banners")
+                            ?: bannerObj?.optJSONArray("items")
+                            ?: JSONArray()
+                        for (bIdx in 0 until bannerArr.length()) {
+                            val bItem = bannerArr.optJSONObject(bIdx) ?: continue
+                            banners.add(parseBannerItem(bItem, bIdx, isShortsTab))
+                        }
+                    }
+
+                    "FILTER" -> {
+                        val filtersArr = opObj.optJSONArray("filters") ?: JSONArray()
+                        val chips = mutableListOf<MobileFilterChip>()
+                        for (fIdx in 0 until filtersArr.length()) {
+                            val fObj = filtersArr.optJSONObject(fIdx) ?: continue
+                            val fTitle = fObj.optString("title")
+                                .ifBlank { fObj.optString("name") }
+                                .trim()
+                            val fDeepLink = fObj.optString("deepLink")
+                            val fCatType = fObj.optString("categoryType")
+                                .ifBlank { fObj.optString("type") }
+                                .ifBlank { fObj.optString("genreTopId") }
+                            if (fTitle.isNotBlank()) {
+                                chips.add(
+                                    MobileFilterChip(
+                                        id = fObj.optString("id", "${opId}_$fIdx"),
+                                        title = fTitle,
+                                        deepLink = fDeepLink,
+                                        categoryType = fCatType,
+                                        imageUrl = fObj.optJSONObject("image")?.optString("url") ?: ""
+                                    )
+                                )
+                            }
+                        }
+                        if (chips.isNotEmpty()) {
+                            blocks.add(
+                                MobileBffBlock.FilterBarBlock(
+                                    blockId = "filter_${opId}_$i",
+                                    filters = chips
+                                )
+                            )
+                        }
+                    }
+
+                    "RANKING_LIST_MULTI_TAB" -> {
+                        val rankData = opObj.optJSONObject("rankingListData")
+                        val rankingListId = rankData?.optString("rankingListId")
+                            ?.ifBlank { opObj.optString("rankingListId") }
+                            ?: opId
+                        val rankDeepLink = blockDeepLink.ifBlank {
+                            rankData?.optString("deepLink") ?: ""
+                        }
+                        val rankTitle = title.ifBlank {
+                            cleanTitle(rankData?.optString("title") ?: "Trending Rankings")
+                        }
+                        val subItemsArr = rankData?.optJSONArray("items") ?: JSONArray()
+                        val subTabs = mutableListOf<MultiTabRankingSubTab>()
+                        for (tIdx in 0 until subItemsArr.length()) {
+                            val tObj = subItemsArr.optJSONObject(tIdx) ?: continue
+                            val subTitle = tObj.optString("title")
+                                .ifBlank { tObj.optString("name") }
+                                .trim()
+                            val catId = tObj.optString("categoryId")
+                                .ifBlank { tObj.optString("type") }
+                                .ifBlank { tObj.optString("id") }
+                            val subjects = parseSubjectArray(
+                                tObj.optJSONArray("subjects") ?: JSONArray(),
+                                isShortCategory = isShortsTab
+                            )
+                            if (subTitle.isNotBlank()) {
+                                subTabs.add(
+                                    MultiTabRankingSubTab(
+                                        categoryId = catId,
+                                        title = subTitle,
+                                        subjects = subjects
+                                    )
+                                )
+                            }
+                        }
+                        if (subTabs.isNotEmpty()) {
+                            blocks.add(
+                                MobileBffBlock.MultiTabRankingUiBlock(
+                                    blockId = "ranking_multi_${opId}_$i",
+                                    ranking = MultiTabRankingBlock(
+                                        id = opId,
+                                        title = rankTitle,
+                                        rankingListId = rankingListId,
+                                        deepLink = rankDeepLink,
+                                        tabId = tab.operatingTabId,
+                                        tabs = subTabs
+                                    )
+                                )
+                            )
+                        }
+                    }
+
+                    "SUBJECTS_MOVIE", "SUBJECTS_TV", "PLAY_LIST", "APPOINTMENT_LIST" -> {
+                        val subjectsArr = opObj.optJSONArray("subjects")
+                            ?: playListData?.optJSONArray("subjects")
+                            ?: opObj.optJSONArray("subjectList")
+                            ?: JSONArray()
+                        val isShortSection = isShortsTab || title.contains("Short", ignoreCase = true)
+                        val movies = parseSubjectArray(subjectsArr, isShortCategory = isShortSection)
+                        if (movies.isNotEmpty()) {
+                            blocks.add(
+                                MobileBffBlock.CarouselSectionBlock(
+                                    blockId = "sec_${type}_${opId}_$i",
+                                    section = CategorySection(
+                                        id = opId,
+                                        title = title.ifBlank { "Featured" },
+                                        type = type,
+                                        items = movies,
+                                        genreTopId = genreTopId,
+                                        detailPath = opObj.optString("detailPath"),
+                                        opId = opId,
+                                        deepLink = blockDeepLink,
+                                        rankingListId = playListData?.optString("rankingListId") ?: ""
+                                    )
+                                )
+                            )
+                        }
+                    }
+
+                    "CUSTOM" -> {
+                        val customData = opObj.optJSONObject("customData")
+                        val rowCount = customData?.optInt("rowCount", 1)?.coerceAtLeast(1) ?: 1
+                        val customItemsArr = customData?.optJSONArray("items") ?: JSONArray()
+                        val parsedCustomItems = mutableListOf<CustomCollectionItem>()
+                        for (cIdx in 0 until customItemsArr.length()) {
+                            val cObj = customItemsArr.optJSONObject(cIdx) ?: continue
+                            val cSubjectObj = cObj.optJSONObject("subject")
+                            val cDeepLink = cObj.optString("deepLink")
+                            val parsedSubject = if (cSubjectObj != null) {
+                                parseBffMovieItem(
+                                    cSubjectObj,
+                                    isShortCategory = isShortsTab || title.contains("Short", ignoreCase = true),
+                                    defaultDeepLink = cDeepLink
+                                )
+                            } else {
+                                null
+                            }
+                            val cImg = cObj.optJSONObject("image")?.optString("url")
+                                ?.ifBlank { parsedSubject?.coverUrl }
+                                ?: parsedSubject?.coverUrl
+                                ?: ""
+                            val cTitle = cObj.optString("title")
+                                .ifBlank { cObj.optString("content") }
+                                .ifBlank { parsedSubject?.title ?: "" }
+                                .trim()
+                            val cId = cObj.optString("id")
+                                .ifBlank { parsedSubject?.id ?: "${opId}_$cIdx" }
+                            if (cImg.isNotBlank() || parsedSubject != null) {
+                                parsedCustomItems.add(
+                                    CustomCollectionItem(
+                                        id = cId,
+                                        title = cTitle,
+                                        imageUrl = cImg,
+                                        deepLink = cDeepLink,
+                                        subject = parsedSubject,
+                                        rowCount = cObj.optInt("rowCount", rowCount)
+                                    )
+                                )
+                            }
+                        }
+                        if (parsedCustomItems.isNotEmpty()) {
+                            blocks.add(
+                                MobileBffBlock.CustomGridBlock(
+                                    blockId = "custom_${opId}_$i",
+                                    title = title,
+                                    deepLink = blockDeepLink,
+                                    rowCount = rowCount,
+                                    items = parsedCustomItems
+                                )
+                            )
+                        }
+                    }
+
+                    "SINGLE_IMAGE" -> {
+                        val singleObj = opObj.optJSONObject("singleImage") ?: opObj
+                        val imgUrl = singleObj.optJSONObject("image")?.optString("url")
+                            ?.ifBlank { opObj.optJSONObject("image")?.optString("url") }
+                            ?: ""
+                        val sDeepLink = singleObj.optString("deepLink").ifBlank { blockDeepLink }
+                        val subjObj = singleObj.optJSONObject("subject") ?: opObj.optJSONObject("subject")
+                        val parsedSubj = subjObj?.let { parseBffMovieItem(it, defaultDeepLink = sDeepLink) }
+                        if (imgUrl.isNotBlank()) {
+                            blocks.add(
+                                MobileBffBlock.PromoBannerBlock(
+                                    blockId = "promo_${opId}_$i",
+                                    banner = SingleImageBannerBlock(
+                                        id = opId,
+                                        title = title.ifBlank { singleObj.optString("title") },
+                                        imageUrl = imgUrl,
+                                        deepLink = sDeepLink,
+                                        subject = parsedSubj
+                                    )
+                                )
+                            )
+                        }
+                    }
+
+                    "SPORT_LIVE" -> {
+                        val liveArr = opObj.optJSONArray("liveList") ?: JSONArray()
+                        val liveMovies = mutableListOf<MovieItem>()
+                        for (lIdx in 0 until liveArr.length()) {
+                            val lObj = liveArr.optJSONObject(lIdx) ?: continue
+                            val subjObj = lObj.optJSONObject("subject")
+                            val movie = if (subjObj != null) {
+                                parseBffMovieItem(subjObj, defaultDeepLink = lObj.optString("deepLink"))
+                                    .copy(isLive = true, corner = lObj.optString("corner").ifBlank { "LIVE" })
+                            } else {
+                                val lTitle = lObj.optString("title")
+                                    .ifBlank {
+                                        val team1 = lObj.optString("homeName").ifBlank { lObj.optString("team1Name") }
+                                        val team2 = lObj.optString("awayName").ifBlank { lObj.optString("team2Name") }
+                                        if (team1.isNotBlank() && team2.isNotBlank()) "$team1 vs $team2" else ""
+                                    }
+                                    .ifBlank { "Live Match" }
+                                val lImg = lObj.optJSONObject("image")?.optString("url")
+                                    ?.ifBlank { lObj.optJSONObject("cover")?.optString("url") }
+                                    ?: lObj.optString("coverUrl")
+                                MovieItem(
+                                    id = lObj.optString("id", "live_${opId}_$lIdx"),
+                                    title = lTitle,
+                                    coverUrl = lImg,
+                                    backdropUrl = lImg,
+                                    genre = lObj.optString("leagueName", "Sports Live"),
+                                    corner = "LIVE",
+                                    subjectType = 9,
+                                    deepLink = lObj.optString("deepLink"),
+                                    isLive = true,
+                                    coverWidth = 16,
+                                    coverHeight = 9
+                                )
+                            }
+                            if (movie.coverUrl.isNotBlank() || movie.title.isNotBlank()) {
+                                liveMovies.add(movie)
+                            }
+                        }
+                        if (liveMovies.isNotEmpty()) {
+                            blocks.add(
+                                MobileBffBlock.CarouselSectionBlock(
+                                    blockId = "sport_${opId}_$i",
+                                    section = CategorySection(
+                                        id = opId,
+                                        title = title.ifBlank { "Sports Live" },
+                                        type = type,
+                                        items = liveMovies,
+                                        genreTopId = genreTopId,
+                                        deepLink = blockDeepLink
+                                    )
+                                )
+                            )
+                        }
+                    }
+
+                    else -> {
+                        val fallbackArr = opObj.optJSONArray("subjects")
+                            ?: opObj.optJSONArray("subjectList")
+                            ?: JSONArray()
+                        val movies = parseSubjectArray(fallbackArr, isShortCategory = isShortsTab)
+                        if (movies.isNotEmpty()) {
+                            blocks.add(
+                                MobileBffBlock.CarouselSectionBlock(
+                                    blockId = "other_${opId}_$i",
+                                    section = CategorySection(
+                                        id = opId,
+                                        title = title.ifBlank { "Featured" },
+                                        type = type,
+                                        items = movies,
+                                        genreTopId = genreTopId,
+                                        deepLink = blockDeepLink
+                                    )
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+
+            MobileBffOperatingPageResult(
+                banners = banners,
+                blocks = blocks,
+                version = version,
+                hasMore = hasMore,
+                isSuccess = true
+            )
+        } catch (e: Exception) {
+            Log.e(TAG, "Error parsing operating page response for ${tab.label}", e)
+            MobileBffOperatingPageResult(isSuccess = false)
+        }
+    }
+
+    private fun parseBannerItem(
+        bItem: JSONObject,
+        bIndex: Int,
+        isShortTab: Boolean
+    ): HeroBanner {
+        val bSubject = bItem.optJSONObject("subject")
+        val bImage = bItem.optJSONObject("image")
+        val bannerTitle = bItem.optString("title").ifBlank {
+            bSubject?.optString("title") ?: "MovieBox Feature"
+        }
+        val backdropUrl = bImage?.optString("url")?.ifBlank { null }
+            ?: bSubject?.optJSONObject("stills")?.optString("url")
+            ?: bSubject?.optJSONObject("cover")?.optString("url")
+            ?: ""
+        val posterUrl = bSubject?.optJSONObject("cover")?.optString("url")?.ifBlank { null }
+            ?: backdropUrl
+        val rDate = bSubject?.optString("releaseDate") ?: ""
+        val rYear = if (rDate.length >= 4) rDate.substring(0, 4) else "2026"
+        val bGenre = bSubject?.optString("genre") ?: if (isShortTab) "Short Drama" else "Action"
+        val bCorner = bSubject?.optString("corner") ?: ""
+        val bSubjectType = bSubject?.optInt("subjectType", 0)?.takeIf { it > 0 }
+            ?: bItem.optInt("subjectType", 0)
+            .takeIf { it > 0 }
+            ?: if (isShortTab) 7 else 0
+        val effectiveType = when {
+            bSubjectType > 0 -> bSubjectType
+            bCorner.contains("Short", ignoreCase = true) -> 7
+            bGenre.contains("TV Series", ignoreCase = true) || bGenre.equals("Series", ignoreCase = true) -> 2
+            else -> 1
+        }
+        val isSeries = effectiveType == 2 || effectiveType == 7 ||
+            Regex("""\b(\d+)\s*(?:EP|ep|Episodes|Ep)\b""").containsMatchIn(bCorner) ||
+            bCorner.contains("Season", ignoreCase = true)
+
+        val rawSubjectId = bSubject?.optString("subjectId")?.takeIf { it.isNotBlank() && it != "0" }
+            ?: bItem.optString("subjectId").takeIf { it.isNotBlank() && it != "0" }
+            ?: ""
+        val rawDetailPath = bSubject?.optString("detailPath")?.trim()?.ifBlank { null }
+            ?: bItem.optString("detailPath")?.trim()?.ifBlank { null }
+            ?: ""
+        val deepLink = bItem.optString("deepLink").ifBlank { bSubject?.optString("deepLink") ?: "" }
+
+        return HeroBanner(
+            id = rawSubjectId.ifBlank { bItem.optString("id", bIndex.toString()) },
+            title = bannerTitle,
+            description = bSubject?.optString("description") ?: "",
+            backdropUrl = backdropUrl.ifBlank { posterUrl },
+            posterUrl = posterUrl.ifBlank { backdropUrl },
+            subjectId = rawSubjectId,
+            rating = bSubject?.optString("imdbRatingValue")?.ifBlank { "8.2" } ?: "8.2",
+            genre = bGenre,
+            releaseDate = rDate,
+            releaseYear = rYear,
+            country = bSubject?.optString("countryName") ?: "",
+            corner = bCorner,
+            detailPath = rawDetailPath,
+            isSeries = isSeries,
+            subjectType = effectiveType,
+            deepLink = deepLink
+        )
+    }
+
+    private fun parseSubjectArray(array: JSONArray, isShortCategory: Boolean): List<MovieItem> {
+        val list = mutableListOf<MovieItem>()
+        for (i in 0 until array.length()) {
+            val sObj = array.optJSONObject(i) ?: continue
+            val movie = parseBffMovieItem(sObj, isShortCategory = isShortCategory)
+            if (movie.title.isNotBlank() && movie.coverUrl.isNotBlank()) {
+                list.add(movie)
+            }
+        }
+        return list
+    }
+
+    internal fun parseBffMovieItem(
+        sObj: JSONObject,
+        isShortCategory: Boolean = false,
+        defaultDeepLink: String = ""
+    ): MovieItem {
+        val subjectId = sObj.optString("subjectId").ifBlank { sObj.optString("id") }
+        val title = sObj.optString("title").ifBlank { sObj.optString("name") }
+        val description = sObj.optString("description")
+        val releaseDate = sObj.optString("releaseDate")
+        val releaseYear = if (releaseDate.length >= 4) releaseDate.substring(0, 4) else ""
+        val rawRating = sObj.optString("imdbRatingValue").ifBlank { sObj.optString("imdbRate", "") }
+        val rating = if (rawRating.isBlank() || rawRating == "0") "" else rawRating
+        val ratingCount = sObj.optInt("imdbRatingCount", 0)
+
+        val coverObj = sObj.optJSONObject("cover")
+        val stillsObj = sObj.optJSONObject("stills")
+        val imageObj = sObj.optJSONObject("image")
+        val coverUrl = coverObj?.optString("url")
+            ?.ifBlank { imageObj?.optString("url") }
+            ?.ifBlank { sObj.optString("coverUrl") }
+            ?: imageObj?.optString("url")
+            ?: ""
+        val stillsUrl = stillsObj?.optString("url")?.ifBlank { null } ?: coverUrl
+        val coverWidth = coverObj?.optInt("width", 0) ?: imageObj?.optInt("width", 0) ?: 0
+        val coverHeight = coverObj?.optInt("height", 0) ?: imageObj?.optInt("height", 0) ?: 0
+        val genre = sObj.optString("genre", "")
+        val country = sObj.optString("countryName", "")
+        val appointmentDate = sObj.optString("appointmentDate", "").trim()
+        val corner = sObj.optString("corner")
+            .ifBlank { sObj.optString("tag") }
+            .ifBlank { appointmentDate }
+        val durationSec = sObj.optLong("duration", 0L)
+        val durationFormatted = formatDuration(durationSec)
+        val source = sObj.optString("source")
+        val uploadBy = sObj.optString("uploadBy")
+        val deepLink = sObj.optString("deepLink").ifBlank { defaultDeepLink }
+
+        val dubsArray = sObj.optJSONArray("dubs")
+        val parsedDubs = mutableListOf<DubLanguage>()
+        if (dubsArray != null) {
+            for (d in 0 until dubsArray.length()) {
+                val dObj = dubsArray.optJSONObject(d) ?: continue
+                val orig = dObj.optBoolean("original", false)
+                val dSubjId = dObj.optString("subjectId")
+                    .ifBlank { dObj.optString("id") }
+                    .ifBlank { if (orig) subjectId else "" }
+                val lanName = dObj.optString("lanName")
+                val lanCode = dObj.optString("lanCode")
+                val dDetailPath = dObj.optString("detailPath")
+                if (lanName.isNotBlank() || dSubjId.isNotBlank()) {
+                    parsedDubs.add(
+                        DubLanguage(
+                            subjectId = dSubjId,
+                            lanName = lanName,
+                            lanCode = lanCode,
+                            original = orig,
+                            detailPath = dDetailPath
+                        )
+                    )
+                }
+            }
+        }
+
+        val rawSubjectType = sObj.optInt("subjectType", 0)
+        val totalEpCount = Regex("""\b(\d+)\s*(?:EP|ep|Episodes|Ep)\b""").find(corner)
+            ?.groupValues?.get(1)?.toIntOrNull()
+            ?: sObj.optInt("totalEpisodes", 0).takeIf { it > 0 }
+            ?: sObj.optInt("maxEp", 0).takeIf { it > 0 }
+            ?: 0
+
+        val isShortMovie = isShortCategory ||
+            rawSubjectType == 7 ||
+            (source.equals("ugc-anime.com", ignoreCase = true) && uploadBy.equals("MiniTV", ignoreCase = true))
+
+        val effectiveSubjectType = when {
+            rawSubjectType > 0 -> rawSubjectType
+            isShortMovie || corner.contains("Short", ignoreCase = true) -> 7
+            genre.contains("Music", ignoreCase = true) || genre.contains("Song", ignoreCase = true) -> 6
+            genre.contains("Kids", ignoreCase = true) || genre.contains("Cartoon", ignoreCase = true) -> 5
+            genre.contains("Sport", ignoreCase = true) || genre.contains("Live", ignoreCase = true) -> 9
+            totalEpCount > 1 || corner.contains("Season", ignoreCase = true) || genre.contains("TV Series", ignoreCase = true) -> 2
+            else -> 1
+        }
+
+        val isSeriesItem = when {
+            effectiveSubjectType == 6 -> false
+            effectiveSubjectType == 1 -> false
+            effectiveSubjectType == 2 || effectiveSubjectType == 7 -> true
+            totalEpCount > 1 -> true
+            Regex("""\b(\d+)\s*(?:EP|ep|Episodes|Ep)\b""").containsMatchIn(corner) -> true
+            corner.contains("Season", ignoreCase = true) || corner.contains("Series", ignoreCase = true) -> true
+            genre.contains("TV Series", ignoreCase = true) ||
+                genre.contains("TV Show", ignoreCase = true) ||
+                genre.contains("Drama Series", ignoreCase = true) ||
+                genre.equals("Series", ignoreCase = true) -> true
+            else -> false
+        }
+
+        return MovieItem(
+            id = subjectId,
+            title = title,
+            description = description,
+            coverUrl = coverUrl,
+            backdropUrl = stillsUrl,
+            rating = rating,
+            ratingCount = ratingCount,
+            releaseDate = releaseDate,
+            releaseYear = releaseYear,
+            genre = genre,
+            country = country,
+            corner = corner,
+            duration = durationFormatted,
+            isShort = isShortMovie || effectiveSubjectType == 7,
+            detailPath = sObj.optString("detailPath"),
+            source = source,
+            uploadBy = uploadBy,
+            coverWidth = coverWidth,
+            coverHeight = coverHeight,
+            dubs = parsedDubs,
+            totalEpisodes = totalEpCount,
+            isSeries = isSeriesItem,
+            subjectType = effectiveSubjectType,
+            deepLink = deepLink,
+            appointmentDate = appointmentDate
+        )
+    }
+
+    private fun formatDuration(durationMillisOrSeconds: Long): String {
+        if (durationMillisOrSeconds <= 0) return ""
+        val seconds = if (durationMillisOrSeconds > 100000) durationMillisOrSeconds / 1000 else durationMillisOrSeconds
+        val hours = seconds / 3600
+        val minutes = (seconds % 3600) / 60
+        return when {
+            hours > 0 -> "${hours}h ${minutes}m"
+            minutes > 0 -> "${minutes}m"
+            else -> "${seconds}s"
+        }
+    }
+
+    private fun formatViewCount(count: Long): String {
+        return when {
+            count >= 1_000_000L -> String.format("%.1fM", count / 1_000_000.0)
+            count >= 1_000L -> String.format("%.1fK", count / 1_000.0)
+            else -> "$count"
+        }
+    }
+
+    private fun cleanTitle(title: String): String {
+        return title.replace("Banner_Africa", "Featured Releases").trim()
+    }
+}

@@ -75,7 +75,10 @@ data class MovieItem(
     val isVskitServer: Boolean = false,
     val isStoryTvServer: Boolean = false,
     val isFreeReelsServer: Boolean = false,
-    val subjectType: Int = 1
+    val subjectType: Int = 1,
+    val deepLink: String = "",
+    val appointmentDate: String = "",
+    val isLive: Boolean = false
 ) {
     val subjectTypeInfo: SubjectTypeInfo
         get() = SubjectTypeInfo.from(
@@ -113,7 +116,8 @@ data class HeroBanner(
     val corner: String = "",
     val detailPath: String = "",
     val isSeries: Boolean = false,
-    val subjectType: Int = 1
+    val subjectType: Int = 1,
+    val deepLink: String = ""
 )
 
 fun HeroBanner.toMovieItem(): MovieItem {
@@ -136,7 +140,8 @@ fun HeroBanner.toMovieItem(): MovieItem {
         detailPath = detailPath,
         isSeries = isSeries,
         subjectType = effectiveSubjType,
-        isShort = !isSeries && (genre.contains("Short", ignoreCase = true) || corner.contains("Short", ignoreCase = true) || effectiveSubjType == 7)
+        isShort = !isSeries && (genre.contains("Short", ignoreCase = true) || corner.contains("Short", ignoreCase = true) || effectiveSubjType == 7),
+        deepLink = deepLink
     )
 }
 
@@ -173,7 +178,9 @@ data class CategorySection(
     val genreTopId: String = "",
     val detailPath: String = "",
     val opId: String = "",
-    val isVskitSection: Boolean = false
+    val isVskitSection: Boolean = false,
+    val deepLink: String = "",
+    val rankingListId: String = ""
 ) {
     val isLandscapeDetected: Boolean
         get() {

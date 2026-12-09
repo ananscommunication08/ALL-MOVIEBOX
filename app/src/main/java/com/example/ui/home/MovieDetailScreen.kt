@@ -103,6 +103,7 @@ fun MovieDetailScreen(
     isInWatchlist: Boolean = false,
     onBackClick: () -> Unit,
     onToggleWatchlist: ((String) -> Unit)? = null,
+    onActorClick: ((com.example.data.model.CastActor) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -753,9 +754,22 @@ fun MovieDetailScreen(
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         items(detailedInfo!!.cast.take(8)) { actor ->
+                            val canOpenStar = actor.staffId.isNotBlank() && onActorClick != null
                             Column(
                                 horizontalAlignment = Alignment.CenterHorizontally,
-                                modifier = Modifier.width(60.dp)
+                                modifier = Modifier
+                                    .width(64.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .then(
+                                        if (canOpenStar) {
+                                            Modifier
+                                                .clickable { onActorClick?.invoke(actor) }
+                                                .testTag("cast_actor_${actor.staffId}")
+                                        } else {
+                                            Modifier
+                                        }
+                                    )
+                                    .padding(vertical = 4.dp)
                             ) {
                                 Surface(
                                     shape = CircleShape,
