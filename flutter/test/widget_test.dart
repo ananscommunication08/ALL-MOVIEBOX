@@ -2724,7 +2724,8 @@ void main() {
     expect(parsed.hasMore, isTrue);
     expect(parsed.version, 'v_next_1');
     expect(parsed.banners.length, 1);
-    expect(parsed.banners.first.id, 'b_valid');
+    expect(parsed.banners.first.id, 'sub_1');
+    expect(parsed.banners.first.subjectId, 'sub_1');
     expect(parsed.banners.first.title, '');
 
     expect(parsed.blocks.length, 3);
