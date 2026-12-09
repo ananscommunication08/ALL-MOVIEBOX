@@ -30,8 +30,8 @@ class ClayMobileTabSwitcher extends StatelessWidget {
             label: tab.label,
             selected: tab == activeTab,
             accentColor: ClayPalette.movieBoxRed,
-            borderRadius: 999,
-            padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 7),
+            borderRadius: 6,
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
             onTap: () => onSelectTab(tab),
           );
         },
@@ -96,31 +96,32 @@ class ClayMultiTabRankingSection extends StatelessWidget {
                       ),
                     ),
                   ),
-                  ClayTapScale(
-                    onTap: onAllTap,
-                    child: const Padding(
-                      padding: EdgeInsets.symmetric(horizontal: 6, vertical: 8),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            'All',
-                            style: TextStyle(
-                              color: ClayPalette.movieBoxRed,
-                              fontSize: 13,
-                              fontWeight: FontWeight.w800,
+                  if (ranking.hasAllDestination)
+                    ClayTapScale(
+                      onTap: onAllTap,
+                      child: const Padding(
+                        padding: EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              'All',
+                              style: TextStyle(
+                                color: ClayPalette.movieBoxRed,
+                                fontSize: 13,
+                                fontWeight: FontWeight.w800,
+                              ),
                             ),
-                          ),
-                          SizedBox(width: 2),
-                          Icon(
-                            Icons.chevron_right_rounded,
-                            color: ClayPalette.movieBoxRed,
-                            size: 17,
-                          ),
-                        ],
+                            SizedBox(width: 2),
+                            Icon(
+                              Icons.chevron_right_rounded,
+                              color: ClayPalette.movieBoxRed,
+                              size: 17,
+                            ),
+                          ],
+                        ),
                       ),
                     ),
-                  ),
                 ],
               ),
             ),
@@ -140,7 +141,7 @@ class ClayMultiTabRankingSection extends StatelessWidget {
                     label: subTab.title,
                     selected: selected,
                     accentColor: ClayPalette.movieBoxRed,
-                    borderRadius: 10,
+                    borderRadius: 6,
                     padding:
                         const EdgeInsets.symmetric(horizontal: 13, vertical: 6),
                     onTap: () => onSelectSubTab(subTab),
@@ -165,15 +166,19 @@ class ClayMultiTabRankingSection extends StatelessWidget {
                 padding:
                     const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                 scrollDirection: Axis.horizontal,
-                cacheExtent: 550,
+                cacheExtent: 220,
                 itemCount: items.length,
                 separatorBuilder: (_, __) => const SizedBox(width: 12),
                 itemBuilder: (context, idx) {
                   final movie = items[idx];
+                  final isUntitledViewMoreCard =
+                      movie.title.trim().isEmpty && idx == items.length - 1;
                   return ClayPortraitMovieCard(
                     movie: movie,
-                    rank: idx + 1,
-                    onTap: () => onMovieTap(movie),
+                    isCollectionTile: isUntitledViewMoreCard,
+                    onTap: isUntitledViewMoreCard
+                        ? onAllTap
+                        : () => onMovieTap(movie),
                   );
                 },
               ),
@@ -268,7 +273,7 @@ class ClayCustomCollectionRow extends StatelessWidget {
             child: ListView.separated(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
               scrollDirection: Axis.horizontal,
-              cacheExtent: 550,
+              cacheExtent: 220,
               itemCount: visibleItems.length,
               separatorBuilder: (_, __) => const SizedBox(width: 12),
               itemBuilder: (context, idx) {

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'screens/downloads_screen.dart';
@@ -11,8 +12,20 @@ import 'services/music_playback_controller.dart';
 import 'theme/clay_theme.dart';
 import 'widgets/global_music_mini_player.dart';
 
+class _MovieBoxHttpOverrides extends HttpOverrides {
+  @override
+  HttpClient createHttpClient(SecurityContext? context) {
+    return super.createHttpClient(context)
+      ..maxConnectionsPerHost = 16
+      ..idleTimeout = const Duration(seconds: 15);
+  }
+}
+
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  HttpOverrides.global = _MovieBoxHttpOverrides();
+  PaintingBinding.instance.imageCache.maximumSize = 500;
+  PaintingBinding.instance.imageCache.maximumSizeBytes = 160 * 1024 * 1024;
   AppStorageService.instance.ensureLoaded();
   DownloadManager.instance.ensureLoaded();
   MusicPlaybackController.instance.syncFromNative();

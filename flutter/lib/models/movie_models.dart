@@ -988,6 +988,11 @@ class CategorySection {
   }
 
   bool get isShortsSection => isHotShortTvSection;
+
+  bool get hasViewMoreDestination =>
+      deepLink.trim().isNotEmpty ||
+      genreTopId.trim().isNotEmpty ||
+      rankingListId.trim().isNotEmpty;
 }
 
 class HomeFeedData {

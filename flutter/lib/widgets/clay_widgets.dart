@@ -34,12 +34,12 @@ class _ClayTapScaleState extends State<ClayTapScale> {
       onTapCancel: () => setState(() => _pressed = false),
       onTap: widget.onTap,
       onLongPress: widget.onLongPress,
-      child: AnimatedScale(
-        scale: _pressed ? widget.pressedScale : 1.0,
-        duration: const Duration(milliseconds: 110),
-        curve: Curves.easeOutCubic,
-        child: widget.child,
-      ),
+      child: _pressed
+          ? Transform.scale(
+              scale: widget.pressedScale,
+              child: widget.child,
+            )
+          : widget.child,
     );
   }
 }
@@ -423,11 +423,9 @@ class _ClayShimmerBoxState extends State<ClayShimmerBox>
           return Container(
             width: widget.width,
             height: widget.height,
-            decoration: ClayDecorations.puffy(
-              clay,
+            decoration: BoxDecoration(
               color: color,
-              radius: widget.radius,
-              depth: 0.75,
+              borderRadius: BorderRadius.circular(widget.radius),
             ),
           );
         },

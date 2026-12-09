@@ -102,13 +102,17 @@ class _ClayHeroCarouselState extends State<ClayHeroCarousel> {
                           imageUrl: currentBanner.backdropUrl.isNotEmpty
                               ? currentBanner.backdropUrl
                               : currentBanner.posterUrl,
-                          memCacheWidth: 900,
-                          fadeInDuration: const Duration(milliseconds: 160),
-                          fit: BoxFit.fill,
+                          memCacheWidth: 720,
+                          maxWidthDiskCache: 760,
+                          fadeInDuration: Duration.zero,
+                          fadeOutDuration: Duration.zero,
+                          placeholderFadeInDuration: Duration.zero,
+                          filterQuality: FilterQuality.low,
+                          fit: BoxFit.cover,
                           width: double.infinity,
                           height: double.infinity,
                           placeholder: (_, __) =>
-                              Container(color: clay.canvasDeep),
+                              ColoredBox(color: clay.canvasDeep),
                           errorWidget: (_, __, ___) => Container(
                             color: clay.surface,
                             child: Icon(
@@ -248,9 +252,13 @@ class _HeroClayOverlayCard extends StatelessWidget {
                         imageUrl: banner.posterUrl.isNotEmpty
                             ? banner.posterUrl
                             : banner.backdropUrl,
-                        memCacheWidth: 180,
-                        fadeInDuration: const Duration(milliseconds: 140),
-                        fit: BoxFit.fill,
+                        memCacheWidth: 140,
+                        maxWidthDiskCache: 160,
+                        fadeInDuration: Duration.zero,
+                        fadeOutDuration: Duration.zero,
+                        placeholderFadeInDuration: Duration.zero,
+                        filterQuality: FilterQuality.low,
+                        fit: BoxFit.cover,
                         errorWidget: (_, __, ___) => Container(
                           color: clay.surface,
                         ),
@@ -479,10 +487,14 @@ class _ClayShortsHeroCarouselState extends State<ClayShortsHeroCarousel> {
               child: img.isNotEmpty
                   ? CachedNetworkImage(
                       imageUrl: img,
-                      memCacheWidth: 520,
-                      fadeInDuration: const Duration(milliseconds: 160),
-                      fit: BoxFit.fill,
-                      placeholder: (_, __) => Container(color: clay.canvasDeep),
+                      memCacheWidth: 380,
+                      maxWidthDiskCache: 420,
+                      fadeInDuration: Duration.zero,
+                      fadeOutDuration: Duration.zero,
+                      placeholderFadeInDuration: Duration.zero,
+                      filterQuality: FilterQuality.low,
+                      fit: BoxFit.cover,
+                      placeholder: (_, __) => ColoredBox(color: clay.canvasDeep),
                       errorWidget: (_, __, ___) => Container(
                         color: clay.surface,
                         child: Icon(

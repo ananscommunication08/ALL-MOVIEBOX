@@ -248,7 +248,10 @@ data class MultiTabRankingBlock(
     val deepLink: String = "",
     val tabId: String = "0",
     val tabs: List<MultiTabRankingSubTab> = emptyList()
-)
+) {
+    val hasAllDestination: Boolean
+        get() = deepLink.isNotBlank() || rankingListId.isNotBlank()
+}
 
 data class CustomCollectionItem(
     val id: String,
@@ -293,7 +296,10 @@ sealed interface MobileBffBlock {
         val deepLink: String,
         val rowCount: Int,
         val items: List<CustomCollectionItem>
-    ) : MobileBffBlock
+    ) : MobileBffBlock {
+        val hasViewMoreDestination: Boolean
+            get() = deepLink.isNotBlank()
+    }
 
     data class PromoBannerBlock(
         override val blockId: String,

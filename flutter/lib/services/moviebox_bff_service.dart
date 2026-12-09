@@ -601,7 +601,16 @@ class MovieBoxBffService {
       final dataObj = _asMap(root['data']);
       if (dataObj == null) return const [];
       final subjectsArr = dataObj['subjects'] ?? dataObj['items'];
-      return _parseSubjectArray(subjectsArr, isShortCategory: isShortTab);
+      final items = _parseSubjectArray(
+        subjectsArr,
+        isShortCategory: isShortTab,
+      ).toList();
+      final moreCard = _parseMoreCard(_asMap(dataObj['more']));
+      if (moreCard != null &&
+          !items.any((m) => m.title.trim().isEmpty)) {
+        items.add(moreCard);
+      }
+      return items;
     } catch (_) {
       return const [];
     }
@@ -723,11 +732,30 @@ class MovieBoxBffService {
           _str(opObj['id']),
           '$i',
         ]);
-        final blockDeepLink = _str(opObj['deepLink']);
         final playListData = _asMap(opObj['playListData']);
+        final customData = _asMap(opObj['customData']);
+        final rankData = _asMap(opObj['rankingListData']);
+        final rankingObj = _asMap(opObj['rankingData']);
+        final blockDeepLink = _resolveValidDeepLink([
+          _str(opObj['deepLink']),
+          _str(_asMap(opObj['more'])?['deepLink']),
+          _str(opObj['moreDeepLink']),
+          _str(playListData?['deepLink']),
+          _str(_asMap(playListData?['more'])?['deepLink']),
+          _str(customData?['deepLink']),
+          _str(_asMap(customData?['more'])?['deepLink']),
+          _str(rankingObj?['deepLink']),
+          _str(_asMap(rankingObj?['more'])?['deepLink']),
+        ]);
         final genreTopId = _firstNonEmpty([
           _str(opObj['genreTopId']),
           _str(playListData?['genreTopId']),
+          _str(rankingObj?['genreTopId']),
+        ]);
+        final rowRankingListId = _firstNonEmpty([
+          _str(opObj['rankingListId']),
+          _str(playListData?['rankingListId']),
+          _str(rankingObj?['rankingListId']),
         ]);
 
         switch (type) {
@@ -760,15 +788,15 @@ class MovieBoxBffService {
             break;
 
           case 'RANKING_LIST_MULTI_TAB':
-            final rankData = _asMap(opObj['rankingListData']);
             final rankingListId = _firstNonEmpty([
               _str(rankData?['rankingListId']),
               _str(opObj['rankingListId']),
               opId,
             ]);
-            final rankDeepLink = _firstNonEmpty([
+            final rankDeepLink = _resolveValidDeepLink([
               blockDeepLink,
               _str(rankData?['deepLink']),
+              _str(_asMap(rankData?['more'])?['deepLink']),
             ]);
             final rankTitle = _firstNonEmpty([
               title,
@@ -791,7 +819,12 @@ class MovieBoxBffService {
                 final subjects = _parseSubjectArray(
                   tObj['subjects'],
                   isShortCategory: isShortsTab,
-                );
+                ).toList();
+                final subMoreCard = _parseMoreCard(_asMap(tObj['more']));
+                if (subMoreCard != null &&
+                    !subjects.any((m) => m.title.trim().isEmpty)) {
+                  subjects.add(subMoreCard);
+                }
                 if (subTitle.isNotEmpty) {
                   subTabs.add(
                     MultiTabRankingSubTab(
@@ -850,14 +883,13 @@ class MovieBoxBffService {
                     detailPath: _str(opObj['detailPath']),
                     opId: opId,
                     deepLink: blockDeepLink,
-                    rankingListId: _str(playListData?['rankingListId']),
+                    rankingListId: rowRankingListId,
                   ),
                 ),
               );
             }
 
           case 'CUSTOM':
-            final customData = _asMap(opObj['customData']);
             final rawRowCount = _int(customData?['rowCount']);
             final rowCount = rawRowCount > 0 ? rawRowCount : 1;
             final customItemsArr = customData?['items'];
@@ -983,13 +1015,13 @@ class MovieBoxBffService {
                     items: liveMovies,
                     genreTopId: genreTopId,
                     deepLink: blockDeepLink,
+                    rankingListId: rowRankingListId,
                   ),
                 ),
               );
             }
 
           default:
-            final rankingObj = _asMap(opObj['rankingData']);
             final fallbackArr = opObj['subjects'] ??
                 opObj['verticalStyleSubjects'] ??
                 opObj['postData'] ??
@@ -1014,6 +1046,7 @@ class MovieBoxBffService {
                     items: movies,
                     genreTopId: genreTopId,
                     deepLink: blockDeepLink,
+                    rankingListId: rowRankingListId,
                   ),
                 ),
               );
@@ -1267,10 +1300,15 @@ class MovieBoxBffService {
     final coverObj = _asMap(sObj['cover']);
     final stillsObj = _asMap(sObj['stills']);
     final imageObj = _asMap(sObj['image']);
+    final iconObj = _asMap(sObj['icon']);
+    final bannerObj = _asMap(sObj['banner']);
     final coverUrl = _firstNonEmpty([
       _str(coverObj?['url']),
       _str(imageObj?['url']),
       _str(sObj['coverUrl']),
+      _str(stillsObj?['url']),
+      _str(iconObj?['url']),
+      _str(bannerObj?['url']),
     ]);
     final stillsUrl = _firstNonEmpty([
       _str(stillsObj?['url']),
@@ -1492,6 +1530,44 @@ class MovieBoxBffService {
   }
 
   static String _nonZero(String v) => (v.trim().isEmpty || v.trim() == '0') ? '' : v.trim();
+
+  static String _resolveValidDeepLink(List<String> candidates) {
+    for (final raw in candidates) {
+      final dl = raw.trim();
+      if (dl.isEmpty) continue;
+      if (isPromoOrAdEntry(title: '', deepLink: dl)) continue;
+      if (MovieBoxDeepLinkParser.parse(dl, fallbackTabId: '') != null) {
+        return dl;
+      }
+    }
+    return '';
+  }
+
+  static MovieItem? _parseMoreCard(Map<String, dynamic>? moreObj) {
+    if (moreObj == null) return null;
+    final imgObj = _asMap(moreObj['image']) ??
+        _asMap(moreObj['cover']) ??
+        _asMap(moreObj['icon']);
+    final imgUrl = _firstNonEmpty([
+      _str(imgObj?['url']),
+      _str(moreObj['imageUrl']),
+      _str(moreObj['coverUrl']),
+      moreObj['image'] is String ? _str(moreObj['image']) : '',
+    ]);
+    if (imgUrl.isEmpty) return null;
+    final dl = _str(moreObj['deepLink']).trim();
+    if (isPromoOrAdEntry(title: '', deepLink: dl)) return null;
+    final moreId = _str(moreObj['id']).trim();
+    return MovieItem(
+      id: moreId.isNotEmpty ? moreId : '__more_card__',
+      title: '',
+      coverUrl: imgUrl,
+      backdropUrl: imgUrl,
+      deepLink: dl,
+      coverWidth: _int(imgObj?['width']),
+      coverHeight: _int(imgObj?['height']),
+    );
+  }
 
   static String _firstNonEmpty(List<String> values) {
     for (final v in values) {

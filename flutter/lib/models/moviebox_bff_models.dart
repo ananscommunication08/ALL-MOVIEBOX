@@ -328,6 +328,9 @@ class MultiTabRankingBlock {
   final String deepLink;
   final String tabId;
   final List<MultiTabRankingSubTab> tabs;
+
+  bool get hasAllDestination =>
+      deepLink.trim().isNotEmpty || rankingListId.trim().isNotEmpty;
 }
 
 class CustomCollectionItem {
@@ -389,6 +392,8 @@ class CustomGridBlock extends MobileBffBlock {
   final String deepLink;
   final int rowCount;
   final List<CustomCollectionItem> items;
+
+  bool get hasViewMoreDestination => deepLink.trim().isNotEmpty;
 }
 
 class MobileBffOperatingPageResult {

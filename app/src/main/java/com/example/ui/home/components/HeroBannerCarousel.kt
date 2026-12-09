@@ -40,12 +40,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.example.data.model.HeroBanner
 import kotlinx.coroutines.delay
 
@@ -105,8 +107,18 @@ fun HeroBannerCarousel(
             modifier = Modifier.fillMaxSize(),
             label = "HeroBackdropCrossfade"
         ) { banner ->
+            val context = LocalContext.current
+            val backdropUrl = banner.backdropUrl.ifBlank { banner.posterUrl }
+            val backdropRequest = remember(backdropUrl, context) {
+                ImageRequest.Builder(context)
+                    .data(backdropUrl)
+                    .size(760, 428)
+                    .allowHardware(true)
+                    .crossfade(false)
+                    .build()
+            }
             AsyncImage(
-                model = banner.backdropUrl.ifBlank { banner.posterUrl },
+                model = backdropRequest,
                 contentDescription = banner.title,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
@@ -236,8 +248,17 @@ fun HeroBannerCarousel(
                         // Overhanging Vertical Poster on the Left
                         val leftPoster = banner.posterUrl.ifBlank { banner.backdropUrl }
                         if (leftPoster.isNotBlank()) {
+                            val posterContext = LocalContext.current
+                            val posterRequest = remember(leftPoster, posterContext) {
+                                ImageRequest.Builder(posterContext)
+                                    .data(leftPoster)
+                                    .size(140, 210)
+                                    .allowHardware(true)
+                                    .crossfade(false)
+                                    .build()
+                            }
                             AsyncImage(
-                                model = leftPoster,
+                                model = posterRequest,
                                 contentDescription = banner.title,
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier

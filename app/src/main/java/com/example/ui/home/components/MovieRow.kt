@@ -28,7 +28,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Bolt
-import androidx.compose.material.icons.filled.PlayCircleOutline
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -48,17 +47,17 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.example.data.model.CategorySection
 import com.example.data.model.MovieItem
 import com.example.ui.components.SubjectTypeBadge
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.PlayCircleFilled
 import com.example.ui.theme.DarkSurface
 import com.example.ui.theme.DarkSurfaceBorder
 import com.example.ui.theme.DarkSurfaceVariant
@@ -69,7 +68,7 @@ import com.example.ui.theme.MovieBoxRed
 fun MovieRow(
     section: CategorySection,
     onMovieClick: (MovieItem) -> Unit,
-    onViewMoreClick: (CategorySection) -> Unit = {},
+    onViewMoreClick: ((CategorySection) -> Unit)? = null,
     modifier: Modifier = Modifier,
     isLandscape: Boolean = false
 ) {
@@ -117,28 +116,30 @@ fun MovieRow(
                     )
                 }
 
-                // "View More" button at the end of the row title
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .clickable { onViewMoreClick(section) }
-                        .padding(horizontal = 6.dp, vertical = 4.dp)
-                        .testTag("view_more_${section.id}")
-                ) {
-                    Text(
-                        text = "View More",
-                        color = MovieBoxRed,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                        contentDescription = "View More",
-                        tint = MovieBoxRed,
-                        modifier = Modifier.size(13.dp)
-                    )
+                // "View More" button at the end of the row title (only when row has a real destination)
+                if (onViewMoreClick != null) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable { onViewMoreClick(section) }
+                            .padding(horizontal = 6.dp, vertical = 4.dp)
+                            .testTag("view_more_${section.id}")
+                    ) {
+                        Text(
+                            text = "View More",
+                            color = MovieBoxRed,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                            contentDescription = "View More",
+                            tint = MovieBoxRed,
+                            modifier = Modifier.size(13.dp)
+                        )
+                    }
                 }
             }
         }
@@ -204,6 +205,15 @@ fun MovieCard(
 
     val imageModel = movie.coverUrl.ifBlank { movie.backdropUrl }
     if (imageModel.isBlank()) return
+    val context = LocalContext.current
+    val imageRequest = remember(imageModel, context) {
+        ImageRequest.Builder(context)
+            .data(imageModel)
+            .size(280, 420)
+            .allowHardware(true)
+            .crossfade(false)
+            .build()
+    }
     var isImageLoaded by remember(imageModel) { mutableStateOf(false) }
     val cardContainerColor = if (isImageLoaded) Color.Transparent else DarkSurface
 
@@ -233,7 +243,7 @@ fun MovieCard(
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
                 AsyncImage(
-                    model = imageModel,
+                    model = imageRequest,
                     contentDescription = movie.title,
                     contentScale = ContentScale.Crop,
                     onSuccess = { isImageLoaded = true },
@@ -401,6 +411,15 @@ fun MovieLandscapeCard(
 
     val imageModel = movie.backdropUrl.ifBlank { movie.coverUrl }
     if (imageModel.isBlank()) return
+    val context = LocalContext.current
+    val imageRequest = remember(imageModel, context) {
+        ImageRequest.Builder(context)
+            .data(imageModel)
+            .size(420, 236)
+            .allowHardware(true)
+            .crossfade(false)
+            .build()
+    }
     var isImageLoaded by remember(imageModel) { mutableStateOf(false) }
     val cardContainerColor = if (isImageLoaded) Color.Transparent else DarkSurface
 
@@ -430,7 +449,7 @@ fun MovieLandscapeCard(
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
                 AsyncImage(
-                    model = imageModel,
+                    model = imageRequest,
                     contentDescription = movie.title,
                     contentScale = ContentScale.Crop,
                     onSuccess = { isImageLoaded = true },
@@ -491,24 +510,6 @@ fun MovieLandscapeCard(
                                 fontWeight = FontWeight.Bold
                             )
                         }
-                    }
-                }
-
-                // Play icon pill at center for media items
-                if (!isCollectionTile) {
-                    Surface(
-                        shape = RoundedCornerShape(20.dp),
-                        color = Color(0x99000000),
-                        modifier = Modifier.align(Alignment.Center)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.PlayArrow,
-                            contentDescription = "Play",
-                            tint = Color.White,
-                            modifier = Modifier
-                                .size(32.dp)
-                                .padding(6.dp)
-                        )
                     }
                 }
 

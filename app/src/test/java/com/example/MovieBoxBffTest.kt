@@ -233,13 +233,17 @@ class MovieBoxBffTest {
         assertTrue(result.blocks.none { it is MobileBffBlock.FilterBarBlock })
         assertTrue(result.blocks.none { it is MobileBffBlock.PromoBannerBlock })
         assertTrue(result.blocks[0] is MobileBffBlock.MultiTabRankingUiBlock)
+        val rankingBlock = (result.blocks[0] as MobileBffBlock.MultiTabRankingUiBlock).ranking
+        assertTrue(rankingBlock.hasAllDestination)
         val custom = result.blocks[1] as MobileBffBlock.CustomGridBlock
         assertEquals(2, custom.rowCount)
         assertEquals(1, custom.items.size)
         assertEquals("ci1", custom.items.first().id)
+        assertFalse(custom.hasViewMoreDestination)
         val liveSection = (result.blocks[2] as MobileBffBlock.CarouselSectionBlock).section
         assertEquals("India vs Australia", liveSection.items.first().title)
         assertTrue(liveSection.items.first().isLive)
+        assertFalse(liveSection.hasViewMoreDestination)
     }
 
     @Test
@@ -457,15 +461,22 @@ class MovieBoxBffTest {
                     "genre": "Action, Adventure, Horror",
                     "cover": { "url": "https://img.example/clayface.jpg", "width": 2024, "height": 3000 }
                   }
-                ]
+                ],
+                "more": {
+                  "image": { "url": "https://img.example/view_more.jpg", "width": 300, "height": 450 },
+                  "deepLink": "oneroom://open?type=/rank/all&rankingListId=rl_1"
+                }
               }
             }
         """.trimIndent()
         val parsed = MovieBoxBffApiClient.parseOperatingRankListMultiResponse(sampleJson)
-        assertEquals(1, parsed.size)
+        assertEquals(2, parsed.size)
         assertEquals("103356882055843208", parsed.first().id)
         assertEquals("Clayface [Hindi]", parsed.first().title)
         assertEquals("7.5", parsed.first().rating)
         assertEquals("https://img.example/clayface.jpg", parsed.first().coverUrl)
+        assertEquals("__more_card__", parsed.last().id)
+        assertEquals("", parsed.last().title)
+        assertEquals("https://img.example/view_more.jpg", parsed.last().coverUrl)
     }
 }

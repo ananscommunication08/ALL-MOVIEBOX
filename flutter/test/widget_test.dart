@@ -2736,6 +2736,7 @@ void main() {
 
     final customBlock = parsed.blocks[1] as CustomGridBlock;
     expect(customBlock.title, '');
+    expect(customBlock.hasViewMoreDestination, isFalse);
     expect(customBlock.items.first.title, '');
     expect(
       customBlock.items.first.imageUrl,
@@ -2744,9 +2745,10 @@ void main() {
 
     final rowBlock = parsed.blocks[2] as CarouselSectionBlock;
     expect(rowBlock.section.isLandscapeDetected, isTrue);
+    expect(rowBlock.section.hasViewMoreDestination, isFalse);
     expect(rowBlock.section.items.length, 1);
 
-    // 3. Parse tab-operating-ranklistmulti response
+    // 3. Parse tab-operating-ranklistmulti response (including trailing untitled more card)
     const rankMultiJson = '''
 {
   "code": 0,
@@ -2757,14 +2759,21 @@ void main() {
         "title": "Kalki",
         "cover": {"url": "https://img.example.com/kalki.jpg", "width": 300, "height": 450}
       }
-    ]
+    ],
+    "more": {
+      "image": {"url": "https://img.example.com/more_card.jpg", "width": 300, "height": 450},
+      "deepLink": "oneroom://open?type=/rank/all&rankingListId=rl_9"
+    }
   }
 }
 ''';
     final rankMulti =
         MovieBoxBffService.parseOperatingRankListMultiResponse(rankMultiJson);
-    expect(rankMulti.length, 1);
+    expect(rankMulti.length, 2);
     expect(rankMulti.first.title, 'Kalki');
+    expect(rankMulti.last.id, '__more_card__');
+    expect(rankMulti.last.title, '');
+    expect(rankMulti.last.coverUrl, 'https://img.example.com/more_card.jpg');
 
     // 4. Deep-link parser routes
     expect(
@@ -2846,6 +2855,11 @@ void main() {
                       title: 'Pushpa',
                       coverUrl: 'https://img.example.com/pushpa.jpg',
                     ),
+                    MovieItem(
+                      id: '__more_card__',
+                      title: '',
+                      coverUrl: 'https://img.example.com/more_card.jpg',
+                    ),
                   ],
                   isLoadingSubTab: false,
                   onSelectSubTab: (sub) => selectedSubCat = sub.categoryId,
@@ -2896,12 +2910,21 @@ void main() {
     expect(find.text('Indian'), findsOneWidget);
     expect(find.text('Shorts'), findsOneWidget);
 
+    final homeChip = tester.widget<ClayPillChip>(
+      find.ancestor(
+        of: find.text('Home'),
+        matching: find.byType(ClayPillChip),
+      ),
+    );
+    expect(homeChip.borderRadius, 6);
+
     await tester.tap(find.text('Anime'));
     await tester.pump();
     expect(selectedTab, MovieBoxBffTab.anime);
 
     expect(find.text('Trending Movies'), findsOneWidget);
-    expect(find.text('#1'), findsOneWidget);
+    expect(find.text('#1'), findsNothing);
+    expect(find.text('#2'), findsNothing);
     expect(find.text('Pushpa'), findsOneWidget);
 
     await tester.tap(find.text('Bollywood'));
@@ -2912,9 +2935,69 @@ void main() {
     await tester.pump();
     expect(allTapped, isTrue);
 
-    // Untitled hero banner omits overlay card & BackdropFilter
+    // Tapping the untitled last card in the ranking row triggers View More / All
+    allTapped = false;
+    await tester.tap(find.byType(ClayPortraitMovieCard).last);
+    await tester.pump();
+    expect(allTapped, isTrue);
+
+    // Untitled hero banner omits overlay card & BackdropFilter, and landscape cards have no Play icon
     expect(find.byType(BackdropFilter), findsNothing);
     expect(find.byType(ClayLandscapeMovieCard), findsOneWidget);
+    expect(find.byIcon(Icons.play_arrow_rounded), findsNothing);
+  });
+
+  testWidgets(
+      'ClayMovieRow shows View More only when onViewMoreTap is provided',
+      (WidgetTester tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildMovieBoxClayLightTheme(),
+        home: Scaffold(
+          body: Column(
+            children: [
+              const ClayMovieRow(
+                section: CategorySection(
+                  id: 'no_route',
+                  title: 'No Route Row',
+                  type: 'SUBJECTS_MOVIE',
+                  items: [
+                    MovieItem(
+                      id: 'm1',
+                      title: 'Movie One',
+                      coverUrl: 'https://img.example.com/1.jpg',
+                    ),
+                  ],
+                ),
+                onMovieTap: _noopMovie,
+              ),
+              ClayMovieRow(
+                section: const CategorySection(
+                  id: 'with_route',
+                  title: 'With Route Row',
+                  type: 'SUBJECTS_MOVIE',
+                  deepLink: 'oneroom://open?type=/home/category&categoryType=99',
+                  items: [
+                    MovieItem(
+                      id: 'm2',
+                      title: 'Movie Two',
+                      coverUrl: 'https://img.example.com/2.jpg',
+                    ),
+                  ],
+                ),
+                onMovieTap: _noopMovie,
+                onViewMoreTap: (_) {},
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.text('No Route Row'), findsOneWidget);
+    expect(find.text('With Route Row'), findsOneWidget);
+    expect(find.text('View More'), findsOneWidget);
   });
 }
 

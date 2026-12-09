@@ -10,6 +10,7 @@ import com.example.data.model.MobileBffBlock
 import com.example.data.model.MobileBffOperatingPageResult
 import com.example.data.model.MobileFilterChip
 import com.example.data.model.MovieBoxBffTab
+import com.example.data.model.MovieBoxDeepLinkParser
 import com.example.data.model.MovieItem
 import com.example.data.model.MultiTabRankingBlock
 import com.example.data.model.MultiTabRankingSubTab
@@ -605,7 +606,12 @@ object MovieBoxBffApiClient {
             val subjectsArr = dataObj.optJSONArray("subjects")
                 ?: dataObj.optJSONArray("items")
                 ?: JSONArray()
-            parseSubjectArray(subjectsArr, isShortCategory = isShortTab)
+            val items = parseSubjectArray(subjectsArr, isShortCategory = isShortTab).toMutableList()
+            val moreCard = parseMoreCard(dataObj.optJSONObject("more"))
+            if (moreCard != null && items.none { it.title.isBlank() }) {
+                items.add(moreCard)
+            }
+            items
         } catch (e: Exception) {
             Log.e(TAG, "Error parsing tab-operating-ranklistmulti", e)
             emptyList()
@@ -707,10 +713,27 @@ object MovieBoxBffApiClient {
                 val type = opObj.optString("type").trim().uppercase()
                 val title = cleanTitle(opObj.optString("title"))
                 val opId = opObj.optString("opId", opObj.optString("id", "$i"))
-                val blockDeepLink = opObj.optString("deepLink")
                 val playListData = opObj.optJSONObject("playListData")
+                val customData = opObj.optJSONObject("customData")
+                val rankData = opObj.optJSONObject("rankingListData")
+                val rankingObj = opObj.optJSONObject("rankingData")
+                val blockDeepLink = resolveValidDeepLink(
+                    opObj.optString("deepLink"),
+                    opObj.optJSONObject("more")?.optString("deepLink"),
+                    opObj.optString("moreDeepLink"),
+                    playListData?.optString("deepLink"),
+                    playListData?.optJSONObject("more")?.optString("deepLink"),
+                    customData?.optString("deepLink"),
+                    customData?.optJSONObject("more")?.optString("deepLink"),
+                    rankingObj?.optString("deepLink"),
+                    rankingObj?.optJSONObject("more")?.optString("deepLink")
+                )
                 val genreTopId = opObj.optString("genreTopId")
                     .ifBlank { playListData?.optString("genreTopId") ?: "" }
+                    .ifBlank { rankingObj?.optString("genreTopId") ?: "" }
+                val rowRankingListId = opObj.optString("rankingListId")
+                    .ifBlank { playListData?.optString("rankingListId") ?: "" }
+                    .ifBlank { rankingObj?.optString("rankingListId") ?: "" }
 
                 when (type) {
                     "BANNER" -> {
@@ -737,13 +760,14 @@ object MovieBoxBffApiClient {
                     }
 
                     "RANKING_LIST_MULTI_TAB" -> {
-                        val rankData = opObj.optJSONObject("rankingListData")
                         val rankingListId = rankData?.optString("rankingListId")
                             ?.ifBlank { opObj.optString("rankingListId") }
                             ?: opId
-                        val rankDeepLink = blockDeepLink.ifBlank {
-                            rankData?.optString("deepLink") ?: ""
-                        }
+                        val rankDeepLink = resolveValidDeepLink(
+                            blockDeepLink,
+                            rankData?.optString("deepLink"),
+                            rankData?.optJSONObject("more")?.optString("deepLink")
+                        )
                         val rankTitle = title.ifBlank {
                             cleanTitle(rankData?.optString("title") ?: "")
                         }
@@ -760,7 +784,11 @@ object MovieBoxBffApiClient {
                             val subjects = parseSubjectArray(
                                 tObj.optJSONArray("subjects") ?: JSONArray(),
                                 isShortCategory = isShortsTab
-                            )
+                            ).toMutableList()
+                            val subMoreCard = parseMoreCard(tObj.optJSONObject("more"))
+                            if (subMoreCard != null && subjects.none { it.title.isBlank() }) {
+                                subjects.add(subMoreCard)
+                            }
                             if (subTitle.isNotBlank()) {
                                 subTabs.add(
                                     MultiTabRankingSubTab(
@@ -811,7 +839,7 @@ object MovieBoxBffApiClient {
                                         detailPath = opObj.optString("detailPath"),
                                         opId = opId,
                                         deepLink = blockDeepLink,
-                                        rankingListId = playListData?.optString("rankingListId") ?: ""
+                                        rankingListId = rowRankingListId
                                     )
                                 )
                             )
@@ -819,7 +847,6 @@ object MovieBoxBffApiClient {
                     }
 
                     "CUSTOM" -> {
-                        val customData = opObj.optJSONObject("customData")
                         val rowCount = customData?.optInt("rowCount", 1)?.coerceAtLeast(1) ?: 1
                         val customItemsArr = customData?.optJSONArray("items") ?: JSONArray()
                         val parsedCustomItems = mutableListOf<CustomCollectionItem>()
@@ -942,7 +969,8 @@ object MovieBoxBffApiClient {
                                         type = type,
                                         items = liveMovies,
                                         genreTopId = genreTopId,
-                                        deepLink = blockDeepLink
+                                        deepLink = blockDeepLink,
+                                        rankingListId = rowRankingListId
                                     )
                                 )
                             )
@@ -950,7 +978,6 @@ object MovieBoxBffApiClient {
                     }
 
                     else -> {
-                        val rankingObj = opObj.optJSONObject("rankingData")
                         val fallbackArr = opObj.optJSONArray("subjects")
                             ?: opObj.optJSONArray("verticalStyleSubjects")
                             ?: opObj.optJSONArray("postData")
@@ -972,7 +999,8 @@ object MovieBoxBffApiClient {
                                         type = type,
                                         items = movies,
                                         genreTopId = genreTopId,
-                                        deepLink = blockDeepLink
+                                        deepLink = blockDeepLink,
+                                        rankingListId = rowRankingListId
                                     )
                                 )
                             )
@@ -1137,14 +1165,19 @@ object MovieBoxBffApiClient {
         val coverObj = sObj.optJSONObject("cover")
         val stillsObj = sObj.optJSONObject("stills")
         val imageObj = sObj.optJSONObject("image")
-        val coverUrl = coverObj?.optString("url")
-            ?.ifBlank { imageObj?.optString("url") }
-            ?.ifBlank { sObj.optString("coverUrl") }
-            ?: imageObj?.optString("url")
-            ?: ""
+        val iconObj = sObj.optJSONObject("icon")
+        val bannerObj = sObj.optJSONObject("banner")
+        val coverUrl = listOfNotNull(
+            coverObj?.optString("url"),
+            imageObj?.optString("url"),
+            sObj.optString("coverUrl"),
+            stillsObj?.optString("url"),
+            iconObj?.optString("url"),
+            bannerObj?.optString("url")
+        ).firstOrNull { it.isNotBlank() }.orEmpty()
         val stillsUrl = stillsObj?.optString("url")?.ifBlank { null } ?: coverUrl
-        val coverWidth = coverObj?.optInt("width", 0) ?: imageObj?.optInt("width", 0) ?: 0
-        val coverHeight = coverObj?.optInt("height", 0) ?: imageObj?.optInt("height", 0) ?: 0
+        val coverWidth = coverObj?.optInt("width", 0)?.takeIf { it > 0 } ?: imageObj?.optInt("width", 0) ?: 0
+        val coverHeight = coverObj?.optInt("height", 0)?.takeIf { it > 0 } ?: imageObj?.optInt("height", 0) ?: 0
         val genre = sObj.optString("genre", "")
         val country = sObj.optString("countryName", "")
         val appointmentDate = sObj.optString("appointmentDate", "").trim()
@@ -1291,5 +1324,42 @@ object MovieBoxBffApiClient {
             t.contains("get premium") ||
             t.contains("invite new friends") ||
             t.contains("watch on tv")
+    }
+
+    private fun resolveValidDeepLink(vararg candidates: String?): String {
+        for (raw in candidates) {
+            val dl = raw?.trim().orEmpty()
+            if (dl.isEmpty()) continue
+            if (isPromoOrAdEntry(title = "", deepLink = dl)) continue
+            if (MovieBoxDeepLinkParser.parse(dl, fallbackTabId = "") != null) {
+                return dl
+            }
+        }
+        return ""
+    }
+
+    private fun parseMoreCard(moreObj: JSONObject?): MovieItem? {
+        if (moreObj == null) return null
+        val imgObj = moreObj.optJSONObject("image")
+            ?: moreObj.optJSONObject("cover")
+            ?: moreObj.optJSONObject("icon")
+        val imgUrl = listOfNotNull(
+            imgObj?.optString("url"),
+            moreObj.optString("imageUrl"),
+            moreObj.optString("coverUrl"),
+            moreObj.optString("image").takeIf { !it.startsWith("{") }
+        ).firstOrNull { it.isNotBlank() }.orEmpty()
+        if (imgUrl.isBlank()) return null
+        val dl = moreObj.optString("deepLink").trim()
+        if (isPromoOrAdEntry(title = "", deepLink = dl)) return null
+        return MovieItem(
+            id = moreObj.optString("id").ifBlank { "__more_card__" },
+            title = "",
+            coverUrl = imgUrl,
+            backdropUrl = imgUrl,
+            deepLink = dl,
+            coverWidth = imgObj?.optInt("width", 0) ?: 0,
+            coverHeight = imgObj?.optInt("height", 0) ?: 0
+        )
     }
 }

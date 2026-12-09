@@ -1,6 +1,5 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/scheduler.dart';
 import '../models/movie_models.dart';
 import '../theme/clay_theme.dart';
 import 'clay_widgets.dart';
@@ -10,13 +9,13 @@ class ClayMovieRow extends StatelessWidget {
     super.key,
     required this.section,
     required this.onMovieTap,
-    required this.onViewMoreTap,
+    this.onViewMoreTap,
     this.isLandscape = false,
   });
 
   final CategorySection section;
   final ValueChanged<MovieItem> onMovieTap;
-  final ValueChanged<CategorySection> onViewMoreTap;
+  final ValueChanged<CategorySection>? onViewMoreTap;
   final bool isLandscape;
 
   @override
@@ -59,20 +58,22 @@ class ClayMovieRow extends StatelessWidget {
                       ),
                     ),
                   ),
-                  ClayTapScale(
-                    onTap: () => onViewMoreTap(section),
-                    child: const Padding(
-                      padding: EdgeInsets.symmetric(horizontal: 6, vertical: 10),
-                      child: Text(
-                        'View More',
-                        style: TextStyle(
-                          color: ClayPalette.movieBoxRed,
-                          fontSize: 13,
-                          fontWeight: FontWeight.w800,
+                  if (onViewMoreTap != null)
+                    ClayTapScale(
+                      onTap: () => onViewMoreTap!(section),
+                      child: const Padding(
+                        padding:
+                            EdgeInsets.symmetric(horizontal: 6, vertical: 10),
+                        child: Text(
+                          'View More',
+                          style: TextStyle(
+                            color: ClayPalette.movieBoxRed,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w800,
+                          ),
                         ),
                       ),
                     ),
-                  ),
                 ],
               ),
             ),
@@ -81,7 +82,7 @@ class ClayMovieRow extends StatelessWidget {
             child: ListView.separated(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
               scrollDirection: Axis.horizontal,
-              cacheExtent: 550,
+              cacheExtent: 220,
               itemCount: section.items.length,
               separatorBuilder: (_, __) => const SizedBox(width: 12),
               itemBuilder: (context, index) {
@@ -105,95 +106,63 @@ class ClayMovieRow extends StatelessWidget {
   }
 }
 
-class _TransparentOnLoadFrame extends StatefulWidget {
-  const _TransparentOnLoadFrame({
+class _TransparentPosterFrame extends StatelessWidget {
+  const _TransparentPosterFrame({
     required this.imageUrl,
     required this.memCacheWidth,
+    required this.maxWidthDiskCache,
     required this.radius,
-    required this.overlayBuilder,
+    required this.overlay,
     required this.fallbackIcon,
   });
 
   final String imageUrl;
   final int memCacheWidth;
+  final int maxWidthDiskCache;
   final double radius;
-  final Widget Function(BuildContext context) overlayBuilder;
+  final Widget overlay;
   final Widget fallbackIcon;
-
-  @override
-  State<_TransparentOnLoadFrame> createState() =>
-      _TransparentOnLoadFrameState();
-}
-
-class _TransparentOnLoadFrameState extends State<_TransparentOnLoadFrame> {
-  bool _isLoaded = false;
-
-  @override
-  void didUpdateWidget(covariant _TransparentOnLoadFrame oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.imageUrl != widget.imageUrl) {
-      _isLoaded = false;
-    }
-  }
-
-  void _markLoaded() {
-    if (_isLoaded || !mounted) return;
-    SchedulerBinding.instance.addPostFrameCallback((_) {
-      if (mounted && !_isLoaded) {
-        setState(() => _isLoaded = true);
-      }
-    });
-  }
 
   @override
   Widget build(BuildContext context) {
     final clay = context.clay;
-    final hasImage = widget.imageUrl.trim().isNotEmpty;
-    final decoration = (hasImage && _isLoaded)
-        ? BoxDecoration(
-            borderRadius: BorderRadius.circular(widget.radius),
-            color: Colors.transparent,
-          )
-        : ClayDecorations.puffy(
-            clay,
-            color: clay.surface,
-            radius: widget.radius,
-            depth: 0.75,
-          );
+    final cleanUrl = imageUrl.trim();
+    final hasImage = cleanUrl.isNotEmpty;
 
     return Container(
-      decoration: decoration,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(radius),
+        color: Colors.transparent,
+      ),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(widget.radius - 0.5),
+        borderRadius: BorderRadius.circular(radius),
         child: Stack(
           fit: StackFit.expand,
           children: [
             if (hasImage)
               CachedNetworkImage(
-                imageUrl: widget.imageUrl,
-                memCacheWidth: widget.memCacheWidth,
-                fadeInDuration: const Duration(milliseconds: 140),
-                imageBuilder: (context, provider) {
-                  _markLoaded();
-                  return Image(
-                    image: provider,
-                    fit: BoxFit.fill,
-                    width: double.infinity,
-                    height: double.infinity,
-                  );
-                },
-                placeholder: (_, __) => Container(color: clay.canvasDeep),
+                imageUrl: cleanUrl,
+                memCacheWidth: memCacheWidth,
+                maxWidthDiskCache: maxWidthDiskCache,
+                fadeInDuration: Duration.zero,
+                fadeOutDuration: Duration.zero,
+                placeholderFadeInDuration: Duration.zero,
+                filterQuality: FilterQuality.low,
+                fit: BoxFit.cover,
+                width: double.infinity,
+                height: double.infinity,
+                placeholder: (_, __) => ColoredBox(color: clay.canvasDeep),
                 errorWidget: (_, __, ___) => Container(
                   color: clay.surfaceElevated,
-                  child: widget.fallbackIcon,
+                  child: fallbackIcon,
                 ),
               )
             else
               Container(
                 color: clay.surfaceElevated,
-                child: widget.fallbackIcon,
+                child: fallbackIcon,
               ),
-            widget.overlayBuilder(context),
+            overlay,
           ],
         ),
       ),
@@ -272,15 +241,16 @@ class ClayPortraitMovieCard extends StatelessWidget {
     final imageUrl =
         movie.coverUrl.isNotEmpty ? movie.coverUrl : movie.backdropUrl;
 
-    return _TransparentOnLoadFrame(
+    return _TransparentPosterFrame(
       imageUrl: imageUrl,
-      memCacheWidth: 360,
+      memCacheWidth: 260,
+      maxWidthDiskCache: 280,
       radius: 6,
       fallbackIcon: Icon(
         Icons.movie_creation_outlined,
         color: clay.textMuted,
       ),
-      overlayBuilder: (_) => Stack(
+      overlay: Stack(
         fit: StackFit.expand,
         children: [
           if (rank != null)
@@ -370,38 +340,24 @@ class ClayLandscapeMovieCard extends StatelessWidget {
     final imageUrl =
         movie.backdropUrl.isNotEmpty ? movie.backdropUrl : movie.coverUrl;
 
-    return _TransparentOnLoadFrame(
+    return _TransparentPosterFrame(
       imageUrl: imageUrl,
-      memCacheWidth: 520,
+      memCacheWidth: 420,
+      maxWidthDiskCache: 440,
       radius: 6,
       fallbackIcon: const SizedBox.shrink(),
-      overlayBuilder: (_) => Stack(
-        fit: StackFit.expand,
-        children: [
-          if (!isCollectionTile)
-            Center(
-              child: Container(
-                width: 36,
-                height: 36,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: Colors.black.withValues(alpha: 0.62),
+      overlay: (languageBadge != null && languageBadge.isNotEmpty)
+          ? Stack(
+              fit: StackFit.expand,
+              children: [
+                Positioned(
+                  top: 6,
+                  left: 6,
+                  child: _MovieLanguageTag(language: languageBadge),
                 ),
-                child: const Icon(
-                  Icons.play_arrow_rounded,
-                  color: Colors.white,
-                  size: 22,
-                ),
-              ),
-            ),
-          if (languageBadge != null && languageBadge.isNotEmpty)
-            Positioned(
-              top: 6,
-              left: 6,
-              child: _MovieLanguageTag(language: languageBadge),
-            ),
-        ],
-      ),
+              ],
+            )
+          : const SizedBox.shrink(),
     );
   }
 }

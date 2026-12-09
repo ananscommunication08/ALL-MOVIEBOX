@@ -138,11 +138,11 @@ fun MovieBoxServerView(
             items(MovieBoxBffTab.entries, key = { it.id }) { tab ->
                 val isSelected = tab == activeTab
                 Surface(
-                    shape = RoundedCornerShape(20.dp),
+                    shape = RoundedCornerShape(6.dp),
                     color = if (isSelected) MovieBoxRed else Color(0xFF1A1C23),
                     border = if (isSelected) null else BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)),
                     modifier = Modifier
-                        .clip(RoundedCornerShape(20.dp))
+                        .clip(RoundedCornerShape(6.dp))
                         .clickable { onSelectTab(tab) }
                         .testTag("mobile_tab_${tab.id}")
                 ) {
@@ -332,11 +332,8 @@ fun MovieBoxServerView(
                                     onMovieClick = { movie ->
                                         onMovieClick(movie, section.items, isShortsRow || movie.subjectType == 7)
                                     },
-                                    onViewMoreClick = { clickedSection ->
-                                        if (clickedSection.deepLink.isNotBlank() ||
-                                            clickedSection.rankingListId.isNotBlank() ||
-                                            clickedSection.genreTopId.isNotBlank()
-                                        ) {
+                                    onViewMoreClick = if (section.hasViewMoreDestination) {
+                                        { clickedSection ->
                                             onDeepLinkClick(
                                                 clickedSection.deepLink,
                                                 clickedSection.title,
@@ -344,9 +341,9 @@ fun MovieBoxServerView(
                                                 clickedSection.rankingListId,
                                                 clickedSection.genreTopId
                                             )
-                                        } else {
-                                            onViewMoreSection(clickedSection, isShortsRow, isLandscape)
                                         }
+                                    } else {
+                                        null
                                     }
                                 )
                             }
@@ -358,53 +355,19 @@ fun MovieBoxServerView(
                                     val itemsWithDims = visibleCustomItems.filter { it.imageWidth > 0 && it.imageHeight > 0 }
                                     val isLandscapeBlock = itemsWithDims.isNotEmpty() &&
                                         itemsWithDims.count { it.imageWidth > it.imageHeight } * 2 >= itemsWithDims.size
-                                    val customMovieItems = visibleCustomItems.map { customItem ->
-                                        customItem.subject?.let { subj ->
-                                            subj.copy(
-                                                title = customItem.title,
-                                                coverUrl = customItem.imageUrl.ifBlank { subj.coverUrl },
-                                                backdropUrl = customItem.imageUrl.ifBlank { subj.backdropUrl },
-                                                coverWidth = if (subj.coverWidth > 0) subj.coverWidth else customItem.imageWidth,
-                                                coverHeight = if (subj.coverHeight > 0) subj.coverHeight else customItem.imageHeight
-                                            )
-                                        } ?: MovieItem(
-                                            id = customItem.id,
-                                            title = customItem.title,
-                                            coverUrl = customItem.imageUrl,
-                                            backdropUrl = customItem.imageUrl,
-                                            deepLink = customItem.deepLink,
-                                            coverWidth = customItem.imageWidth,
-                                            coverHeight = customItem.imageHeight,
-                                            subjectType = if (activeTab == MovieBoxBffTab.SHORTS) 7 else 1,
-                                            isShort = activeTab == MovieBoxBffTab.SHORTS
-                                        )
-                                    }
                                     val playableItems = visibleCustomItems.mapNotNull { it.subject }
                                     CustomHorizontalSectionView(
                                         block = filteredBlock,
                                         isLandscape = isLandscapeBlock,
-                                        onViewMoreClick = if (filteredBlock.deepLink.isNotBlank() || playableItems.isNotEmpty()) {
+                                        onViewMoreClick = if (filteredBlock.hasViewMoreDestination) {
                                             {
-                                                if (filteredBlock.deepLink.isNotBlank()) {
-                                                    onDeepLinkClick(
-                                                        filteredBlock.deepLink,
-                                                        filteredBlock.title,
-                                                        activeTab.operatingTabId,
-                                                        "",
-                                                        ""
-                                                    )
-                                                } else {
-                                                    onViewMoreSection(
-                                                        CategorySection(
-                                                            id = filteredBlock.blockId,
-                                                            title = filteredBlock.title,
-                                                            type = "CUSTOM_COLLECTION",
-                                                            items = playableItems.ifEmpty { customMovieItems }
-                                                        ),
-                                                        activeTab == MovieBoxBffTab.SHORTS,
-                                                        isLandscapeBlock
-                                                    )
-                                                }
+                                                onDeepLinkClick(
+                                                    filteredBlock.deepLink,
+                                                    filteredBlock.title,
+                                                    activeTab.operatingTabId,
+                                                    "",
+                                                    ""
+                                                )
                                             }
                                         } else null,
                                         onItemClick = { item ->
@@ -571,26 +534,28 @@ private fun MultiTabRankingSectionView(
                     )
                 }
 
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable(onClick = onAllClick)
-                        .padding(horizontal = 8.dp, vertical = 6.dp)
-                        .testTag("ranking_all_${ranking.id}")
-                ) {
-                    Text(
-                        text = "All",
-                        color = MovieBoxRed,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                        contentDescription = "All Rankings",
-                        tint = MovieBoxRed,
-                        modifier = Modifier.size(16.dp)
-                    )
+                if (ranking.hasAllDestination) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(onClick = onAllClick)
+                            .padding(horizontal = 8.dp, vertical = 6.dp)
+                            .testTag("ranking_all_${ranking.id}")
+                    ) {
+                        Text(
+                            text = "All",
+                            color = MovieBoxRed,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = "All Rankings",
+                            tint = MovieBoxRed,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
                 }
             }
         }
@@ -605,10 +570,10 @@ private fun MultiTabRankingSectionView(
                 items(ranking.tabs, key = { "${ranking.id}_${it.categoryId}_${it.title}" }) { subTab ->
                     val isSelected = subTab.categoryId == activeCategoryId
                     Surface(
-                        shape = RoundedCornerShape(10.dp),
+                        shape = RoundedCornerShape(6.dp),
                         color = if (isSelected) Color.White else DarkSurfaceVariant,
                         modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
+                            .clip(RoundedCornerShape(6.dp))
                             .clickable { onSelectSubTab(subTab) }
                     ) {
                         Text(
@@ -623,7 +588,7 @@ private fun MultiTabRankingSectionView(
             }
         }
 
-        // Ranked Horizontal Poster Row using exact uniform Portrait Card
+        // Horizontal Poster Row (no #1/#2 badges; untitled trailing card acts as View More)
         if (isLoadingSubTab) {
             Box(
                 modifier = Modifier
@@ -647,11 +612,18 @@ private fun MultiTabRankingSectionView(
                     items = items,
                     key = { idx, movie -> "${ranking.id}_${activeCategoryId}_${movie.id}_$idx" }
                 ) { index, movie ->
+                    val isUntitledViewMore = movie.title.isBlank() && index == items.lastIndex
                     MovieCard(
                         movie = movie,
-                        rank = index + 1,
                         useFixedDimension = true,
-                        onClick = { onMovieClick(movie) }
+                        isCollectionTile = isUntitledViewMore,
+                        onClick = {
+                            if (isUntitledViewMore) {
+                                onAllClick()
+                            } else {
+                                onMovieClick(movie)
+                            }
+                        }
                     )
                 }
             }

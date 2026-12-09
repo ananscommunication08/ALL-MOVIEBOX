@@ -378,6 +378,37 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
                 opHasMore = opRes.hasMore
                 val hasEnoughContent = accumulatedBlocks.size >= 3
+                val hasAnyContent = accumulatedBanners.isNotEmpty() || accumulatedBlocks.isNotEmpty()
+
+                if (hasAnyContent && opHasMore && !hasEnoughContent && attempts == 1 && tab != MovieBoxBffTab.SHORTS) {
+                    val page1SubTabs = mutableMapOf<String, String>()
+                    accumulatedBlocks.filterIsInstance<MobileBffBlock.MultiTabRankingUiBlock>().forEach { block ->
+                        val firstCatId = block.ranking.tabs.firstOrNull()?.categoryId
+                        if (!firstCatId.isNullOrBlank()) {
+                            page1SubTabs[block.ranking.id] = firstCatId
+                        }
+                    }
+                    if (page1SubTabs.isNotEmpty()) {
+                        _uiState.update { state ->
+                            state.copy(selectedRankingSubTabs = page1SubTabs + state.selectedRankingSubTabs)
+                        }
+                    }
+                    updateMobileTabState(tab) { prev ->
+                        prev.copy(
+                            banners = accumulatedBanners,
+                            blocks = accumulatedBlocks,
+                            operatingPageNum = opPageNum,
+                            operatingVersion = opVersion,
+                            operatingHasMore = opHasMore,
+                            sessionId = freshSessionId,
+                            isLoadingInitial = false,
+                            isLoadingMore = true,
+                            hasLoadedOnce = true,
+                            hasFailed = false
+                        )
+                    }
+                }
+
                 if (!opHasMore || hasEnoughContent) {
                     break
                 }

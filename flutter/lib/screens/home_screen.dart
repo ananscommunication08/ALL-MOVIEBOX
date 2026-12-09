@@ -1,4 +1,3 @@
-import 'dart:ui' show ImageFilter;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../models/movie_models.dart';
@@ -306,6 +305,40 @@ class _HomeScreenState extends State<HomeScreen> {
       }
 
       opHasMore = opRes.hasMore;
+      if (attempts == 1 &&
+          opHasMore &&
+          accumulatedBlocks.length < 3 &&
+          (accumulatedBanners.isNotEmpty || accumulatedBlocks.isNotEmpty)) {
+        for (final block in accumulatedBlocks) {
+          if (block is MultiTabRankingUiBlock && block.ranking.tabs.isNotEmpty) {
+            final firstCatId = block.ranking.tabs.first.categoryId.trim();
+            if (firstCatId.isNotEmpty) {
+              _selectedRankingSubTabs.putIfAbsent(
+                block.ranking.id,
+                () => firstCatId,
+              );
+            }
+          }
+        }
+        setState(() {
+          _mobileTabStates[tab] = _mobileStateFor(tab).copyWith(
+            banners: accumulatedBanners,
+            blocks: accumulatedBlocks,
+            operatingPageNum: opPageNum,
+            operatingVersion: opVersion,
+            operatingHasMore: opHasMore,
+            sessionId: freshSessionId,
+            isLoadingInitial: false,
+            isLoadingMore: false,
+            hasLoadedOnce: true,
+            hasFailed: false,
+          );
+          _isMobileBffActive = true;
+          _useMobileBffFallback = false;
+          _isMovieBoxLoading = false;
+        });
+      }
+
       if (!opHasMore || accumulatedBlocks.length >= 3) {
         break;
       }
@@ -1001,18 +1034,14 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Widget _buildClayFloatingBottomNav(BuildContext context, ClayColors clay) {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(28),
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(28),
-            color: (clay.isDark ? Colors.black : Colors.grey)
-                .withValues(alpha: 0.12),
-          ),
-          child: Row(
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(28),
+        color: clay.surfaceElevated.withValues(alpha: 0.94),
+        border: Border.all(color: clay.border, width: 1),
+      ),
+      child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
               ClayIconButton(
@@ -1083,8 +1112,6 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             ],
           ),
-        ),
-      ),
     );
   }
 
@@ -1404,7 +1431,7 @@ class _HomeScreenState extends State<HomeScreen> {
       onRefresh: () => _refreshMobileBffTab(MovieBoxBffTab.home),
       child: CustomScrollView(
         controller: _scrollController,
-        cacheExtent: 750,
+        cacheExtent: 260,
         physics: const AlwaysScrollableScrollPhysics(),
         slivers: [
           if (_movieBoxFeed.heroBanners.isNotEmpty)
@@ -1536,7 +1563,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       onRefresh: () => _refreshMobileBffTab(_activeMobileTab),
                       child: CustomScrollView(
                         controller: _scrollController,
-                        cacheExtent: 750,
+                        cacheExtent: 260,
                         physics: const AlwaysScrollableScrollPhysics(),
                         slivers: [
                           if (tabState.banners.isNotEmpty)
@@ -1670,21 +1697,17 @@ class _HomeScreenState extends State<HomeScreen> {
             isLandscape: isLandscape,
             onMovieTap: (movie) =>
                 _openPlayerScreen(movie, playlist: section.items),
-            onViewMoreTap: (clickedSection) {
-              if (clickedSection.deepLink.trim().isNotEmpty ||
-                  clickedSection.rankingListId.trim().isNotEmpty ||
-                  clickedSection.genreTopId.trim().isNotEmpty) {
-                _openMobileDeepLink(
-                  clickedSection.deepLink,
-                  fallbackTitle: clickedSection.title,
-                  fallbackTabId: _activeMobileTab.operatingTabId,
-                  fallbackRankingListId: clickedSection.rankingListId,
-                  fallbackGenreTopId: clickedSection.genreTopId,
-                );
-              } else {
-                _openViewMoreScreen(clickedSection);
-              }
-            },
+            onViewMoreTap: section.hasViewMoreDestination
+                ? (clickedSection) {
+                    _openMobileDeepLink(
+                      clickedSection.deepLink,
+                      fallbackTitle: clickedSection.title,
+                      fallbackTabId: _activeMobileTab.operatingTabId,
+                      fallbackRankingListId: clickedSection.rankingListId,
+                      fallbackGenreTopId: clickedSection.genreTopId,
+                    );
+                  }
+                : null,
           ),
         );
 
@@ -1709,25 +1732,13 @@ class _HomeScreenState extends State<HomeScreen> {
         return SliverToBoxAdapter(
           child: ClayCustomCollectionRow(
             block: filteredBlock,
-            onViewMoreTap: (filteredBlock.deepLink.trim().isNotEmpty ||
-                    playableItems.isNotEmpty)
+            onViewMoreTap: filteredBlock.hasViewMoreDestination
                 ? () {
-                    if (filteredBlock.deepLink.trim().isNotEmpty) {
-                      _openMobileDeepLink(
-                        filteredBlock.deepLink,
-                        fallbackTitle: filteredBlock.title,
-                        fallbackTabId: _activeMobileTab.operatingTabId,
-                      );
-                    } else {
-                      _openViewMoreScreen(
-                        CategorySection(
-                          id: filteredBlock.blockId,
-                          title: filteredBlock.title,
-                          type: 'CUSTOM_COLLECTION',
-                          items: playableItems,
-                        ),
-                      );
-                    }
+                    _openMobileDeepLink(
+                      filteredBlock.deepLink,
+                      fallbackTitle: filteredBlock.title,
+                      fallbackTabId: _activeMobileTab.operatingTabId,
+                    );
                   }
                 : null,
             onItemTap: (item) {

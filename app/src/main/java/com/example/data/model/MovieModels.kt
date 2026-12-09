@@ -201,6 +201,9 @@ data class CategorySection(
 
     val isShortsSection: Boolean
         get() = isHotShortTvSection || isVskitSection
+
+    val hasViewMoreDestination: Boolean
+        get() = deepLink.isNotBlank() || genreTopId.isNotBlank() || rankingListId.isNotBlank()
 }
 
 data class HomeFeedData(
