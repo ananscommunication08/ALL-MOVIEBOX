@@ -1039,7 +1039,7 @@ class _HomeScreenState extends State<HomeScreen> {
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(28),
         color: clay.surfaceElevated.withValues(alpha: 0.94),
-        border: Border.all(color: clay.border, width: 1),
+        border: Border.all(color: clay.specularBorder, width: 1),
       ),
       child: Row(
             mainAxisSize: MainAxisSize.min,

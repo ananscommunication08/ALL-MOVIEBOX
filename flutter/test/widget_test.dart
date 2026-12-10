@@ -2954,41 +2954,43 @@ void main() {
       MaterialApp(
         theme: buildMovieBoxClayLightTheme(),
         home: Scaffold(
-          body: Column(
-            children: [
-              const ClayMovieRow(
-                section: CategorySection(
-                  id: 'no_route',
-                  title: 'No Route Row',
-                  type: 'SUBJECTS_MOVIE',
-                  items: [
-                    MovieItem(
-                      id: 'm1',
-                      title: 'Movie One',
-                      coverUrl: 'https://img.example.com/1.jpg',
-                    ),
-                  ],
+          body: SingleChildScrollView(
+            child: Column(
+              children: [
+                const ClayMovieRow(
+                  section: CategorySection(
+                    id: 'no_route',
+                    title: 'No Route Row',
+                    type: 'SUBJECTS_MOVIE',
+                    items: [
+                      MovieItem(
+                        id: 'm1',
+                        title: 'Movie One',
+                        coverUrl: 'https://img.example.com/1.jpg',
+                      ),
+                    ],
+                  ),
+                  onMovieTap: _noopMovie,
                 ),
-                onMovieTap: _noopMovie,
-              ),
-              ClayMovieRow(
-                section: const CategorySection(
-                  id: 'with_route',
-                  title: 'With Route Row',
-                  type: 'SUBJECTS_MOVIE',
-                  deepLink: 'oneroom://open?type=/home/category&categoryType=99',
-                  items: [
-                    MovieItem(
-                      id: 'm2',
-                      title: 'Movie Two',
-                      coverUrl: 'https://img.example.com/2.jpg',
-                    ),
-                  ],
+                ClayMovieRow(
+                  section: const CategorySection(
+                    id: 'with_route',
+                    title: 'With Route Row',
+                    type: 'SUBJECTS_MOVIE',
+                    deepLink: 'oneroom://open?type=/home/category&categoryType=99',
+                    items: [
+                      MovieItem(
+                        id: 'm2',
+                        title: 'Movie Two',
+                        coverUrl: 'https://img.example.com/2.jpg',
+                      ),
+                    ],
+                  ),
+                  onMovieTap: _noopMovie,
+                  onViewMoreTap: (_) {},
                 ),
-                onMovieTap: _noopMovie,
-                onViewMoreTap: (_) {},
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
