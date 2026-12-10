@@ -545,9 +545,6 @@ class _HomeScreenState extends State<HomeScreen> {
               warm(it.imageUrl, 360);
             }
           }
-        case FilterBarBlock():
-        case PromoBannerBlock():
-          break;
       }
     }
   }

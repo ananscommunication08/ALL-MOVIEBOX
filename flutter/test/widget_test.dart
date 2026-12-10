@@ -3125,6 +3125,12 @@ void main() {
         .toList();
     expect(cachedImages, isNotEmpty);
     expect(cachedImages.every((img) => img.fit == BoxFit.fill), isTrue);
+
+    // Scroll down to lay out ClayMovieSliverGrid and confirm #1 rank tag never appears
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -450));
+    await tester.pump();
+    expect(find.text('Grid Ranked'), findsOneWidget);
+    expect(find.text('#1'), findsNothing);
   });
 }
 
