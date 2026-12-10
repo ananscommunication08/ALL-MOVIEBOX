@@ -69,7 +69,7 @@ class ClayMultiTabRankingSection extends StatelessWidget {
     final cardWidth = compactCards ? 90.0 : 128.0;
     final posterHeight = compactCards ? 135.0 : 192.0;
     final rowHeight =
-        hasAnyTitle ? (posterHeight + 39.0) : (posterHeight + 16.0);
+        hasAnyTitle ? (posterHeight + 46.0) : (posterHeight + 16.0);
 
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 8),
@@ -230,8 +230,8 @@ class ClayCustomCollectionRow extends StatelessWidget {
     final landscapeW = compactCards ? 176.0 : 210.0;
     final landscapeH = compactCards ? 99.0 : 118.0;
     final rowHeight = isLandscape
-        ? (hasAnyTitle ? (landscapeH + 39.0) : (landscapeH + 16.0))
-        : (hasAnyTitle ? (portraitH + 39.0) : (portraitH + 16.0));
+        ? (hasAnyTitle ? (landscapeH + 46.0) : (landscapeH + 16.0))
+        : (hasAnyTitle ? (portraitH + 46.0) : (portraitH + 16.0));
 
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 8),

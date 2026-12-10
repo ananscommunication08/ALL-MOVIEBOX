@@ -3009,10 +3009,10 @@ void main() {
       MaterialApp(
         theme: buildMovieBoxClayLightTheme(),
         home: const Scaffold(
-          body: CustomScrollView(
-            slivers: [
-              SliverToBoxAdapter(
-                child: ClayHeroCarousel(
+          body: SingleChildScrollView(
+            child: Column(
+              children: [
+                ClayHeroCarousel(
                   banners: [
                     HeroBanner(
                       id: 'hb_fill',
@@ -3024,9 +3024,7 @@ void main() {
                   onBannerTap: _noopBanner,
                   onPlayTap: _noopBanner,
                 ),
-              ),
-              SliverToBoxAdapter(
-                child: ClayMovieRow(
+                ClayMovieRow(
                   compactCards: true,
                   section: CategorySection(
                     id: 'compact_p',
@@ -3042,9 +3040,7 @@ void main() {
                   ),
                   onMovieTap: _noopMovie,
                 ),
-              ),
-              SliverToBoxAdapter(
-                child: ClayMovieRow(
+                ClayMovieRow(
                   compactCards: true,
                   isLandscape: true,
                   section: CategorySection(
@@ -3061,9 +3057,7 @@ void main() {
                   ),
                   onMovieTap: _noopMovie,
                 ),
-              ),
-              SliverToBoxAdapter(
-                child: ClayMovieRow(
+                ClayMovieRow(
                   section: CategorySection(
                     id: 'default_p',
                     title: 'Default Portrait',
@@ -3078,20 +3072,8 @@ void main() {
                   ),
                   onMovieTap: _noopMovie,
                 ),
-              ),
-              ClayMovieSliverGrid(
-                showRank: true,
-                compactColumns: true,
-                items: [
-                  MovieItem(
-                    id: 'g1',
-                    title: 'Grid Ranked',
-                    coverUrl: 'https://img.example.com/g1.jpg',
-                  ),
-                ],
-                onMovieTap: _noopMovie,
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -3116,21 +3098,46 @@ void main() {
     expect(defaultPortrait.width, 128);
     expect(defaultPortrait.posterHeight, 192);
 
-    // Verify no #1 badge renders anywhere even when showRank is true
     expect(find.text('#1'), findsNothing);
 
-    // Verify visible CachedNetworkImage widgets use BoxFit.fill
     final cachedImages = tester
         .widgetList<CachedNetworkImage>(find.byType(CachedNetworkImage))
         .toList();
     expect(cachedImages, isNotEmpty);
     expect(cachedImages.every((img) => img.fit == BoxFit.fill), isTrue);
 
-    // Scroll down to lay out ClayMovieSliverGrid and confirm #1 rank tag never appears
-    await tester.drag(find.byType(CustomScrollView), const Offset(0, -450));
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildMovieBoxClayLightTheme(),
+        home: const Scaffold(
+          body: CustomScrollView(
+            slivers: [
+              ClayMovieSliverGrid(
+                showRank: true,
+                compactColumns: true,
+                items: [
+                  MovieItem(
+                    id: 'g1',
+                    title: 'Grid Ranked',
+                    coverUrl: 'https://img.example.com/g1.jpg',
+                  ),
+                ],
+                onMovieTap: _noopMovie,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
     await tester.pump();
+
     expect(find.text('Grid Ranked'), findsOneWidget);
     expect(find.text('#1'), findsNothing);
+    final gridImages = tester
+        .widgetList<CachedNetworkImage>(find.byType(CachedNetworkImage))
+        .toList();
+    expect(gridImages, isNotEmpty);
+    expect(gridImages.every((img) => img.fit == BoxFit.fill), isTrue);
   });
 }
 

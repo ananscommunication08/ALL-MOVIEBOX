@@ -30,8 +30,8 @@ class ClayMovieRow extends StatelessWidget {
     final landscapeW = compactCards ? 176.0 : 210.0;
     final landscapeH = compactCards ? 99.0 : 118.0;
     final rowHeight = isLandscape
-        ? (hasAnyTitle ? (landscapeH + 39.0) : (landscapeH + 16.0))
-        : (hasAnyTitle ? (portraitH + 39.0) : (portraitH + 16.0));
+        ? (hasAnyTitle ? (landscapeH + 46.0) : (landscapeH + 16.0))
+        : (hasAnyTitle ? (portraitH + 46.0) : (portraitH + 16.0));
 
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 8),
@@ -234,7 +234,7 @@ class ClayPortraitMovieCard extends StatelessWidget {
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       color: clay.textPrimary,
-                      fontSize: 12.5,
+                      fontSize: (width != null && width! <= 105) ? 11.5 : 12.5,
                       fontWeight: FontWeight.w700,
                     ),
                   ),
@@ -329,7 +329,7 @@ class ClayLandscapeMovieCard extends StatelessWidget {
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       color: clay.textPrimary,
-                      fontSize: 12.5,
+                      fontSize: (width != null && width! <= 190) ? 12.0 : 12.5,
                       fontWeight: FontWeight.w700,
                     ),
                   ),

@@ -1,0 +1,645 @@
+2026-12-10T12:15:10.0493747Z Current runner version: '2.338.2'
+2026-12-10T12:15:10.0511314Z ##[group]Runner Image Provisioner
+2026-12-10T12:15:10.0511930Z Hosted Compute Agent
+2026-12-10T12:15:10.0512375Z Version: 20261207.648
+2026-12-10T12:15:10.0512859Z Commit: 28fb6ac5947595b6550f32bd231881ac121b6eb5
+2026-12-10T12:15:10.0513374Z Build Date: 2026-12-07T12:11:09Z
+2026-12-10T12:15:10.0513860Z Worker ID: {8c2595d7-a7a5-4f94-b6ab-c5b69a6ed0da}
+2026-12-10T12:15:10.0514375Z Region: us-east-1
+2026-12-10T12:15:10.0514787Z Cloud: AWS
+2026-12-10T12:15:10.0515172Z ##[endgroup]
+2026-12-10T12:15:10.0516790Z ##[group]Operating System
+2026-12-10T12:15:10.0517415Z Ubuntu
+2026-12-10T12:15:10.0517813Z 26.04.1
+2026-12-10T12:15:10.0518221Z LTS
+2026-12-10T12:15:10.0518601Z ##[endgroup]
+2026-12-10T12:15:10.0518982Z ##[group]Runner Image
+2026-12-10T12:15:10.0519444Z Image: ubuntu-26.04
+2026-12-10T12:15:10.0519872Z Version: 20261207.23.1
+2026-12-10T12:15:10.0520792Z Included Software: https://github.com/actions/runner-images/blob/ubuntu26/20261207.23/images/ubuntu/Ubuntu2604-Readme.md
+2026-12-10T12:15:10.0521894Z Image Release: https://github.com/actions/runner-images/releases/tag/ubuntu26%2F20261207.23
+2026-12-10T12:15:10.0522583Z ##[endgroup]
+2026-12-10T12:15:10.0523646Z ##[group]GITHUB_TOKEN Permissions
+2026-12-10T12:15:10.0525562Z Contents: read
+2026-12-10T12:15:10.0526254Z Metadata: read
+2026-12-10T12:15:10.0526665Z Packages: read
+2026-12-10T12:15:10.0527063Z ##[endgroup]
+2026-12-10T12:15:10.0528683Z Secret source: Actions
+2026-12-10T12:15:10.0529353Z Cache mode: write
+2026-12-10T12:15:10.0530089Z Prepare workflow directory
+2026-12-10T12:15:10.0795308Z Prepare all required actions
+2026-12-10T12:15:10.0869960Z Getting action download info
+2026-12-10T12:15:10.3745952Z Download action repository 'actions/checkout@v4' (SHA:11d5960a326750d5838078e36cf38b85af677262)
+2026-12-10T12:15:11.2896581Z Download action repository 'actions/setup-java@v4' (SHA:cf277c60eb25467037889841efdb72551f06f6c3)
+2026-12-10T12:15:11.4480134Z Download action repository 'subosito/flutter-action@v2' (SHA:1a449444c387b1966244ae4d4f8c696479add0b2)
+2026-12-10T12:15:11.5286984Z Download action repository 'actions/upload-artifact@v4' (SHA:ea165f8d65b6e75b540449e92b4886f43607fa02)
+2026-12-10T12:15:11.7631621Z Getting action download info
+2026-12-10T12:15:11.9073182Z Download action repository 'actions/cache@v5' (SHA:caa296126883cff596d87d8935842f9db880ef25)
+2026-12-10T12:15:12.1933211Z Complete job name: Build Testable Android APK (Flutter)
+2026-12-10T12:15:12.2533268Z ##[group]Run actions/checkout@v4
+2026-12-10T12:15:12.2533742Z with:
+2026-12-10T12:15:12.2534101Z   repository: ananscommunication08/ALL-MOVIEBOX
+2026-12-10T12:15:12.2536378Z   token: ***
+2026-12-10T12:15:12.2536683Z   ssh-strict: true
+2026-12-10T12:15:12.2536960Z   ssh-user: git
+2026-12-10T12:15:12.2537239Z   persist-credentials: true
+2026-12-10T12:15:12.2537543Z   clean: true
+2026-12-10T12:15:12.2537854Z   sparse-checkout-cone-mode: true
+2026-12-10T12:15:12.2538150Z   fetch-depth: 1
+2026-12-10T12:15:12.2538478Z   fetch-tags: false
+2026-12-10T12:15:12.2538771Z   show-progress: true
+2026-12-10T12:15:12.2539072Z   lfs: false
+2026-12-10T12:15:12.2539377Z   submodules: false
+2026-12-10T12:15:12.2539636Z   set-safe-directory: true
+2026-12-10T12:15:12.2539955Z   allow-unsafe-pr-checkout: false
+2026-12-10T12:15:12.2540387Z ##[endgroup]
+2026-12-10T12:15:15.3743936Z Syncing repository: ananscommunication08/ALL-MOVIEBOX
+2026-12-10T12:15:15.3744980Z ##[group]Getting Git version info
+2026-12-10T12:15:15.3745340Z Working directory is '/home/runner/work/ALL-MOVIEBOX/ALL-MOVIEBOX'
+2026-12-10T12:15:15.3746051Z [command]/usr/bin/git version
+2026-12-10T12:15:15.3746354Z git version 2.56.1
+2026-12-10T12:15:15.3758308Z ##[endgroup]
+2026-12-10T12:15:15.3767537Z Temporarily overriding HOME='/home/runner/work/_temp/05c1de2c-047d-4f53-ac79-b23d67cb0c08' before making global git config changes
+2026-12-10T12:15:15.3768145Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-10T12:15:15.3771069Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/ALL-MOVIEBOX/ALL-MOVIEBOX
+2026-12-10T12:15:15.3876751Z Deleting the contents of '/home/runner/work/ALL-MOVIEBOX/ALL-MOVIEBOX'
+2026-12-10T12:15:15.3879799Z ##[group]Initializing the repository
+2026-12-10T12:15:15.3883534Z [command]/usr/bin/git init /home/runner/work/ALL-MOVIEBOX/ALL-MOVIEBOX
+2026-12-10T12:15:15.4359491Z hint: Using 'master' as the name for the initial branch. This default branch name
+2026-12-10T12:15:15.4360142Z hint: will change to "main" in Git 3.0. To configure the initial branch name
+2026-12-10T12:15:15.4360759Z hint: to use in all of your new repositories, which will suppress this warning,
+2026-12-10T12:15:15.4361195Z hint: call:
+2026-12-10T12:15:15.4361408Z hint:
+2026-12-10T12:15:15.4361710Z hint: 	git config --global init.defaultBranch <name>
+2026-12-10T12:15:15.4362034Z hint:
+2026-12-10T12:15:15.4362375Z hint: Names commonly chosen instead of 'master' are 'main', 'trunk' and
+2026-12-10T12:15:15.4363079Z hint: 'development'. The just-created branch can be renamed via this command:
+2026-12-10T12:15:15.4363508Z hint:
+2026-12-10T12:15:15.4363727Z hint: 	git branch -m <name>
+2026-12-10T12:15:15.4363989Z hint:
+2026-12-10T12:15:15.4364355Z hint: Disable this message with "git config set advice.defaultBranchName false"
+2026-12-10T12:15:15.4389734Z Initialized empty Git repository in /home/runner/work/ALL-MOVIEBOX/ALL-MOVIEBOX/.git/
+2026-12-10T12:15:15.4396871Z [command]/usr/bin/git remote add origin https://github.com/ananscommunication08/ALL-MOVIEBOX
+2026-12-10T12:15:15.4460654Z ##[endgroup]
+2026-12-10T12:15:15.4461254Z ##[group]Disabling automatic garbage collection
+2026-12-10T12:15:15.4471906Z [command]/usr/bin/git config --local gc.auto 0
+2026-12-10T12:15:15.4493425Z ##[endgroup]
+2026-12-10T12:15:15.4494005Z ##[group]Setting up auth
+2026-12-10T12:15:15.4496057Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-10T12:15:15.4517629Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-10T12:15:15.7032026Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-10T12:15:15.7054321Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-10T12:15:15.7222926Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-10T12:15:15.7243778Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-10T12:15:15.7413532Z [command]/usr/bin/git config --local http.https://github.com/.extraheader AUTHORIZATION: basic ***
+2026-12-10T12:15:15.7437838Z ##[endgroup]
+2026-12-10T12:15:15.7438221Z ##[group]Fetching the repository
+2026-12-10T12:15:15.7444306Z [command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +012ea9836ee8639021ae62101130c106727a1585:refs/remotes/origin/main
+2026-12-10T12:15:18.9655485Z From https://github.com/ananscommunication08/ALL-MOVIEBOX
+2026-12-10T12:15:18.9656039Z  * [new ref]         012ea9836ee8639021ae62101130c106727a1585 -> origin/main
+2026-12-10T12:15:18.9659587Z ##[endgroup]
+2026-12-10T12:15:18.9660075Z ##[group]Determining the checkout info
+2026-12-10T12:15:18.9661593Z ##[endgroup]
+2026-12-10T12:15:18.9666237Z [command]/usr/bin/git sparse-checkout disable
+2026-12-10T12:15:18.9736633Z [command]/usr/bin/git config --local --unset-all extensions.worktreeConfig
+2026-12-10T12:15:18.9747202Z ##[group]Checking out the ref
+2026-12-10T12:15:18.9747826Z [command]/usr/bin/git checkout --progress --force -B main refs/remotes/origin/main
+2026-12-10T12:15:19.1211191Z Switched to a new branch 'main'
+2026-12-10T12:15:19.1218444Z branch 'main' set up to track 'origin/main'.
+2026-12-10T12:15:19.1227526Z ##[endgroup]
+2026-12-10T12:15:19.1286592Z [command]/usr/bin/git log -1 --format=%H
+2026-12-10T12:15:19.1296441Z 012ea9836ee8639021ae62101130c106727a1585
+2026-12-10T12:15:19.1511413Z ##[group]Run actions/setup-java@v4
+2026-12-10T12:15:19.1511625Z with:
+2026-12-10T12:15:19.1511784Z   distribution: temurin
+2026-12-10T12:15:19.1511954Z   java-version: 17
+2026-12-10T12:15:19.1512109Z   cache: gradle
+2026-12-10T12:15:19.1512271Z   java-package: jdk
+2026-12-10T12:15:19.1512438Z   check-latest: false
+2026-12-10T12:15:19.1512618Z   server-id: github
+2026-12-10T12:15:19.1512830Z   server-username: GITHUB_ACTOR
+2026-12-10T12:15:19.1513028Z   server-password: GITHUB_TOKEN
+2026-12-10T12:15:19.1513217Z   overwrite-settings: true
+2026-12-10T12:15:19.1513392Z   job-status: success
+2026-12-10T12:15:19.1515045Z   token: ***
+2026-12-10T12:15:19.1515208Z ##[endgroup]
+2026-12-10T12:15:19.3170734Z ##[warning]setup-java v4 is deprecated and will no longer receive updates. Please migrate to actions/setup-java@v5.
+2026-12-10T12:15:19.3175532Z ##[group]Installed distributions
+2026-12-10T12:15:19.3863281Z Resolved Java 17.0.21+2 from tool-cache
+2026-12-10T12:15:19.3863885Z Setting Java 17.0.21+2 as the default
+2026-12-10T12:15:19.3870622Z (node:2467) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+2026-12-10T12:15:19.3871515Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2026-12-10T12:15:19.3873408Z Creating toolchains.xml for JDK version 17 from temurin
+2026-12-10T12:15:19.3940252Z Writing to /home/runner/.m2/toolchains.xml
+2026-12-10T12:15:19.3940629Z 
+2026-12-10T12:15:19.3940747Z Java configuration:
+2026-12-10T12:15:19.3941190Z   Distribution: temurin
+2026-12-10T12:15:19.3941529Z   Version: 17.0.21+2
+2026-12-10T12:15:19.3942001Z   Path: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+2026-12-10T12:15:19.3942383Z 
+2026-12-10T12:15:19.3942838Z ##[endgroup]
+2026-12-10T12:15:19.3960300Z Creating settings.xml with server-id: github
+2026-12-10T12:15:19.3968195Z Writing to /home/runner/.m2/settings.xml
+2026-12-10T12:15:19.7430493Z Cache hit for: setup-java-Linux-x64-gradle-b6fa1f3a6ee9c1e26126d0ebd5d51983951eac61799cb0b3faeaf10c2cc3bef1
+2026-12-10T12:15:19.7503966Z (node:2467) [DEP0169] DeprecationWarning: `url.parse()` behavior is not standardized and prone to errors that have security implications. Use the WHATWG URL API instead. CVEs are not issued for `url.parse()` vulnerabilities.
+2026-12-10T12:15:20.7982380Z Received 218103808 of 1337802183 (16.3%), 208.0 MBs/sec
+2026-12-10T12:15:21.7987160Z Received 499122176 of 1337802183 (37.3%), 237.9 MBs/sec
+2026-12-10T12:15:22.7991936Z Received 734003200 of 1337802183 (54.9%), 233.3 MBs/sec
+2026-12-10T12:15:23.8019739Z Received 977272832 of 1337802183 (73.1%), 232.9 MBs/sec
+2026-12-10T12:15:24.8003683Z Received 1224736768 of 1337802183 (91.5%), 233.5 MBs/sec
+2026-12-10T12:15:25.1952722Z Received 1337802183 of 1337802183 (100.0%), 236.4 MBs/sec
+2026-12-10T12:15:25.1953113Z Cache Size: ~1276 MB (1337802183 B)
+2026-12-10T12:15:25.2087501Z [command]/usr/bin/tar -xf /home/runner/work/_temp/ad022252-2160-4e50-afba-7872cb33f61b/cache.tzst -P -C /home/runner/work/ALL-MOVIEBOX/ALL-MOVIEBOX --use-compress-program unzstd
+2026-12-10T12:15:32.9572770Z Cache restored successfully
+2026-12-10T12:15:32.9953163Z Cache restored from key: setup-java-Linux-x64-gradle-b6fa1f3a6ee9c1e26126d0ebd5d51983951eac61799cb0b3faeaf10c2cc3bef1
+2026-12-10T12:15:33.0215024Z ##[group]Run subosito/flutter-action@v2
+2026-12-10T12:15:33.0215319Z with:
+2026-12-10T12:15:33.0215522Z   channel: stable
+2026-12-10T12:15:33.0215922Z   cache: true
+2026-12-10T12:15:33.0216115Z   architecture: X64
+2026-12-10T12:15:33.0216318Z   pub-cache-path: default
+2026-12-10T12:15:33.0216556Z   dry-run: false
+2026-12-10T12:15:33.0216823Z   git-source: https://github.com/flutter/flutter.git
+2026-12-10T12:15:33.0217133Z env:
+2026-12-10T12:15:33.0217442Z   JAVA_HOME: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+2026-12-10T12:15:33.0217945Z   JAVA_HOME_17_X64: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+2026-12-10T12:15:33.0218507Z ##[endgroup]
+2026-12-10T12:15:33.0270588Z ##[start-action display=Make yq tool available on Windows runners;id=__subosito_flutter-action.__run]
+2026-12-10T12:15:33.0278123Z ##[end-action id=__subosito_flutter-action.__run;outcome=skipped;conclusion=skipped;duration_ms=0]
+2026-12-10T12:15:33.0279917Z ##[start-action display=Make setup script executable;id=__subosito_flutter-action.__run_2]
+2026-12-10T12:15:33.0307048Z ##[group]Run chmod +x "$GITHUB_ACTION_PATH/setup.sh"
+2026-12-10T12:15:33.0307367Z [36;1mchmod +x "$GITHUB_ACTION_PATH/setup.sh"[0m
+2026-12-10T12:15:33.2326185Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-10T12:15:33.2326464Z env:
+2026-12-10T12:15:33.2326704Z   JAVA_HOME: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+2026-12-10T12:15:33.2327060Z   JAVA_HOME_17_X64: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+2026-12-10T12:15:33.2327337Z ##[endgroup]
+2026-12-10T12:15:33.2454937Z ##[end-action id=__subosito_flutter-action.__run_2;outcome=success;conclusion=success;duration_ms=217]
+2026-12-10T12:15:33.2457548Z ##[start-action display=Set action inputs;id=__subosito_flutter-action.flutter-action]
+2026-12-10T12:15:33.2550888Z ##[group]Run $GITHUB_ACTION_PATH/setup.sh -p \
+2026-12-10T12:15:33.2551161Z [36;1m$GITHUB_ACTION_PATH/setup.sh -p \[0m
+2026-12-10T12:15:33.2551386Z [36;1m  -n '' \[0m
+2026-12-10T12:15:33.2551554Z [36;1m  -f '' \[0m
+2026-12-10T12:15:33.2551712Z [36;1m  -a 'X64' \[0m
+2026-12-10T12:15:33.2551871Z [36;1m  -k '' \[0m
+2026-12-10T12:15:33.2552023Z [36;1m  -c '' \[0m
+2026-12-10T12:15:33.2552181Z [36;1m  -l '' \[0m
+2026-12-10T12:15:33.2552339Z [36;1m  -d 'default' \[0m
+2026-12-10T12:15:33.2552568Z [36;1m  -g 'https://github.com/flutter/flutter.git' \[0m
+2026-12-10T12:15:33.2552803Z [36;1m  stable[0m
+2026-12-10T12:15:33.2568105Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-10T12:15:33.2568362Z env:
+2026-12-10T12:15:33.2568615Z   JAVA_HOME: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+2026-12-10T12:15:33.2568986Z   JAVA_HOME_17_X64: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+2026-12-10T12:15:33.2569277Z ##[endgroup]
+2026-12-10T12:15:33.3666007Z ##[end-action id=__subosito_flutter-action.flutter-action;outcome=success;conclusion=success;duration_ms=120]
+2026-12-10T12:15:33.3670157Z ##[start-action display=Cache Flutter;id=__subosito_flutter-action.cache-flutter]
+2026-12-10T12:15:33.3710377Z ##[group]Run actions/cache@v5
+2026-12-10T12:15:33.3710577Z with:
+2026-12-10T12:15:33.3710778Z   path: /opt/hostedtoolcache/flutter/stable-3.50.2-x64
+2026-12-10T12:15:33.3711146Z   key: flutter-linux-stable-3.50.2-x64-7ba05ddf9b7af365a5d690bd7c42718d74a17a75
+2026-12-10T12:15:33.3711455Z   enableCrossOsArchive: false
+2026-12-10T12:15:33.3711647Z   fail-on-cache-miss: false
+2026-12-10T12:15:33.3711831Z   lookup-only: false
+2026-12-10T12:15:33.3712002Z   save-always: false
+2026-12-10T12:15:33.3712169Z env:
+2026-12-10T12:15:33.3712428Z   JAVA_HOME: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+2026-12-10T12:15:33.3712779Z   JAVA_HOME_17_X64: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+2026-12-10T12:15:33.3713056Z ##[endgroup]
+2026-12-10T12:15:33.5395869Z Cache hit for: flutter-linux-stable-3.50.2-x64-7ba05ddf9b7af365a5d690bd7c42718d74a17a75
+2026-12-10T12:15:34.7247332Z Received 268435456 of 1678034668 (16.0%), 246.9 MBs/sec
+2026-12-10T12:15:35.7229009Z Received 536870912 of 1678034668 (32.0%), 251.4 MBs/sec
+2026-12-10T12:15:36.7239074Z Received 801112064 of 1678034668 (47.7%), 251.5 MBs/sec
+2026-12-10T12:15:37.7237484Z Received 1044381696 of 1678034668 (62.2%), 246.7 MBs/sec
+2026-12-10T12:15:38.7247994Z Received 1262485504 of 1678034668 (75.2%), 238.9 MBs/sec
+2026-12-10T12:15:39.7241383Z Received 1505755136 of 1678034668 (89.7%), 237.8 MBs/sec
+2026-12-10T12:15:40.4468458Z Received 1678034668 of 1678034668 (100.0%), 236.7 MBs/sec
+2026-12-10T12:15:40.4470979Z Cache Size: ~1600 MB (1678034668 B)
+2026-12-10T12:15:40.4509982Z [command]/usr/bin/tar -xf /home/runner/work/_temp/21a05d74-fced-4591-b453-45631bfe697e/cache.tzst -P -C /home/runner/work/ALL-MOVIEBOX/ALL-MOVIEBOX --use-compress-program unzstd
+2026-12-10T12:15:47.7541784Z Cache restored successfully
+2026-12-10T12:15:47.8073415Z Cache restored from key: flutter-linux-stable-3.50.2-x64-7ba05ddf9b7af365a5d690bd7c42718d74a17a75
+2026-12-10T12:15:47.8193674Z ##[end-action id=__subosito_flutter-action.cache-flutter;outcome=success;conclusion=success;duration_ms=14452]
+2026-12-10T12:15:47.8196101Z ##[start-action display=Cache pub dependencies;id=__subosito_flutter-action.cache-pub]
+2026-12-10T12:15:47.8927594Z ##[group]Run actions/cache@v5
+2026-12-10T12:15:47.8927796Z with:
+2026-12-10T12:15:47.8927985Z   path: /home/runner/.pub-cache
+2026-12-10T12:15:47.8928309Z   key: flutter-pub-linux-stable-3.50.2-x64-7ba05ddf9b7af365a5d690bd7c42718d74a17a75-
+2026-12-10T12:15:47.8928646Z   enableCrossOsArchive: false
+2026-12-10T12:15:47.8928872Z   fail-on-cache-miss: false
+2026-12-10T12:15:47.8929061Z   lookup-only: false
+2026-12-10T12:15:47.8929234Z   save-always: false
+2026-12-10T12:15:47.8929405Z env:
+2026-12-10T12:15:47.8929643Z   JAVA_HOME: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+2026-12-10T12:15:47.8930001Z   JAVA_HOME_17_X64: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+2026-12-10T12:15:47.8930288Z ##[endgroup]
+2026-12-10T12:15:48.0522957Z Cache hit for: flutter-pub-linux-stable-3.50.2-x64-7ba05ddf9b7af365a5d690bd7c42718d74a17a75-
+2026-12-10T12:15:48.4036198Z Received 49564580 of 49564580 (100.0%), 151.5 MBs/sec
+2026-12-10T12:15:48.4036666Z Cache Size: ~47 MB (49564580 B)
+2026-12-10T12:15:48.4060569Z [command]/usr/bin/tar -xf /home/runner/work/_temp/814f2fe0-88ed-44d0-9793-f4690620c76b/cache.tzst -P -C /home/runner/work/ALL-MOVIEBOX/ALL-MOVIEBOX --use-compress-program unzstd
+2026-12-10T12:15:48.7262925Z Cache restored successfully
+2026-12-10T12:15:48.7338985Z Cache restored from key: flutter-pub-linux-stable-3.50.2-x64-7ba05ddf9b7af365a5d690bd7c42718d74a17a75-
+2026-12-10T12:15:48.7422304Z ##[end-action id=__subosito_flutter-action.cache-pub;outcome=success;conclusion=success;duration_ms=922]
+2026-12-10T12:15:48.7424262Z ##[start-action display=Run setup script;id=__subosito_flutter-action.__run_3]
+2026-12-10T12:15:48.7498982Z ##[group]Run $GITHUB_ACTION_PATH/setup.sh \
+2026-12-10T12:15:48.7499366Z [36;1m$GITHUB_ACTION_PATH/setup.sh \[0m
+2026-12-10T12:15:48.7499666Z [36;1m  -n '3.50.2' \[0m
+2026-12-10T12:15:48.7499901Z [36;1m  -a 'x64' \[0m
+2026-12-10T12:15:48.7500207Z [36;1m  -c '/opt/hostedtoolcache/flutter/stable-3.50.2-x64' \[0m
+2026-12-10T12:15:48.7500583Z [36;1m  -d '/home/runner/.pub-cache' \[0m
+2026-12-10T12:15:48.7500869Z [36;1m  stable[0m
+2026-12-10T12:15:48.7523923Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-10T12:15:48.7524212Z env:
+2026-12-10T12:15:48.7524471Z   JAVA_HOME: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+2026-12-10T12:15:48.7524862Z   JAVA_HOME_17_X64: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+2026-12-10T12:15:48.7525177Z ##[endgroup]
+2026-12-10T12:15:48.8716509Z ##[end-action id=__subosito_flutter-action.__run_3;outcome=success;conclusion=success;duration_ms=129]
+2026-12-10T12:15:48.8762090Z ##[group]Run rm -rf /tmp/flutter_android_scaffold
+2026-12-10T12:15:48.8762453Z [36;1mrm -rf /tmp/flutter_android_scaffold[0m
+2026-12-10T12:15:48.8762998Z [36;1mflutter create --platforms=android --org com.aistudio.moviebox --project-name clay /tmp/flutter_android_scaffold[0m
+2026-12-10T12:15:48.8763519Z [36;1mrm -f flutter/android/settings.gradle flutter/android/settings.gradle.kts \[0m
+2026-12-10T12:15:48.8763925Z [36;1m      flutter/android/build.gradle flutter/android/build.gradle.kts \[0m
+2026-12-10T12:15:48.8764316Z [36;1m      flutter/android/app/build.gradle flutter/android/app/build.gradle.kts[0m
+2026-12-10T12:15:48.8764651Z [36;1mmkdir -p flutter/android/gradle/wrapper[0m
+2026-12-10T12:15:48.8765066Z [36;1mcp -f /tmp/flutter_android_scaffold/android/gradlew flutter/android/gradlew[0m
+2026-12-10T12:15:48.8765774Z [36;1mcp -f /tmp/flutter_android_scaffold/android/gradlew.bat flutter/android/gradlew.bat[0m
+2026-12-10T12:15:48.8766246Z [36;1mcp -rf /tmp/flutter_android_scaffold/android/gradle/* flutter/android/gradle/[0m
+2026-12-10T12:15:48.8766695Z [36;1mcp -f /tmp/flutter_android_scaffold/android/gradle.properties flutter/android/gradle.properties[0m
+2026-12-10T12:15:48.8767142Z [36;1mcp -f /tmp/flutter_android_scaffold/android/settings.gradle* flutter/android/[0m
+2026-12-10T12:15:48.8767532Z [36;1mcp -f /tmp/flutter_android_scaffold/android/build.gradle* flutter/android/[0m
+2026-12-10T12:15:48.8767935Z [36;1mcp -f /tmp/flutter_android_scaffold/android/app/build.gradle* flutter/android/app/[0m
+2026-12-10T12:15:48.8768271Z [36;1mchmod +x flutter/android/gradlew[0m
+2026-12-10T12:15:48.8786072Z shell: /usr/bin/bash -e {0}
+2026-12-10T12:15:48.8786295Z env:
+2026-12-10T12:15:48.8786554Z   JAVA_HOME: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+2026-12-10T12:15:48.8786942Z   JAVA_HOME_17_X64: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+2026-12-10T12:15:48.8787327Z   FLUTTER_ROOT: /opt/hostedtoolcache/flutter/stable-3.50.2-x64/flutter
+2026-12-10T12:15:48.8787624Z   PUB_CACHE: /home/runner/.pub-cache
+2026-12-10T12:15:48.8787828Z ##[endgroup]
+2026-12-10T12:15:48.9890238Z Creating project ../../../../../tmp/flutter_android_scaffold...
+2026-12-10T12:15:49.5363708Z Got dependencies in `../../../../../tmp/flutter_android_scaffold`.
+2026-12-10T12:15:49.6093168Z Wrote 35 files.
+2026-12-10T12:15:49.6093383Z 
+2026-12-10T12:15:49.6093490Z All done!
+2026-12-10T12:15:49.6098471Z You can find general documentation for Flutter at: https://docs.flutter.dev/
+2026-12-10T12:15:49.6099044Z Detailed API documentation is available at: https://api.flutter.dev/
+2026-12-10T12:15:49.6101306Z If you prefer video documentation, consider: https://www.youtube.com/c/flutterdev
+2026-12-10T12:15:49.6101884Z 
+2026-12-10T12:15:49.6102252Z In order to run your application, type:
+2026-12-10T12:15:49.6102478Z 
+2026-12-10T12:15:49.6102624Z   $ cd ../../../../../tmp/flutter_android_scaffold
+2026-12-10T12:15:49.6103049Z   $ flutter run
+2026-12-10T12:15:49.6103206Z 
+2026-12-10T12:15:49.6103454Z Your application code is in ../../../../../tmp/flutter_android_scaffold/lib/main.dart.
+2026-12-10T12:15:49.6103692Z 
+2026-12-10T12:15:51.7530088Z ##[group]Run flutter pub get
+2026-12-10T12:15:51.7530360Z [36;1mflutter pub get[0m
+2026-12-10T12:15:51.7547079Z shell: /usr/bin/bash -e {0}
+2026-12-10T12:15:51.7547305Z env:
+2026-12-10T12:15:51.7547562Z   JAVA_HOME: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+2026-12-10T12:15:51.7547946Z   JAVA_HOME_17_X64: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+2026-12-10T12:15:51.7548312Z   FLUTTER_ROOT: /opt/hostedtoolcache/flutter/stable-3.50.2-x64/flutter
+2026-12-10T12:15:51.7548599Z   PUB_CACHE: /home/runner/.pub-cache
+2026-12-10T12:15:51.7548811Z ##[endgroup]
+2026-12-10T12:15:51.8915591Z Resolving dependencies...
+2026-12-10T12:15:52.0787310Z Downloading packages...
+2026-12-10T12:15:52.1698823Z + args 2.7.0
+2026-12-10T12:15:52.1699074Z + async 2.13.1
+2026-12-10T12:15:52.1699264Z + boolean_selector 2.1.2
+2026-12-10T12:15:52.1699506Z + cached_network_image 3.4.1 (4.1.1 available)
+2026-12-10T12:15:52.1700144Z + cached_network_image_platform_interface 4.1.1 (5.0.4 available)
+2026-12-10T12:15:52.1700666Z + cached_network_image_web 1.3.1 (2.0.5 available)
+2026-12-10T12:15:52.1701138Z + characters 1.4.1
+2026-12-10T12:15:52.1701446Z + cli_util 0.6.2
+2026-12-10T12:15:52.1701811Z + clock 1.1.3
+2026-12-10T12:15:52.1702124Z + code_assets 2.2.0
+2026-12-10T12:15:52.1702478Z + collection 1.19.1
+2026-12-10T12:15:52.1702824Z + crypto 3.0.8
+2026-12-10T12:15:52.1703184Z + csslib 1.0.2
+2026-12-10T12:15:52.1703516Z + cupertino_icons 1.0.9 (2.0.0 available)
+2026-12-10T12:15:52.1703918Z + fake_async 1.3.3
+2026-12-10T12:15:52.1704214Z + ffi 2.2.0
+2026-12-10T12:15:52.1704525Z + file 7.0.1
+2026-12-10T12:15:52.1704992Z + fixnum 1.1.1
+2026-12-10T12:15:52.1705286Z + flutter 0.0.0 from sdk flutter
+2026-12-10T12:15:52.1705597Z + flutter_cache_manager 3.6.0
+2026-12-10T12:15:52.1706144Z + flutter_lints 4.0.0 (6.0.0 available)
+2026-12-10T12:15:52.1706503Z + flutter_svg 2.5.1
+2026-12-10T12:15:52.1706809Z + flutter_test 0.0.0 from sdk flutter
+2026-12-10T12:15:52.1707150Z + flutter_web_plugins 0.0.0 from sdk flutter
+2026-12-10T12:15:52.1707509Z + hooks 2.2.0
+2026-12-10T12:15:52.1707777Z + html 0.15.7
+2026-12-10T12:15:52.1708060Z + http 1.6.0
+2026-12-10T12:15:52.1708338Z + http_parser 4.1.2
+2026-12-10T12:15:52.1708582Z + jni 1.2.1
+2026-12-10T12:15:52.1708890Z + jni_flutter 1.1.0
+2026-12-10T12:15:52.1709134Z + jni_util 1.0.0
+2026-12-10T12:15:52.1709457Z + leak_tracker 11.0.2
+2026-12-10T12:15:52.1709709Z + leak_tracker_flutter_testing 3.0.10
+2026-12-10T12:15:52.1710024Z + leak_tracker_testing 3.0.2
+2026-12-10T12:15:52.1710346Z + lints 4.0.0 (6.1.0 available)
+2026-12-10T12:15:52.1710627Z + listen 1.0.1
+2026-12-10T12:15:52.1710863Z + logging 1.3.0
+2026-12-10T12:15:52.1711125Z + matcher 0.12.20
+2026-12-10T12:15:52.1711428Z + material_color_utilities 0.13.0 (0.13.1 available)
+2026-12-10T12:15:52.1711743Z + meta 1.19.0
+2026-12-10T12:15:52.1712001Z + objective_c 9.6.4
+2026-12-10T12:15:52.1712287Z + octo_image 2.3.0
+2026-12-10T12:15:52.1712624Z + package_config 3.0.0
+2026-12-10T12:15:52.1712928Z + path 1.9.1
+2026-12-10T12:15:52.1713259Z + path_parsing 1.1.0
+2026-12-10T12:15:52.1713593Z + path_provider 2.1.6
+2026-12-10T12:15:52.1713946Z + path_provider_android 2.3.1
+2026-12-10T12:15:52.1714366Z + path_provider_foundation 2.6.0
+2026-12-10T12:15:52.1714770Z + path_provider_linux 2.2.2
+2026-12-10T12:15:52.1715147Z + path_provider_platform_interface 2.1.3
+2026-12-10T12:15:52.1715574Z + path_provider_windows 2.3.0
+2026-12-10T12:15:52.1716072Z + petitparser 7.3.0
+2026-12-10T12:15:52.1716420Z + platform 3.2.0
+2026-12-10T12:15:52.1716652Z + plugin_platform_interface 2.1.8
+2026-12-10T12:15:52.1716962Z + pub_semver 2.2.1
+2026-12-10T12:15:52.1717205Z + record_use 1.1.1
+2026-12-10T12:15:52.1717478Z + rxdart 0.28.0
+2026-12-10T12:15:52.1717713Z + sky_engine 0.0.0 from sdk flutter
+2026-12-10T12:15:52.1718010Z + source_span 1.10.2
+2026-12-10T12:15:52.1718261Z + sqflite 2.4.6
+2026-12-10T12:15:52.1718558Z + sqflite_android 2.4.6
+2026-12-10T12:15:52.1718839Z + sqflite_common 2.5.17
+2026-12-10T12:15:52.1719238Z + sqflite_darwin 2.4.6
+2026-12-10T12:15:52.1719568Z + sqflite_platform_interface 2.4.4
+2026-12-10T12:15:52.1719959Z + stack_trace 1.12.2
+2026-12-10T12:15:52.1720263Z + stream_channel 2.1.4
+2026-12-10T12:15:52.1720499Z + string_scanner 1.4.1
+2026-12-10T12:15:52.1720773Z + synchronized 3.6.1+2
+2026-12-10T12:15:52.1721034Z + term_glyph 1.2.2
+2026-12-10T12:15:52.1721322Z + test_api 0.7.14 (0.7.16 available)
+2026-12-10T12:15:52.1721618Z + typed_data 1.4.0
+2026-12-10T12:15:52.1721829Z + uuid 4.7.0
+2026-12-10T12:15:52.1722097Z + vector_graphics 1.3.2
+2026-12-10T12:15:52.1722362Z + vector_graphics_codec 1.2.0
+2026-12-10T12:15:52.1722749Z + vector_graphics_compiler 1.3.8
+2026-12-10T12:15:52.1723038Z + vector_math 2.4.4
+2026-12-10T12:15:52.1723335Z + video_player 2.14.1
+2026-12-10T12:15:52.1723603Z + video_player_android 2.13.0
+2026-12-10T12:15:52.1723899Z + video_player_avfoundation 2.12.6
+2026-12-10T12:15:52.1724324Z + video_player_platform_interface 6.9.0
+2026-12-10T12:15:52.1724676Z + video_player_web 2.4.0
+2026-12-10T12:15:52.1725022Z + vm_service 15.4.0
+2026-12-10T12:15:52.1725512Z + web 1.1.2
+2026-12-10T12:15:52.1726039Z + xdg_directories 1.1.0
+2026-12-10T12:15:52.1726384Z + xml 7.0.1 (7.2.0 available)
+2026-12-10T12:15:52.1726697Z + yaml 3.1.4
+2026-12-10T12:15:52.1727098Z Changed 86 dependencies!
+2026-12-10T12:15:52.1727432Z 9 packages have newer versions incompatible with dependency constraints.
+2026-12-10T12:15:52.1727872Z Try `flutter pub outdated` for more information.
+2026-12-10T12:15:52.3350178Z ##[group]Run flutter analyze
+2026-12-10T12:15:52.3350515Z [36;1mflutter analyze[0m
+2026-12-10T12:15:52.3366499Z shell: /usr/bin/bash -e {0}
+2026-12-10T12:15:52.3367000Z env:
+2026-12-10T12:15:52.3367335Z   JAVA_HOME: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+2026-12-10T12:15:52.3367818Z   JAVA_HOME_17_X64: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+2026-12-10T12:15:52.3368245Z   FLUTTER_ROOT: /opt/hostedtoolcache/flutter/stable-3.50.2-x64/flutter
+2026-12-10T12:15:52.3368638Z   PUB_CACHE: /home/runner/.pub-cache
+2026-12-10T12:15:52.3368930Z ##[endgroup]
+2026-12-10T12:15:58.1709931Z Analyzing flutter...                                            
+2026-12-10T12:15:58.1721570Z No issues found! (ran in 5.4s)
+2026-12-10T12:15:58.1807781Z ##[group]Run flutter test
+2026-12-10T12:15:58.1808145Z [36;1mflutter test[0m
+2026-12-10T12:15:58.1828880Z shell: /usr/bin/bash -e {0}
+2026-12-10T12:15:58.1829343Z env:
+2026-12-10T12:15:58.1829794Z   JAVA_HOME: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+2026-12-10T12:15:58.1830455Z   JAVA_HOME_17_X64: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+2026-12-10T12:15:58.1831067Z   FLUTTER_ROOT: /opt/hostedtoolcache/flutter/stable-3.50.2-x64/flutter
+2026-12-10T12:15:58.1831515Z   PUB_CACHE: /home/runner/.pub-cache
+2026-12-10T12:15:58.1831915Z ##[endgroup]
+2026-12-10T12:15:59.4850142Z 
+2026-12-10T12:16:08.9281357Z ##[group]✅ Passing tests
+2026-12-10T12:16:08.9282776Z ✅ MovieBox Claymorphism homepage defaults to light theme, toggles theme, opens bottom server sheet, and opens clean Search without filter chips
+2026-12-10T12:16:08.9390719Z ✅ movieLanguageBadge returns API language/dub/corner for MovieBox & Lookr and null for Story TV/FreeReels/non-language cards
+2026-12-10T12:16:08.9655250Z ✅ Portrait cards show only title under poster, language tag only on movies, and no extra/EP/Shorts tags
+2026-12-10T12:16:09.0791178Z ✅ Clay player panels render Quality/Audio without Auto, Aspect Ratio 6 tiles, and MusicPlayerScreen full screen
+2026-12-10T12:16:09.0832275Z ✅ MovieStream normalizes WxH dimensions and caps to top 3 highest qualities
+2026-12-10T12:16:09.0855309Z ✅ JioSaavnApiService.decryptMediaUrl handles invalid inputs gracefully
+2026-12-10T12:16:09.1604133Z ✅ Player buttons have no glow shadows, Hero carousel uses BackdropFilter full width, and Grid header shows View More
+2026-12-10T12:16:09.5318808Z ✅ ClayShortsHeroCarousel renders peek coverflow cards without dots and MovieBox/Lookr opens Detail Page with Mini-Player
+2026-12-10T12:16:09.6727851Z ✅ Series Detail shows Episodes + Download and opens non-scrollable 25-episode grid with Season tabs
+2026-12-10T12:16:09.7103682Z ✅ Server logo URLs and Lookr tab normal borderRadius 10
+2026-12-10T12:16:10.1813562Z ✅ DownloadPickerScreen opens directly to custom episode grid, preserves cross-season selections, and DownloadsScreen shows progress & menu
+2026-12-10T12:16:10.2876839Z ✅ AppStorageService persists per-server recent searches across restarts and SearchScreen Clear All clears active server only
+2026-12-10T12:16:10.5741359Z ✅ Lookr single-result search auto-opens PlayerDetailScreen, Lookr matches default language chip, and JioSaavn uses unified card grid
+2026-12-10T12:16:10.7370537Z ✅ WatchHistoryScreen persists played video/audio and Shorts player renders clean right-rail controls and thin seekbar without back icon
+2026-12-10T12:16:10.8767540Z ✅ HomeScreen JioSaavn renders all 10 sections and SaavnCollectionScreen opens Album/Playlist tracks
+2026-12-10T12:16:10.8813369Z ✅ JioSaavnApiService parses lrclib plainLyrics and strips LRC timestamps
+2026-12-10T12:16:10.9385438Z ✅ Shorts loading background renders pure black without cover thumbnail, and Up Next Queue cards match Cast-Grid uniform sizing
+2026-12-10T12:16:11.2361382Z ✅ GlobalMusicMiniPlayer uses pill clay layout with spinning circular art, dismisses on Close or server switch, and DownloadsScreen launches offline movie/series/shorts/music playback
+2026-12-10T12:16:11.2794811Z ✅ MovieBoxClayApp removes duplicate top status-bar padding below GlobalMusicMiniPlayer when active
+2026-12-10T12:16:11.3460665Z ✅ DownloadTask multi-episode subStatsText shows MB during download, completion, and file-size fallback
+2026-12-10T12:16:11.3499186Z ✅ StoryTvApiService and FreeReelsApiService normalize zero-based episodes across cursors
+2026-12-10T12:16:11.4146360Z ✅ Offline downloaded video players hide Settings button while MusicPlayerScreen lyrics popup maintains fixed width
+2026-12-10T12:16:11.4215078Z ✅ JioSaavnApiService filters sample dummy tracks and parses WebRadio station songs
+2026-12-10T12:16:11.4477279Z ✅ Shorts player overlay spans 100% height including punch-hole cutout area and has no dark gradient filter
+2026-12-10T12:16:11.5326831Z ✅ Offline multi-season series player builds per-season tabs and filters episodes cleanly while offline MusicPlayerScreen hides Download and Queue
+2026-12-10T12:16:11.6704377Z ✅ AppStorageService isolates watch history by server, DownloadsScreen aligns missing episode files, ViewMore hides unretryable retry chip, and SearchScreen guards stale load-more results
+2026-12-10T12:16:11.6907406Z ✅ MovieBoxBffService signing, operating parsing, ranklistmulti, and deep links honor no-promo and no-forced-title rules
+2026-12-10T12:16:11.7552762Z ##[endgroup]
+2026-12-10T12:16:11.7554236Z ##[group]❌ MovieBox BFF widgets render 6 tabs, multi-tab ranking sub-tabs, and omit empty titles cleanly (failed)
+2026-12-10T12:16:11.7555531Z ══╡ EXCEPTION CAUGHT BY RENDERING LIBRARY ╞═════════════════════════════════════════════════════════
+2026-12-10T12:16:11.7556413Z The following assertion was thrown during layout:
+2026-12-10T12:16:11.7557077Z A RenderFlex overflowed by 1.00 pixels on the bottom.
+2026-12-10T12:16:11.7557427Z 
+2026-12-10T12:16:11.7565942Z The relevant error-causing widget was:
+2026-12-10T12:16:11.7566470Z   Column
+2026-12-10T12:16:11.7567060Z   Column:file:///home/runner/work/ALL-MOVIEBOX/ALL-MOVIEBOX/flutter/lib/widgets/clay_movie_row.dart:212:18
+2026-12-10T12:16:11.7567567Z 
+2026-12-10T12:16:11.7567823Z The overflowing RenderFlex has an orientation of Axis.vertical.
+2026-12-10T12:16:11.7568522Z The edge of the RenderFlex that is overflowing has been marked in the rendering with a yellow and
+2026-12-10T12:16:11.7569426Z black striped pattern. This is usually caused by the contents being too big for the RenderFlex.
+2026-12-10T12:16:11.7570286Z Consider applying a flex factor (e.g. using an Expanded widget) to force the children of the
+2026-12-10T12:16:11.7571151Z RenderFlex to fit within the available space instead of being sized to their natural size.
+2026-12-10T12:16:11.7572049Z This is considered an error condition because it indicates that there is content that cannot be
+2026-12-10T12:16:11.7572855Z seen. If the content is legitimately bigger than the available space, consider clipping it with a
+2026-12-10T12:16:11.7573677Z ClipRect widget before putting it in the flex, or using a scrollable container rather than a Flex,
+2026-12-10T12:16:11.7574449Z like a ListView.
+2026-12-10T12:16:11.7575002Z The specific RenderFlex in question is: RenderFlex#5b831 OVERFLOWING:
+2026-12-10T12:16:11.7576258Z   creator: Column ← SizedBox ← Listener ← _GestureSemantics ← RawGestureDetector ← GestureDetector ←
+2026-12-10T12:16:11.7577539Z     ClayTapScale ← RepaintBoundary ← ClayPortraitMovieCard ← RepaintBoundary ← IndexedSemantics ←
+2026-12-10T12:16:11.7578398Z     KeyedSubtree ← ⋯
+2026-12-10T12:16:11.7578858Z   parentData: <none> (can use size)
+2026-12-10T12:16:11.7579362Z   constraints: BoxConstraints(w=128.0, h=215.0)
+2026-12-10T12:16:11.7579883Z   size: Size(128.0, 215.0)
+2026-12-10T12:16:11.7580350Z   direction: vertical
+2026-12-10T12:16:11.7580773Z   mainAxisAlignment: start
+2026-12-10T12:16:11.7581213Z   mainAxisSize: max
+2026-12-10T12:16:11.7581586Z   crossAxisAlignment: center
+2026-12-10T12:16:11.7581872Z   verticalDirection: down
+2026-12-10T12:16:11.7582249Z   spacing: 0.0
+2026-12-10T12:16:11.7582656Z ◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤
+2026-12-10T12:16:11.7583193Z ════════════════════════════════════════════════════════════════════════════════════════════════════
+2026-12-10T12:16:11.7583550Z Test failed. See exception logs above.
+2026-12-10T12:16:11.7584446Z The test description was: MovieBox BFF widgets render 6 tabs, multi-tab ranking sub-tabs, and omit empty titles cleanly
+2026-12-10T12:16:11.7584790Z 
+2026-12-10T12:16:11.7600553Z ##[endgroup]
+2026-12-10T12:16:11.7934789Z ##[group]❌ ClayMovieRow shows View More only when onViewMoreTap is provided (failed)
+2026-12-10T12:16:11.7944174Z ══╡ EXCEPTION CAUGHT BY RENDERING LIBRARY ╞═════════════════════════════════════════════════════════
+2026-12-10T12:16:11.7944927Z The following assertion was thrown during layout:
+2026-12-10T12:16:11.7946597Z A RenderFlex overflowed by 1.00 pixels on the bottom.
+2026-12-10T12:16:11.7946990Z 
+2026-12-10T12:16:11.7947206Z The relevant error-causing widget was:
+2026-12-10T12:16:11.7947622Z   Column
+2026-12-10T12:16:11.7948222Z   Column:file:///home/runner/work/ALL-MOVIEBOX/ALL-MOVIEBOX/flutter/lib/widgets/clay_movie_row.dart:212:18
+2026-12-10T12:16:11.7948723Z 
+2026-12-10T12:16:11.7949000Z The overflowing RenderFlex has an orientation of Axis.vertical.
+2026-12-10T12:16:11.7949621Z The edge of the RenderFlex that is overflowing has been marked in the rendering with a yellow and
+2026-12-10T12:16:11.7950324Z black striped pattern. This is usually caused by the contents being too big for the RenderFlex.
+2026-12-10T12:16:11.7950832Z Consider applying a flex factor (e.g. using an Expanded widget) to force the children of the
+2026-12-10T12:16:11.7951346Z RenderFlex to fit within the available space instead of being sized to their natural size.
+2026-12-10T12:16:11.7951854Z This is considered an error condition because it indicates that there is content that cannot be
+2026-12-10T12:16:11.7952403Z seen. If the content is legitimately bigger than the available space, consider clipping it with a
+2026-12-10T12:16:11.7952962Z ClipRect widget before putting it in the flex, or using a scrollable container rather than a Flex,
+2026-12-10T12:16:11.7953349Z like a ListView.
+2026-12-10T12:16:11.7953700Z The specific RenderFlex in question is: RenderFlex#0d944 OVERFLOWING:
+2026-12-10T12:16:11.7954301Z   creator: Column ← SizedBox ← Listener ← _GestureSemantics ← RawGestureDetector ← GestureDetector ←
+2026-12-10T12:16:11.7954929Z     ClayTapScale ← RepaintBoundary ← ClayPortraitMovieCard ← RepaintBoundary ← IndexedSemantics ←
+2026-12-10T12:16:11.7955355Z     KeyedSubtree ← ⋯
+2026-12-10T12:16:11.7955651Z   parentData: <none> (can use size)
+2026-12-10T12:16:11.7956227Z   constraints: BoxConstraints(w=128.0, h=215.0)
+2026-12-10T12:16:11.7956575Z   size: Size(128.0, 215.0)
+2026-12-10T12:16:11.7956891Z   direction: vertical
+2026-12-10T12:16:11.7957155Z   mainAxisAlignment: start
+2026-12-10T12:16:11.7957472Z   mainAxisSize: max
+2026-12-10T12:16:11.7957763Z   crossAxisAlignment: center
+2026-12-10T12:16:11.7958065Z   verticalDirection: down
+2026-12-10T12:16:11.7958311Z   spacing: 0.0
+2026-12-10T12:16:11.7958745Z ◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤
+2026-12-10T12:16:11.7959246Z ════════════════════════════════════════════════════════════════════════════════════════════════════
+2026-12-10T12:16:11.7959800Z ══╡ EXCEPTION CAUGHT BY RENDERING LIBRARY ╞═════════════════════════════════════════════════════════
+2026-12-10T12:16:11.7960221Z The following assertion was thrown during layout:
+2026-12-10T12:16:11.7960580Z A RenderFlex overflowed by 1.00 pixels on the bottom.
+2026-12-10T12:16:11.7960792Z 
+2026-12-10T12:16:11.7960937Z The relevant error-causing widget was:
+2026-12-10T12:16:11.7961223Z   Column
+2026-12-10T12:16:11.7961807Z   Column:file:///home/runner/work/ALL-MOVIEBOX/ALL-MOVIEBOX/flutter/lib/widgets/clay_movie_row.dart:212:18
+2026-12-10T12:16:11.7962134Z 
+2026-12-10T12:16:11.7962291Z The overflowing RenderFlex has an orientation of Axis.vertical.
+2026-12-10T12:16:11.7962869Z The edge of the RenderFlex that is overflowing has been marked in the rendering with a yellow and
+2026-12-10T12:16:11.7963410Z black striped pattern. This is usually caused by the contents being too big for the RenderFlex.
+2026-12-10T12:16:11.7964025Z Consider applying a flex factor (e.g. using an Expanded widget) to force the children of the
+2026-12-10T12:16:11.7964572Z RenderFlex to fit within the available space instead of being sized to their natural size.
+2026-12-10T12:16:11.7965082Z This is considered an error condition because it indicates that there is content that cannot be
+2026-12-10T12:16:11.7965849Z seen. If the content is legitimately bigger than the available space, consider clipping it with a
+2026-12-10T12:16:11.7966389Z ClipRect widget before putting it in the flex, or using a scrollable container rather than a Flex,
+2026-12-10T12:16:11.7966945Z like a ListView.
+2026-12-10T12:16:11.7967360Z The specific RenderFlex in question is: RenderFlex#fc6e5 OVERFLOWING:
+2026-12-10T12:16:11.7968169Z   creator: Column ← SizedBox ← Listener ← _GestureSemantics ← RawGestureDetector ← GestureDetector ←
+2026-12-10T12:16:11.7968845Z     ClayTapScale ← RepaintBoundary ← ClayPortraitMovieCard ← RepaintBoundary ← IndexedSemantics ←
+2026-12-10T12:16:11.7969278Z     KeyedSubtree ← ⋯
+2026-12-10T12:16:11.7969591Z   parentData: <none> (can use size)
+2026-12-10T12:16:11.7969946Z   constraints: BoxConstraints(w=128.0, h=215.0)
+2026-12-10T12:16:11.7970303Z   size: Size(128.0, 215.0)
+2026-12-10T12:16:11.7970554Z   direction: vertical
+2026-12-10T12:16:11.7970843Z   mainAxisAlignment: start
+2026-12-10T12:16:11.7971096Z   mainAxisSize: max
+2026-12-10T12:16:11.7971391Z   crossAxisAlignment: center
+2026-12-10T12:16:11.7971664Z   verticalDirection: down
+2026-12-10T12:16:11.7971929Z   spacing: 0.0
+2026-12-10T12:16:11.7972351Z ◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤
+2026-12-10T12:16:11.7972895Z ════════════════════════════════════════════════════════════════════════════════════════════════════
+2026-12-10T12:16:11.7973452Z ══╡ EXCEPTION CAUGHT BY FLUTTER TEST FRAMEWORK ╞════════════════════════════════════════════════════
+2026-12-10T12:16:11.7973845Z The following message was thrown:
+2026-12-10T12:16:11.7974292Z Multiple exceptions (2) were detected during the running of the current test, and at least one was
+2026-12-10T12:16:11.7974683Z unexpected.
+2026-12-10T12:16:11.7975101Z ════════════════════════════════════════════════════════════════════════════════════════════════════
+2026-12-10T12:16:11.7975472Z Test failed. See exception logs above.
+2026-12-10T12:16:11.7976053Z The test description was: ClayMovieRow shows View More only when onViewMoreTap is provided
+2026-12-10T12:16:11.7976384Z 
+2026-12-10T12:16:11.7976721Z ##[endgroup]
+2026-12-10T12:16:11.9273719Z ##[group]❌ Compact MovieBox homepage cards use 90x135 portrait / 176x99 landscape, BoxFit.fill everywhere, and no #1 rank badges (failed)
+2026-12-10T12:16:11.9307370Z ══╡ EXCEPTION CAUGHT BY RENDERING LIBRARY ╞═════════════════════════════════════════════════════════
+2026-12-10T12:16:11.9320983Z The following assertion was thrown during layout:
+2026-12-10T12:16:11.9327052Z A RenderFlex overflowed by 1.00 pixels on the bottom.
+2026-12-10T12:16:11.9327413Z 
+2026-12-10T12:16:11.9327985Z The relevant error-causing widget was:
+2026-12-10T12:16:11.9328275Z   Column
+2026-12-10T12:16:11.9328728Z   Column:file:///home/runner/work/ALL-MOVIEBOX/ALL-MOVIEBOX/flutter/lib/widgets/clay_movie_row.dart:212:18
+2026-12-10T12:16:11.9329064Z 
+2026-12-10T12:16:11.9329277Z The overflowing RenderFlex has an orientation of Axis.vertical.
+2026-12-10T12:16:11.9329785Z The edge of the RenderFlex that is overflowing has been marked in the rendering with a yellow and
+2026-12-10T12:16:11.9330431Z black striped pattern. This is usually caused by the contents being too big for the RenderFlex.
+2026-12-10T12:16:11.9330933Z Consider applying a flex factor (e.g. using an Expanded widget) to force the children of the
+2026-12-10T12:16:11.9331480Z RenderFlex to fit within the available space instead of being sized to their natural size.
+2026-12-10T12:16:11.9332007Z This is considered an error condition because it indicates that there is content that cannot be
+2026-12-10T12:16:11.9332574Z seen. If the content is legitimately bigger than the available space, consider clipping it with a
+2026-12-10T12:16:11.9333128Z ClipRect widget before putting it in the flex, or using a scrollable container rather than a Flex,
+2026-12-10T12:16:11.9333536Z like a ListView.
+2026-12-10T12:16:11.9333914Z The specific RenderFlex in question is: RenderFlex#afce9 OVERFLOWING:
+2026-12-10T12:16:11.9334582Z   creator: Column ← SizedBox ← Listener ← _GestureSemantics ← RawGestureDetector ← GestureDetector ←
+2026-12-10T12:16:11.9335218Z     ClayTapScale ← RepaintBoundary ← ClayPortraitMovieCard ← RepaintBoundary ← IndexedSemantics ←
+2026-12-10T12:16:11.9335867Z     KeyedSubtree ← ⋯
+2026-12-10T12:16:11.9336230Z   parentData: <none> (can use size)
+2026-12-10T12:16:11.9336553Z   constraints: BoxConstraints(w=90.0, h=158.0)
+2026-12-10T12:16:11.9336881Z   size: Size(90.0, 158.0)
+2026-12-10T12:16:11.9337205Z   direction: vertical
+2026-12-10T12:16:11.9337521Z   mainAxisAlignment: start
+2026-12-10T12:16:11.9337777Z   mainAxisSize: max
+2026-12-10T12:16:11.9338072Z   crossAxisAlignment: center
+2026-12-10T12:16:11.9338389Z   verticalDirection: down
+2026-12-10T12:16:11.9338663Z   spacing: 0.0
+2026-12-10T12:16:11.9339100Z ◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤
+2026-12-10T12:16:11.9339613Z ════════════════════════════════════════════════════════════════════════════════════════════════════
+2026-12-10T12:16:11.9340155Z ══╡ EXCEPTION CAUGHT BY FLUTTER TEST FRAMEWORK ╞════════════════════════════════════════════════════
+2026-12-10T12:16:11.9340608Z The following StateError was thrown running a test:
+2026-12-10T12:16:11.9340961Z Bad state: No element
+2026-12-10T12:16:11.9341088Z 
+2026-12-10T12:16:11.9341288Z When the exception was thrown, this was the stack:
+2026-12-10T12:16:11.9341669Z #0      Iterable.first (dart:core/iterable.dart:663:7)
+2026-12-10T12:16:11.9342069Z #1      _FirstFinderMixin.filter (package:flutter_test/src/finders.dart:1383:28)
+2026-12-10T12:16:11.9342511Z #3      Iterable.single (dart:core/iterable.dart:694:13)
+2026-12-10T12:16:11.9343028Z #4      WidgetController.widget (package:flutter_test/src/controller.dart:827:30)
+2026-12-10T12:16:11.9343641Z #5      main.<anonymous closure> (file:///home/runner/work/ALL-MOVIEBOX/ALL-MOVIEBOX/flutter/test/widget_test.dart:3107:37)
+2026-12-10T12:16:11.9344153Z <asynchronous suspension>
+2026-12-10T12:16:11.9344577Z #6      testWidgets.<anonymous closure>.<anonymous closure> (package:flutter_test/src/widget_tester.dart:192:15)
+2026-12-10T12:16:11.9345069Z <asynchronous suspension>
+2026-12-10T12:16:11.9345496Z #7      TestWidgetsFlutterBinding._runTestBody (package:flutter_test/src/binding.dart:1968:5)
+2026-12-10T12:16:11.9346092Z <asynchronous suspension>
+2026-12-10T12:16:11.9346344Z <asynchronous suspension>
+2026-12-10T12:16:11.9346696Z (elided 2 frames from dart:async-patch and package:stack_trace)
+2026-12-10T12:16:11.9346937Z 
+2026-12-10T12:16:11.9347032Z The test description was:
+2026-12-10T12:16:11.9347423Z   Compact MovieBox homepage cards use 90x135 portrait / 176x99 landscape, BoxFit.fill everywhere,
+2026-12-10T12:16:11.9347842Z   and no #1 rank badges
+2026-12-10T12:16:11.9348306Z ════════════════════════════════════════════════════════════════════════════════════════════════════
+2026-12-10T12:16:11.9348857Z ══╡ EXCEPTION CAUGHT BY FLUTTER TEST FRAMEWORK ╞════════════════════════════════════════════════════
+2026-12-10T12:16:11.9349248Z The following message was thrown:
+2026-12-10T12:16:11.9349676Z Multiple exceptions (2) were detected during the running of the current test, and at least one was
+2026-12-10T12:16:11.9350076Z unexpected.
+2026-12-10T12:16:11.9350506Z ════════════════════════════════════════════════════════════════════════════════════════════════════
+2026-12-10T12:16:11.9350868Z Test failed. See exception logs above.
+2026-12-10T12:16:11.9351382Z The test description was: Compact MovieBox homepage cards use 90x135 portrait / 176x99 landscape, BoxFit.fill everywhere, and no #1 rank badges
+2026-12-10T12:16:11.9351797Z 
+2026-12-10T12:16:11.9352199Z ##[endgroup]
+2026-12-10T12:16:11.9486174Z 
+2026-12-10T12:16:11.9492067Z ##[error]27 tests passed, 3 failed.
+2026-12-10T12:16:11.9860572Z ##[error]Process completed with exit code 1.
+2026-12-10T12:16:11.9997232Z Post job cleanup.
+2026-12-10T12:16:12.0001230Z ##[start-action display=Cache pub dependencies;id=__caecf57b-746a-4520-8040-e2505f17c9ea.cache-pub]
+2026-12-10T12:16:12.0003386Z ##[end-action id=__caecf57b-746a-4520-8040-e2505f17c9ea.cache-pub;outcome=skipped;conclusion=skipped;duration_ms=0]
+2026-12-10T12:16:12.0005294Z ##[start-action display=Cache Flutter;id=__caecf57b-746a-4520-8040-e2505f17c9ea.cache-flutter]
+2026-12-10T12:16:12.0007442Z ##[end-action id=__caecf57b-746a-4520-8040-e2505f17c9ea.cache-flutter;outcome=skipped;conclusion=skipped;duration_ms=0]
+2026-12-10T12:16:12.0061599Z Post job cleanup.
+2026-12-10T12:16:12.1095349Z (node:2998) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+2026-12-10T12:16:12.1096115Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2026-12-10T12:16:12.1233966Z Post job cleanup.
+2026-12-10T12:16:12.1960605Z [command]/usr/bin/git version
+2026-12-10T12:16:12.2026118Z git version 2.56.1
+2026-12-10T12:16:12.2076819Z Temporarily overriding HOME='/home/runner/work/_temp/c8940be4-4770-43b3-bac8-bbdb829aafff' before making global git config changes
+2026-12-10T12:16:12.2078151Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-10T12:16:12.2088233Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/ALL-MOVIEBOX/ALL-MOVIEBOX
+2026-12-10T12:16:12.2125949Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-10T12:16:12.2159731Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-10T12:16:12.2392531Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-10T12:16:12.2407940Z http.https://github.com/.extraheader
+2026-12-10T12:16:12.2414457Z [command]/usr/bin/git config --local --unset-all http.https://github.com/.extraheader
+2026-12-10T12:16:12.2447997Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-10T12:16:12.2636979Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-10T12:16:12.2655475Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-10T12:16:12.2933456Z Cleaning up orphan processes
+2026-12-10T12:16:12.3191565Z ##[warning]Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/checkout@v4, actions/setup-java@v4. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/
