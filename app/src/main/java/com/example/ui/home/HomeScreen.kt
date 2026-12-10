@@ -1105,7 +1105,7 @@ private fun HomeMainFeedView(
                                             type = "WATCHLIST",
                                             items = watchlistItems
                                         ),
-                                        compactCards = true,
+                                        compactCards = false,
                                         onMovieClick = { movie ->
                                             onMovieClick(movie, watchlistItems, false)
                                         },
@@ -1124,7 +1124,7 @@ private fun HomeMainFeedView(
                             MovieRow(
                                 section = section,
                                 isLandscape = isLandscape,
-                                compactCards = true,
+                                compactCards = false,
                                 onMovieClick = { movie ->
                                     onMovieClick(movie, section.items, isShortsRow)
                                 },
@@ -1341,7 +1341,7 @@ fun ShortsGemCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var isImageLoaded by remember(movie.coverUrl) { mutableStateOf(false) }
+    val placeholderPainter = remember { androidx.compose.ui.graphics.painter.ColorPainter(Color(0xFF1B1D24)) }
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(8.dp))
@@ -1353,7 +1353,6 @@ fun ShortsGemCard(
                 .fillMaxWidth()
                 .aspectRatio(0.68f)
                 .clip(RoundedCornerShape(8.dp))
-                .background(if (isImageLoaded) Color.Transparent else Color(0xFF1B1D24))
         ) {
             val context = LocalContext.current
             val imageRequest = remember(movie.coverUrl, context) {
@@ -1362,6 +1361,7 @@ fun ShortsGemCard(
                     .size(240, 350)
                     .scale(coil.size.Scale.FILL)
                     .precision(coil.size.Precision.INEXACT)
+                    .allowRgb565(true)
                     .allowHardware(true)
                     .crossfade(false)
                     .build()
@@ -1370,9 +1370,8 @@ fun ShortsGemCard(
                 model = imageRequest,
                 contentDescription = movie.title,
                 contentScale = ContentScale.FillBounds,
-                onSuccess = { isImageLoaded = true },
-                onLoading = { isImageLoaded = false },
-                onError = { isImageLoaded = false },
+                placeholder = placeholderPainter,
+                error = placeholderPainter,
                 modifier = Modifier.fillMaxSize()
             )
 

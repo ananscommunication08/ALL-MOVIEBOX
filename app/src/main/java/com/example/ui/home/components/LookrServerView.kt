@@ -255,14 +255,20 @@ fun LookrMediaCard(
                 .clip(RoundedCornerShape(10.dp))
                 .background(Color(0xFF1E222B))
         ) {
-            AsyncImage(
-                model = ImageRequest.Builder(LocalContext.current)
+            val context = LocalContext.current
+            val imageRequest = remember(item.coverUrl, context) {
+                ImageRequest.Builder(context)
                     .data(item.coverUrl)
                     .size(260, 370)
                     .scale(coil.size.Scale.FILL)
                     .precision(coil.size.Precision.INEXACT)
+                    .allowRgb565(true)
+                    .allowHardware(true)
                     .crossfade(false)
-                    .build(),
+                    .build()
+            }
+            AsyncImage(
+                model = imageRequest,
                 contentDescription = item.title,
                 contentScale = ContentScale.FillBounds,
                 modifier = Modifier.fillMaxSize()

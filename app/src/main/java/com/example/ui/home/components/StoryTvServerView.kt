@@ -34,6 +34,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -246,14 +247,20 @@ fun StoryTvMediaCard(
                 .background(Color(0xFF1E222B))
         ) {
             // Crisp image without any dark shadow or filter
-            AsyncImage(
-                model = ImageRequest.Builder(LocalContext.current)
+            val context = LocalContext.current
+            val imageRequest = remember(item.coverUrl, context) {
+                ImageRequest.Builder(context)
                     .data(item.coverUrl)
                     .size(260, 370)
                     .scale(coil.size.Scale.FILL)
                     .precision(coil.size.Precision.INEXACT)
+                    .allowRgb565(true)
+                    .allowHardware(true)
                     .crossfade(false)
-                    .build(),
+                    .build()
+            }
+            AsyncImage(
+                model = imageRequest,
                 contentDescription = item.title,
                 contentScale = ContentScale.FillBounds,
                 modifier = Modifier.fillMaxSize()

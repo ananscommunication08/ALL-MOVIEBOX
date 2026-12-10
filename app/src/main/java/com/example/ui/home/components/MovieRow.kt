@@ -46,6 +46,7 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.painter.ColorPainter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -218,20 +219,20 @@ fun MovieCard(
     val imageModel = movie.coverUrl.ifBlank { movie.backdropUrl }
     if (imageModel.isBlank()) return
     val context = LocalContext.current
-    val decodeW = if (isCompact) 200 else 280
-    val decodeH = if (isCompact) 300 else 420
+    val decodeW = if (isCompact) 180 else 260
+    val decodeH = if (isCompact) 270 else 390
     val imageRequest = remember(imageModel, context, decodeW, decodeH) {
         ImageRequest.Builder(context)
             .data(imageModel)
             .size(decodeW, decodeH)
             .scale(Scale.FILL)
             .precision(Precision.INEXACT)
+            .allowRgb565(true)
             .allowHardware(true)
             .crossfade(false)
             .build()
     }
-    var isImageLoaded by remember(imageModel) { mutableStateOf(false) }
-    val cardContainerColor = if (isImageLoaded) Color.Transparent else DarkSurface
+    val placeholderPainter = remember { ColorPainter(DarkSurface) }
 
     Column(
         modifier = baseModifier
@@ -241,10 +242,10 @@ fun MovieCard(
             .clickable(onClick = onClick)
             .testTag("movie_card_${movie.id}")
     ) {
-        // Poster Card with transparent background once loaded
+        // Poster Card with transparent container and zero-recomposition ColorPainter placeholder
         Card(
             shape = RoundedCornerShape(8.dp),
-            colors = CardDefaults.cardColors(containerColor = cardContainerColor),
+            colors = CardDefaults.cardColors(containerColor = Color.Transparent),
             elevation = CardDefaults.cardElevation(defaultElevation = if (isFocused) 8.dp else 0.dp),
             border = if (isFocused) BorderStroke(3.dp, Color.White) else null,
             modifier = if (useFixedDimension) {
@@ -262,9 +263,8 @@ fun MovieCard(
                     model = imageRequest,
                     contentDescription = movie.title,
                     contentScale = ContentScale.FillBounds,
-                    onSuccess = { isImageLoaded = true },
-                    onLoading = { isImageLoaded = false },
-                    onError = { isImageLoaded = false },
+                    placeholder = placeholderPainter,
+                    error = placeholderPainter,
                     modifier = Modifier.fillMaxSize()
                 )
 
@@ -411,20 +411,20 @@ fun MovieLandscapeCard(
     val imageModel = movie.backdropUrl.ifBlank { movie.coverUrl }
     if (imageModel.isBlank()) return
     val context = LocalContext.current
-    val decodeW = if (isCompact) 360 else 420
-    val decodeH = if (isCompact) 202 else 236
+    val decodeW = if (isCompact) 352 else 420
+    val decodeH = if (isCompact) 198 else 236
     val imageRequest = remember(imageModel, context, decodeW, decodeH) {
         ImageRequest.Builder(context)
             .data(imageModel)
             .size(decodeW, decodeH)
             .scale(Scale.FILL)
             .precision(Precision.INEXACT)
+            .allowRgb565(true)
             .allowHardware(true)
             .crossfade(false)
             .build()
     }
-    var isImageLoaded by remember(imageModel) { mutableStateOf(false) }
-    val cardContainerColor = if (isImageLoaded) Color.Transparent else DarkSurface
+    val placeholderPainter = remember { ColorPainter(DarkSurface) }
 
     Column(
         modifier = baseModifier
@@ -434,10 +434,10 @@ fun MovieLandscapeCard(
             .clickable(onClick = onClick)
             .testTag("movie_landscape_card_${movie.id}")
     ) {
-        // Landscape 16:9 widescreen card - transparent background once image loads
+        // Landscape 16:9 widescreen card - zero-recomposition ColorPainter placeholder
         Card(
             shape = RoundedCornerShape(5.dp),
-            colors = CardDefaults.cardColors(containerColor = cardContainerColor),
+            colors = CardDefaults.cardColors(containerColor = Color.Transparent),
             elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
             border = null,
             modifier = if (useFixedDimension) {
@@ -455,9 +455,8 @@ fun MovieLandscapeCard(
                     model = imageRequest,
                     contentDescription = movie.title,
                     contentScale = ContentScale.FillBounds,
-                    onSuccess = { isImageLoaded = true },
-                    onLoading = { isImageLoaded = false },
-                    onError = { isImageLoaded = false },
+                    placeholder = placeholderPainter,
+                    error = placeholderPainter,
                     modifier = Modifier.fillMaxSize()
                 )
 

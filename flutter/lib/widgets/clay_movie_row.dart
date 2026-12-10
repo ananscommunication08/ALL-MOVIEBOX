@@ -88,7 +88,7 @@ class ClayMovieRow extends StatelessWidget {
             child: ListView.separated(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
               scrollDirection: Axis.horizontal,
-              cacheExtent: 220,
+              cacheExtent: 360,
               addAutomaticKeepAlives: false,
               itemCount: section.items.length,
               separatorBuilder: (_, __) => const SizedBox(width: 12),
@@ -251,7 +251,7 @@ class ClayPortraitMovieCard extends StatelessWidget {
     final languageBadge = isCollectionTile ? null : movie.movieLanguageBadge;
     final imageUrl =
         movie.coverUrl.isNotEmpty ? movie.coverUrl : movie.backdropUrl;
-    final decodeW = (width != null && width! <= 105) ? 190 : 260;
+    final decodeW = (width != null && width! <= 105) ? 180 : 260;
 
     return _TransparentPosterFrame(
       imageUrl: imageUrl,
@@ -346,7 +346,7 @@ class ClayLandscapeMovieCard extends StatelessWidget {
     final languageBadge = isCollectionTile ? null : movie.movieLanguageBadge;
     final imageUrl =
         movie.backdropUrl.isNotEmpty ? movie.backdropUrl : movie.coverUrl;
-    final decodeW = (width != null && width! <= 190) ? 360 : 420;
+    final decodeW = (width != null && width! <= 190) ? 350 : 420;
 
     return _TransparentPosterFrame(
       imageUrl: imageUrl,

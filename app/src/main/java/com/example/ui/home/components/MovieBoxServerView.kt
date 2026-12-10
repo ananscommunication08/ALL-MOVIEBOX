@@ -92,77 +92,72 @@ fun MovieBoxServerView(
     val listState = rememberLazyListState()
     val context = LocalContext.current
 
-    // Prefetch hero banners and top 2 blocks immediately into Coil cache for instant display
-    LaunchedEffect(activeTab, tabState.banners.size, tabState.blocks.size) {
+    // Prefetch hero banners, top 5 operating blocks, and initial trending items with exact Coil MemoryCache keys
+    LaunchedEffect(activeTab, tabState.banners.size, tabState.blocks.size, tabState.trendingItems.size) {
         val loader = Coil.imageLoader(context)
-        tabState.banners.take(3).forEach { banner ->
+        fun warm(url: String, w: Int, h: Int) {
+            if (url.isBlank()) return
+            loader.enqueue(
+                ImageRequest.Builder(context)
+                    .data(url)
+                    .size(w, h)
+                    .scale(Scale.FILL)
+                    .precision(Precision.INEXACT)
+                    .allowRgb565(true)
+                    .allowHardware(true)
+                    .build()
+            )
+        }
+        tabState.banners.take(4).forEach { banner ->
             val bg = banner.backdropUrl.ifBlank { banner.posterUrl }
-            if (bg.isNotBlank()) {
-                loader.enqueue(
-                    ImageRequest.Builder(context)
-                        .data(bg)
-                        .size(720, 405)
-                        .scale(Scale.FILL)
-                        .precision(Precision.INEXACT)
-                        .allowRgb565(true)
-                        .build()
-                )
-            }
+            warm(bg, 720, 405)
+            val poster = banner.posterUrl.ifBlank { banner.backdropUrl }
+            warm(poster, 140, 210)
         }
-        tabState.blocks.take(2).forEach { block ->
-            when (block) {
-                is MobileBffBlock.CarouselSectionBlock -> {
-                    val isLand = block.section.isLandscapeDetected
-                    block.section.items.take(6).forEach { item ->
-                        val url = if (isLand) item.backdropUrl.ifBlank { item.coverUrl } else item.coverUrl.ifBlank { item.backdropUrl }
-                        if (url.isNotBlank()) {
-                            loader.enqueue(
-                                ImageRequest.Builder(context)
-                                    .data(url)
-                                    .size(if (isLand) 360 else 200, if (isLand) 202 else 300)
-                                    .scale(Scale.FILL)
-                                    .precision(Precision.INEXACT)
-                                    .allowRgb565(true)
-                                    .build()
-                            )
-                        }
-                    }
-                }
-                is MobileBffBlock.MultiTabRankingUiBlock -> {
-                    block.ranking.tabs.firstOrNull()?.subjects?.take(6)?.forEach { item ->
-                        val url = item.coverUrl.ifBlank { item.backdropUrl }
-                        if (url.isNotBlank()) {
-                            loader.enqueue(
-                                ImageRequest.Builder(context)
-                                    .data(url)
-                                    .size(200, 300)
-                                    .scale(Scale.FILL)
-                                    .precision(Precision.INEXACT)
-                                    .allowRgb565(true)
-                                    .build()
-                            )
-                        }
-                    }
-                }
-                is MobileBffBlock.CustomGridBlock -> {
-                    block.items.take(6).forEach { item ->
-                        if (item.imageUrl.isNotBlank()) {
-                            val isLand = item.imageWidth > item.imageHeight
-                            loader.enqueue(
-                                ImageRequest.Builder(context)
-                                    .data(item.imageUrl)
-                                    .size(if (isLand) 360 else 200, if (isLand) 202 else 300)
-                                    .scale(Scale.FILL)
-                                    .precision(Precision.INEXACT)
-                                    .allowRgb565(true)
-                                    .build()
-                            )
-                        }
-                    }
-                }
-                else -> Unit
-            }
+        tabState.blocks.take(5).forEach { block ->
+            warmBlockImages(block, selectedRankingSubTabs, inlineRankingCache, ::warm)
         }
+        tabState.trendingItems.take(12).forEach { movie ->
+            warm(movie.coverUrl.ifBlank { movie.backdropUrl }, 260, 390)
+        }
+    }
+
+    // Scroll-ahead prefetching so upcoming rows and trending items are already decoded in RAM before reaching viewport
+    LaunchedEffect(listState, activeTab, tabState.blocks.size, tabState.trendingItems.size) {
+        val loader = Coil.imageLoader(context)
+        val prefetchedIndices = HashSet<Int>()
+        fun warm(url: String, w: Int, h: Int) {
+            if (url.isBlank()) return
+            loader.enqueue(
+                ImageRequest.Builder(context)
+                    .data(url)
+                    .size(w, h)
+                    .scale(Scale.FILL)
+                    .precision(Precision.INEXACT)
+                    .allowRgb565(true)
+                    .allowHardware(true)
+                    .build()
+            )
+        }
+        snapshotFlow { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }
+            .distinctUntilChanged()
+            .collect { lastVisible ->
+                val blockOffset = if (tabState.banners.isNotEmpty()) 1 else 0
+                val lookAheadStart = (lastVisible - blockOffset + 1).coerceAtLeast(0)
+                val lookAheadEnd = (lookAheadStart + 3).coerceAtMost(tabState.blocks.lastIndex)
+                for (bi in lookAheadStart..lookAheadEnd) {
+                    if (prefetchedIndices.add(bi)) {
+                        warmBlockImages(tabState.blocks[bi], selectedRankingSubTabs, inlineRankingCache, ::warm)
+                    }
+                }
+                val trendingStartIdx = blockOffset + tabState.blocks.size + 1
+                if (lastVisible + 3 >= trendingStartIdx && tabState.trendingItems.isNotEmpty()) {
+                    val approxTrendingItem = ((lastVisible - trendingStartIdx).coerceAtLeast(0)) * 3
+                    tabState.trendingItems.drop(approxTrendingItem).take(15).forEach { movie ->
+                        warm(movie.coverUrl.ifBlank { movie.backdropUrl }, 260, 390)
+                    }
+                }
+            }
     }
 
     // Reset scroll cleanly when switching top tabs
@@ -199,7 +194,7 @@ fun MovieBoxServerView(
             .fillMaxSize()
             .background(DarkBackground)
     ) {
-        val gridColumns = if (maxWidth >= 600.dp) 6 else 4
+        val gridColumns = if (maxWidth >= 600.dp) 5 else 3
 
         Column(
             modifier = Modifier.fillMaxSize()
@@ -384,6 +379,7 @@ fun MovieBoxServerView(
                                     activeCategoryId = activeSubCatId,
                                     items = resolvedItems,
                                     isLoadingSubTab = isLoadingSubTab,
+                                    compactCards = !ranking.hasAllDestination,
                                     onSelectSubTab = { subTab ->
                                         onSelectRankingSubTab(ranking.id, subTab.categoryId, subTab.subjects)
                                     },
@@ -409,7 +405,7 @@ fun MovieBoxServerView(
                                 MovieRow(
                                     section = section,
                                     isLandscape = isLandscape,
-                                    compactCards = true,
+                                    compactCards = !section.hasViewMoreDestination,
                                     onMovieClick = { movie ->
                                         onMovieClick(movie, section.items, isShortsRow || movie.subjectType == 7)
                                     },
@@ -440,6 +436,7 @@ fun MovieBoxServerView(
                                     CustomHorizontalSectionView(
                                         block = filteredBlock,
                                         isLandscape = isLandscapeBlock,
+                                        compactCards = !filteredBlock.hasViewMoreDestination,
                                         onViewMoreClick = if (filteredBlock.hasViewMoreDestination) {
                                             {
                                                 onDeepLinkClick(
@@ -576,10 +573,36 @@ private fun MultiTabRankingSectionView(
     activeCategoryId: String,
     items: List<MovieItem>,
     isLoadingSubTab: Boolean,
+    compactCards: Boolean,
     onSelectSubTab: (com.example.data.model.MultiTabRankingSubTab) -> Unit,
     onAllClick: () -> Unit,
     onMovieClick: (MovieItem) -> Unit
 ) {
+    val cardW = if (compactCards) 90.dp else 128.dp
+    val cardH = if (compactCards) 135.dp else 192.dp
+    val context = LocalContext.current
+    LaunchedEffect(activeCategoryId, items.size, compactCards) {
+        if (items.isNotEmpty()) {
+            val loader = Coil.imageLoader(context)
+            val w = if (compactCards) 180 else 260
+            val h = if (compactCards) 270 else 390
+            items.take(8).forEach { movie ->
+                val url = movie.coverUrl.ifBlank { movie.backdropUrl }
+                if (url.isNotBlank()) {
+                    loader.enqueue(
+                        ImageRequest.Builder(context)
+                            .data(url)
+                            .size(w, h)
+                            .scale(Scale.FILL)
+                            .precision(Precision.INEXACT)
+                            .allowRgb565(true)
+                            .allowHardware(true)
+                            .build()
+                    )
+                }
+            }
+        }
+    }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -670,12 +693,12 @@ private fun MultiTabRankingSectionView(
             }
         }
 
-        // Horizontal Poster Row (no #1/#2 badges; compact 90x135 cards on MovieBox homepage; untitled trailing card acts as View More)
+        // Horizontal Poster Row (compact 90x135 only when "All" is absent; normal 128x192 when "All" is present)
         if (isLoadingSubTab) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(147.dp),
+                    .height(cardH + 12.dp),
                 contentAlignment = Alignment.Center
             ) {
                 CircularProgressIndicator(
@@ -687,7 +710,7 @@ private fun MultiTabRankingSectionView(
         } else if (items.isNotEmpty()) {
             LazyRow(
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(if (compactCards) 10.dp else 12.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 itemsIndexed(
@@ -699,8 +722,8 @@ private fun MultiTabRankingSectionView(
                     MovieCard(
                         movie = movie,
                         useFixedDimension = true,
-                        cardWidth = 90.dp,
-                        cardHeight = 135.dp,
+                        cardWidth = cardW,
+                        cardHeight = cardH,
                         isCollectionTile = isUntitledViewMore,
                         onClick = {
                             if (isUntitledViewMore) {
@@ -737,10 +760,16 @@ fun RankedPosterCard(
 private fun CustomHorizontalSectionView(
     block: MobileBffBlock.CustomGridBlock,
     isLandscape: Boolean,
+    compactCards: Boolean,
     onViewMoreClick: (() -> Unit)?,
     onItemClick: (CustomCollectionItem) -> Unit
 ) {
     if (block.items.isEmpty()) return
+
+    val landscapeW = if (compactCards) 176.dp else 210.dp
+    val landscapeH = if (compactCards) 99.dp else 118.dp
+    val portraitW = if (compactCards) 90.dp else 128.dp
+    val portraitH = if (compactCards) 135.dp else 192.dp
 
     Column(
         modifier = Modifier
@@ -802,10 +831,10 @@ private fun CustomHorizontalSectionView(
             }
         }
 
-        // Always render horizontally on homepage with uniform compact Portrait (90x135) or Landscape (176x99) cards
+        // Compact only when "View More" is absent; normal size when "View More" is present
         LazyRow(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (compactCards) 10.dp else 12.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
             itemsIndexed(
@@ -837,8 +866,8 @@ private fun CustomHorizontalSectionView(
                         movie = cardMovie,
                         onClick = { onItemClick(item) },
                         useFixedDimension = true,
-                        cardWidth = 176.dp,
-                        cardHeight = 99.dp,
+                        cardWidth = landscapeW,
+                        cardHeight = landscapeH,
                         isCollectionTile = isCategoryArtworkTile
                     )
                 } else {
@@ -846,13 +875,60 @@ private fun CustomHorizontalSectionView(
                         movie = cardMovie,
                         onClick = { onItemClick(item) },
                         useFixedDimension = true,
-                        cardWidth = 90.dp,
-                        cardHeight = 135.dp,
+                        cardWidth = portraitW,
+                        cardHeight = portraitH,
                         isCollectionTile = isCategoryArtworkTile
                     )
                 }
             }
         }
+    }
+}
+
+private inline fun warmBlockImages(
+    block: MobileBffBlock,
+    selectedRankingSubTabs: Map<String, String>,
+    inlineRankingCache: Map<String, List<MovieItem>>,
+    warm: (url: String, w: Int, h: Int) -> Unit
+) {
+    when (block) {
+        is MobileBffBlock.CarouselSectionBlock -> {
+            val sec = block.section
+            val isLand = sec.isLandscapeDetected
+            val isCompact = !sec.hasViewMoreDestination
+            val w = if (isLand) (if (isCompact) 352 else 420) else (if (isCompact) 180 else 260)
+            val h = if (isLand) (if (isCompact) 198 else 236) else (if (isCompact) 270 else 390)
+            sec.items.take(8).forEach { item ->
+                val url = if (isLand) item.backdropUrl.ifBlank { item.coverUrl } else item.coverUrl.ifBlank { item.backdropUrl }
+                warm(url, w, h)
+            }
+        }
+        is MobileBffBlock.MultiTabRankingUiBlock -> {
+            val ranking = block.ranking
+            val activeCat = selectedRankingSubTabs[ranking.id] ?: ranking.tabs.firstOrNull()?.categoryId.orEmpty()
+            val items = ranking.tabs.find { it.categoryId == activeCat }?.subjects?.takeIf { it.isNotEmpty() }
+                ?: inlineRankingCache["${ranking.id}_$activeCat"]
+                ?: ranking.tabs.firstOrNull()?.subjects.orEmpty()
+            val isCompact = !ranking.hasAllDestination
+            val w = if (isCompact) 180 else 260
+            val h = if (isCompact) 270 else 390
+            items.take(8).forEach { item ->
+                warm(item.coverUrl.ifBlank { item.backdropUrl }, w, h)
+            }
+        }
+        is MobileBffBlock.CustomGridBlock -> {
+            val visibleItems = block.items.filter { it.imageUrl.isNotBlank() }
+            if (visibleItems.isEmpty()) return
+            val dims = visibleItems.filter { it.imageWidth > 0 && it.imageHeight > 0 }
+            val isLand = dims.isNotEmpty() && dims.count { it.imageWidth > it.imageHeight } * 2 >= dims.size
+            val isCompact = !block.hasViewMoreDestination
+            val w = if (isLand) (if (isCompact) 352 else 420) else (if (isCompact) 180 else 260)
+            val h = if (isLand) (if (isCompact) 198 else 236) else (if (isCompact) 270 else 390)
+            visibleItems.take(8).forEach { item ->
+                warm(item.imageUrl, w, h)
+            }
+        }
+        else -> Unit
     }
 }
 

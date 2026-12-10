@@ -479,25 +479,27 @@ class _HomeScreenState extends State<HomeScreen> {
     _prefetchInitialBffImages(
       banners: accumulatedBanners,
       blocks: accumulatedBlocks,
+      trendingItems: initialTrendingItems,
     );
   }
 
   void _prefetchInitialBffImages({
-    required List<HeroBanner> banners,
-    required List<MobileBffBlock> blocks,
+    List<HeroBanner> banners = const [],
+    List<MobileBffBlock> blocks = const [],
+    List<MovieItem> trendingItems = const [],
   }) {
     if (!mounted) return;
     final seen = <String>{};
 
-    void warm(String rawUrl, int memW) {
+    void warm(String rawUrl, int memW, int maxDiskW) {
       final url = rawUrl.trim();
-      if (url.isEmpty || !seen.add(url)) return;
+      if (url.isEmpty || !seen.add('$url@$memW@$maxDiskW')) return;
       unawaited(
         precacheImage(
           ResizeImage.resizeIfNeeded(
             memW,
             null,
-            CachedNetworkImageProvider(url),
+            CachedNetworkImageProvider(url, maxWidth: maxDiskW),
           ),
           context,
           onError: (_, __) {},
@@ -505,14 +507,15 @@ class _HomeScreenState extends State<HomeScreen> {
       );
     }
 
-    for (final b in banners.take(3)) {
-      warm(b.backdropUrl.isNotEmpty ? b.backdropUrl : b.posterUrl, 720);
-      if (b.posterUrl.isNotEmpty) warm(b.posterUrl, 140);
+    for (final b in banners.take(4)) {
+      warm(b.backdropUrl.isNotEmpty ? b.backdropUrl : b.posterUrl, 720, 760);
+      final poster = b.posterUrl.isNotEmpty ? b.posterUrl : b.backdropUrl;
+      if (poster.isNotEmpty) warm(poster, 140, 160);
     }
 
     var warmedRows = 0;
     for (final block in blocks) {
-      if (warmedRows >= 2) break;
+      if (warmedRows >= 5) break;
       switch (block) {
         case MultiTabRankingUiBlock():
           final subjects = block.ranking.tabs.isNotEmpty
@@ -520,8 +523,13 @@ class _HomeScreenState extends State<HomeScreen> {
               : const <MovieItem>[];
           if (subjects.isNotEmpty) {
             warmedRows++;
-            for (final m in subjects.take(5)) {
-              warm(m.coverUrl.isNotEmpty ? m.coverUrl : m.backdropUrl, 190);
+            final memW = block.ranking.hasAllDestination ? 260 : 180;
+            for (final m in subjects.take(8)) {
+              warm(
+                m.coverUrl.isNotEmpty ? m.coverUrl : m.backdropUrl,
+                memW,
+                memW + 20,
+              );
             }
           }
         case CarouselSectionBlock():
@@ -529,23 +537,44 @@ class _HomeScreenState extends State<HomeScreen> {
           if (sec.items.isNotEmpty) {
             warmedRows++;
             final isLand = sec.isLandscapeDetected;
-            for (final m in sec.items.take(5)) {
+            final isCompact = !sec.hasViewMoreDestination;
+            final memW = isLand
+                ? (isCompact ? 350 : 420)
+                : (isCompact ? 180 : 260);
+            for (final m in sec.items.take(8)) {
               warm(
                 isLand
                     ? (m.backdropUrl.isNotEmpty ? m.backdropUrl : m.coverUrl)
                     : (m.coverUrl.isNotEmpty ? m.coverUrl : m.backdropUrl),
-                isLand ? 360 : 190,
+                memW,
+                memW + 20,
               );
             }
           }
         case CustomGridBlock():
-          if (block.items.isNotEmpty) {
+          final visible =
+              block.items.where((it) => it.imageUrl.trim().isNotEmpty).toList();
+          if (visible.isNotEmpty) {
             warmedRows++;
-            for (final it in block.items.take(5)) {
-              warm(it.imageUrl, 360);
+            final dims = visible
+                .where((it) => it.imageWidth > 0 && it.imageHeight > 0)
+                .toList();
+            final isLand = dims.isNotEmpty &&
+                dims.where((it) => it.imageWidth > it.imageHeight).length * 2 >=
+                    dims.length;
+            final isCompact = !block.hasViewMoreDestination;
+            final memW = isLand
+                ? (isCompact ? 350 : 420)
+                : (isCompact ? 180 : 260);
+            for (final it in visible.take(8)) {
+              warm(it.imageUrl, memW, memW + 20);
             }
           }
       }
+    }
+
+    for (final m in trendingItems.take(9)) {
+      warm(m.coverUrl.isNotEmpty ? m.coverUrl : m.backdropUrl, 260, 280);
     }
   }
 
@@ -655,6 +684,8 @@ class _HomeScreenState extends State<HomeScreen> {
       trendingHasMore = tHasMore && items.isNotEmpty;
     }
 
+    final prevBlockCount = tabState.blocks.length;
+    final prevTrendingCount = tabState.trendingItems.length;
     setState(() {
       _mobileTabStates[tab] = _mobileStateFor(tab).copyWith(
         banners: currentBanners,
@@ -668,6 +699,10 @@ class _HomeScreenState extends State<HomeScreen> {
         isLoadingMore: false,
       );
     });
+    _prefetchInitialBffImages(
+      blocks: currentBlocks.skip(prevBlockCount).toList(),
+      trendingItems: trendingItems.skip(prevTrendingCount).toList(),
+    );
   }
 
   Future<void> _loadMoreMobileTrending(
@@ -700,6 +735,7 @@ class _HomeScreenState extends State<HomeScreen> {
     if (!mounted || (_mobileLoadGen[tab] ?? 0) != gen) return;
 
     final (items, hasMore) = res;
+    final prevTrendingCount = tabState.trendingItems.length;
     setState(() {
       final current = _mobileStateFor(tab);
       final existingKeys = current.trendingItems
@@ -716,6 +752,12 @@ class _HomeScreenState extends State<HomeScreen> {
         isLoadingMore: false,
       );
     });
+    final updatedTrending = _mobileStateFor(tab).trendingItems;
+    if (updatedTrending.length > prevTrendingCount) {
+      _prefetchInitialBffImages(
+        trendingItems: updatedTrending.skip(prevTrendingCount).toList(),
+      );
+    }
   }
 
   Future<void> _selectInlineRankingSubTab(
@@ -763,6 +805,33 @@ class _HomeScreenState extends State<HomeScreen> {
       }
       _inlineRankingLoadingKeys.remove(cacheKey);
     });
+    if (loadedItems.isNotEmpty) {
+      final blocks = _mobileTabStates[_activeMobileTab]?.blocks ?? const [];
+      var isCompact = false;
+      for (final b in blocks) {
+        if (b is MultiTabRankingUiBlock && b.ranking.id == rankingBlockId) {
+          isCompact = !b.ranking.hasAllDestination;
+          break;
+        }
+      }
+      final memW = isCompact ? 180 : 260;
+      for (final m in loadedItems.take(8)) {
+        final url = (m.coverUrl.isNotEmpty ? m.coverUrl : m.backdropUrl).trim();
+        if (url.isNotEmpty) {
+          unawaited(
+            precacheImage(
+              ResizeImage.resizeIfNeeded(
+                memW,
+                null,
+                CachedNetworkImageProvider(url, maxWidth: memW + 20),
+              ),
+              context,
+              onError: (_, __) {},
+            ),
+          );
+        }
+      }
+    }
   }
 
   void _openMobileDeepLink(
@@ -1508,7 +1577,7 @@ class _HomeScreenState extends State<HomeScreen> {
       onRefresh: () => _refreshMobileBffTab(MovieBoxBffTab.home),
       child: CustomScrollView(
         controller: _scrollController,
-        cacheExtent: 260,
+        cacheExtent: 550,
         physics: const AlwaysScrollableScrollPhysics(),
         slivers: [
           if (_movieBoxFeed.heroBanners.isNotEmpty)
@@ -1526,7 +1595,7 @@ class _HomeScreenState extends State<HomeScreen> {
               child: ClayMovieRow(
                 section: sec,
                 isLandscape: sec.isLandscapeDetected,
-                compactCards: true,
+                compactCards: false,
                 onMovieTap: (movie) =>
                     _openPlayerScreen(movie, playlist: sec.items),
                 onViewMoreTap: _openViewMoreScreen,
@@ -1641,7 +1710,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       onRefresh: () => _refreshMobileBffTab(_activeMobileTab),
                       child: CustomScrollView(
                         controller: _scrollController,
-                        cacheExtent: 260,
+                        cacheExtent: 550,
                         physics: const AlwaysScrollableScrollPhysics(),
                         slivers: [
                           if (tabState.banners.isNotEmpty)
@@ -1699,7 +1768,7 @@ class _HomeScreenState extends State<HomeScreen> {
                             ),
                             ClayMovieSliverGrid(
                               items: visibleTrending,
-                              compactColumns: true,
+                              compactColumns: false,
                               onMovieTap: (movie) => _openPlayerScreen(
                                 movie,
                                 playlist: visibleTrending,
@@ -1747,7 +1816,7 @@ class _HomeScreenState extends State<HomeScreen> {
             activeCategoryId: activeSubCatId,
             items: resolvedItems,
             isLoadingSubTab: isLoadingSubTab,
-            compactCards: true,
+            compactCards: !ranking.hasAllDestination,
             onSelectSubTab: (subTab) => _selectInlineRankingSubTab(
               ranking.id,
               subTab.categoryId,
@@ -1775,7 +1844,7 @@ class _HomeScreenState extends State<HomeScreen> {
           child: ClayMovieRow(
             section: section,
             isLandscape: isLandscape,
-            compactCards: true,
+            compactCards: !section.hasViewMoreDestination,
             onMovieTap: (movie) =>
                 _openPlayerScreen(movie, playlist: section.items),
             onViewMoreTap: section.hasViewMoreDestination
@@ -1813,7 +1882,7 @@ class _HomeScreenState extends State<HomeScreen> {
         return SliverToBoxAdapter(
           child: ClayCustomCollectionRow(
             block: filteredBlock,
-            compactCards: true,
+            compactCards: !filteredBlock.hasViewMoreDestination,
             onViewMoreTap: filteredBlock.hasViewMoreDestination
                 ? () {
                     _openMobileDeepLink(

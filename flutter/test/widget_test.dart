@@ -3138,6 +3138,122 @@ void main() {
         .toList();
     expect(gridImages, isNotEmpty);
     expect(gridImages.every((img) => img.fit == BoxFit.fill), isTrue);
+
+    // Verify View More / All conditional card sizing:
+    // - without View More/All -> compact (90x135 / 176x99)
+    // - with View More/All -> default (128x192 / 210x118)
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildMovieBoxClayLightTheme(),
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: Column(
+              children: [
+                ClayMultiTabRankingSection(
+                  ranking: const MultiTabRankingBlock(
+                    id: 'rank_no_all',
+                    title: 'No All Ranking',
+                    tabs: [
+                      MultiTabRankingSubTab(
+                        categoryId: 'c1',
+                        title: 'Top',
+                        subjects: [
+                          MovieItem(
+                            id: 'na1',
+                            title: 'Compact Rank Item',
+                            coverUrl: 'https://img.example.com/na1.jpg',
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                  activeCategoryId: 'c1',
+                  items: const [
+                    MovieItem(
+                      id: 'na1',
+                      title: 'Compact Rank Item',
+                      coverUrl: 'https://img.example.com/na1.jpg',
+                    ),
+                  ],
+                  isLoadingSubTab: false,
+                  compactCards: true,
+                  onSelectSubTab: (_) {},
+                  onAllTap: () {},
+                  onMovieTap: _noopMovie,
+                ),
+                ClayMultiTabRankingSection(
+                  ranking: const MultiTabRankingBlock(
+                    id: 'rank_with_all',
+                    title: 'With All Ranking',
+                    rankingListId: 'rl_10',
+                    tabs: [
+                      MultiTabRankingSubTab(
+                        categoryId: 'c2',
+                        title: 'Hits',
+                        subjects: [
+                          MovieItem(
+                            id: 'wa1',
+                            title: 'Normal Rank Item',
+                            coverUrl: 'https://img.example.com/wa1.jpg',
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                  activeCategoryId: 'c2',
+                  items: const [
+                    MovieItem(
+                      id: 'wa1',
+                      title: 'Normal Rank Item',
+                      coverUrl: 'https://img.example.com/wa1.jpg',
+                    ),
+                  ],
+                  isLoadingSubTab: false,
+                  compactCards: false,
+                  onSelectSubTab: (_) {},
+                  onAllTap: () {},
+                  onMovieTap: _noopMovie,
+                ),
+                ClayMovieRow(
+                  isLandscape: true,
+                  compactCards: false,
+                  section: const CategorySection(
+                    id: 'vm_land',
+                    title: 'Landscape View More',
+                    type: 'SUBJECTS_MOVIE',
+                    deepLink: 'oneroom://open?type=/home/category&categoryType=1',
+                    items: [
+                      MovieItem(
+                        id: 'vml1',
+                        title: 'Normal Land',
+                        backdropUrl: 'https://img.example.com/vml1.jpg',
+                      ),
+                    ],
+                  ),
+                  onMovieTap: _noopMovie,
+                  onViewMoreTap: (_) {},
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    final rankCards = tester
+        .widgetList<ClayPortraitMovieCard>(find.byType(ClayPortraitMovieCard))
+        .toList();
+    expect(rankCards[0].width, 90);
+    expect(rankCards[0].posterHeight, 135);
+    expect(rankCards[1].width, 128);
+    expect(rankCards[1].posterHeight, 192);
+
+    final vmLandCard = tester.widget<ClayLandscapeMovieCard>(
+      find.byType(ClayLandscapeMovieCard).first,
+    );
+    expect(vmLandCard.width, 210);
+    expect(vmLandCard.frameHeight, 118);
   });
 }
 

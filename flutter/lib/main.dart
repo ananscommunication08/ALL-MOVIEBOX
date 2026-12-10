@@ -16,16 +16,17 @@ class _MovieBoxHttpOverrides extends HttpOverrides {
   @override
   HttpClient createHttpClient(SecurityContext? context) {
     return super.createHttpClient(context)
-      ..maxConnectionsPerHost = 24
-      ..idleTimeout = const Duration(seconds: 20);
+      ..maxConnectionsPerHost = 32
+      ..connectionTimeout = const Duration(seconds: 6)
+      ..idleTimeout = const Duration(seconds: 25);
   }
 }
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   HttpOverrides.global = _MovieBoxHttpOverrides();
-  PaintingBinding.instance.imageCache.maximumSize = 600;
-  PaintingBinding.instance.imageCache.maximumSizeBytes = 200 * 1024 * 1024;
+  PaintingBinding.instance.imageCache.maximumSize = 1000;
+  PaintingBinding.instance.imageCache.maximumSizeBytes = 250 * 1024 * 1024;
   AppStorageService.instance.ensureLoaded();
   DownloadManager.instance.ensureLoaded();
   MusicPlaybackController.instance.syncFromNative();

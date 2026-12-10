@@ -61,15 +61,16 @@ class MainActivity : ComponentActivity() {
 
         // Configure ultra-high-performance Coil ImageLoader for instantaneous image rendering
         val imageDispatcher = okhttp3.Dispatcher().apply {
-            maxRequests = 64
-            maxRequestsPerHost = 24
+            maxRequests = 96
+            maxRequestsPerHost = 32
         }
         val imageOkHttpClient = OkHttpClient.Builder()
             .dispatcher(imageDispatcher)
-            .connectionPool(ConnectionPool(20, 5, TimeUnit.MINUTES))
-            .connectTimeout(10, TimeUnit.SECONDS)
-            .readTimeout(15, TimeUnit.SECONDS)
-            .cache(Cache(applicationContext.cacheDir.resolve("http_image_cache"), 150L * 1024 * 1024))
+            .connectionPool(ConnectionPool(32, 5, TimeUnit.MINUTES))
+            .connectTimeout(6, TimeUnit.SECONDS)
+            .readTimeout(12, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(true)
+            .cache(Cache(applicationContext.cacheDir.resolve("http_image_cache"), 200L * 1024 * 1024))
             .build()
 
         val isTv = com.example.util.DeviceUtils.isAndroidTv(applicationContext)
@@ -84,19 +85,22 @@ class MainActivity : ComponentActivity() {
         }
         val imageLoader = ImageLoader.Builder(applicationContext)
             .okHttpClient(imageOkHttpClient)
+            .fetcherDispatcher(kotlinx.coroutines.Dispatchers.IO.limitedParallelism(32))
+            .decoderDispatcher(kotlinx.coroutines.Dispatchers.Default.limitedParallelism(8))
+            .bitmapFactoryMaxParallelism(8)
             .components {
                 add(coil.decode.SvgDecoder.Factory())
             }
             .memoryCache {
                 MemoryCache.Builder(applicationContext)
-                    .maxSizePercent(if (isTv) 0.20 else 0.35)
+                    .maxSizePercent(if (isTv) 0.22 else 0.35)
                     .strongReferencesEnabled(true)
                     .build()
             }
             .diskCache {
                 DiskCache.Builder()
                     .directory(applicationContext.cacheDir.resolve("image_cache"))
-                    .maxSizeBytes(200L * 1024 * 1024)
+                    .maxSizeBytes(250L * 1024 * 1024)
                     .build()
             }
             .allowRgb565(true)
