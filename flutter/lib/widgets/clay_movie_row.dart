@@ -11,21 +11,27 @@ class ClayMovieRow extends StatelessWidget {
     required this.onMovieTap,
     this.onViewMoreTap,
     this.isLandscape = false,
+    this.compactCards = false,
   });
 
   final CategorySection section;
   final ValueChanged<MovieItem> onMovieTap;
   final ValueChanged<CategorySection>? onViewMoreTap;
   final bool isLandscape;
+  final bool compactCards;
 
   @override
   Widget build(BuildContext context) {
     if (section.items.isEmpty) return const SizedBox.shrink();
     final clay = context.clay;
     final hasAnyTitle = section.items.any((m) => m.title.trim().isNotEmpty);
+    final portraitW = compactCards ? 90.0 : 128.0;
+    final portraitH = compactCards ? 135.0 : 192.0;
+    final landscapeW = compactCards ? 176.0 : 210.0;
+    final landscapeH = compactCards ? 99.0 : 118.0;
     final rowHeight = isLandscape
-        ? (hasAnyTitle ? 156.0 : 134.0)
-        : (hasAnyTitle ? 232.0 : 208.0);
+        ? (hasAnyTitle ? (landscapeH + 39.0) : (landscapeH + 16.0))
+        : (hasAnyTitle ? (portraitH + 39.0) : (portraitH + 16.0));
 
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 8),
@@ -83,6 +89,7 @@ class ClayMovieRow extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
               scrollDirection: Axis.horizontal,
               cacheExtent: 220,
+              addAutomaticKeepAlives: false,
               itemCount: section.items.length,
               separatorBuilder: (_, __) => const SizedBox(width: 12),
               itemBuilder: (context, index) {
@@ -90,11 +97,15 @@ class ClayMovieRow extends StatelessWidget {
                 if (isLandscape) {
                   return ClayLandscapeMovieCard(
                     movie: movie,
+                    width: landscapeW,
+                    frameHeight: landscapeH,
                     onTap: () => onMovieTap(movie),
                   );
                 }
                 return ClayPortraitMovieCard(
                   movie: movie,
+                  width: portraitW,
+                  posterHeight: portraitH,
                   onTap: () => onMovieTap(movie),
                 );
               },
@@ -148,7 +159,7 @@ class _TransparentPosterFrame extends StatelessWidget {
                 fadeOutDuration: Duration.zero,
                 placeholderFadeInDuration: Duration.zero,
                 filterQuality: FilterQuality.low,
-                fit: BoxFit.cover,
+                fit: BoxFit.fill,
                 width: double.infinity,
                 height: double.infinity,
                 placeholder: (_, __) => ColoredBox(color: clay.canvasDeep),
@@ -240,33 +251,29 @@ class ClayPortraitMovieCard extends StatelessWidget {
     final languageBadge = isCollectionTile ? null : movie.movieLanguageBadge;
     final imageUrl =
         movie.coverUrl.isNotEmpty ? movie.coverUrl : movie.backdropUrl;
+    final decodeW = (width != null && width! <= 105) ? 190 : 260;
 
     return _TransparentPosterFrame(
       imageUrl: imageUrl,
-      memCacheWidth: 260,
-      maxWidthDiskCache: 280,
+      memCacheWidth: decodeW,
+      maxWidthDiskCache: decodeW + 20,
       radius: 6,
       fallbackIcon: Icon(
         Icons.movie_creation_outlined,
         color: clay.textMuted,
       ),
-      overlay: Stack(
-        fit: StackFit.expand,
-        children: [
-          if (rank != null)
-            Positioned(
-              top: 0,
-              left: 0,
-              child: _RankBadge(rank: rank!),
-            ),
-          if (languageBadge != null && languageBadge.isNotEmpty)
-            Positioned(
-              top: rank != null ? 24 : 6,
-              left: 6,
-              child: _MovieLanguageTag(language: languageBadge),
-            ),
-        ],
-      ),
+      overlay: (languageBadge != null && languageBadge.isNotEmpty)
+          ? Stack(
+              fit: StackFit.expand,
+              children: [
+                Positioned(
+                  top: 6,
+                  left: 6,
+                  child: _MovieLanguageTag(language: languageBadge),
+                ),
+              ],
+            )
+          : const SizedBox.shrink(),
     );
   }
 }
@@ -339,11 +346,12 @@ class ClayLandscapeMovieCard extends StatelessWidget {
     final languageBadge = isCollectionTile ? null : movie.movieLanguageBadge;
     final imageUrl =
         movie.backdropUrl.isNotEmpty ? movie.backdropUrl : movie.coverUrl;
+    final decodeW = (width != null && width! <= 190) ? 360 : 420;
 
     return _TransparentPosterFrame(
       imageUrl: imageUrl,
-      memCacheWidth: 420,
-      maxWidthDiskCache: 440,
+      memCacheWidth: decodeW,
+      maxWidthDiskCache: decodeW + 20,
       radius: 6,
       fallbackIcon: const SizedBox.shrink(),
       overlay: (languageBadge != null && languageBadge.isNotEmpty)
@@ -358,43 +366,6 @@ class ClayLandscapeMovieCard extends StatelessWidget {
               ],
             )
           : const SizedBox.shrink(),
-    );
-  }
-}
-
-class _RankBadge extends StatelessWidget {
-  const _RankBadge({required this.rank});
-
-  final int rank;
-
-  @override
-  Widget build(BuildContext context) {
-    final Color bg;
-    switch (rank) {
-      case 1:
-        bg = const Color(0xFFF59E0B);
-      case 2:
-        bg = const Color(0xFF94A3B8);
-      case 3:
-        bg = const Color(0xFFD97706);
-      default:
-        bg = const Color(0xCC18181B);
-    }
-
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: const BorderRadius.only(bottomRight: Radius.circular(8)),
-      ),
-      child: Text(
-        '#$rank',
-        style: TextStyle(
-          color: rank <= 2 ? Colors.black : Colors.white,
-          fontSize: 10.5,
-          fontWeight: FontWeight.w900,
-        ),
-      ),
     );
   }
 }

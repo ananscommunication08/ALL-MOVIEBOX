@@ -1075,7 +1075,7 @@ private fun TvHeroSlider(
                         .crossfade(true)
                         .build(),
                     contentDescription = banner.title,
-                    contentScale = ContentScale.Crop,
+                    contentScale = ContentScale.FillBounds,
                     modifier = Modifier.fillMaxSize()
                 )
                 // Left & Bottom gradient overlay for maximum readability
@@ -1337,7 +1337,7 @@ private fun TvHeroCard(
                 .crossfade(true)
                 .build(),
             contentDescription = banner.title,
-            contentScale = ContentScale.Crop,
+            contentScale = ContentScale.FillBounds,
             modifier = Modifier.fillMaxSize()
         )
 
@@ -1540,7 +1540,7 @@ private fun TvMovieCard(
                     .crossfade(true)
                     .build(),
                 contentDescription = movie.title,
-                contentScale = ContentScale.Crop,
+                contentScale = ContentScale.FillBounds,
                 modifier = Modifier.fillMaxSize()
             )
 

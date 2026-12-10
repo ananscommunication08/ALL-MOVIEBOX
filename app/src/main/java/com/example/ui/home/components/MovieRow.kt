@@ -51,10 +51,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import coil.size.Precision
+import coil.size.Scale
 import com.example.data.model.CategorySection
 import com.example.data.model.MovieItem
 import com.example.ui.components.SubjectTypeBadge
@@ -70,7 +73,8 @@ fun MovieRow(
     onMovieClick: (MovieItem) -> Unit,
     onViewMoreClick: ((CategorySection) -> Unit)? = null,
     modifier: Modifier = Modifier,
-    isLandscape: Boolean = false
+    isLandscape: Boolean = false,
+    compactCards: Boolean = false
 ) {
     val visibleItems = remember(section.items) {
         section.items.filter { it.coverUrl.isNotBlank() || it.backdropUrl.isNotBlank() }
@@ -146,26 +150,35 @@ fun MovieRow(
 
         // Horizontal List of Cards (Landscape or Portrait based on isLandscape)
         val isShortSection = section.isHotShortTvSection
+        val portraitWidth = if (compactCards) 90.dp else 128.dp
+        val portraitHeight = if (compactCards) 135.dp else 192.dp
+        val landscapeWidth = if (compactCards) 176.dp else 210.dp
+        val landscapeHeight = if (compactCards) 99.dp else 118.dp
 
         LazyRow(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (compactCards) 10.dp else 12.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
             itemsIndexed(
                 visibleItems,
-                key = { index, movie -> "${section.id}_${movie.id.ifBlank { movie.title }}_$index" }
+                key = { index, movie -> "${section.id}_${movie.id.ifBlank { movie.title }}_$index" },
+                contentType = { _, _ -> if (isLandscape) "landscape_card" else "portrait_card" }
             ) { _, movie ->
                 if (isLandscape) {
                     MovieLandscapeCard(
                         movie = movie,
                         onClick = { onMovieClick(movie) },
+                        cardWidth = landscapeWidth,
+                        cardHeight = landscapeHeight,
                         forceShortsTag = isShortSection
                     )
                 } else {
                     MovieCard(
                         movie = movie,
                         onClick = { onMovieClick(movie) },
+                        cardWidth = portraitWidth,
+                        cardHeight = portraitHeight,
                         forceShortsTag = isShortSection
                     )
                 }
@@ -180,16 +193,15 @@ fun MovieCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     useFixedDimension: Boolean = true,
+    cardWidth: Dp = 128.dp,
+    cardHeight: Dp = 192.dp,
     forceShortsTag: Boolean = false,
-    rank: Int? = null,
+    @Suppress("UNUSED_PARAMETER") rank: Int? = null,
     isCollectionTile: Boolean = false
 ) {
     var isFocused by remember { mutableStateOf(false) }
     val focusScale = if (isFocused) Modifier.scale(1.04f) else Modifier
-
-    // Uniform cinema portrait poster dimensions across all homepage rows
-    val cardWidth = 128.dp
-    val cardHeight = 192.dp
+    val isCompact = useFixedDimension && cardWidth <= 105.dp
 
     val baseModifier = if (useFixedDimension) {
         modifier.width(cardWidth)
@@ -206,10 +218,14 @@ fun MovieCard(
     val imageModel = movie.coverUrl.ifBlank { movie.backdropUrl }
     if (imageModel.isBlank()) return
     val context = LocalContext.current
-    val imageRequest = remember(imageModel, context) {
+    val decodeW = if (isCompact) 200 else 280
+    val decodeH = if (isCompact) 300 else 420
+    val imageRequest = remember(imageModel, context, decodeW, decodeH) {
         ImageRequest.Builder(context)
             .data(imageModel)
-            .size(280, 420)
+            .size(decodeW, decodeH)
+            .scale(Scale.FILL)
+            .precision(Precision.INEXACT)
             .allowHardware(true)
             .crossfade(false)
             .build()
@@ -245,35 +261,15 @@ fun MovieCard(
                 AsyncImage(
                     model = imageRequest,
                     contentDescription = movie.title,
-                    contentScale = ContentScale.Crop,
+                    contentScale = ContentScale.FillBounds,
                     onSuccess = { isImageLoaded = true },
                     onLoading = { isImageLoaded = false },
                     onError = { isImageLoaded = false },
                     modifier = Modifier.fillMaxSize()
                 )
 
-                // Rank badge takes TopStart priority if provided, otherwise Corner tag
-                if (rank != null) {
-                    val rankColor = when (rank) {
-                        1 -> Color(0xFFF59E0B)
-                        2 -> Color(0xFF94A3B8)
-                        3 -> Color(0xFFD97706)
-                        else -> Color(0xCC18181B)
-                    }
-                    Surface(
-                        shape = RoundedCornerShape(bottomEnd = 8.dp),
-                        color = rankColor,
-                        modifier = Modifier.align(Alignment.TopStart)
-                    ) {
-                        Text(
-                            text = "#$rank",
-                            color = if (rank <= 2) Color.Black else Color.White,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                        )
-                    }
-                } else if (movie.corner.isNotBlank()) {
+                // Corner tag (rank badges are intentionally never shown on cards)
+                if (movie.corner.isNotBlank()) {
                     Surface(
                         shape = RoundedCornerShape(bottomEnd = 5.dp, topStart = 5.dp),
                         color = MovieBoxRed,
@@ -282,9 +278,9 @@ fun MovieCard(
                         Text(
                             text = movie.corner.take(8).uppercase(),
                             color = Color.White,
-                            fontSize = 9.sp,
+                            fontSize = if (isCompact) 8.sp else 9.sp,
                             fontWeight = FontWeight.ExtraBold,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
                         )
                     }
                 }
@@ -330,13 +326,13 @@ fun MovieCard(
         }
 
         if (movie.title.isNotBlank()) {
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(if (isCompact) 4.dp else 6.dp))
 
             // Title
             Text(
                 text = movie.title,
                 color = Color(0xFFF4F4F5),
-                fontSize = 13.sp,
+                fontSize = if (isCompact) 11.5.sp else 13.sp,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -347,19 +343,19 @@ fun MovieCard(
         if (!isCollectionTile && movie.title.isNotBlank() && (movie.releaseYear.isNotBlank() || movie.genre.isNotBlank())) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                horizontalArrangement = Arrangement.spacedBy(3.dp)
             ) {
                 Icon(
                     imageVector = effectiveSubjectTypeInfo.icon,
                     contentDescription = effectiveSubjectTypeInfo.title,
                     tint = effectiveSubjectTypeInfo.primaryColor,
-                    modifier = Modifier.size(11.dp)
+                    modifier = Modifier.size(if (isCompact) 10.dp else 11.dp)
                 )
                 if (movie.releaseYear.isNotBlank()) {
                     Text(
                         text = movie.releaseYear,
                         color = Color(0xFF71717A),
-                        fontSize = 11.sp,
+                        fontSize = if (isCompact) 10.sp else 11.sp,
                         fontWeight = FontWeight.Normal
                     )
                 }
@@ -367,14 +363,14 @@ fun MovieCard(
                     Text(
                         text = "•",
                         color = Color(0xFF52525B),
-                        fontSize = 11.sp
+                        fontSize = if (isCompact) 10.sp else 11.sp
                     )
                 }
                 if (movie.genre.isNotBlank()) {
                     Text(
                         text = movie.genre.split(",").firstOrNull() ?: "",
                         color = Color(0xFFA1A1AA),
-                        fontSize = 11.sp,
+                        fontSize = if (isCompact) 10.sp else 11.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -390,15 +386,18 @@ fun MovieLandscapeCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     useFixedDimension: Boolean = true,
+    cardWidth: Dp = 210.dp,
+    cardHeight: Dp = 118.dp,
     forceShortsTag: Boolean = false,
     isCollectionTile: Boolean = false
 ) {
     var isFocused by remember { mutableStateOf(false) }
     val focusScale = if (isFocused) Modifier.scale(1.04f) else Modifier
+    val isCompact = useFixedDimension && cardWidth <= 190.dp
 
-    // Uniform 16:9 widescreen landscape card dimensions across all homepage landscape rows
+    // Uniform 16:9 widescreen landscape card dimensions
     val baseModifier = if (useFixedDimension) {
-        modifier.width(210.dp)
+        modifier.width(cardWidth)
     } else {
         modifier.fillMaxWidth()
     }
@@ -412,10 +411,14 @@ fun MovieLandscapeCard(
     val imageModel = movie.backdropUrl.ifBlank { movie.coverUrl }
     if (imageModel.isBlank()) return
     val context = LocalContext.current
-    val imageRequest = remember(imageModel, context) {
+    val decodeW = if (isCompact) 360 else 420
+    val decodeH = if (isCompact) 202 else 236
+    val imageRequest = remember(imageModel, context, decodeW, decodeH) {
         ImageRequest.Builder(context)
             .data(imageModel)
-            .size(420, 236)
+            .size(decodeW, decodeH)
+            .scale(Scale.FILL)
+            .precision(Precision.INEXACT)
             .allowHardware(true)
             .crossfade(false)
             .build()
@@ -440,7 +443,7 @@ fun MovieLandscapeCard(
             modifier = if (useFixedDimension) {
                 Modifier
                     .fillMaxWidth()
-                    .height(118.dp)
+                    .height(cardHeight)
             } else {
                 Modifier
                     .fillMaxWidth()
@@ -451,7 +454,7 @@ fun MovieLandscapeCard(
                 AsyncImage(
                     model = imageRequest,
                     contentDescription = movie.title,
-                    contentScale = ContentScale.Crop,
+                    contentScale = ContentScale.FillBounds,
                     onSuccess = { isImageLoaded = true },
                     onLoading = { isImageLoaded = false },
                     onError = { isImageLoaded = false },

@@ -60,8 +60,13 @@ class MainActivity : ComponentActivity() {
         com.example.data.repository.RecentSearchesManager.init(applicationContext)
 
         // Configure ultra-high-performance Coil ImageLoader for instantaneous image rendering
+        val imageDispatcher = okhttp3.Dispatcher().apply {
+            maxRequests = 64
+            maxRequestsPerHost = 24
+        }
         val imageOkHttpClient = OkHttpClient.Builder()
-            .connectionPool(ConnectionPool(12, 5, TimeUnit.MINUTES))
+            .dispatcher(imageDispatcher)
+            .connectionPool(ConnectionPool(20, 5, TimeUnit.MINUTES))
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(15, TimeUnit.SECONDS)
             .cache(Cache(applicationContext.cacheDir.resolve("http_image_cache"), 150L * 1024 * 1024))
@@ -94,6 +99,7 @@ class MainActivity : ComponentActivity() {
                     .maxSizeBytes(200L * 1024 * 1024)
                     .build()
             }
+            .allowRgb565(true)
             .allowHardware(true)
             .crossfade(false)
             .respectCacheHeaders(false)

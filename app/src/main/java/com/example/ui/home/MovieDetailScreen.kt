@@ -573,7 +573,7 @@ fun MovieDetailScreen(
                         AsyncImage(
                             model = effectiveMovie.coverUrl.ifBlank { effectiveMovie.backdropUrl },
                             contentDescription = displayTitle,
-                            contentScale = ContentScale.Crop,
+                            contentScale = ContentScale.FillBounds,
                             modifier = Modifier.fillMaxSize()
                         )
                     }
@@ -780,7 +780,7 @@ fun MovieDetailScreen(
                                         AsyncImage(
                                             model = actor.avatarUrl,
                                             contentDescription = actor.name,
-                                            contentScale = ContentScale.Crop,
+                                            contentScale = ContentScale.FillBounds,
                                             modifier = Modifier.fillMaxSize()
                                         )
                                     }

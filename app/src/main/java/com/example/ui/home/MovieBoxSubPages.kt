@@ -61,7 +61,6 @@ import com.example.data.model.MovieItem
 import com.example.data.model.RankingCategoryTab
 import com.example.data.model.StaffProfileInfo
 import com.example.ui.home.components.MovieCard
-import com.example.ui.home.components.RankedPosterCard
 import com.example.ui.theme.DarkBackground
 import com.example.ui.theme.DarkSurface
 import com.example.ui.theme.DarkSurfaceVariant
@@ -166,11 +165,10 @@ fun MobileRankingScreen(
                 itemsIndexed(
                     items = items,
                     key = { idx, movie -> "rank_${movie.id.ifBlank { movie.title }}_$idx" }
-                ) { index, movie ->
-                    RankedPosterCard(
+                ) { _, movie ->
+                    MovieCard(
                         movie = movie,
-                        rank = index + 1,
-                        useFixedWidth = false,
+                        useFixedDimension = false,
                         onClick = {
                             onMovieClick(movie, items, movie.subjectType == 7 || movie.isShort)
                         }
@@ -379,7 +377,7 @@ fun StarProfileScreen(
                                     AsyncImage(
                                         model = staffInfo?.avatarUrl,
                                         contentDescription = staffInfo?.name ?: "Star Avatar",
-                                        contentScale = ContentScale.Crop,
+                                        contentScale = ContentScale.FillBounds,
                                         modifier = Modifier.fillMaxSize()
                                     )
                                 } else {

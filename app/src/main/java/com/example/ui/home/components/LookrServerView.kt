@@ -258,10 +258,13 @@ fun LookrMediaCard(
             AsyncImage(
                 model = ImageRequest.Builder(LocalContext.current)
                     .data(item.coverUrl)
-                    .crossfade(true)
+                    .size(260, 370)
+                    .scale(coil.size.Scale.FILL)
+                    .precision(coil.size.Precision.INEXACT)
+                    .crossfade(false)
                     .build(),
                 contentDescription = item.title,
-                contentScale = ContentScale.Crop,
+                contentScale = ContentScale.FillBounds,
                 modifier = Modifier.fillMaxSize()
             )
 

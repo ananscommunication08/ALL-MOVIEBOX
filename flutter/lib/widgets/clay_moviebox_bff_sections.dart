@@ -50,6 +50,7 @@ class ClayMultiTabRankingSection extends StatelessWidget {
     required this.onSelectSubTab,
     required this.onAllTap,
     required this.onMovieTap,
+    this.compactCards = false,
   });
 
   final MultiTabRankingBlock ranking;
@@ -59,11 +60,16 @@ class ClayMultiTabRankingSection extends StatelessWidget {
   final ValueChanged<MultiTabRankingSubTab> onSelectSubTab;
   final VoidCallback onAllTap;
   final ValueChanged<MovieItem> onMovieTap;
+  final bool compactCards;
 
   @override
   Widget build(BuildContext context) {
     final clay = context.clay;
     final hasAnyTitle = items.any((m) => m.title.trim().isNotEmpty);
+    final cardWidth = compactCards ? 90.0 : 128.0;
+    final posterHeight = compactCards ? 135.0 : 192.0;
+    final rowHeight =
+        hasAnyTitle ? (posterHeight + 39.0) : (posterHeight + 16.0);
 
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 8),
@@ -150,9 +156,9 @@ class ClayMultiTabRankingSection extends StatelessWidget {
               ),
             ),
           if (isLoadingSubTab)
-            const SizedBox(
-              height: 208,
-              child: Center(
+            SizedBox(
+              height: posterHeight + 16.0,
+              child: const Center(
                 child: CircularProgressIndicator(
                   color: ClayPalette.movieBoxRed,
                   strokeWidth: 2.5,
@@ -161,12 +167,13 @@ class ClayMultiTabRankingSection extends StatelessWidget {
             )
           else if (items.isNotEmpty)
             SizedBox(
-              height: hasAnyTitle ? 232 : 208,
+              height: rowHeight,
               child: ListView.separated(
                 padding:
                     const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                 scrollDirection: Axis.horizontal,
                 cacheExtent: 220,
+                addAutomaticKeepAlives: false,
                 itemCount: items.length,
                 separatorBuilder: (_, __) => const SizedBox(width: 12),
                 itemBuilder: (context, idx) {
@@ -175,6 +182,8 @@ class ClayMultiTabRankingSection extends StatelessWidget {
                       movie.title.trim().isEmpty && idx == items.length - 1;
                   return ClayPortraitMovieCard(
                     movie: movie,
+                    width: cardWidth,
+                    posterHeight: posterHeight,
                     isCollectionTile: isUntitledViewMoreCard,
                     onTap: isUntitledViewMoreCard
                         ? onAllTap
@@ -195,11 +204,13 @@ class ClayCustomCollectionRow extends StatelessWidget {
     required this.block,
     required this.onItemTap,
     this.onViewMoreTap,
+    this.compactCards = false,
   });
 
   final CustomGridBlock block;
   final ValueChanged<CustomCollectionItem> onItemTap;
   final VoidCallback? onViewMoreTap;
+  final bool compactCards;
 
   @override
   Widget build(BuildContext context) {
@@ -214,9 +225,13 @@ class ClayCustomCollectionRow extends StatelessWidget {
         withDims.where((it) => it.imageWidth > it.imageHeight).length * 2 >=
             withDims.length;
     final hasAnyTitle = visibleItems.any((it) => it.title.trim().isNotEmpty);
+    final portraitW = compactCards ? 90.0 : 128.0;
+    final portraitH = compactCards ? 135.0 : 192.0;
+    final landscapeW = compactCards ? 176.0 : 210.0;
+    final landscapeH = compactCards ? 99.0 : 118.0;
     final rowHeight = isLandscape
-        ? (hasAnyTitle ? 156.0 : 134.0)
-        : (hasAnyTitle ? 232.0 : 208.0);
+        ? (hasAnyTitle ? (landscapeH + 39.0) : (landscapeH + 16.0))
+        : (hasAnyTitle ? (portraitH + 39.0) : (portraitH + 16.0));
 
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 8),
@@ -274,6 +289,7 @@ class ClayCustomCollectionRow extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
               scrollDirection: Axis.horizontal,
               cacheExtent: 220,
+              addAutomaticKeepAlives: false,
               itemCount: visibleItems.length,
               separatorBuilder: (_, __) => const SizedBox(width: 12),
               itemBuilder: (context, idx) {
@@ -331,12 +347,16 @@ class ClayCustomCollectionRow extends StatelessWidget {
                 if (isLandscape) {
                   return ClayLandscapeMovieCard(
                     movie: cardMovie,
+                    width: landscapeW,
+                    frameHeight: landscapeH,
                     isCollectionTile: isArtworkTile,
                     onTap: () => onItemTap(item),
                   );
                 }
                 return ClayPortraitMovieCard(
                   movie: cardMovie,
+                  width: portraitW,
+                  posterHeight: portraitH,
                   isCollectionTile: isArtworkTile,
                   onTap: () => onItemTap(item),
                 );

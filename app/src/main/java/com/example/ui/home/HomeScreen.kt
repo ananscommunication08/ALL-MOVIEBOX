@@ -1105,6 +1105,7 @@ private fun HomeMainFeedView(
                                             type = "WATCHLIST",
                                             items = watchlistItems
                                         ),
+                                        compactCards = true,
                                         onMovieClick = { movie ->
                                             onMovieClick(movie, watchlistItems, false)
                                         },
@@ -1123,6 +1124,7 @@ private fun HomeMainFeedView(
                             MovieRow(
                                 section = section,
                                 isLandscape = isLandscape,
+                                compactCards = true,
                                 onMovieClick = { movie ->
                                     onMovieClick(movie, section.items, isShortsRow)
                                 },
@@ -1353,10 +1355,21 @@ fun ShortsGemCard(
                 .clip(RoundedCornerShape(8.dp))
                 .background(if (isImageLoaded) Color.Transparent else Color(0xFF1B1D24))
         ) {
+            val context = LocalContext.current
+            val imageRequest = remember(movie.coverUrl, context) {
+                ImageRequest.Builder(context)
+                    .data(movie.coverUrl)
+                    .size(240, 350)
+                    .scale(coil.size.Scale.FILL)
+                    .precision(coil.size.Precision.INEXACT)
+                    .allowHardware(true)
+                    .crossfade(false)
+                    .build()
+            }
             AsyncImage(
-                model = movie.coverUrl,
+                model = imageRequest,
                 contentDescription = movie.title,
-                contentScale = ContentScale.Crop,
+                contentScale = ContentScale.FillBounds,
                 onSuccess = { isImageLoaded = true },
                 onLoading = { isImageLoaded = false },
                 onError = { isImageLoaded = false },

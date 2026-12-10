@@ -112,7 +112,9 @@ fun HeroBannerCarousel(
             val backdropRequest = remember(backdropUrl, context) {
                 ImageRequest.Builder(context)
                     .data(backdropUrl)
-                    .size(760, 428)
+                    .size(720, 405)
+                    .scale(coil.size.Scale.FILL)
+                    .precision(coil.size.Precision.INEXACT)
                     .allowHardware(true)
                     .crossfade(false)
                     .build()
@@ -120,7 +122,7 @@ fun HeroBannerCarousel(
             AsyncImage(
                 model = backdropRequest,
                 contentDescription = banner.title,
-                contentScale = ContentScale.Crop,
+                contentScale = ContentScale.FillBounds,
                 modifier = Modifier.fillMaxSize()
             )
         }
@@ -253,6 +255,8 @@ fun HeroBannerCarousel(
                                 ImageRequest.Builder(posterContext)
                                     .data(leftPoster)
                                     .size(140, 210)
+                                    .scale(coil.size.Scale.FILL)
+                                    .precision(coil.size.Precision.INEXACT)
                                     .allowHardware(true)
                                     .crossfade(false)
                                     .build()
@@ -260,7 +264,7 @@ fun HeroBannerCarousel(
                             AsyncImage(
                                 model = posterRequest,
                                 contentDescription = banner.title,
-                                contentScale = ContentScale.Crop,
+                                contentScale = ContentScale.FillBounds,
                                 modifier = Modifier
                                     .padding(start = 8.dp, bottom = 3.dp)
                                     .width(44.dp)

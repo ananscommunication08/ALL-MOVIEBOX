@@ -177,7 +177,7 @@ class _MobileRankingScreenState extends State<MobileRankingScreen> {
                               ),
                               ClayMovieSliverGrid(
                                 items: _items,
-                                showRank: true,
+                                showRank: false,
                                 onMovieTap: (movie) => _openMovie(movie),
                               ),
                               ClayGridLoadMoreSliver(
@@ -515,7 +515,8 @@ class _MobileStaffProfileScreenState extends State<MobileStaffProfileScreen> {
                                         child: _profile!.avatarUrl.isNotEmpty
                                             ? CachedNetworkImage(
                                                 imageUrl: _profile!.avatarUrl,
-                                                fit: BoxFit.cover,
+                                                memCacheWidth: 160,
+                                                fit: BoxFit.fill,
                                               )
                                             : Container(
                                                 color: clay.canvasDeep,

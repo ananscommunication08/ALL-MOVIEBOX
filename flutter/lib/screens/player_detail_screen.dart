@@ -1949,7 +1949,7 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
                 opacity: 0.45,
                 child: CachedNetworkImage(
                   imageUrl: _activeBackdrop,
-                  fit: BoxFit.cover,
+                  fit: BoxFit.fill,
                   errorWidget: (_, __, ___) => const SizedBox.shrink(),
                 ),
               ),

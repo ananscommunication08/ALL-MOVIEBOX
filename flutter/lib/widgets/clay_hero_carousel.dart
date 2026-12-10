@@ -108,7 +108,7 @@ class _ClayHeroCarouselState extends State<ClayHeroCarousel> {
                           fadeOutDuration: Duration.zero,
                           placeholderFadeInDuration: Duration.zero,
                           filterQuality: FilterQuality.low,
-                          fit: BoxFit.cover,
+                          fit: BoxFit.fill,
                           width: double.infinity,
                           height: double.infinity,
                           placeholder: (_, __) =>
@@ -258,7 +258,7 @@ class _HeroClayOverlayCard extends StatelessWidget {
                         fadeOutDuration: Duration.zero,
                         placeholderFadeInDuration: Duration.zero,
                         filterQuality: FilterQuality.low,
-                        fit: BoxFit.cover,
+                        fit: BoxFit.fill,
                         errorWidget: (_, __, ___) => Container(
                           color: clay.surface,
                         ),
@@ -493,7 +493,7 @@ class _ClayShortsHeroCarouselState extends State<ClayShortsHeroCarousel> {
                       fadeOutDuration: Duration.zero,
                       placeholderFadeInDuration: Duration.zero,
                       filterQuality: FilterQuality.low,
-                      fit: BoxFit.cover,
+                      fit: BoxFit.fill,
                       placeholder: (_, __) => ColoredBox(color: clay.canvasDeep),
                       errorWidget: (_, __, ___) => Container(
                         color: clay.surface,

@@ -75,12 +75,14 @@ class ClayMovieSliverGrid extends StatelessWidget {
     required this.onMovieTap,
     this.isLandscape = false,
     this.showRank = false,
+    this.compactColumns = false,
   });
 
   final List<MovieItem> items;
   final ValueChanged<MovieItem> onMovieTap;
   final bool isLandscape;
   final bool showRank;
+  final bool compactColumns;
 
   @override
   Widget build(BuildContext context) {
@@ -91,6 +93,9 @@ class ClayMovieSliverGrid extends StatelessWidget {
     if (isLandscape) {
       columns = screenWidth >= 820 ? 3 : 2;
       childAspectRatio = 1.30;
+    } else if (compactColumns) {
+      columns = screenWidth >= 820 ? 7 : (screenWidth >= 560 ? 5 : 4);
+      childAspectRatio = 0.54;
     } else {
       columns = screenWidth >= 820 ? 5 : (screenWidth >= 560 ? 4 : 3);
       childAspectRatio = 0.56;
@@ -101,8 +106,8 @@ class ClayMovieSliverGrid extends StatelessWidget {
       sliver: SliverGrid(
         gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
           crossAxisCount: columns,
-          mainAxisSpacing: 12,
-          crossAxisSpacing: 10,
+          mainAxisSpacing: 10,
+          crossAxisSpacing: 8,
           childAspectRatio: childAspectRatio,
         ),
         delegate: SliverChildBuilderDelegate(
@@ -120,11 +125,11 @@ class ClayMovieSliverGrid extends StatelessWidget {
               movie: movie,
               width: null,
               posterHeight: null,
-              rank: showRank ? index + 1 : null,
               onTap: () => onMovieTap(movie),
             );
           },
           childCount: items.length,
+          addAutomaticKeepAlives: false,
         ),
       ),
     );

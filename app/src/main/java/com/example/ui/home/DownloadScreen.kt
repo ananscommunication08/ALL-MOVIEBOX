@@ -400,7 +400,7 @@ private fun DownloadedMusicItemCard(
                 modifier = Modifier
                     .size(54.dp)
                     .clip(RoundedCornerShape(8.dp)),
-                contentScale = ContentScale.Crop
+                contentScale = ContentScale.FillBounds
             )
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
@@ -489,7 +489,7 @@ private fun DownloadingItemCard(
                 AsyncImage(
                     model = item.coverUrl.ifBlank { item.backdropUrl },
                     contentDescription = item.title,
-                    contentScale = ContentScale.Crop,
+                    contentScale = ContentScale.FillBounds,
                     modifier = Modifier
                         .size(width = 60.dp, height = 85.dp)
                         .clip(RoundedCornerShape(6.dp))
@@ -745,7 +745,7 @@ private fun DownloadedItemCard(
                     AsyncImage(
                         model = item.coverUrl.ifBlank { item.backdropUrl },
                         contentDescription = item.title,
-                        contentScale = ContentScale.Crop,
+                        contentScale = ContentScale.FillBounds,
                         modifier = Modifier.fillMaxSize()
                     )
                 } else {

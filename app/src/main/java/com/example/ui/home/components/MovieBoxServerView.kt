@@ -40,11 +40,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.Coil
+import coil.request.ImageRequest
+import coil.size.Precision
+import coil.size.Scale
 import com.example.data.model.CategorySection
 import com.example.data.model.CustomCollectionItem
 import com.example.data.model.HeroBanner
@@ -85,6 +90,80 @@ fun MovieBoxServerView(
     modifier: Modifier = Modifier
 ) {
     val listState = rememberLazyListState()
+    val context = LocalContext.current
+
+    // Prefetch hero banners and top 2 blocks immediately into Coil cache for instant display
+    LaunchedEffect(activeTab, tabState.banners.size, tabState.blocks.size) {
+        val loader = Coil.imageLoader(context)
+        tabState.banners.take(3).forEach { banner ->
+            val bg = banner.backdropUrl.ifBlank { banner.posterUrl }
+            if (bg.isNotBlank()) {
+                loader.enqueue(
+                    ImageRequest.Builder(context)
+                        .data(bg)
+                        .size(720, 405)
+                        .scale(Scale.FILL)
+                        .precision(Precision.INEXACT)
+                        .allowRgb565(true)
+                        .build()
+                )
+            }
+        }
+        tabState.blocks.take(2).forEach { block ->
+            when (block) {
+                is MobileBffBlock.CarouselSectionBlock -> {
+                    val isLand = block.section.isLandscapeDetected
+                    block.section.items.take(6).forEach { item ->
+                        val url = if (isLand) item.backdropUrl.ifBlank { item.coverUrl } else item.coverUrl.ifBlank { item.backdropUrl }
+                        if (url.isNotBlank()) {
+                            loader.enqueue(
+                                ImageRequest.Builder(context)
+                                    .data(url)
+                                    .size(if (isLand) 360 else 200, if (isLand) 202 else 300)
+                                    .scale(Scale.FILL)
+                                    .precision(Precision.INEXACT)
+                                    .allowRgb565(true)
+                                    .build()
+                            )
+                        }
+                    }
+                }
+                is MobileBffBlock.MultiTabRankingUiBlock -> {
+                    block.ranking.tabs.firstOrNull()?.subjects?.take(6)?.forEach { item ->
+                        val url = item.coverUrl.ifBlank { item.backdropUrl }
+                        if (url.isNotBlank()) {
+                            loader.enqueue(
+                                ImageRequest.Builder(context)
+                                    .data(url)
+                                    .size(200, 300)
+                                    .scale(Scale.FILL)
+                                    .precision(Precision.INEXACT)
+                                    .allowRgb565(true)
+                                    .build()
+                            )
+                        }
+                    }
+                }
+                is MobileBffBlock.CustomGridBlock -> {
+                    block.items.take(6).forEach { item ->
+                        if (item.imageUrl.isNotBlank()) {
+                            val isLand = item.imageWidth > item.imageHeight
+                            loader.enqueue(
+                                ImageRequest.Builder(context)
+                                    .data(item.imageUrl)
+                                    .size(if (isLand) 360 else 200, if (isLand) 202 else 300)
+                                    .scale(Scale.FILL)
+                                    .precision(Precision.INEXACT)
+                                    .allowRgb565(true)
+                                    .build()
+                            )
+                        }
+                    }
+                }
+                else -> Unit
+            }
+        }
+    }
 
     // Reset scroll cleanly when switching top tabs
     LaunchedEffect(activeTab) {
@@ -120,7 +199,7 @@ fun MovieBoxServerView(
             .fillMaxSize()
             .background(DarkBackground)
     ) {
-        val gridColumns = if (maxWidth >= 600.dp) 5 else 3
+        val gridColumns = if (maxWidth >= 600.dp) 6 else 4
 
         Column(
             modifier = Modifier.fillMaxSize()
@@ -240,7 +319,7 @@ fun MovieBoxServerView(
                 ) {
                     // A. Hero Banner Carousel
                     if (tabState.banners.isNotEmpty()) {
-                        item(key = "mobile_hero_${activeTab.id}") {
+                        item(key = "mobile_hero_${activeTab.id}", contentType = "hero_banner") {
                             HeroBannerCarousel(
                                 banners = tabState.banners,
                                 onBannerClick = { banner ->
@@ -280,7 +359,8 @@ fun MovieBoxServerView(
                     // B. Dynamic Operating Blocks
                     itemsIndexed(
                         items = tabState.blocks,
-                        key = { index, block -> "${activeTab.id}_${block.blockId}_$index" }
+                        key = { index, block -> "${activeTab.id}_${block.blockId}_$index" },
+                        contentType = { _, block -> block::class.simpleName ?: "block" }
                     ) { _, block ->
                         when (block) {
                             is MobileBffBlock.FilterBarBlock,
@@ -329,6 +409,7 @@ fun MovieBoxServerView(
                                 MovieRow(
                                     section = section,
                                     isLandscape = isLandscape,
+                                    compactCards = true,
                                     onMovieClick = { movie ->
                                         onMovieClick(movie, section.items, isShortsRow || movie.subjectType == 7)
                                     },
@@ -400,7 +481,7 @@ fun MovieBoxServerView(
                         val trendingSectionType = if (isShortsFeed) "MOBILE_SHORTS_TRENDING" else "MOBILE_TRENDING"
                         val trendingTitle = if (isShortsFeed) "Most Trending Shorts" else "Trending"
 
-                        item(key = "mobile_trending_header_${activeTab.id}") {
+                        item(key = "mobile_trending_header_${activeTab.id}", contentType = "trending_header") {
                             TrendingGridHeader(
                                 title = trendingTitle,
                                 onViewMoreClick = {
@@ -424,13 +505,14 @@ fun MovieBoxServerView(
                             items = gridRows,
                             key = { rowIndex, rowItems ->
                                 "mobile_trending_grid_${activeTab.id}_${rowIndex}_${rowItems.firstOrNull()?.id ?: rowIndex}"
-                            }
+                            },
+                            contentType = { _, _ -> "trending_grid_row" }
                         ) { _, rowItems ->
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 6.dp),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    .padding(horizontal = 16.dp, vertical = 5.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 rowItems.forEach { movie ->
                                     MovieCard(
@@ -588,12 +670,12 @@ private fun MultiTabRankingSectionView(
             }
         }
 
-        // Horizontal Poster Row (no #1/#2 badges; untitled trailing card acts as View More)
+        // Horizontal Poster Row (no #1/#2 badges; compact 90x135 cards on MovieBox homepage; untitled trailing card acts as View More)
         if (isLoadingSubTab) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(192.dp),
+                    .height(147.dp),
                 contentAlignment = Alignment.Center
             ) {
                 CircularProgressIndicator(
@@ -605,17 +687,20 @@ private fun MultiTabRankingSectionView(
         } else if (items.isNotEmpty()) {
             LazyRow(
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 itemsIndexed(
                     items = items,
-                    key = { idx, movie -> "${ranking.id}_${activeCategoryId}_${movie.id}_$idx" }
+                    key = { idx, movie -> "${ranking.id}_${activeCategoryId}_${movie.id}_$idx" },
+                    contentType = { _, _ -> "ranking_portrait_card" }
                 ) { index, movie ->
                     val isUntitledViewMore = movie.title.isBlank() && index == items.lastIndex
                     MovieCard(
                         movie = movie,
                         useFixedDimension = true,
+                        cardWidth = 90.dp,
+                        cardHeight = 135.dp,
                         isCollectionTile = isUntitledViewMore,
                         onClick = {
                             if (isUntitledViewMore) {
@@ -717,13 +802,17 @@ private fun CustomHorizontalSectionView(
             }
         }
 
-        // Always render horizontally on homepage with uniform Portrait or Landscape cards
+        // Always render horizontally on homepage with uniform compact Portrait (90x135) or Landscape (176x99) cards
         LazyRow(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
-            itemsIndexed(block.items, key = { idx, it -> "${block.blockId}_${it.id}_$idx" }) { _, item ->
+            itemsIndexed(
+                items = block.items,
+                key = { idx, it -> "${block.blockId}_${it.id}_$idx" },
+                contentType = { _, _ -> if (isLandscape) "custom_landscape_card" else "custom_portrait_card" }
+            ) { _, item ->
                 val hasNoTitle = item.title.isBlank()
                 val isCategoryArtworkTile = item.subject == null || hasNoTitle
                 val cardMovie = item.subject?.let { subj ->
@@ -748,6 +837,8 @@ private fun CustomHorizontalSectionView(
                         movie = cardMovie,
                         onClick = { onItemClick(item) },
                         useFixedDimension = true,
+                        cardWidth = 176.dp,
+                        cardHeight = 99.dp,
                         isCollectionTile = isCategoryArtworkTile
                     )
                 } else {
@@ -755,6 +846,8 @@ private fun CustomHorizontalSectionView(
                         movie = cardMovie,
                         onClick = { onItemClick(item) },
                         useFixedDimension = true,
+                        cardWidth = 90.dp,
+                        cardHeight = 135.dp,
                         isCollectionTile = isCategoryArtworkTile
                     )
                 }

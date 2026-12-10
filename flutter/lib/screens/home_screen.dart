@@ -1,3 +1,5 @@
+import 'dart:async' show unawaited;
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../models/movie_models.dart';
@@ -337,6 +339,10 @@ class _HomeScreenState extends State<HomeScreen> {
           _useMobileBffFallback = false;
           _isMovieBoxLoading = false;
         });
+        _prefetchInitialBffImages(
+          banners: accumulatedBanners,
+          blocks: accumulatedBlocks,
+        );
       }
 
       if (!opHasMore || accumulatedBlocks.length >= 3) {
@@ -470,6 +476,80 @@ class _HomeScreenState extends State<HomeScreen> {
       _useMobileBffFallback = false;
       _isMovieBoxLoading = false;
     });
+    _prefetchInitialBffImages(
+      banners: accumulatedBanners,
+      blocks: accumulatedBlocks,
+    );
+  }
+
+  void _prefetchInitialBffImages({
+    required List<HeroBanner> banners,
+    required List<MobileBffBlock> blocks,
+  }) {
+    if (!mounted) return;
+    final seen = <String>{};
+
+    void warm(String rawUrl, int memW) {
+      final url = rawUrl.trim();
+      if (url.isEmpty || !seen.add(url)) return;
+      unawaited(
+        precacheImage(
+          ResizeImage.resizeIfNeeded(
+            memW,
+            null,
+            CachedNetworkImageProvider(url),
+          ),
+          context,
+          onError: (_, __) {},
+        ),
+      );
+    }
+
+    for (final b in banners.take(3)) {
+      warm(b.backdropUrl.isNotEmpty ? b.backdropUrl : b.posterUrl, 720);
+      if (b.posterUrl.isNotEmpty) warm(b.posterUrl, 140);
+    }
+
+    var warmedRows = 0;
+    for (final block in blocks) {
+      if (warmedRows >= 2) break;
+      switch (block) {
+        case MultiTabRankingUiBlock():
+          final subjects = block.ranking.tabs.isNotEmpty
+              ? block.ranking.tabs.first.subjects
+              : const <MovieItem>[];
+          if (subjects.isNotEmpty) {
+            warmedRows++;
+            for (final m in subjects.take(5)) {
+              warm(m.coverUrl.isNotEmpty ? m.coverUrl : m.backdropUrl, 190);
+            }
+          }
+        case CarouselSectionBlock():
+          final sec = block.section;
+          if (sec.items.isNotEmpty) {
+            warmedRows++;
+            final isLand = sec.isLandscapeDetected;
+            for (final m in sec.items.take(5)) {
+              warm(
+                isLand
+                    ? (m.backdropUrl.isNotEmpty ? m.backdropUrl : m.coverUrl)
+                    : (m.coverUrl.isNotEmpty ? m.coverUrl : m.backdropUrl),
+                isLand ? 360 : 190,
+              );
+            }
+          }
+        case CustomGridBlock():
+          if (block.items.isNotEmpty) {
+            warmedRows++;
+            for (final it in block.items.take(5)) {
+              warm(it.imageUrl, 360);
+            }
+          }
+        case FilterBarBlock():
+        case PromoBannerBlock():
+          break;
+      }
+    }
   }
 
   Future<void> _loadMoreMobileTab([MovieBoxBffTab? targetTab]) async {
@@ -1449,6 +1529,7 @@ class _HomeScreenState extends State<HomeScreen> {
               child: ClayMovieRow(
                 section: sec,
                 isLandscape: sec.isLandscapeDetected,
+                compactCards: true,
                 onMovieTap: (movie) =>
                     _openPlayerScreen(movie, playlist: sec.items),
                 onViewMoreTap: _openViewMoreScreen,
@@ -1621,6 +1702,7 @@ class _HomeScreenState extends State<HomeScreen> {
                             ),
                             ClayMovieSliverGrid(
                               items: visibleTrending,
+                              compactColumns: true,
                               onMovieTap: (movie) => _openPlayerScreen(
                                 movie,
                                 playlist: visibleTrending,
@@ -1668,6 +1750,7 @@ class _HomeScreenState extends State<HomeScreen> {
             activeCategoryId: activeSubCatId,
             items: resolvedItems,
             isLoadingSubTab: isLoadingSubTab,
+            compactCards: true,
             onSelectSubTab: (subTab) => _selectInlineRankingSubTab(
               ranking.id,
               subTab.categoryId,
@@ -1695,6 +1778,7 @@ class _HomeScreenState extends State<HomeScreen> {
           child: ClayMovieRow(
             section: section,
             isLandscape: isLandscape,
+            compactCards: true,
             onMovieTap: (movie) =>
                 _openPlayerScreen(movie, playlist: section.items),
             onViewMoreTap: section.hasViewMoreDestination
@@ -1732,6 +1816,7 @@ class _HomeScreenState extends State<HomeScreen> {
         return SliverToBoxAdapter(
           child: ClayCustomCollectionRow(
             block: filteredBlock,
+            compactCards: true,
             onViewMoreTap: filteredBlock.hasViewMoreDestination
                 ? () {
                     _openMobileDeepLink(

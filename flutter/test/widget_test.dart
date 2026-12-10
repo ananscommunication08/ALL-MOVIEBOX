@@ -3001,6 +3001,131 @@ void main() {
     expect(find.text('With Route Row'), findsOneWidget);
     expect(find.text('View More'), findsOneWidget);
   });
+
+  testWidgets(
+      'Compact MovieBox homepage cards use 90x135 portrait / 176x99 landscape, BoxFit.fill everywhere, and no #1 rank badges',
+      (WidgetTester tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildMovieBoxClayLightTheme(),
+        home: const Scaffold(
+          body: CustomScrollView(
+            slivers: [
+              SliverToBoxAdapter(
+                child: ClayHeroCarousel(
+                  banners: [
+                    HeroBanner(
+                      id: 'hb_fill',
+                      title: 'Hero Stretch',
+                      backdropUrl: 'https://img.example.com/hero.jpg',
+                      posterUrl: 'https://img.example.com/poster.jpg',
+                    ),
+                  ],
+                  onBannerTap: _noopBanner,
+                  onPlayTap: _noopBanner,
+                ),
+              ),
+              SliverToBoxAdapter(
+                child: ClayMovieRow(
+                  compactCards: true,
+                  section: CategorySection(
+                    id: 'compact_p',
+                    title: 'Compact Portrait',
+                    type: 'SUBJECTS_MOVIE',
+                    items: [
+                      MovieItem(
+                        id: 'cp1',
+                        title: 'Movie One',
+                        coverUrl: 'https://img.example.com/p1.jpg',
+                      ),
+                    ],
+                  ),
+                  onMovieTap: _noopMovie,
+                ),
+              ),
+              SliverToBoxAdapter(
+                child: ClayMovieRow(
+                  compactCards: true,
+                  isLandscape: true,
+                  section: CategorySection(
+                    id: 'compact_l',
+                    title: 'Compact Landscape',
+                    type: 'SUBJECTS_MOVIE',
+                    items: [
+                      MovieItem(
+                        id: 'cl1',
+                        title: 'Movie Land',
+                        backdropUrl: 'https://img.example.com/l1.jpg',
+                      ),
+                    ],
+                  ),
+                  onMovieTap: _noopMovie,
+                ),
+              ),
+              SliverToBoxAdapter(
+                child: ClayMovieRow(
+                  section: CategorySection(
+                    id: 'default_p',
+                    title: 'Default Portrait',
+                    type: 'SUBJECTS_MOVIE',
+                    items: [
+                      MovieItem(
+                        id: 'dp1',
+                        title: 'Other Server',
+                        coverUrl: 'https://img.example.com/d1.jpg',
+                      ),
+                    ],
+                  ),
+                  onMovieTap: _noopMovie,
+                ),
+              ),
+              ClayMovieSliverGrid(
+                showRank: true,
+                compactColumns: true,
+                items: [
+                  MovieItem(
+                    id: 'g1',
+                    title: 'Grid Ranked',
+                    coverUrl: 'https://img.example.com/g1.jpg',
+                  ),
+                ],
+                onMovieTap: _noopMovie,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    final compactPortrait = tester.widget<ClayPortraitMovieCard>(
+      find.byType(ClayPortraitMovieCard).first,
+    );
+    expect(compactPortrait.width, 90);
+    expect(compactPortrait.posterHeight, 135);
+
+    final compactLandscape = tester.widget<ClayLandscapeMovieCard>(
+      find.byType(ClayLandscapeMovieCard).first,
+    );
+    expect(compactLandscape.width, 176);
+    expect(compactLandscape.frameHeight, 99);
+
+    final defaultPortrait = tester.widget<ClayPortraitMovieCard>(
+      find.byType(ClayPortraitMovieCard).at(1),
+    );
+    expect(defaultPortrait.width, 128);
+    expect(defaultPortrait.posterHeight, 192);
+
+    // Verify no #1 badge renders anywhere even when showRank is true
+    expect(find.text('#1'), findsNothing);
+
+    // Verify visible CachedNetworkImage widgets use BoxFit.fill
+    final cachedImages = tester
+        .widgetList<CachedNetworkImage>(find.byType(CachedNetworkImage))
+        .toList();
+    expect(cachedImages, isNotEmpty);
+    expect(cachedImages.every((img) => img.fit == BoxFit.fill), isTrue);
+  });
 }
 
 void _noopBanner(HeroBanner _) {}

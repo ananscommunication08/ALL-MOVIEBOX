@@ -345,10 +345,10 @@ private fun WatchHistoryItemRow(
             AsyncImage(
                 model = ImageRequest.Builder(LocalContext.current)
                     .data(item.coverUrl.ifBlank { item.backdropUrl })
-                    .crossfade(true)
+                    .crossfade(false)
                     .build(),
                 contentDescription = item.title,
-                contentScale = ContentScale.Crop,
+                contentScale = ContentScale.FillBounds,
                 modifier = Modifier.fillMaxSize()
             )
 
