@@ -227,7 +227,6 @@ class MobileCategoryScreen extends StatefulWidget {
 class _MobileCategoryScreenState extends State<MobileCategoryScreen> {
   final ScrollController _scrollController = ScrollController();
 
-  String _desc = '';
   List<MovieItem> _items = const [];
   bool _isLoading = true;
   bool _isLoadingMore = false;
@@ -269,7 +268,6 @@ class _MobileCategoryScreenState extends State<MobileCategoryScreen> {
     );
     if (!mounted) return;
     setState(() {
-      _desc = res.desc;
       _items = res.items;
       _hasMore = res.hasMore && res.items.isNotEmpty;
       _isLoading = false;
@@ -329,29 +327,9 @@ class _MobileCategoryScreenState extends State<MobileCategoryScreen> {
                             cacheExtent: 700,
                             physics: const AlwaysScrollableScrollPhysics(),
                             slivers: [
-                              if (_desc.isNotEmpty)
-                                SliverToBoxAdapter(
-                                  child: Padding(
-                                    padding: const EdgeInsets.fromLTRB(
-                                      16,
-                                      2,
-                                      16,
-                                      10,
-                                    ),
-                                    child: Text(
-                                      _desc,
-                                      style: TextStyle(
-                                        color: clay.textSecondary,
-                                        fontSize: 12.5,
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                    ),
-                                  ),
-                                )
-                              else
-                                const SliverToBoxAdapter(
-                                  child: SizedBox(height: 6),
-                                ),
+                              const SliverToBoxAdapter(
+                                child: SizedBox(height: 6),
+                              ),
                               ClayMovieSliverGrid(
                                 items: _items,
                                 onMovieTap: (movie) {

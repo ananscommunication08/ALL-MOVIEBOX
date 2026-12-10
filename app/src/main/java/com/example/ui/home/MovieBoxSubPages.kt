@@ -188,7 +188,7 @@ fun MobileRankingScreen(
 @Composable
 fun MobileCategoryScreen(
     title: String,
-    description: String,
+    @Suppress("UNUSED_PARAMETER") description: String,
     items: List<MovieItem>,
     isLoading: Boolean,
     isLoadingMore: Boolean,
@@ -243,24 +243,6 @@ fun MobileCategoryScreen(
                 verticalArrangement = Arrangement.spacedBy(14.dp),
                 modifier = Modifier.fillMaxSize()
             ) {
-                if (description.isNotBlank()) {
-                    item(span = { GridItemSpan(3) }) {
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = DarkSurfaceVariant,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(
-                                text = description,
-                                color = Color(0xFFD4D4D8),
-                                fontSize = 12.5.sp,
-                                lineHeight = 18.sp,
-                                modifier = Modifier.padding(12.dp)
-                            )
-                        }
-                    }
-                }
-
                 itemsIndexed(
                     items = items,
                     key = { idx, movie -> "cat_${movie.id.ifBlank { movie.title }}_$idx" }
