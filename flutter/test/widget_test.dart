@@ -2710,6 +2710,19 @@ void main() {
             "cover": {"url": "https://img.example.com/land.jpg", "width": 800, "height": 450}
           }
         ]
+      },
+      {
+        "type": "SPORT_LIVE",
+        "opId": "sport_live_1",
+        "title": "Live Sports",
+        "liveList": [
+          {
+            "id": "lv_1",
+            "homeName": "India",
+            "awayName": "Australia",
+            "image": {"url": "https://img.example.com/live.jpg"}
+          }
+        ]
       }
     ]
   }
@@ -3254,6 +3267,43 @@ void main() {
     );
     expect(vmLandCard.width, 210);
     expect(vmLandCard.frameHeight, 118);
+
+    // Verify refined compact/normal card decision helper:
+    // 1. Has View More/All -> always normal size (false)
+    expect(
+      shouldUseCompactMovieBoxCards(
+        hasDestination: true,
+        totalCount: 6,
+        titledCount: 0,
+      ),
+      isFalse,
+    );
+    // 2. No View More/All, and most/all cards show titles -> normal size (false)
+    expect(
+      shouldUseCompactMovieBoxCards(
+        hasDestination: false,
+        totalCount: 6,
+        titledCount: 6,
+      ),
+      isFalse,
+    );
+    expect(
+      shouldUseCompactMovieBoxCards(
+        hasDestination: false,
+        totalCount: 5,
+        titledCount: 4,
+      ),
+      isFalse,
+    );
+    // 3. No View More/All, and cards do not have titles -> compact size (true)
+    expect(
+      shouldUseCompactMovieBoxCards(
+        hasDestination: false,
+        totalCount: 6,
+        titledCount: 0,
+      ),
+      isTrue,
+    );
   });
 }
 

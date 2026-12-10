@@ -826,6 +826,7 @@ object MovieBoxBffApiClient {
                             .ifBlank { cleanTitle(playListData?.optString("label") ?: "") }
                         val isShortSection = isShortsTab || resolvedTitle.contains("Short", ignoreCase = true)
                         val movies = parseSubjectArray(subjectsArr, isShortCategory = isShortSection)
+                            .filterNot { it.isLive || it.corner.trim().equals("LIVE", ignoreCase = true) }
                         if (movies.isNotEmpty()) {
                             blocks.add(
                                 MobileBffBlock.CarouselSectionBlock(
@@ -872,6 +873,11 @@ object MovieBoxBffApiClient {
                                 }
                                 else -> null
                             }
+                            if (parsedSubject != null &&
+                                (parsedSubject.isLive || parsedSubject.corner.trim().equals("LIVE", ignoreCase = true))
+                            ) {
+                                continue
+                            }
                             val cImgObj = cObj.optJSONObject("image")
                             val cImg = cImgObj?.optString("url")
                                 ?.ifBlank { parsedSubject?.coverUrl }
@@ -916,65 +922,8 @@ object MovieBoxBffApiClient {
                         }
                     }
 
-                    "SINGLE_IMAGE" -> {
-                        // Standalone promotional / ad / refer-premium banners are intentionally omitted
-                    }
-
-                    "SPORT_LIVE" -> {
-                        val liveArr = opObj.optJSONArray("liveList") ?: JSONArray()
-                        val liveMovies = mutableListOf<MovieItem>()
-                        for (lIdx in 0 until liveArr.length()) {
-                            val lObj = liveArr.optJSONObject(lIdx) ?: continue
-                            val subjObj = lObj.optJSONObject("subject")
-                            val movie = if (subjObj != null) {
-                                parseBffMovieItem(subjObj, defaultDeepLink = lObj.optString("deepLink"))
-                                    .copy(isLive = true, corner = lObj.optString("corner").ifBlank { "LIVE" })
-                            } else {
-                                val lTitle = lObj.optString("title")
-                                    .ifBlank {
-                                        val team1 = lObj.optString("homeName").ifBlank { lObj.optString("team1Name") }
-                                        val team2 = lObj.optString("awayName").ifBlank { lObj.optString("team2Name") }
-                                        if (team1.isNotBlank() && team2.isNotBlank()) "$team1 vs $team2" else ""
-                                    }
-                                val lImg = lObj.optJSONObject("image")?.optString("url")
-                                    ?.ifBlank { lObj.optJSONObject("cover")?.optString("url") }
-                                    ?.ifBlank { lObj.optString("cover") }
-                                    ?: lObj.optString("cover").takeIf { !it.startsWith("{") }
-                                    ?: lObj.optString("coverUrl")
-                                MovieItem(
-                                    id = lObj.optString("matchId").ifBlank { lObj.optString("id", "live_${opId}_$lIdx") },
-                                    title = lTitle,
-                                    coverUrl = lImg,
-                                    backdropUrl = lImg,
-                                    genre = lObj.optString("leagueName", ""),
-                                    corner = "LIVE",
-                                    subjectType = 9,
-                                    deepLink = lObj.optString("deepLink"),
-                                    isLive = true,
-                                    coverWidth = 16,
-                                    coverHeight = 9
-                                )
-                            }
-                            if (movie.coverUrl.isNotBlank() || movie.backdropUrl.isNotBlank()) {
-                                liveMovies.add(movie)
-                            }
-                        }
-                        if (liveMovies.isNotEmpty()) {
-                            blocks.add(
-                                MobileBffBlock.CarouselSectionBlock(
-                                    blockId = "sport_${opId}_$i",
-                                    section = CategorySection(
-                                        id = opId,
-                                        title = title,
-                                        type = type,
-                                        items = liveMovies,
-                                        genreTopId = genreTopId,
-                                        deepLink = blockDeepLink,
-                                        rankingListId = rowRankingListId
-                                    )
-                                )
-                            )
-                        }
+                    "SINGLE_IMAGE", "SPORT_LIVE" -> {
+                        // Promotional / ad banners and LIVE-tagged card rows are intentionally omitted
                     }
 
                     else -> {
@@ -989,6 +938,7 @@ object MovieBoxBffApiClient {
                             ?: rankingObj?.optJSONArray("subjects")
                             ?: JSONArray()
                         val movies = parseSubjectArray(fallbackArr, isShortCategory = isShortsTab)
+                            .filterNot { it.isLive || it.corner.trim().equals("LIVE", ignoreCase = true) }
                         if (movies.isNotEmpty()) {
                             blocks.add(
                                 MobileBffBlock.CarouselSectionBlock(
@@ -1016,6 +966,11 @@ object MovieBoxBffApiClient {
                                     val aSubjObj = aObj.optJSONObject("subject")
                                     val aDeepLink = aObj.optString("deepLink")
                                     val parsedSubj = aSubjObj?.let { parseBffMovieItem(it, isShortCategory = isShortsTab, defaultDeepLink = aDeepLink) }
+                                    if (parsedSubj != null &&
+                                        (parsedSubj.isLive || parsedSubj.corner.trim().equals("LIVE", ignoreCase = true))
+                                    ) {
+                                        continue
+                                    }
                                     val aImgObj = aObj.optJSONObject("image") ?: aObj.optJSONObject("icon")
                                     val aImg = aImgObj?.optString("url")
                                         ?.ifBlank { parsedSubj?.coverUrl }

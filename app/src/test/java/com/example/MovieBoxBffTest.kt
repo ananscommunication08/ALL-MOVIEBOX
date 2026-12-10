@@ -228,10 +228,16 @@ class MovieBoxBffTest {
         assertEquals("ver_2", result.version)
         assertEquals(1, result.banners.size)
         assertEquals("s101", result.banners.first().subjectId)
-        assertEquals(3, result.blocks.size)
+        assertEquals(2, result.blocks.size)
 
         assertTrue(result.blocks.none { it is MobileBffBlock.FilterBarBlock })
         assertTrue(result.blocks.none { it is MobileBffBlock.PromoBannerBlock })
+        assertTrue(
+            result.blocks.none {
+                it is MobileBffBlock.CarouselSectionBlock &&
+                    (it.section.type == "SPORT_LIVE" || it.section.items.any { item -> item.isLive || item.corner.equals("LIVE", ignoreCase = true) })
+            }
+        )
         assertTrue(result.blocks[0] is MobileBffBlock.MultiTabRankingUiBlock)
         val rankingBlock = (result.blocks[0] as MobileBffBlock.MultiTabRankingUiBlock).ranking
         assertTrue(rankingBlock.hasAllDestination)
@@ -240,10 +246,6 @@ class MovieBoxBffTest {
         assertEquals(1, custom.items.size)
         assertEquals("ci1", custom.items.first().id)
         assertFalse(custom.hasViewMoreDestination)
-        val liveSection = (result.blocks[2] as MobileBffBlock.CarouselSectionBlock).section
-        assertEquals("India vs Australia", liveSection.items.first().title)
-        assertTrue(liveSection.items.first().isLive)
-        assertFalse(liveSection.hasViewMoreDestination)
     }
 
     @Test

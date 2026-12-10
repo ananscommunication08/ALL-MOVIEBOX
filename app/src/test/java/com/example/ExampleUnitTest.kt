@@ -4,6 +4,7 @@ import com.example.ui.home.components.PlayerDoubleTapFeedback
 import com.example.ui.home.components.PlayerGestureType
 import com.example.ui.home.components.PlayerSeekHudState
 import com.example.ui.home.components.formatGestureTime
+import com.example.ui.home.components.shouldUseCompactMovieBoxCards
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -39,5 +40,20 @@ class ExampleUnitTest {
     assertTrue(forwardState.isForward)
     assertFalse(rewindState.isForward)
     assertEquals(PlayerGestureType.SWIPE_SEEK, PlayerGestureType.valueOf("SWIPE_SEEK"))
+  }
+
+  @Test
+  fun shouldUseCompactMovieBoxCards_matchesTitleAndDestinationRules() {
+    // Has View More / All -> always normal size (compact = false)
+    assertFalse(shouldUseCompactMovieBoxCards(hasDestination = true, totalCount = 5, titledCount = 0))
+    assertFalse(shouldUseCompactMovieBoxCards(hasDestination = true, totalCount = 5, titledCount = 5))
+
+    // No View More / All, and most/all cards show titles -> normal size (compact = false)
+    assertFalse(shouldUseCompactMovieBoxCards(hasDestination = false, totalCount = 6, titledCount = 6))
+    assertFalse(shouldUseCompactMovieBoxCards(hasDestination = false, totalCount = 5, titledCount = 4))
+
+    // No View More / All, and cards have no titles -> compact size (compact = true)
+    assertTrue(shouldUseCompactMovieBoxCards(hasDestination = false, totalCount = 6, titledCount = 0))
+    assertTrue(shouldUseCompactMovieBoxCards(hasDestination = false, totalCount = 5, titledCount = 1))
   }
 }

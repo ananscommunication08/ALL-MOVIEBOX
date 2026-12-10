@@ -520,10 +520,18 @@ class _HomeScreenState extends State<HomeScreen> {
         case MultiTabRankingUiBlock():
           final subjects = block.ranking.tabs.isNotEmpty
               ? block.ranking.tabs.first.subjects
+                  .where((m) => m.corner.trim().toUpperCase() != 'LIVE')
+                  .toList()
               : const <MovieItem>[];
           if (subjects.isNotEmpty) {
             warmedRows++;
-            final memW = block.ranking.hasAllDestination ? 260 : 180;
+            final isCompact = shouldUseCompactMovieBoxCards(
+              hasDestination: block.ranking.hasAllDestination,
+              totalCount: subjects.length,
+              titledCount:
+                  subjects.where((m) => m.title.trim().isNotEmpty).length,
+            );
+            final memW = isCompact ? 180 : 260;
             for (final m in subjects.take(8)) {
               warm(
                 m.coverUrl.isNotEmpty ? m.coverUrl : m.backdropUrl,
@@ -534,14 +542,26 @@ class _HomeScreenState extends State<HomeScreen> {
           }
         case CarouselSectionBlock():
           final sec = block.section;
-          if (sec.items.isNotEmpty) {
+          if (sec.type.trim().toUpperCase() == 'SPORT_LIVE') continue;
+          final visibleItems = sec.items
+              .where((m) =>
+                  (m.coverUrl.trim().isNotEmpty ||
+                      m.backdropUrl.trim().isNotEmpty) &&
+                  m.corner.trim().toUpperCase() != 'LIVE')
+              .toList();
+          if (visibleItems.isNotEmpty) {
             warmedRows++;
             final isLand = sec.isLandscapeDetected;
-            final isCompact = !sec.hasViewMoreDestination;
+            final isCompact = shouldUseCompactMovieBoxCards(
+              hasDestination: sec.hasViewMoreDestination,
+              totalCount: visibleItems.length,
+              titledCount:
+                  visibleItems.where((m) => m.title.trim().isNotEmpty).length,
+            );
             final memW = isLand
                 ? (isCompact ? 350 : 420)
                 : (isCompact ? 180 : 260);
-            for (final m in sec.items.take(8)) {
+            for (final m in visibleItems.take(8)) {
               warm(
                 isLand
                     ? (m.backdropUrl.isNotEmpty ? m.backdropUrl : m.coverUrl)
@@ -552,8 +572,11 @@ class _HomeScreenState extends State<HomeScreen> {
             }
           }
         case CustomGridBlock():
-          final visible =
-              block.items.where((it) => it.imageUrl.trim().isNotEmpty).toList();
+          final visible = block.items
+              .where((it) =>
+                  it.imageUrl.trim().isNotEmpty &&
+                  it.subject?.corner.trim().toUpperCase() != 'LIVE')
+              .toList();
           if (visible.isNotEmpty) {
             warmedRows++;
             final dims = visible
@@ -562,7 +585,12 @@ class _HomeScreenState extends State<HomeScreen> {
             final isLand = dims.isNotEmpty &&
                 dims.where((it) => it.imageWidth > it.imageHeight).length * 2 >=
                     dims.length;
-            final isCompact = !block.hasViewMoreDestination;
+            final isCompact = shouldUseCompactMovieBoxCards(
+              hasDestination: block.hasViewMoreDestination,
+              totalCount: visible.length,
+              titledCount:
+                  visible.where((it) => it.title.trim().isNotEmpty).length,
+            );
             final memW = isLand
                 ? (isCompact ? 350 : 420)
                 : (isCompact ? 180 : 260);
@@ -810,7 +838,12 @@ class _HomeScreenState extends State<HomeScreen> {
       var isCompact = false;
       for (final b in blocks) {
         if (b is MultiTabRankingUiBlock && b.ranking.id == rankingBlockId) {
-          isCompact = !b.ranking.hasAllDestination;
+          isCompact = shouldUseCompactMovieBoxCards(
+            hasDestination: b.ranking.hasAllDestination,
+            totalCount: loadedItems.length,
+            titledCount:
+                loadedItems.where((m) => m.title.trim().isNotEmpty).length,
+          );
           break;
         }
       }
@@ -1802,10 +1835,26 @@ class _HomeScreenState extends State<HomeScreen> {
                   ranking.tabs.isNotEmpty ? ranking.tabs.first : null,
             );
         final cacheKey = '${ranking.id}_$activeSubCatId';
-        final resolvedItems =
+        final rawItems =
             (activeSubTab != null && activeSubTab.subjects.isNotEmpty)
                 ? activeSubTab.subjects
                 : (_inlineRankingCache[cacheKey] ?? const <MovieItem>[]);
+        final resolvedItems = rawItems
+            .where((m) => m.corner.trim().toUpperCase() != 'LIVE')
+            .toList();
+        final titleSample = resolvedItems.isNotEmpty
+            ? resolvedItems
+            : (ranking.tabs.isNotEmpty
+                ? ranking.tabs.first.subjects
+                    .where((m) => m.corner.trim().toUpperCase() != 'LIVE')
+                    .toList()
+                : const <MovieItem>[]);
+        final useCompactCards = shouldUseCompactMovieBoxCards(
+          hasDestination: ranking.hasAllDestination,
+          totalCount: titleSample.length,
+          titledCount:
+              titleSample.where((m) => m.title.trim().isNotEmpty).length,
+        );
         final isLoadingSubTab =
             _inlineRankingLoadingKeys.contains(cacheKey) &&
                 resolvedItems.isEmpty;
@@ -1816,7 +1865,7 @@ class _HomeScreenState extends State<HomeScreen> {
             activeCategoryId: activeSubCatId,
             items: resolvedItems,
             isLoadingSubTab: isLoadingSubTab,
-            compactCards: !ranking.hasAllDestination,
+            compactCards: useCompactCards,
             onSelectSubTab: (subTab) => _selectInlineRankingSubTab(
               ranking.id,
               subTab.categoryId,
@@ -1838,15 +1887,44 @@ class _HomeScreenState extends State<HomeScreen> {
         );
 
       case CarouselSectionBlock():
-        final section = block.section;
+        final rawSection = block.section;
+        if (rawSection.type.trim().toUpperCase() == 'SPORT_LIVE') {
+          return const SliverToBoxAdapter(child: SizedBox.shrink());
+        }
+        final visibleItems = rawSection.items
+            .where((m) =>
+                (m.coverUrl.trim().isNotEmpty ||
+                    m.backdropUrl.trim().isNotEmpty) &&
+                m.corner.trim().toUpperCase() != 'LIVE')
+            .toList();
+        if (visibleItems.isEmpty) {
+          return const SliverToBoxAdapter(child: SizedBox.shrink());
+        }
+        final section = CategorySection(
+          id: rawSection.id,
+          title: rawSection.title,
+          type: rawSection.type,
+          items: visibleItems,
+          genreTopId: rawSection.genreTopId,
+          detailPath: rawSection.detailPath,
+          opId: rawSection.opId,
+          deepLink: rawSection.deepLink,
+          rankingListId: rawSection.rankingListId,
+        );
         final isLandscape = section.isLandscapeDetected;
+        final useCompactCards = shouldUseCompactMovieBoxCards(
+          hasDestination: section.hasViewMoreDestination,
+          totalCount: visibleItems.length,
+          titledCount:
+              visibleItems.where((m) => m.title.trim().isNotEmpty).length,
+        );
         return SliverToBoxAdapter(
           child: ClayMovieRow(
             section: section,
             isLandscape: isLandscape,
-            compactCards: !section.hasViewMoreDestination,
+            compactCards: useCompactCards,
             onMovieTap: (movie) =>
-                _openPlayerScreen(movie, playlist: section.items),
+                _openPlayerScreen(movie, playlist: visibleItems),
             onViewMoreTap: section.hasViewMoreDestination
                 ? (clickedSection) {
                     _openMobileDeepLink(
@@ -1863,7 +1941,9 @@ class _HomeScreenState extends State<HomeScreen> {
 
       case CustomGridBlock():
         final visibleItems = block.items
-            .where((it) => it.imageUrl.trim().isNotEmpty)
+            .where((it) =>
+                it.imageUrl.trim().isNotEmpty &&
+                it.subject?.corner.trim().toUpperCase() != 'LIVE')
             .toList();
         if (visibleItems.isEmpty) {
           return const SliverToBoxAdapter(child: SizedBox.shrink());
@@ -1879,10 +1959,16 @@ class _HomeScreenState extends State<HomeScreen> {
             .map((e) => e.subject)
             .whereType<MovieItem>()
             .toList();
+        final useCompactCards = shouldUseCompactMovieBoxCards(
+          hasDestination: filteredBlock.hasViewMoreDestination,
+          totalCount: visibleItems.length,
+          titledCount:
+              visibleItems.where((it) => it.title.trim().isNotEmpty).length,
+        );
         return SliverToBoxAdapter(
           child: ClayCustomCollectionRow(
             block: filteredBlock,
-            compactCards: !filteredBlock.hasViewMoreDestination,
+            compactCards: useCompactCards,
             onViewMoreTap: filteredBlock.hasViewMoreDestination
                 ? () {
                     _openMobileDeepLink(

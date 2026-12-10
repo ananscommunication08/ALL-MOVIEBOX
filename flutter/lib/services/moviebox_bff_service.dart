@@ -869,7 +869,9 @@ class MovieBoxBffService {
             final movies = _parseSubjectArray(
               subjectsArr,
               isShortCategory: isShortSection,
-            );
+            )
+                .where((m) => m.corner.trim().toUpperCase() != 'LIVE')
+                .toList();
             if (movies.isNotEmpty) {
               blocks.add(
                 CarouselSectionBlock(
@@ -922,104 +924,8 @@ class MovieBoxBffService {
             }
 
           case 'SPORT_LIVE':
-            final liveArr = opObj['liveList'];
-            final liveMovies = <MovieItem>[];
-            if (liveArr is List) {
-              for (var lIdx = 0; lIdx < liveArr.length; lIdx++) {
-                final lObj = liveArr[lIdx];
-                if (lObj is! Map<String, dynamic>) continue;
-                final subjObj = _asMap(lObj['subject']);
-                final MovieItem movie;
-                if (subjObj != null) {
-                  final base = parseBffMovieItem(
-                    subjObj,
-                    defaultDeepLink: _str(lObj['deepLink']),
-                  );
-                  movie = MovieItem(
-                    id: base.id,
-                    title: base.title,
-                    description: base.description,
-                    coverUrl: base.coverUrl,
-                    backdropUrl: base.backdropUrl,
-                    rating: base.rating,
-                    releaseDate: base.releaseDate,
-                    releaseYear: base.releaseYear,
-                    genre: base.genre,
-                    country: base.country,
-                    corner: _firstNonEmpty([_str(lObj['corner']), 'LIVE']),
-                    duration: base.duration,
-                    isShort: base.isShort,
-                    detailPath: base.detailPath,
-                    directUrl: base.directUrl,
-                    source: base.source,
-                    uploadBy: base.uploadBy,
-                    coverWidth: base.coverWidth,
-                    coverHeight: base.coverHeight,
-                    totalEpisodes: base.totalEpisodes,
-                    isSeries: base.isSeries,
-                    subjectType: 9,
-                    dubs: base.dubs,
-                    language: base.language,
-                    deepLink: base.deepLink,
-                    appointmentDate: base.appointmentDate,
-                  );
-                } else {
-                  final t1 = _firstNonEmpty([
-                    _str(lObj['homeName']),
-                    _str(lObj['team1Name']),
-                  ]);
-                  final t2 = _firstNonEmpty([
-                    _str(lObj['awayName']),
-                    _str(lObj['team2Name']),
-                  ]);
-                  final lTitle = _firstNonEmpty([
-                    _str(lObj['title']),
-                    if (t1.isNotEmpty && t2.isNotEmpty) '$t1 vs $t2',
-                  ]);
-                  final lImg = _firstNonEmpty([
-                    _str(_asMap(lObj['image'])?['url']),
-                    _str(_asMap(lObj['cover'])?['url']),
-                    lObj['cover'] is String ? _str(lObj['cover']) : '',
-                    _str(lObj['coverUrl']),
-                  ]);
-                  movie = MovieItem(
-                    id: _firstNonEmpty([
-                      _str(lObj['matchId']),
-                      _str(lObj['id']),
-                      'live_${opId}_$lIdx',
-                    ]),
-                    title: lTitle,
-                    coverUrl: lImg,
-                    backdropUrl: lImg,
-                    genre: _str(lObj['leagueName']),
-                    corner: 'LIVE',
-                    subjectType: 9,
-                    deepLink: _str(lObj['deepLink']),
-                    coverWidth: 16,
-                    coverHeight: 9,
-                  );
-                }
-                if (movie.coverUrl.isNotEmpty || movie.backdropUrl.isNotEmpty) {
-                  liveMovies.add(movie);
-                }
-              }
-            }
-            if (liveMovies.isNotEmpty) {
-              blocks.add(
-                CarouselSectionBlock(
-                  blockId: 'sport_${opId}_$i',
-                  section: CategorySection(
-                    id: opId,
-                    title: title,
-                    type: type,
-                    items: liveMovies,
-                    genreTopId: genreTopId,
-                    deepLink: blockDeepLink,
-                    rankingListId: rowRankingListId,
-                  ),
-                ),
-              );
-            }
+            // LIVE-tagged sports card rows are intentionally omitted from homepage
+            break;
 
           default:
             final fallbackArr = opObj['subjects'] ??
@@ -1034,7 +940,9 @@ class MovieBoxBffService {
             final movies = _parseSubjectArray(
               fallbackArr,
               isShortCategory: isShortsTab,
-            );
+            )
+                .where((m) => m.corner.trim().toUpperCase() != 'LIVE')
+                .toList();
             if (movies.isNotEmpty) {
               blocks.add(
                 CarouselSectionBlock(
@@ -1135,6 +1043,11 @@ class MovieBoxBffService {
         backdropUrl: wrapperImageUrl,
         deepLink: cDeepLink,
       );
+    }
+
+    if (parsedSubject != null &&
+        parsedSubject.corner.trim().toUpperCase() == 'LIVE') {
+      return null;
     }
 
     final cImg = _firstNonEmpty([

@@ -5,6 +5,17 @@ import '../theme/clay_theme.dart';
 import 'clay_movie_row.dart';
 import 'clay_widgets.dart';
 
+bool shouldUseCompactMovieBoxCards({
+  required bool hasDestination,
+  required int totalCount,
+  required int titledCount,
+}) {
+  if (hasDestination) return false;
+  final hasMostlyTitles =
+      totalCount > 0 && titledCount > 0 && titledCount * 2 >= totalCount;
+  return !hasMostlyTitles;
+}
+
 class ClayMobileTabSwitcher extends StatelessWidget {
   const ClayMobileTabSwitcher({
     super.key,

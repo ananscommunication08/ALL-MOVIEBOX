@@ -370,8 +370,21 @@ fun MovieBoxServerView(
                                 val activeSubTab = ranking.tabs.find { it.categoryId == activeSubCatId }
                                     ?: ranking.tabs.firstOrNull()
                                 val cacheKey = "${ranking.id}_$activeSubCatId"
-                                val resolvedItems = activeSubTab?.subjects?.takeIf { it.isNotEmpty() }
+                                val rawItems = activeSubTab?.subjects?.takeIf { it.isNotEmpty() }
                                     ?: inlineRankingCache[cacheKey].orEmpty()
+                                val resolvedItems = rawItems.filterNot {
+                                    it.isLive || it.corner.trim().equals("LIVE", ignoreCase = true)
+                                }
+                                val titleSample = resolvedItems.ifEmpty {
+                                    ranking.tabs.firstOrNull()?.subjects.orEmpty().filterNot {
+                                        it.isLive || it.corner.trim().equals("LIVE", ignoreCase = true)
+                                    }
+                                }
+                                val useCompactCards = shouldUseCompactMovieBoxCards(
+                                    hasDestination = ranking.hasAllDestination,
+                                    totalCount = titleSample.size,
+                                    titledCount = titleSample.count { it.title.isNotBlank() }
+                                )
                                 val isLoadingSubTab = inlineRankingLoadingKeys.contains(cacheKey) && resolvedItems.isEmpty()
 
                                 MultiTabRankingSectionView(
@@ -379,7 +392,7 @@ fun MovieBoxServerView(
                                     activeCategoryId = activeSubCatId,
                                     items = resolvedItems,
                                     isLoadingSubTab = isLoadingSubTab,
-                                    compactCards = !ranking.hasAllDestination,
+                                    compactCards = useCompactCards,
                                     onSelectSubTab = { subTab ->
                                         onSelectRankingSubTab(ranking.id, subTab.categoryId, subTab.subjects)
                                     },
@@ -399,44 +412,68 @@ fun MovieBoxServerView(
                             }
 
                             is MobileBffBlock.CarouselSectionBlock -> {
-                                val section = block.section
-                                val isLandscape = section.isLandscapeDetected
-                                val isShortsRow = activeTab == MovieBoxBffTab.SHORTS || section.isShortsSection
-                                MovieRow(
-                                    section = section,
-                                    isLandscape = isLandscape,
-                                    compactCards = !section.hasViewMoreDestination,
-                                    onMovieClick = { movie ->
-                                        onMovieClick(movie, section.items, isShortsRow || movie.subjectType == 7)
-                                    },
-                                    onViewMoreClick = if (section.hasViewMoreDestination) {
-                                        { clickedSection ->
-                                            onDeepLinkClick(
-                                                clickedSection.deepLink,
-                                                clickedSection.title,
-                                                activeTab.operatingTabId,
-                                                clickedSection.rankingListId,
-                                                clickedSection.genreTopId
-                                            )
-                                        }
-                                    } else {
-                                        null
+                                val rawSection = block.section
+                                if (!rawSection.type.equals("SPORT_LIVE", ignoreCase = true)) {
+                                    val visibleItems = rawSection.items.filter {
+                                        (it.coverUrl.isNotBlank() || it.backdropUrl.isNotBlank()) &&
+                                            !it.isLive &&
+                                            !it.corner.trim().equals("LIVE", ignoreCase = true)
                                     }
-                                )
+                                    if (visibleItems.isNotEmpty()) {
+                                        val section = rawSection.copy(items = visibleItems)
+                                        val isLandscape = section.isLandscapeDetected
+                                        val isShortsRow = activeTab == MovieBoxBffTab.SHORTS || section.isShortsSection
+                                        val useCompactCards = shouldUseCompactMovieBoxCards(
+                                            hasDestination = section.hasViewMoreDestination,
+                                            totalCount = visibleItems.size,
+                                            titledCount = visibleItems.count { it.title.isNotBlank() }
+                                        )
+                                        MovieRow(
+                                            section = section,
+                                            isLandscape = isLandscape,
+                                            compactCards = useCompactCards,
+                                            onMovieClick = { movie ->
+                                                onMovieClick(movie, visibleItems, isShortsRow || movie.subjectType == 7)
+                                            },
+                                            onViewMoreClick = if (section.hasViewMoreDestination) {
+                                                { clickedSection ->
+                                                    onDeepLinkClick(
+                                                        clickedSection.deepLink,
+                                                        clickedSection.title,
+                                                        activeTab.operatingTabId,
+                                                        clickedSection.rankingListId,
+                                                        clickedSection.genreTopId
+                                                    )
+                                                }
+                                            } else {
+                                                null
+                                            }
+                                        )
+                                    }
+                                }
                             }
 
                             is MobileBffBlock.CustomGridBlock -> {
-                                val visibleCustomItems = block.items.filter { it.imageUrl.isNotBlank() }
+                                val visibleCustomItems = block.items.filter { item ->
+                                    item.imageUrl.isNotBlank() &&
+                                        item.subject?.isLive != true &&
+                                        item.subject?.corner?.trim()?.equals("LIVE", ignoreCase = true) != true
+                                }
                                 if (visibleCustomItems.isNotEmpty()) {
                                     val filteredBlock = block.copy(items = visibleCustomItems)
                                     val itemsWithDims = visibleCustomItems.filter { it.imageWidth > 0 && it.imageHeight > 0 }
                                     val isLandscapeBlock = itemsWithDims.isNotEmpty() &&
                                         itemsWithDims.count { it.imageWidth > it.imageHeight } * 2 >= itemsWithDims.size
                                     val playableItems = visibleCustomItems.mapNotNull { it.subject }
+                                    val useCompactCards = shouldUseCompactMovieBoxCards(
+                                        hasDestination = filteredBlock.hasViewMoreDestination,
+                                        totalCount = visibleCustomItems.size,
+                                        titledCount = visibleCustomItems.count { it.title.isNotBlank() }
+                                    )
                                     CustomHorizontalSectionView(
                                         block = filteredBlock,
                                         isLandscape = isLandscapeBlock,
-                                        compactCards = !filteredBlock.hasViewMoreDestination,
+                                        compactCards = useCompactCards,
                                         onViewMoreClick = if (filteredBlock.hasViewMoreDestination) {
                                             {
                                                 onDeepLinkClick(
@@ -885,6 +922,16 @@ private fun CustomHorizontalSectionView(
     }
 }
 
+internal fun shouldUseCompactMovieBoxCards(
+    hasDestination: Boolean,
+    totalCount: Int,
+    titledCount: Int
+): Boolean {
+    if (hasDestination) return false
+    val hasMostlyTitles = totalCount > 0 && titledCount > 0 && titledCount * 2 >= totalCount
+    return !hasMostlyTitles
+}
+
 private inline fun warmBlockImages(
     block: MobileBffBlock,
     selectedRankingSubTabs: Map<String, String>,
@@ -894,11 +941,22 @@ private inline fun warmBlockImages(
     when (block) {
         is MobileBffBlock.CarouselSectionBlock -> {
             val sec = block.section
+            if (sec.type.equals("SPORT_LIVE", ignoreCase = true)) return
+            val visibleItems = sec.items.filter {
+                (it.coverUrl.isNotBlank() || it.backdropUrl.isNotBlank()) &&
+                    !it.isLive &&
+                    !it.corner.trim().equals("LIVE", ignoreCase = true)
+            }
+            if (visibleItems.isEmpty()) return
             val isLand = sec.isLandscapeDetected
-            val isCompact = !sec.hasViewMoreDestination
+            val isCompact = shouldUseCompactMovieBoxCards(
+                hasDestination = sec.hasViewMoreDestination,
+                totalCount = visibleItems.size,
+                titledCount = visibleItems.count { it.title.isNotBlank() }
+            )
             val w = if (isLand) (if (isCompact) 352 else 420) else (if (isCompact) 180 else 260)
             val h = if (isLand) (if (isCompact) 198 else 236) else (if (isCompact) 270 else 390)
-            sec.items.take(8).forEach { item ->
+            visibleItems.take(8).forEach { item ->
                 val url = if (isLand) item.backdropUrl.ifBlank { item.coverUrl } else item.coverUrl.ifBlank { item.backdropUrl }
                 warm(url, w, h)
             }
@@ -906,10 +964,15 @@ private inline fun warmBlockImages(
         is MobileBffBlock.MultiTabRankingUiBlock -> {
             val ranking = block.ranking
             val activeCat = selectedRankingSubTabs[ranking.id] ?: ranking.tabs.firstOrNull()?.categoryId.orEmpty()
-            val items = ranking.tabs.find { it.categoryId == activeCat }?.subjects?.takeIf { it.isNotEmpty() }
+            val items = (ranking.tabs.find { it.categoryId == activeCat }?.subjects?.takeIf { it.isNotEmpty() }
                 ?: inlineRankingCache["${ranking.id}_$activeCat"]
-                ?: ranking.tabs.firstOrNull()?.subjects.orEmpty()
-            val isCompact = !ranking.hasAllDestination
+                ?: ranking.tabs.firstOrNull()?.subjects.orEmpty())
+                .filterNot { it.isLive || it.corner.trim().equals("LIVE", ignoreCase = true) }
+            val isCompact = shouldUseCompactMovieBoxCards(
+                hasDestination = ranking.hasAllDestination,
+                totalCount = items.size,
+                titledCount = items.count { it.title.isNotBlank() }
+            )
             val w = if (isCompact) 180 else 260
             val h = if (isCompact) 270 else 390
             items.take(8).forEach { item ->
@@ -917,11 +980,19 @@ private inline fun warmBlockImages(
             }
         }
         is MobileBffBlock.CustomGridBlock -> {
-            val visibleItems = block.items.filter { it.imageUrl.isNotBlank() }
+            val visibleItems = block.items.filter { item ->
+                item.imageUrl.isNotBlank() &&
+                    item.subject?.isLive != true &&
+                    item.subject?.corner?.trim()?.equals("LIVE", ignoreCase = true) != true
+            }
             if (visibleItems.isEmpty()) return
             val dims = visibleItems.filter { it.imageWidth > 0 && it.imageHeight > 0 }
             val isLand = dims.isNotEmpty() && dims.count { it.imageWidth > it.imageHeight } * 2 >= dims.size
-            val isCompact = !block.hasViewMoreDestination
+            val isCompact = shouldUseCompactMovieBoxCards(
+                hasDestination = block.hasViewMoreDestination,
+                totalCount = visibleItems.size,
+                titledCount = visibleItems.count { it.title.isNotBlank() }
+            )
             val w = if (isLand) (if (isCompact) 352 else 420) else (if (isCompact) 180 else 260)
             val h = if (isLand) (if (isCompact) 198 else 236) else (if (isCompact) 270 else 390)
             visibleItems.take(8).forEach { item ->
