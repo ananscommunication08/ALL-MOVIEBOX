@@ -3305,6 +3305,172 @@ void main() {
       isTrue,
     );
   });
+
+  test(
+      'StoryTvApiService parses struct, handles last=true pagination quirk, mixed grid, episode cursor, and search',
+      () {
+    const structJson = '''
+    {
+      "data": {
+        "sections": [
+          {"id": "79", "lyt": "F1", "text": null, "acttxt": null},
+          {"id": "568", "lyt": "TS1", "text": "Trending", "acttxt": "See All"},
+          {"id": "120", "lyt": "CW1", "text": "Must Watch", "acttxt": null},
+          {"id": "133", "lyt": "AD2", "text": "All Dramas", "acttxt": null}
+        ]
+      }
+    }
+    ''';
+    final structSections = StoryTvApiService.parseHomepageStruct(structJson);
+    expect(structSections.length, 4);
+    expect(structSections[0].lyt, 'F1');
+    expect(structSections[1].actionText, 'See All');
+    expect(structSections[2].actionText, isEmpty);
+    expect(structSections[3].id, '133');
+
+    final twentyItems = List.generate(
+      20,
+      (i) => '''
+      {
+        "id": "${4500 + i}",
+        "title": "Drama ${i + 1}",
+        "imageUrl": "https://img.example/${i + 1}.jpg",
+        "numOfEpisodes": null,
+        "epUrl": "https://cdn.example/${i + 1}.m3u8",
+        "watchInfo": {"totalEpisodes": "${30 + i}"},
+        "metadata": {"genre": "Romance", "tags": ["Hot"]}
+      }
+      ''',
+    ).join(',');
+    final sectionBody =
+        '{"data": {"content": [$twentyItems], "last": true, "totalPages": 1}}';
+    final (secItems, secHasMore) =
+        StoryTvApiService.parseSectionShowsResponse(sectionBody, size: 20);
+    expect(secItems.length, 20);
+    expect(secHasMore, isTrue);
+    expect(secItems.first.totalEpisodes, 30);
+    expect(secItems.first.directUrl, 'https://cdn.example/1.m3u8');
+    expect(secItems.first.isStoryTvServer, isTrue);
+
+    const mixedJson = '''
+    {
+      "data": {
+        "content": [
+          {
+            "type": 0,
+            "cardDetails": {
+              "id": "4593",
+              "title": "Adhura Ishq",
+              "imageUrl": "https://img.example/adhura.jpg",
+              "watchInfo": {"totalEpisodes": "49"}
+            }
+          },
+          {
+            "type": 1,
+            "cardDetails": {
+              "id": "196",
+              "title": "Curated Reels",
+              "shows": [
+                {"id": "7001", "title": "Hidden Truth", "imageUrl": "https://img.example/7001.jpg"},
+                {"id": "7002", "title": "Dark Secret", "imageUrl": "https://img.example/7002.jpg"}
+              ]
+            }
+          }
+        ]
+      }
+    }
+    ''';
+    final (mixedEntries, mixedHasMore) =
+        StoryTvApiService.parseMixedGridResponse(mixedJson, size: 20);
+    expect(mixedEntries.length, 2);
+    expect(mixedHasMore, isFalse);
+    expect(mixedEntries[0], isA<StoryTvSingleShowEntry>());
+    final single = mixedEntries[0] as StoryTvSingleShowEntry;
+    expect(single.movie.id, '4593');
+    expect(single.movie.totalEpisodes, 49);
+    expect(mixedEntries[1], isA<StoryTvCollectionRowEntry>());
+    final row = mixedEntries[1] as StoryTvCollectionRowEntry;
+    expect(row.title, 'Curated Reels');
+    expect(row.items.length, 2);
+
+    const metaJson = '''
+    {
+      "data": {
+        "content": [
+          {"index": 4, "contentId": "c4", "epsTitle": "Ep 4", "epsUrl": "https://cdn.example/ep4.m3u8"},
+          {"index": 5, "contentId": "c5", "epsTitle": "Ep 5", "epsUrl": "https://cdn.example/ep5.m3u8"}
+        ]
+      }
+    }
+    ''';
+    final episodes = StoryTvApiService.parseEpisodeMetadataResponse(
+      '4593',
+      metaJson,
+      cursor: 3,
+    );
+    expect(episodes.length, 2);
+    expect(episodes[0].index, 4);
+    expect(episodes[0].url, 'https://cdn.example/ep4.m3u8');
+
+    const searchJson = '''
+    {
+      "data": {
+        "content": [
+          {"id": "4593", "title": "Adhura", "imageUrl": "https://img.example/a.jpg"}
+        ],
+        "last": false,
+        "totalPages": 3
+      }
+    }
+    ''';
+    final (sItems0, sMore0) =
+        StoryTvApiService.parseSearchResponse(searchJson, page: 0, size: 20);
+    expect(sItems0.length, 1);
+    expect(sMore0, isTrue);
+    final (_, sMore2) =
+        StoryTvApiService.parseSearchResponse(searchJson, page: 2, size: 20);
+    expect(sMore2, isFalse);
+    expect(StoryTvApiService.primaryBaseUrl, 'https://storytv.ixadrama.in');
+    expect(
+      StoryTvApiService.fallbackBaseUrl,
+      'https://elitemods-tv.onrender.com',
+    );
+  });
+
+  testWidgets('ViewMoreScreen renders Story TV STORYTV_SECTION items cleanly',
+      (WidgetTester tester) async {
+    const section = CategorySection(
+      id: 'storytv_sec_568',
+      title: 'Story TV Trending',
+      type: 'STORYTV_SECTION',
+      genreTopId: '568',
+      items: [
+        MovieItem(
+          id: '4593',
+          title: 'Adhura Ishq',
+          coverUrl: 'https://img.example/adhura.jpg',
+          isShort: true,
+          isSeries: true,
+          isStoryTvServer: true,
+        ),
+      ],
+    );
+    expect(section.hasViewMoreDestination, isTrue);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildMovieBoxClayLightTheme(),
+        home: const ViewMoreScreen(
+          section: section,
+          server: AppServer.server4,
+          accentColor: ClayPalette.rose,
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('Story TV Trending'), findsOneWidget);
+    expect(find.text('Adhura Ishq'), findsOneWidget);
+  });
 }
 
 void _noopBanner(HeroBanner _) {}

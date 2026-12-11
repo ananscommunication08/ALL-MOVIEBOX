@@ -56,4 +56,58 @@ class ExampleUnitTest {
     assertTrue(shouldUseCompactMovieBoxCards(hasDestination = false, totalCount = 6, titledCount = 0))
     assertTrue(shouldUseCompactMovieBoxCards(hasDestination = false, totalCount = 5, titledCount = 1))
   }
+
+  @Test
+  fun storyTvApiClient_endpointsAndCursorUpdateCorrectly() {
+    assertEquals("https://storytv.ixadrama.in", com.example.data.api.StoryTvApiClient.PRIMARY_BASE_URL)
+    assertEquals("https://elitemods-tv.onrender.com", com.example.data.api.StoryTvApiClient.FALLBACK_BASE_URL)
+    assertEquals(0, com.example.data.api.StoryTvApiClient.computeEpisodeCursor(1))
+    assertEquals(1, com.example.data.api.StoryTvApiClient.computeEpisodeCursor(2))
+    assertEquals(4, com.example.data.api.StoryTvApiClient.computeEpisodeCursor(5))
+    assertEquals(0, com.example.data.api.StoryTvApiClient.computeEpisodeCursor(0))
+  }
+
+  @Test
+  fun storyTvCategoryAndMixedModels_handleViewMoreAndEntries() {
+    val withViewMore = com.example.data.model.CategorySection(
+      id = "storytv_sec_568",
+      title = "Trending Now",
+      type = "STORYTV_SECTION",
+      items = emptyList(),
+      genreTopId = "568",
+      opId = "568",
+      isVskitSection = true
+    )
+    val withoutViewMore = com.example.data.model.CategorySection(
+      id = "storytv_sec_119",
+      title = "Story TV Specials",
+      type = "STORYTV_SECTION",
+      items = emptyList(),
+      genreTopId = "",
+      opId = "119",
+      isVskitSection = true
+    )
+    assertTrue(withViewMore.hasViewMoreDestination)
+    assertFalse(withoutViewMore.hasViewMoreDestination)
+
+    val single = com.example.data.api.StoryTvMixedEntry.SingleShow(
+      com.example.data.model.MovieItem(id = "4593", title = "Adhura")
+    )
+    val row = com.example.data.api.StoryTvMixedEntry.CollectionRow(
+      id = "col_1",
+      title = "Top Picks",
+      items = listOf(com.example.data.model.MovieItem(id = "4594", title = "Show 2"))
+    )
+    val feed = com.example.data.api.StoryTvHomeFeed(
+      heroItems = listOf(com.example.data.model.MovieItem(id = "79", title = "Hero")),
+      sections = listOf(withViewMore, withoutViewMore),
+      trendingSectionId = "133",
+      trendingEntries = listOf(single, row),
+      trendingHasMore = true
+    )
+    assertEquals(1, feed.heroItems.size)
+    assertEquals(2, feed.sections.size)
+    assertEquals(2, feed.trendingEntries.size)
+    assertTrue(feed.trendingHasMore)
+  }
 }

@@ -451,7 +451,7 @@ fun ShortsReelPlayer(
                         }
                     }
                     val targetEp = currentEpisode.toIntOrNull() ?: 1
-                    val initialCursor = ((targetEp - 1) / 5) * 5
+                    val initialCursor = (targetEp - 1).coerceAtLeast(0)
                     val initialMeta = com.example.data.api.StoryTvApiClient.fetchEpisodeMetadata(cleanSubjId, cursor = initialCursor)
                     if (initialMeta.isNotEmpty()) {
                         withContext(Dispatchers.Main) {
@@ -1225,13 +1225,15 @@ fun ShortsReelPlayer(
             vskitEpisodes.isNotEmpty() ||
             currentItem.directStreams.isNotEmpty()
 
+        val isStoryTvCurrent = currentItem.movie.isStoryTvServer ||
+            currentItem.movie.source.equals("storytv", ignoreCase = true)
         val cacheKey = "${targetSubjectId}_${currentItem.season}_${currentItem.episode}"
         val cached = streamCache[cacheKey]
 
         val streamUrl: String
         val format: String
 
-        if (cached != null && cached.streamUrl.isNotBlank()) {
+        if (!isStoryTvCurrent && cached != null && cached.streamUrl.isNotBlank()) {
             currentEpisodeStreams = cached.streams
             availableVideoQualities = cached.qualities
             if (userManualQualityOverride != null && cached.qualities.contains(userManualQualityOverride)) {
@@ -1315,38 +1317,28 @@ fun ShortsReelPlayer(
             }
             isFetchingStream = false
         } else if (currentItem.movie.isStoryTvServer || currentItem.movie.source.equals("storytv", ignoreCase = true)) {
-            // STORY TV FAST DIRECT STREAM & HIGH QUALITY PARSER
-            var rawStreamUrl = currentItem.directStreamUrl
+            // STORY TV: Cursor updates immediately whenever episode changes (cursor = ep - 1)
+            var rawStreamUrl = ""
             val cleanSubjId = currentItem.movie.id.filter { it.isDigit() }
                 .ifBlank { currentItem.movie.detailPath.filter { it.isDigit() } }
                 .ifBlank { currentItem.movie.id }
 
-            if (rawStreamUrl.isBlank()) {
-                val storyMatch = storyTvEpisodes.find { it.index == currentItem.episode }
-                if (storyMatch != null && storyMatch.url.isNotBlank()) {
-                    rawStreamUrl = storyMatch.url
-                }
+            val dynamicCursor = (currentItem.episode - 1).coerceAtLeast(0)
+            val batch = withContext(Dispatchers.IO) {
+                com.example.data.api.StoryTvApiClient.fetchEpisodeMetadata(cleanSubjId, cursor = dynamicCursor)
             }
-
-            // CRITICAL FIX: Direct on-demand batch fetch for current episode if missing (never stuck loading!)
-            if (rawStreamUrl.isBlank()) {
-                val alignedCursor = ((currentItem.episode - 1) / 5) * 5
-                val batch = withContext(Dispatchers.IO) {
-                    com.example.data.api.StoryTvApiClient.fetchEpisodeMetadata(cleanSubjId, cursor = alignedCursor)
+            if (batch.isNotEmpty()) {
+                val batchMap = batch.associateBy { it.index }
+                storyTvEpisodes = storyTvEpisodes.map { ep ->
+                    val m = batchMap[ep.index]
+                    if (m != null && m.url.isNotBlank()) ep.copy(url = m.url) else ep
                 }
-                if (batch.isNotEmpty()) {
-                    val batchMap = batch.associateBy { it.index }
-                    storyTvEpisodes = storyTvEpisodes.map { ep ->
-                        val m = batchMap[ep.index]
-                        if (m != null && m.url.isNotBlank()) ep.copy(url = m.url) else ep
-                    }
-                    rawStreamUrl = batchMap[currentItem.episode]?.url ?: ""
-                }
+                rawStreamUrl = batchMap[currentItem.episode]?.url ?: ""
             }
 
             if (rawStreamUrl.isBlank()) {
                 val fetched = withContext(Dispatchers.IO) {
-                    com.example.data.api.StoryTvApiClient.fetchEpisodeStream(cleanSubjId, currentItem.episode)
+                    com.example.data.api.StoryTvApiClient.fetchEpisodeStream(cleanSubjId, currentItem.episode, forceRefresh = true)
                 }
                 if (!fetched.isNullOrBlank()) {
                     rawStreamUrl = fetched
@@ -1356,24 +1348,29 @@ fun ShortsReelPlayer(
                 }
             }
 
-            // Asynchronously prefetch next 2 batches (next 10 episodes) to guarantee seamless autoplay
-            val curBatch = ((currentItem.episode - 1) / 5) * 5
+            if (rawStreamUrl.isBlank()) {
+                val storyMatch = storyTvEpisodes.find { it.index == currentItem.episode }
+                if (storyMatch != null && storyMatch.url.isNotBlank()) {
+                    rawStreamUrl = storyMatch.url
+                }
+            }
+
+            // Asynchronously prefetch next batch from updated episode cursor
+            val curCursor = (currentItem.episode - 1).coerceAtLeast(0)
             scope.launch(Dispatchers.IO) {
-                for (step in 1..2) {
-                    val nextCursor = curBatch + (step * 5)
-                    try {
-                        val nBatch = com.example.data.api.StoryTvApiClient.fetchEpisodeMetadata(cleanSubjId, cursor = nextCursor)
-                        if (nBatch.isNotEmpty()) {
-                            val nMap = nBatch.associateBy { it.index }
-                            withContext(Dispatchers.Main) {
-                                storyTvEpisodes = storyTvEpisodes.map { ep ->
-                                    val m = nMap[ep.index]
-                                    if (m != null && m.url.isNotBlank() && ep.url.isBlank()) ep.copy(url = m.url) else ep
-                                }
+                val nextCursor = curCursor + 5
+                try {
+                    val nBatch = com.example.data.api.StoryTvApiClient.fetchEpisodeMetadata(cleanSubjId, cursor = nextCursor)
+                    if (nBatch.isNotEmpty()) {
+                        val nMap = nBatch.associateBy { it.index }
+                        withContext(Dispatchers.Main) {
+                            storyTvEpisodes = storyTvEpisodes.map { ep ->
+                                val m = nMap[ep.index]
+                                if (m != null && m.url.isNotBlank()) ep.copy(url = m.url) else ep
                             }
                         }
-                    } catch (_: Exception) {}
-                }
+                    }
+                } catch (_: Exception) {}
             }
 
             // Only allow directUrl fallback strictly for Episode 1 (never for Episode 2+)

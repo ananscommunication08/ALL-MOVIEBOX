@@ -355,7 +355,7 @@ fun HomeScreen(
                     isLandscape = isLandscape,
                     onBackClick = { viewModel.navigateBack() },
                     onMovieClick = { movie, playlist, isShortsFromPage ->
-                        if (movie.subjectType == 7 || movie.subjectTypeInfo.isDirectShortsPlayer || uiState.activeServer == AppServer.SERVER_2 || movie.isStoryTvServer || movie.isFreeReelsServer || (uiState.activeServer == AppServer.SERVER_1 && isShortsFromPage && section.isHotShortTvSection)) {
+                        if (movie.subjectType == 7 || movie.subjectTypeInfo.isDirectShortsPlayer || uiState.activeServer == AppServer.SERVER_2 || uiState.activeServer == AppServer.SERVER_4 || movie.isStoryTvServer || movie.isFreeReelsServer || (uiState.activeServer == AppServer.SERVER_1 && isShortsFromPage && section.isHotShortTvSection)) {
                             viewModel.openShortsPlayer(movie, playlist)
                         } else {
                             viewModel.openMovieDetail(movie, playlist = playlist, isFromShortsPage = false)
@@ -1004,12 +1004,16 @@ private fun HomeMainFeedView(
                 StoryTvServerView(
                     languages = uiState.storyTvLanguages,
                     selectedLanguage = uiState.selectedStoryTvLanguage,
+                    heroItems = uiState.storyTvHeroItems,
+                    sections = uiState.storyTvSections,
+                    trendingEntries = uiState.storyTvTrendingEntries,
                     items = uiState.storyTvItems,
                     isLoading = uiState.isStoryTvLoading,
                     isLoadingMore = uiState.isStoryTvLoadingMore,
                     hasMore = uiState.storyTvHasMore,
                     onSelectLanguage = onSelectStoryTvLanguage,
                     onMovieClick = onMovieClick,
+                    onViewMoreClick = { sec -> onViewMoreClick(sec, true, false) },
                     onLoadMore = onLoadMoreStoryTv
                 )
             }

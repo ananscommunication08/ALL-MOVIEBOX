@@ -141,6 +141,26 @@ class MovieBoxRepository(private val context: Context) {
     /**
      * Server 4: Story TV methods
      */
+    suspend fun fetchStoryTvHomepageFeed(forceRefresh: Boolean = false): com.example.data.api.StoryTvHomeFeed {
+        return com.example.data.api.StoryTvApiClient.fetchHomepageFeed(forceRefresh = forceRefresh)
+    }
+
+    suspend fun fetchStoryTvSectionShows(
+        sectionId: String,
+        page: Int = 0,
+        size: Int = 20
+    ): Pair<List<MovieItem>, Boolean> {
+        return com.example.data.api.StoryTvApiClient.fetchSectionShows(sectionId, page, size)
+    }
+
+    suspend fun fetchStoryTvMixedGridPage(
+        sectionId: String = "133",
+        page: Int = 0,
+        size: Int = 20
+    ): Pair<List<com.example.data.api.StoryTvMixedEntry>, Boolean> {
+        return com.example.data.api.StoryTvApiClient.fetchMixedGridPage(sectionId, page, size)
+    }
+
     suspend fun fetchStoryTvShows(page: Int = 0, size: Int = 50): Pair<List<MovieItem>, Boolean> {
         return com.example.data.api.StoryTvApiClient.fetchExploreShows(page, size)
     }
@@ -167,6 +187,10 @@ class MovieBoxRepository(private val context: Context) {
 
     suspend fun fetchStoryTvStreamQualities(masterUrl: String): List<com.example.data.model.MovieStream> {
         return com.example.data.api.StoryTvApiClient.fetchHlsStreamQualities(masterUrl)
+    }
+
+    suspend fun fetchStoryTvSearchSuggestions(query: String): List<String> {
+        return com.example.data.api.StoryTvApiClient.fetchSearchSuggestions(query)
     }
 
     suspend fun searchStoryTv(query: String): List<MovieItem> {

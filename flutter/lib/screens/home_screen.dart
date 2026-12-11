@@ -78,6 +78,11 @@ class _HomeScreenState extends State<HomeScreen> {
   List<StoryTvLanguage> _storyTvLanguages = [];
   StoryTvLanguage? _selectedStoryTvLang;
   List<MovieItem> _storyTvItems = [];
+  List<MovieItem> _storyTvHeroItems = [];
+  List<CategorySection> _storyTvSections = [];
+  String _storyTvTrendingSectionId = '133';
+  List<StoryTvMixedEntry> _storyTvTrendingEntries = [];
+  bool _storyTvIsFallbackMode = false;
   int _storyTvPage = 0;
   bool _storyTvHasMore = true;
   bool _isStoryTvLoading = false;
@@ -970,15 +975,17 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _loadStoryTvHome({bool forceRefresh = false}) async {
     setState(() {
-      _isStoryTvLoading = true;
+      _isStoryTvLoading = forceRefresh ||
+          (_storyTvHeroItems.isEmpty &&
+              _storyTvSections.isEmpty &&
+              _storyTvTrendingEntries.isEmpty);
       _storyTvPage = 0;
     });
     final startedLangId = StoryTvApiService.activeLanguageId;
     final langsFuture = _storyTvLanguages.isEmpty
         ? StoryTvApiService.fetchLanguages(forceRefresh: forceRefresh)
         : Future.value(_storyTvLanguages);
-    final showsFuture = StoryTvApiService.fetchExploreShows(
-      page: 0,
+    final feedFuture = StoryTvApiService.fetchHomepageFeed(
       forceRefresh: forceRefresh,
     );
 
@@ -997,35 +1004,110 @@ class _HomeScreenState extends State<HomeScreen> {
       }
     }
 
-    final (items, hasMore) = languageChanged
-        ? await StoryTvApiService.fetchExploreShows(
-            page: 0,
-            forceRefresh: true,
-          )
-        : await showsFuture;
+    final feed = languageChanged
+        ? await StoryTvApiService.fetchHomepageFeed(forceRefresh: true)
+        : await feedFuture;
     if (!mounted) return;
+
+    final seen = <String>{};
+    final flattened = <MovieItem>[];
+    void addAllUnique(Iterable<MovieItem> items) {
+      for (final m in items) {
+        if (seen.add(m.id)) flattened.add(m);
+      }
+    }
+
+    addAllUnique(feed.heroItems);
+    for (final s in feed.sections) {
+      addAllUnique(s.items);
+    }
+    for (final e in feed.trendingEntries) {
+      switch (e) {
+        case StoryTvSingleShowEntry(:final movie):
+          addAllUnique([movie]);
+        case StoryTvCollectionRowEntry(:final items):
+          addAllUnique(items);
+      }
+    }
+
     setState(() {
-      _storyTvItems = items;
-      _storyTvHasMore = hasMore;
+      _storyTvItems = flattened;
+      _storyTvHeroItems = feed.heroItems;
+      _storyTvSections = feed.sections;
+      _storyTvTrendingSectionId = feed.trendingSectionId;
+      _storyTvTrendingEntries = feed.trendingEntries;
+      _storyTvIsFallbackMode = feed.isFallbackExplore;
+      _storyTvHasMore = feed.trendingHasMore;
       _isStoryTvLoading = false;
     });
   }
 
   Future<void> _loadMoreStoryTv() async {
-    if (_isStoryTvLoadingMore || !_storyTvHasMore) return;
+    if (_isStoryTvLoading || _isStoryTvLoadingMore || !_storyTvHasMore) return;
     setState(() => _isStoryTvLoadingMore = true);
     final nextPage = _storyTvPage + 1;
-    final (items, hasMore) =
-        await StoryTvApiService.fetchExploreShows(page: nextPage);
+
+    if (_storyTvIsFallbackMode || _storyTvTrendingSectionId.isEmpty) {
+      final (items, hasMore) = await StoryTvApiService.fetchExploreShows(
+        page: nextPage,
+      );
+      if (!mounted) return;
+      setState(() {
+        final existing = _storyTvItems.map((e) => e.id).toSet();
+        final fresh = items.where((e) => !existing.contains(e.id)).toList();
+        _storyTvItems = [..._storyTvItems, ...fresh];
+        _storyTvTrendingEntries = [
+          ..._storyTvTrendingEntries,
+          ...fresh.map(StoryTvSingleShowEntry.new),
+        ];
+        _storyTvPage = nextPage;
+        _storyTvHasMore = hasMore && items.isNotEmpty;
+        _isStoryTvLoadingMore = false;
+      });
+      return;
+    }
+
+    final (entries, hasMore) = await StoryTvApiService.fetchMixedGridPage(
+      _storyTvTrendingSectionId,
+      page: nextPage,
+      size: 20,
+    );
     if (!mounted) return;
     setState(() {
-      final existing = _storyTvItems.map((e) => e.id).toSet();
+      final existingShowIds = _storyTvTrendingEntries
+          .whereType<StoryTvSingleShowEntry>()
+          .map((e) => e.movie.id)
+          .toSet();
+      final existingColIds = _storyTvTrendingEntries
+          .whereType<StoryTvCollectionRowEntry>()
+          .map((e) => e.id)
+          .toSet();
+      final filteredEntries = <StoryTvMixedEntry>[];
+      final extraFlat = <MovieItem>[];
+      for (final e in entries) {
+        switch (e) {
+          case StoryTvSingleShowEntry(:final movie):
+            if (!existingShowIds.contains(movie.id)) {
+              existingShowIds.add(movie.id);
+              filteredEntries.add(e);
+              extraFlat.add(movie);
+            }
+          case StoryTvCollectionRowEntry(:final id, :final items):
+            if (!existingColIds.contains(id) && items.isNotEmpty) {
+              existingColIds.add(id);
+              filteredEntries.add(e);
+              extraFlat.addAll(items);
+            }
+        }
+      }
+      final flatSeen = _storyTvItems.map((e) => e.id).toSet();
       _storyTvItems = [
         ..._storyTvItems,
-        ...items.where((e) => !existing.contains(e.id)),
+        ...extraFlat.where((e) => flatSeen.add(e.id)),
       ];
+      _storyTvTrendingEntries = [..._storyTvTrendingEntries, ...filteredEntries];
       _storyTvPage = nextPage;
-      _storyTvHasMore = hasMore;
+      _storyTvHasMore = hasMore && entries.isNotEmpty;
       _isStoryTvLoadingMore = false;
     });
   }
@@ -2107,8 +2189,70 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  List<Widget> _buildStoryTvMixedSlivers() {
+    final entries = _storyTvTrendingEntries.isNotEmpty
+        ? _storyTvTrendingEntries
+        : _storyTvItems.map(StoryTvSingleShowEntry.new).toList();
+    if (entries.isEmpty) return const [];
+
+    final slivers = <Widget>[
+      const SliverToBoxAdapter(
+        child: ClaySectionHeader(title: 'All Dramas'),
+      ),
+    ];
+
+    final pendingGridItems = <MovieItem>[];
+    void flushGrid() {
+      if (pendingGridItems.isEmpty) return;
+      final chunk = List<MovieItem>.of(pendingGridItems);
+      pendingGridItems.clear();
+      slivers.add(
+        ClayMovieSliverGrid(
+          items: chunk,
+          onMovieTap: (m) => _openPlayerScreen(m, playlist: _storyTvItems),
+        ),
+      );
+    }
+
+    for (final entry in entries) {
+      switch (entry) {
+        case StoryTvSingleShowEntry(:final movie):
+          pendingGridItems.add(movie);
+        case StoryTvCollectionRowEntry(:final id, :final title, :final items):
+          flushGrid();
+          if (items.isNotEmpty) {
+            final sec = CategorySection(
+              id: 'storytv_inline_$id',
+              title: title,
+              type: 'STORYTV_INLINE',
+              items: items,
+            );
+            slivers.add(
+              SliverToBoxAdapter(
+                child: ClayMovieRow(
+                  section: sec,
+                  isLandscape: false,
+                  compactCards: false,
+                  onMovieTap: (m) => _openPlayerScreen(m, playlist: items),
+                  onViewMoreTap: null,
+                ),
+              ),
+            );
+          }
+      }
+    }
+    flushGrid();
+    return slivers;
+  }
+
   Widget _buildStoryTvView(BuildContext context, ClayColors clay) {
-    final heroItems = _storyTvItems.take(7).toList();
+    final heroItems = _storyTvHeroItems.isNotEmpty
+        ? _storyTvHeroItems
+        : _storyTvItems.take(7).toList();
+    final hasAnyContent = heroItems.isNotEmpty ||
+        _storyTvSections.isNotEmpty ||
+        _storyTvTrendingEntries.isNotEmpty ||
+        _storyTvItems.isNotEmpty;
 
     return RefreshIndicator(
       color: ClayPalette.rose,
@@ -2120,7 +2264,42 @@ class _HomeScreenState extends State<HomeScreen> {
         physics: const AlwaysScrollableScrollPhysics(),
         slivers: [
           const SliverToBoxAdapter(child: SizedBox(height: 8)),
-          if (_isStoryTvLoading && _storyTvItems.isEmpty)
+          if (_storyTvLanguages.isNotEmpty)
+            SliverToBoxAdapter(
+              child: SizedBox(
+                height: 48,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                  itemCount: _storyTvLanguages.length,
+                  separatorBuilder: (_, __) => const SizedBox(width: 8),
+                  itemBuilder: (context, i) {
+                    final lang = _storyTvLanguages[i];
+                    final selected =
+                        lang.langId == _selectedStoryTvLang?.langId;
+                    return ClayPillChip(
+                      label: lang.title,
+                      selected: selected,
+                      accentColor: ClayPalette.rose,
+                      borderRadius: 6,
+                      onTap: () async {
+                        setState(() {
+                          _selectedStoryTvLang = lang;
+                          _storyTvItems = [];
+                          _storyTvHeroItems = [];
+                          _storyTvSections = [];
+                          _storyTvTrendingEntries = [];
+                        });
+                        await StoryTvApiService.selectLanguage(lang.langId);
+                        _loadStoryTvHome(forceRefresh: true);
+                      },
+                    );
+                  },
+                ),
+              ),
+            ),
+          if (_isStoryTvLoading && !hasAnyContent)
             _buildGridSkeletonSliver()
           else ...[
             if (heroItems.isNotEmpty)
@@ -2134,52 +2313,30 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                 ),
               ),
-            if (_storyTvLanguages.isNotEmpty)
-              SliverToBoxAdapter(
-                child: SizedBox(
-                  height: 48,
-                  child: ListView.separated(
-                    scrollDirection: Axis.horizontal,
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-                    itemCount: _storyTvLanguages.length,
-                    separatorBuilder: (_, __) => const SizedBox(width: 10),
-                    itemBuilder: (context, i) {
-                      final lang = _storyTvLanguages[i];
-                      final selected =
-                          lang.langId == _selectedStoryTvLang?.langId;
-                      return ClayPillChip(
-                        label: lang.title,
-                        selected: selected,
-                        accentColor: ClayPalette.rose,
-                        borderRadius: 6,
-                        onTap: () async {
-                          setState(() => _selectedStoryTvLang = lang);
-                          await StoryTvApiService.selectLanguage(lang.langId);
-                          _loadStoryTvHome(forceRefresh: true);
-                        },
-                      );
-                    },
+            for (final sec in _storyTvSections)
+              if (sec.items.isNotEmpty)
+                SliverToBoxAdapter(
+                  child: ClayMovieRow(
+                    section: sec,
+                    isLandscape: false,
+                    compactCards: false,
+                    onMovieTap: (m) =>
+                        _openPlayerScreen(m, playlist: sec.items),
+                    onViewMoreTap: sec.hasViewMoreDestination
+                        ? _openViewMoreScreen
+                        : null,
                   ),
                 ),
-              ),
-            if (_storyTvItems.isEmpty)
+            if (!hasAnyContent)
               _buildServerEmptyRetrySliver(
                 clay,
                 icon: Icons.live_tv_rounded,
                 accentColor: ClayPalette.rose,
                 message: 'Story TV dramas are taking a moment to wake up.',
-                onRetry: _loadStoryTvHome,
+                onRetry: () => _loadStoryTvHome(forceRefresh: true),
               )
             else ...[
-              const SliverToBoxAdapter(
-                child: ClaySectionHeader(title: 'Story TV Explore Dramas'),
-              ),
-              ClayMovieSliverGrid(
-                items: _storyTvItems,
-                onMovieTap: (m) =>
-                    _openPlayerScreen(m, playlist: _storyTvItems),
-              ),
+              ..._buildStoryTvMixedSlivers(),
               ClayGridLoadMoreSliver(
                 isLoadingMore: _isStoryTvLoadingMore,
                 hasMore: _storyTvHasMore,

@@ -125,6 +125,11 @@ data class HomeUiState(
     val lookrHasMore: Boolean = true,
     val lookrPage: Int = 1,
     val storyTvItems: List<MovieItem> = emptyList(),
+    val storyTvHeroItems: List<MovieItem> = emptyList(),
+    val storyTvSections: List<CategorySection> = emptyList(),
+    val storyTvTrendingSectionId: String = "133",
+    val storyTvTrendingEntries: List<com.example.data.api.StoryTvMixedEntry> = emptyList(),
+    val storyTvIsFallbackMode: Boolean = false,
     val isStoryTvLoading: Boolean = false,
     val isStoryTvLoadingMore: Boolean = false,
     val storyTvHasMore: Boolean = true,
@@ -1162,20 +1167,51 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             if (isRefresh) {
                 _uiState.update { it.copy(isStoryTvLoading = true, storyTvPage = 0, storyTvHasMore = true) }
             } else {
-                _uiState.update { it.copy(isStoryTvLoading = it.storyTvItems.isEmpty()) }
+                _uiState.update {
+                    it.copy(
+                        isStoryTvLoading = it.storyTvItems.isEmpty() &&
+                            it.storyTvHeroItems.isEmpty() &&
+                            it.storyTvSections.isEmpty() &&
+                            it.storyTvTrendingEntries.isEmpty()
+                    )
+                }
             }
             try {
+                val startedLangId = com.example.data.api.StoryTvApiClient.activeLanguageId
                 if (_uiState.value.storyTvLanguages.isEmpty()) {
                     val langs = repository.fetchStoryTvLanguages()
-                    val preSelected = langs.find { it.isPreSelected } ?: langs.firstOrNull()
+                    val preSelected = _uiState.value.selectedStoryTvLanguage
+                        ?: langs.find { it.langId == 2 }
+                        ?: langs.find { it.isPreSelected }
+                        ?: langs.firstOrNull()
+                    if (preSelected != null) {
+                        com.example.data.api.StoryTvApiClient.activeLanguageId = preSelected.langId
+                    }
                     _uiState.update { it.copy(storyTvLanguages = langs, selectedStoryTvLanguage = preSelected) }
                 }
 
-                val (items, hasMore) = repository.fetchStoryTvShows(page = 0, size = 50)
+                val langChanged = com.example.data.api.StoryTvApiClient.activeLanguageId != startedLangId
+                val feed = repository.fetchStoryTvHomepageFeed(forceRefresh = isRefresh || langChanged)
+                val flattened = buildList {
+                    addAll(feed.heroItems)
+                    feed.sections.forEach { addAll(it.items) }
+                    feed.trendingEntries.forEach { entry ->
+                        when (entry) {
+                            is com.example.data.api.StoryTvMixedEntry.SingleShow -> add(entry.movie)
+                            is com.example.data.api.StoryTvMixedEntry.CollectionRow -> addAll(entry.items)
+                        }
+                    }
+                }.distinctBy { it.id }
+
                 _uiState.update {
                     it.copy(
-                        storyTvItems = items,
-                        storyTvHasMore = hasMore,
+                        storyTvItems = flattened,
+                        storyTvHeroItems = feed.heroItems,
+                        storyTvSections = feed.sections,
+                        storyTvTrendingSectionId = feed.trendingSectionId,
+                        storyTvTrendingEntries = feed.trendingEntries,
+                        storyTvIsFallbackMode = feed.isFallbackExplore,
+                        storyTvHasMore = feed.trendingHasMore,
                         storyTvPage = 0,
                         isStoryTvLoading = false
                     )
@@ -1194,16 +1230,57 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             _uiState.update { it.copy(isStoryTvLoadingMore = true) }
             try {
-                val (items, hasMore) = repository.fetchStoryTvShows(page = nextPage, size = 50)
-                _uiState.update {
-                    val existingIds = it.storyTvItems.map { item -> item.id }.toSet()
-                    val filtered = items.filter { item -> item.id !in existingIds }
-                    it.copy(
-                        storyTvItems = it.storyTvItems + filtered,
-                        storyTvHasMore = hasMore && items.isNotEmpty(),
-                        storyTvPage = nextPage,
-                        isStoryTvLoadingMore = false
+                if (state.storyTvIsFallbackMode || state.storyTvTrendingSectionId.isBlank()) {
+                    val (items, hasMore) = repository.fetchStoryTvShows(page = nextPage, size = 50)
+                    _uiState.update { cur ->
+                        val existingIds = cur.storyTvItems.map { item -> item.id }.toSet()
+                        val filtered = items.filter { item -> item.id !in existingIds }
+                        val newEntries = filtered.map { com.example.data.api.StoryTvMixedEntry.SingleShow(it) }
+                        cur.copy(
+                            storyTvItems = cur.storyTvItems + filtered,
+                            storyTvTrendingEntries = cur.storyTvTrendingEntries + newEntries,
+                            storyTvHasMore = hasMore && items.isNotEmpty(),
+                            storyTvPage = nextPage,
+                            isStoryTvLoadingMore = false
+                        )
+                    }
+                } else {
+                    val (entries, hasMore) = repository.fetchStoryTvMixedGridPage(
+                        sectionId = state.storyTvTrendingSectionId,
+                        page = nextPage,
+                        size = 20
                     )
+                    _uiState.update { cur ->
+                        val existingShowIds = cur.storyTvTrendingEntries
+                            .filterIsInstance<com.example.data.api.StoryTvMixedEntry.SingleShow>()
+                            .map { it.movie.id }
+                            .toSet()
+                        val existingColIds = cur.storyTvTrendingEntries
+                            .filterIsInstance<com.example.data.api.StoryTvMixedEntry.CollectionRow>()
+                            .map { it.id }
+                            .toSet()
+                        val filteredEntries = entries.filter { entry ->
+                            when (entry) {
+                                is com.example.data.api.StoryTvMixedEntry.SingleShow -> entry.movie.id !in existingShowIds
+                                is com.example.data.api.StoryTvMixedEntry.CollectionRow -> entry.id !in existingColIds && entry.items.isNotEmpty()
+                            }
+                        }
+                        val extraFlat = filteredEntries.flatMap { entry ->
+                            when (entry) {
+                                is com.example.data.api.StoryTvMixedEntry.SingleShow -> listOf(entry.movie)
+                                is com.example.data.api.StoryTvMixedEntry.CollectionRow -> entry.items
+                            }
+                        }
+                        val flatSeen = cur.storyTvItems.map { it.id }.toSet()
+                        val newFlat = extraFlat.filter { it.id !in flatSeen }
+                        cur.copy(
+                            storyTvItems = cur.storyTvItems + newFlat,
+                            storyTvTrendingEntries = cur.storyTvTrendingEntries + filteredEntries,
+                            storyTvHasMore = hasMore && entries.isNotEmpty(),
+                            storyTvPage = nextPage,
+                            isStoryTvLoadingMore = false
+                        )
+                    }
                 }
             } catch (e: Exception) {
                 Log.e("HomeViewModel", "Error loading more Story TV items page=$nextPage", e)
@@ -1214,7 +1291,16 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
     fun selectStoryTvLanguage(language: com.example.data.api.StoryTvLanguage) {
         viewModelScope.launch {
-            _uiState.update { it.copy(selectedStoryTvLanguage = language, isStoryTvLoading = true, storyTvItems = emptyList()) }
+            _uiState.update {
+                it.copy(
+                    selectedStoryTvLanguage = language,
+                    isStoryTvLoading = true,
+                    storyTvItems = emptyList(),
+                    storyTvHeroItems = emptyList(),
+                    storyTvSections = emptyList(),
+                    storyTvTrendingEntries = emptyList()
+                )
+            }
             try {
                 repository.selectStoryTvLanguage(language.langId)
             } catch (e: Exception) {
@@ -1510,7 +1596,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 AppServer.SERVER_4 -> {
                     val remoteSuggestions = try {
-                        repository.searchStoryTv(trimmed).map { it.title }.filter { it.isNotBlank() }
+                        repository.fetchStoryTvSearchSuggestions(trimmed)
                     } catch (_: Exception) {
                         emptyList()
                     }
@@ -2042,10 +2128,50 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         isShortsSection: Boolean = false,
         isLandscape: Boolean = false
     ) {
-        val effectiveIsShorts = isShortsSection || section.isHotShortTvSection || section.type == "MOBILE_SHORTS_TRENDING"
+        val effectiveIsShorts = isShortsSection || section.isHotShortTvSection || section.type == "MOBILE_SHORTS_TRENDING" || section.type == "STORYTV_SECTION"
         val effectiveIsLandscape = isLandscape || section.isLandscapeDetected
         val isMobileTrending = section.type == "MOBILE_TRENDING" || section.type == "MOBILE_SHORTS_TRENDING"
+        val isStoryTvSection = section.type == "STORYTV_SECTION"
         val isCustomCollection = section.type == "CUSTOM_COLLECTION"
+
+        if (isStoryTvSection) {
+            val sectionId = section.genreTopId.ifBlank { section.opId }
+            val hasInitialFullPage = section.items.size >= 20
+            _uiState.update {
+                it.copy(
+                    selectedSectionPage = section,
+                    isGenrePageShorts = true,
+                    isGenrePageLandscape = false,
+                    genrePageMovies = section.items,
+                    genrePageCurrentPage = 0,
+                    genrePageHasMore = sectionId.isNotBlank() && (section.items.isEmpty() || hasInitialFullPage),
+                    isGenrePageLoading = section.items.isEmpty() && sectionId.isNotBlank(),
+                    screenStack = it.screenStack + AppScreen.Genre(section, isShortsPage = true, isLandscape = false)
+                )
+            }
+            if (section.items.isEmpty() && sectionId.isNotBlank()) {
+                viewModelScope.launch {
+                    val (fetched, hasMore) = try {
+                        repository.fetchStoryTvSectionShows(sectionId, page = 0, size = 20)
+                    } catch (_: Exception) {
+                        Pair(emptyList(), false)
+                    }
+                    _uiState.update { state ->
+                        if (state.selectedSectionPage?.id == section.id) {
+                            state.copy(
+                                genrePageMovies = fetched,
+                                genrePageHasMore = hasMore,
+                                genrePageCurrentPage = 0,
+                                isGenrePageLoading = false
+                            )
+                        } else {
+                            state
+                        }
+                    }
+                }
+            }
+            return
+        }
 
         if (isMobileTrending) {
             val mobileTab = MovieBoxBffTab.entries.find {
@@ -2120,17 +2246,21 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         val state = _uiState.value
         val section = state.selectedSectionPage ?: return
         val isMobileTrending = section.type == "MOBILE_TRENDING" || section.type == "MOBILE_SHORTS_TRENDING"
+        val isStoryTvSection = section.type == "STORYTV_SECTION"
         val isCustomCollection = section.type == "CUSTOM_COLLECTION"
 
         if (!state.genrePageHasMore || state.isGenrePageLoadingMore) return
-        if (!isMobileTrending && (isCustomCollection || section.genreTopId.isBlank())) return
+        if (!isMobileTrending && !isStoryTvSection && (isCustomCollection || section.genreTopId.isBlank())) return
 
         val nextPage = state.genrePageCurrentPage + 1
         _uiState.update { it.copy(isGenrePageLoadingMore = true) }
 
         viewModelScope.launch {
             val (newMovies, hasMore) = try {
-                if (isMobileTrending) {
+                if (isStoryTvSection) {
+                    val sid = section.genreTopId.ifBlank { section.opId }
+                    repository.fetchStoryTvSectionShows(sid, page = nextPage, size = 20)
+                } else if (isMobileTrending) {
                     val mobileTab = MovieBoxBffTab.entries.find {
                         "mobile_trending_${it.id}" == section.id || it.trendingTabId == section.genreTopId
                     } ?: state.activeMobileTab
