@@ -3643,6 +3643,7 @@ void main() {
     Future<Color?> extractContainerColor(ThemeData theme) async {
       await tester.pumpWidget(
         MaterialApp(
+          key: ValueKey('shorts_${theme.brightness.name}'),
           theme: theme,
           home: const Scaffold(
             body: ClayShortsSettingsSheet(
@@ -3656,7 +3657,7 @@ void main() {
           ),
         ),
       );
-      await tester.pump();
+      await tester.pumpAndSettle();
       expect(find.text('Quality'), findsOneWidget);
       final sheetFinder = find.byType(ClayShortsSettingsSheet);
       final containers = tester
@@ -3675,6 +3676,7 @@ void main() {
 
     await tester.pumpWidget(
       MaterialApp(
+        key: const ValueKey('landscape_dark'),
         theme: buildMovieBoxClayDarkTheme(),
         home: const Scaffold(
           body: ClayLandscapeSettingsPanel(
@@ -3688,7 +3690,7 @@ void main() {
         ),
       ),
     );
-    await tester.pump();
+    await tester.pumpAndSettle();
     expect(find.text('Quality'), findsOneWidget);
     final landscapeContainers = tester
         .widgetList<Container>(
