@@ -1307,6 +1307,15 @@ class MovieBoxBffService {
             genre.toLowerCase().contains('drama series') ||
             genre.toLowerCase() == 'series');
 
+    final rawDetailPath = _str(sObj['detailPath']).trim();
+    final resolvedDetailPath =
+        (rawDetailPath.isNotEmpty && rawDetailPath.toLowerCase() != 'null')
+            ? rawDetailPath
+            : (RegExp(r'/detail/([^/?#]+)')
+                    .firstMatch(_str(sObj['detailUrl']).trim())
+                    ?.group(1) ??
+                '');
+
     return MovieItem(
       id: subjectId,
       title: title,
@@ -1321,7 +1330,7 @@ class MovieBoxBffService {
       corner: corner,
       duration: durationFormatted,
       isShort: effectiveSubjectType == 7,
-      detailPath: _str(sObj['detailPath']),
+      detailPath: resolvedDetailPath,
       source: source,
       uploadBy: uploadBy,
       coverWidth: coverWidth,
@@ -1341,6 +1350,250 @@ class MovieBoxBffService {
         _str(sObj['audio']),
       ]),
     );
+  }
+
+  // 9) Search Suggestions (GET subject-api/search-suggest)
+  static Future<List<String>> fetchSearchSuggestions(
+    String keyword, {
+    int perPage = 20,
+  }) async {
+    final trimmed = keyword.trim();
+    if (trimmed.isEmpty) return const [];
+    final jsonStr = await _executeRequest(
+      method: 'GET',
+      endpoint: 'subject-api/search-suggest',
+      queryParams: {
+        'keyword': trimmed,
+        'perPage': '$perPage',
+        'resultMode': '2',
+      },
+      clientStatus: '0',
+    );
+    if (jsonStr == null) return const [];
+    return parseSearchSuggestionsResponse(jsonStr);
+  }
+
+  @visibleForTesting
+  static List<String> parseSearchSuggestionsResponse(String jsonStr) {
+    try {
+      final root = jsonDecode(jsonStr);
+      if (root is! Map<String, dynamic>) return const [];
+      if (_int(root['code']) != 0) return const [];
+      final dataObj = _asMap(root['data']);
+      final items = dataObj?['items'];
+      if (items is! List) return const [];
+      final out = <String>[];
+      final seen = <String>{};
+      for (final raw in items) {
+        if (raw is! Map<String, dynamic>) continue;
+        final subj = _asMap(raw['subject']);
+        final staff = _asMap(raw['staff']);
+        final word = _firstNonEmpty([
+          _str(raw['word']),
+          _str(subj?['title']),
+          _str(subj?['name']),
+          _str(staff?['name']),
+        ]);
+        if (word.isNotEmpty &&
+            word.toLowerCase() != 'null' &&
+            seen.add(word.toLowerCase())) {
+          out.add(word);
+        }
+      }
+      return out;
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  // 10) Search Results V2 (POST subject-api/search/v2)
+  static Future<MobileBffSearchPageResult> searchV2(
+    String keyword, {
+    MovieBoxSearchTab tab = MovieBoxSearchTab.all,
+    int page = 1,
+    int perPage = 20,
+  }) async {
+    final trimmed = keyword.trim();
+    if (trimmed.isEmpty) return const MobileBffSearchPageResult();
+    final jsonStr = await _executeRequest(
+      method: 'POST',
+      endpoint: 'subject-api/search/v2',
+      jsonBody: jsonEncode({
+        'page': page,
+        'perPage': perPage,
+        'keyword': trimmed,
+        'tabId': tab.apiTabId,
+      }),
+      clientStatus: '1',
+    );
+    if (jsonStr == null) return const MobileBffSearchPageResult();
+    return parseSearchV2Response(jsonStr);
+  }
+
+  @visibleForTesting
+  static MobileBffSearchPageResult parseSearchV2Response(String jsonStr) {
+    try {
+      final root = jsonDecode(jsonStr);
+      if (root is! Map<String, dynamic>) {
+        return const MobileBffSearchPageResult();
+      }
+      if (_int(root['code']) != 0) {
+        return const MobileBffSearchPageResult();
+      }
+      final dataObj = _asMap(root['data']);
+      if (dataObj == null) return const MobileBffSearchPageResult();
+
+      final items = <MovieItem>[];
+      final seenKeys = <String>{};
+
+      void appendSubjectArray(dynamic arr) {
+        if (arr is! List) return;
+        for (final raw in arr) {
+          if (raw is! Map<String, dynamic>) continue;
+          final movie = parseBffMovieItem(raw, isShortCategory: false);
+          if (movie.title.isNotEmpty ||
+              movie.coverUrl.isNotEmpty ||
+              movie.backdropUrl.isNotEmpty) {
+            final key = 'subj_${movie.id.isNotEmpty ? movie.id : movie.title}';
+            if (seenKeys.add(key)) {
+              items.add(movie);
+            }
+          }
+        }
+      }
+
+      void appendStaffArray(dynamic arr) {
+        if (arr is! List) return;
+        for (final raw in arr) {
+          if (raw is! Map<String, dynamic>) continue;
+          final staffId = _firstNonEmpty([
+            _str(raw['staffId']),
+            _str(raw['id']),
+          ]);
+          final name = _str(raw['name']).trim();
+          if (staffId.isEmpty || name.isEmpty) continue;
+          final avatarUrl = _str(raw['avatarUrl']).trim();
+          final desc = _str(raw['description']).trim();
+          final subjectNum = _int(raw['subjectNum']);
+          final roleNames = <String>[];
+          final typesArr = raw['staffTypes'];
+          if (typesArr is List) {
+            for (final tObj in typesArr) {
+              if (tObj is! Map<String, dynamic>) continue;
+              final role = _str(tObj['name']).trim();
+              if (role.isNotEmpty) roleNames.add(role);
+            }
+          }
+          final key = 'staff_$staffId';
+          if (seenKeys.add(key)) {
+            items.add(
+              MovieItem(
+                id: staffId,
+                title: name,
+                description: desc,
+                coverUrl: avatarUrl,
+                backdropUrl: avatarUrl,
+                genre:
+                    roleNames.isNotEmpty ? roleNames.join(', ') : 'Star',
+                corner: subjectNum > 0 ? '$subjectNum works' : 'Star',
+                source: 'staff',
+                subjectType: 0,
+                isSeries: false,
+                isShort: false,
+              ),
+            );
+          }
+        }
+      }
+
+      final resultsArr = dataObj['results'];
+      if (resultsArr is List) {
+        for (final group in resultsArr) {
+          if (group is! Map<String, dynamic>) continue;
+          appendSubjectArray(group['subjects'] ?? group['items']);
+          appendStaffArray(group['staffs']);
+        }
+      } else {
+        appendSubjectArray(dataObj['subjects'] ?? dataObj['items']);
+        appendStaffArray(dataObj['staffs']);
+      }
+
+      final pager = _asMap(dataObj['pager']);
+      final hasMore = pager?['hasMore'] == true;
+
+      return MobileBffSearchPageResult(
+        items: items,
+        hasMore: hasMore,
+        isSuccess: true,
+      );
+    } catch (_) {
+      return const MobileBffSearchPageResult();
+    }
+  }
+
+  @visibleForTesting
+  static List<MovieItem> filterFallbackSearchItems(
+    List<MovieItem> items,
+    MovieBoxSearchTab tab,
+  ) {
+    switch (tab) {
+      case MovieBoxSearchTab.all:
+        return items;
+      case MovieBoxSearchTab.movies:
+        return items
+            .where(
+              (m) =>
+                  !m.isSeries &&
+                  !m.isShortsContent &&
+                  m.subjectType != 2 &&
+                  m.subjectType != 5 &&
+                  m.subjectType != 6 &&
+                  m.subjectType != 7 &&
+                  m.subjectType != 9 &&
+                  m.source.toLowerCase() != 'staff',
+            )
+            .toList();
+      case MovieBoxSearchTab.series:
+        return items
+            .where(
+              (m) =>
+                  m.subjectType == 2 ||
+                  (m.isSeries && !m.isShortsContent && m.subjectType != 7),
+            )
+            .toList();
+      case MovieBoxSearchTab.shorts:
+        return items.where((m) => m.subjectType == 7).toList();
+      case MovieBoxSearchTab.sports:
+        return items
+            .where(
+              (m) =>
+                  m.subjectType == 9 ||
+                  m.genre.toLowerCase().contains('sport'),
+            )
+            .toList();
+      case MovieBoxSearchTab.music:
+        return items
+            .where(
+              (m) =>
+                  m.subjectType == 6 ||
+                  m.genre.toLowerCase().contains('music'),
+            )
+            .toList();
+      case MovieBoxSearchTab.people:
+        return items
+            .where((m) => m.source.toLowerCase() == 'staff')
+            .toList();
+      case MovieBoxSearchTab.education:
+        return items
+            .where(
+              (m) =>
+                  m.subjectType == 5 ||
+                  m.genre.toLowerCase().contains('education') ||
+                  m.genre.toLowerCase().contains('kids') ||
+                  m.genre.toLowerCase().contains('documentary'),
+            )
+            .toList();
+    }
   }
 
   static bool isPromoOrAdEntry({

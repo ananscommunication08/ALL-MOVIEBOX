@@ -248,7 +248,9 @@ class ClayPortraitMovieCard extends StatelessWidget {
   }
 
   Widget _buildPosterFrame(ClayColors clay) {
-    final languageBadge = isCollectionTile ? null : movie.movieLanguageBadge;
+    final isStaff = movie.source.toLowerCase() == 'staff';
+    final languageBadge =
+        (isCollectionTile || isStaff) ? null : movie.movieLanguageBadge;
     final imageUrl =
         movie.coverUrl.isNotEmpty ? movie.coverUrl : movie.backdropUrl;
     final decodeW = (width != null && width! <= 105) ? 180 : 260;
@@ -259,7 +261,7 @@ class ClayPortraitMovieCard extends StatelessWidget {
       maxWidthDiskCache: decodeW + 20,
       radius: 6,
       fallbackIcon: Icon(
-        Icons.movie_creation_outlined,
+        isStaff ? Icons.person_rounded : Icons.movie_creation_outlined,
         color: clay.textMuted,
       ),
       overlay: (languageBadge != null && languageBadge.isNotEmpty)

@@ -105,6 +105,12 @@ class MovieBoxRepository(private val context: Context) {
     }
 
     suspend fun fetchSearchSuggestions(keyword: String): List<String> {
+        val primary = try {
+            com.example.data.api.MovieBoxBffApiClient.fetchSearchSuggestions(keyword)
+        } catch (_: Exception) {
+            emptyList()
+        }
+        if (primary.isNotEmpty()) return primary
         return MovieBoxApiClient.fetchSearchSuggestions(context, keyword)
     }
 
@@ -117,15 +123,78 @@ class MovieBoxRepository(private val context: Context) {
     }
 
     suspend fun searchMovies(keyword: String): List<MovieItem> {
+        val primary = try {
+            com.example.data.api.MovieBoxBffApiClient.searchV2(keyword)
+        } catch (_: Exception) {
+            com.example.data.model.MobileBffSearchPageResult(isSuccess = false)
+        }
+        if (primary.isSuccess) return primary.items
         return MovieBoxApiClient.searchMoviesApi(context, keyword)
     }
 
     suspend fun searchMoviesPage(
         keyword: String,
         page: Int = 1,
-        perPage: Int = 20
+        perPage: Int = 20,
+        tab: com.example.data.model.MovieBoxSearchTab = com.example.data.model.MovieBoxSearchTab.ALL
     ): Pair<List<MovieItem>, Boolean> {
-        return MovieBoxApiClient.searchMoviesPage(context, keyword, page, perPage)
+        val primary = try {
+            com.example.data.api.MovieBoxBffApiClient.searchV2(
+                keyword = keyword,
+                tab = tab,
+                page = page,
+                perPage = perPage
+            )
+        } catch (_: Exception) {
+            com.example.data.model.MobileBffSearchPageResult(isSuccess = false)
+        }
+        if (primary.isSuccess) {
+            return Pair(primary.items, primary.hasMore)
+        }
+        val (fallbackItems, fallbackHasMore) = MovieBoxApiClient.searchMoviesPage(context, keyword, page, perPage)
+        return Pair(filterFallbackSearchItems(fallbackItems, tab), fallbackHasMore)
+    }
+
+    companion object {
+        internal fun filterFallbackSearchItems(
+            items: List<MovieItem>,
+            tab: com.example.data.model.MovieBoxSearchTab
+        ): List<MovieItem> {
+            return when (tab) {
+                com.example.data.model.MovieBoxSearchTab.ALL -> items
+                com.example.data.model.MovieBoxSearchTab.MOVIES -> items.filter {
+                    !it.isSeries &&
+                        !it.isShortsContent &&
+                        it.subjectType != 2 &&
+                        it.subjectType != 5 &&
+                        it.subjectType != 6 &&
+                        it.subjectType != 7 &&
+                        it.subjectType != 9 &&
+                        !it.source.equals("staff", ignoreCase = true)
+                }
+                com.example.data.model.MovieBoxSearchTab.SERIES -> items.filter {
+                    it.subjectType == 2 || (it.isSeries && !it.isShortsContent && it.subjectType != 7)
+                }
+                com.example.data.model.MovieBoxSearchTab.SHORTS -> items.filter {
+                    it.subjectType == 7
+                }
+                com.example.data.model.MovieBoxSearchTab.SPORTS -> items.filter {
+                    it.subjectType == 9 || it.genre.contains("Sport", ignoreCase = true)
+                }
+                com.example.data.model.MovieBoxSearchTab.MUSIC -> items.filter {
+                    it.subjectType == 6 || it.genre.contains("Music", ignoreCase = true)
+                }
+                com.example.data.model.MovieBoxSearchTab.PEOPLE -> items.filter {
+                    it.source.equals("staff", ignoreCase = true)
+                }
+                com.example.data.model.MovieBoxSearchTab.EDUCATION -> items.filter {
+                    it.subjectType == 5 ||
+                        it.genre.contains("Education", ignoreCase = true) ||
+                        it.genre.contains("Kids", ignoreCase = true) ||
+                        it.genre.contains("Documentary", ignoreCase = true)
+                }
+            }
+        }
     }
 
     suspend fun fetchPlayStreams(

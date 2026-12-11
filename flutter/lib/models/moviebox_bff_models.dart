@@ -565,3 +565,31 @@ class StaffSubjectListResult {
   final int totalCount;
   final bool isSuccess;
 }
+
+enum MovieBoxSearchTab {
+  all('All', 'All'),
+  movies('Movies', 'Movie'),
+  series('Series', 'TV'),
+  shorts('Shorts', 'ShortTV'),
+  sports('Sports', 'Sports'),
+  music('Music', 'Music'),
+  people('People', 'People'),
+  education('Education', 'Education');
+
+  const MovieBoxSearchTab(this.label, this.apiTabId);
+  final String label;
+  final String apiTabId;
+}
+
+class MobileBffSearchPageResult {
+  const MobileBffSearchPageResult({
+    this.items = const [],
+    this.hasMore = false,
+    this.isSuccess = false,
+  });
+
+  final List<MovieItem> items;
+  final bool hasMore;
+  final bool isSuccess;
+}
+

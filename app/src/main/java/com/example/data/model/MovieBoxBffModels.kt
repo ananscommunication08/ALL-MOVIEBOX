@@ -369,3 +369,24 @@ data class StaffSubjectListResult(
     val totalCount: Int = 0,
     val isSuccess: Boolean = false
 )
+
+enum class MovieBoxSearchTab(
+    val label: String,
+    val apiTabId: String
+) {
+    ALL("All", "All"),
+    MOVIES("Movies", "Movie"),
+    SERIES("Series", "TV"),
+    SHORTS("Shorts", "ShortTV"),
+    SPORTS("Sports", "Sports"),
+    MUSIC("Music", "Music"),
+    PEOPLE("People", "People"),
+    EDUCATION("Education", "Education")
+}
+
+data class MobileBffSearchPageResult(
+    val items: List<MovieItem> = emptyList(),
+    val hasMore: Boolean = false,
+    val isSuccess: Boolean = false
+)
+

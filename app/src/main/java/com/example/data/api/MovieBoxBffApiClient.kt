@@ -8,9 +8,11 @@ import com.example.data.model.GenreTopPageResult
 import com.example.data.model.HeroBanner
 import com.example.data.model.MobileBffBlock
 import com.example.data.model.MobileBffOperatingPageResult
+import com.example.data.model.MobileBffSearchPageResult
 import com.example.data.model.MobileFilterChip
 import com.example.data.model.MovieBoxBffTab
 import com.example.data.model.MovieBoxDeepLinkParser
+import com.example.data.model.MovieBoxSearchTab
 import com.example.data.model.MovieItem
 import com.example.data.model.MultiTabRankingBlock
 import com.example.data.model.MultiTabRankingSubTab
@@ -692,6 +694,172 @@ object MovieBoxBffApiClient {
         }
     }
 
+    // 9) Search Suggestions (GET subject-api/search-suggest)
+    suspend fun fetchSearchSuggestions(
+        keyword: String,
+        perPage: Int = 20
+    ): List<String> = withContext(Dispatchers.IO) {
+        val trimmed = keyword.trim()
+        if (trimmed.isBlank()) return@withContext emptyList()
+        val query = linkedMapOf(
+            "keyword" to trimmed,
+            "perPage" to perPage.toString(),
+            "resultMode" to "2"
+        )
+        val jsonStr = executeRequest(
+            method = "GET",
+            endpoint = "subject-api/search-suggest",
+            queryParams = query,
+            clientStatus = "0"
+        ) ?: return@withContext emptyList()
+
+        parseSearchSuggestionsResponse(jsonStr)
+    }
+
+    internal fun parseSearchSuggestionsResponse(jsonStr: String): List<String> {
+        return try {
+            val root = JSONObject(jsonStr)
+            if (root.optInt("code", 0) != 0) return emptyList()
+            val dataObj = root.optJSONObject("data") ?: return emptyList()
+            val items = dataObj.optJSONArray("items") ?: return emptyList()
+            val suggestions = mutableListOf<String>()
+            val seen = HashSet<String>()
+            for (i in 0 until items.length()) {
+                val item = items.optJSONObject(i) ?: continue
+                val word = listOf(
+                    if (item.isNull("word")) "" else item.optString("word"),
+                    item.optJSONObject("subject")?.optString("title").orEmpty(),
+                    item.optJSONObject("subject")?.optString("name").orEmpty(),
+                    item.optJSONObject("staff")?.optString("name").orEmpty()
+                ).firstOrNull { it.isNotBlank() && !it.equals("null", ignoreCase = true) }?.trim().orEmpty()
+                if (word.isNotBlank() && seen.add(word.lowercase())) {
+                    suggestions.add(word)
+                }
+            }
+            suggestions
+        } catch (e: Exception) {
+            Log.e(TAG, "Error parsing search-suggest response", e)
+            emptyList()
+        }
+    }
+
+    // 10) Search Results V2 (POST subject-api/search/v2)
+    suspend fun searchV2(
+        keyword: String,
+        tab: MovieBoxSearchTab = MovieBoxSearchTab.ALL,
+        page: Int = 1,
+        perPage: Int = 20
+    ): MobileBffSearchPageResult = withContext(Dispatchers.IO) {
+        val trimmed = keyword.trim()
+        if (trimmed.isBlank()) return@withContext MobileBffSearchPageResult(isSuccess = false)
+        val bodyJson = JSONObject().apply {
+            put("page", page)
+            put("perPage", perPage)
+            put("keyword", trimmed)
+            put("tabId", tab.apiTabId)
+        }.toString()
+
+        val jsonStr = executeRequest(
+            method = "POST",
+            endpoint = "subject-api/search/v2",
+            jsonBody = bodyJson,
+            clientStatus = "1"
+        ) ?: return@withContext MobileBffSearchPageResult(isSuccess = false)
+
+        parseSearchV2Response(jsonStr)
+    }
+
+    internal fun parseSearchV2Response(jsonStr: String): MobileBffSearchPageResult {
+        return try {
+            val root = JSONObject(jsonStr)
+            if (root.optInt("code", 0) != 0) {
+                return MobileBffSearchPageResult(isSuccess = false)
+            }
+            val dataObj = root.optJSONObject("data")
+                ?: return MobileBffSearchPageResult(isSuccess = false)
+
+            val items = mutableListOf<MovieItem>()
+            val seenKeys = HashSet<String>()
+
+            fun appendSubjectArray(arr: JSONArray?) {
+                if (arr == null) return
+                for (i in 0 until arr.length()) {
+                    val sObj = arr.optJSONObject(i) ?: continue
+                    val movie = parseBffMovieItem(sObj, isShortCategory = false)
+                    if (movie.title.isNotBlank() || movie.coverUrl.isNotBlank() || movie.backdropUrl.isNotBlank()) {
+                        val key = "subj_${movie.id.ifBlank { movie.title }}"
+                        if (seenKeys.add(key)) {
+                            items.add(movie)
+                        }
+                    }
+                }
+            }
+
+            fun appendStaffArray(arr: JSONArray?) {
+                if (arr == null) return
+                for (i in 0 until arr.length()) {
+                    val stObj = arr.optJSONObject(i) ?: continue
+                    val staffId = stObj.optString("staffId").ifBlank { stObj.optString("id") }.trim()
+                    val name = stObj.optString("name").trim()
+                    if (staffId.isBlank() || name.isBlank()) continue
+                    val avatarUrl = if (stObj.isNull("avatarUrl")) "" else stObj.optString("avatarUrl").trim()
+                    val desc = if (stObj.isNull("description")) "" else stObj.optString("description").trim()
+                    val subjectNum = stObj.optInt("subjectNum", 0)
+                    val typesArr = stObj.optJSONArray("staffTypes")
+                    val roleNames = mutableListOf<String>()
+                    if (typesArr != null) {
+                        for (t in 0 until typesArr.length()) {
+                            val role = typesArr.optJSONObject(t)?.optString("name")?.trim().orEmpty()
+                            if (role.isNotBlank()) roleNames.add(role)
+                        }
+                    }
+                    val key = "staff_$staffId"
+                    if (seenKeys.add(key)) {
+                        items.add(
+                            MovieItem(
+                                id = staffId,
+                                title = name,
+                                description = desc,
+                                coverUrl = avatarUrl,
+                                backdropUrl = avatarUrl,
+                                genre = roleNames.joinToString(", ").ifBlank { "Star" },
+                                corner = if (subjectNum > 0) "$subjectNum works" else "Star",
+                                source = "staff",
+                                subjectType = 0,
+                                isSeries = false,
+                                isShort = false
+                            )
+                        )
+                    }
+                }
+            }
+
+            val resultsArr = dataObj.optJSONArray("results")
+            if (resultsArr != null) {
+                for (rIdx in 0 until resultsArr.length()) {
+                    val group = resultsArr.optJSONObject(rIdx) ?: continue
+                    appendSubjectArray(group.optJSONArray("subjects") ?: group.optJSONArray("items"))
+                    appendStaffArray(group.optJSONArray("staffs"))
+                }
+            } else {
+                appendSubjectArray(dataObj.optJSONArray("subjects") ?: dataObj.optJSONArray("items"))
+                appendStaffArray(dataObj.optJSONArray("staffs"))
+            }
+
+            val pager = dataObj.optJSONObject("pager")
+            val hasMore = pager?.optBoolean("hasMore", false) ?: false
+
+            MobileBffSearchPageResult(
+                items = items,
+                hasMore = hasMore,
+                isSuccess = true
+            )
+        } catch (e: Exception) {
+            Log.e(TAG, "Error parsing search/v2 response", e)
+            MobileBffSearchPageResult(isSuccess = false)
+        }
+    }
+
     internal fun parseOperatingResponse(
         jsonString: String,
         tab: MovieBoxBffTab
@@ -1204,6 +1372,16 @@ object MovieBoxBffApiClient {
             else -> false
         }
 
+        val rawDetailPath = if (sObj.isNull("detailPath")) {
+            ""
+        } else {
+            sObj.optString("detailPath").trim().takeUnless { it.equals("null", ignoreCase = true) }.orEmpty()
+        }
+        val resolvedDetailPath = rawDetailPath.ifBlank {
+            val dUrl = if (sObj.isNull("detailUrl")) "" else sObj.optString("detailUrl").trim()
+            Regex("""/detail/([^/?#]+)""").find(dUrl)?.groupValues?.getOrNull(1).orEmpty()
+        }
+
         return MovieItem(
             id = subjectId,
             title = title,
@@ -1219,7 +1397,7 @@ object MovieBoxBffApiClient {
             corner = corner,
             duration = durationFormatted,
             isShort = effectiveSubjectType == 7,
-            detailPath = sObj.optString("detailPath"),
+            detailPath = resolvedDetailPath,
             source = source,
             uploadBy = uploadBy,
             coverWidth = coverWidth,

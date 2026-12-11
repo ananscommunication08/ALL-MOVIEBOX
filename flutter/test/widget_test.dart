@@ -3708,6 +3708,222 @@ void main() {
     expect(darkPanelColors, contains(ClayColors.dark.surfaceElevated));
     expect(darkPanelColors, isNot(contains(ClayPalette.playerLavender)));
   });
+
+  test(
+      'MovieBoxBffService parses search-suggest, search/v2 results, staff items, detailUrl fallback, and fallback tab filters',
+      () {
+    expect(
+      MovieBoxSearchTab.values.map((t) => t.apiTabId).toList(),
+      ['All', 'Movie', 'TV', 'ShortTV', 'Sports', 'Music', 'People', 'Education'],
+    );
+
+    const suggestJson = '''
+      {
+        "code": 0,
+        "data": {
+          "items": [
+            {"type": 0, "word": "Krrish 3", "subject": null, "staff": null},
+            {"type": 0, "word": "krrish 3"},
+            {"type": 1, "word": null, "subject": {"title": "Koi... Mil Gaya"}},
+            {"type": 2, "word": "", "staff": {"name": "Hrithik Roshan"}}
+          ]
+        }
+      }
+    ''';
+    expect(
+      MovieBoxBffService.parseSearchSuggestionsResponse(suggestJson),
+      ['Krrish 3', 'Koi... Mil Gaya', 'Hrithik Roshan'],
+    );
+
+    const searchV2Json = '''
+      {
+        "code": 0,
+        "data": {
+          "pager": {"hasMore": true, "nextPage": "2", "page": "1", "perPage": 10},
+          "results": [
+            {
+              "topicType": "SUBJECT",
+              "subjects": [
+                {
+                  "subjectId": "101",
+                  "subjectType": 1,
+                  "title": "Krrish",
+                  "detailPath": null,
+                  "detailUrl": "https://movie-box.co/detail/krrish-hindi-e9jud4zbPK5",
+                  "cover": {"url": "https://img.example.com/krrish.jpg"}
+                },
+                {
+                  "subjectId": "707",
+                  "subjectType": 7,
+                  "title": "Quick Drama Short",
+                  "detailUrl": "https://movie-box.co/detail/quick-short-abc123",
+                  "cover": {"url": "https://img.example.com/short.jpg"}
+                },
+                {
+                  "subjectId": "505",
+                  "subjectType": 5,
+                  "title": "Science Lesson",
+                  "genre": "Education",
+                  "cover": {"url": "https://img.example.com/edu.jpg"}
+                }
+              ],
+              "staffs": []
+            },
+            {
+              "topicType": "STAFF",
+              "subjects": [],
+              "staffs": [
+                {
+                  "staffId": "st_1",
+                  "name": "Master Hrithik",
+                  "avatarUrl": "",
+                  "description": "Actor",
+                  "subjectNum": 4,
+                  "staffTypes": [{"id": 1, "name": "Actor"}]
+                }
+              ]
+            }
+          ]
+        }
+      }
+    ''';
+
+    final parsed = MovieBoxBffService.parseSearchV2Response(searchV2Json);
+    expect(parsed.isSuccess, isTrue);
+    expect(parsed.hasMore, isTrue);
+    expect(parsed.items.length, 4);
+
+    expect(parsed.items[0].detailPath, 'krrish-hindi-e9jud4zbPK5');
+    expect(parsed.items[0].isShortsContent, isFalse);
+    expect(parsed.items[1].subjectType, 7);
+    expect(parsed.items[1].isShortsContent, isTrue);
+    expect(parsed.items[1].detailPath, 'quick-short-abc123');
+    expect(parsed.items[2].subjectType, 5);
+    expect(parsed.items[3].source, 'staff');
+    expect(parsed.items[3].genre, 'Actor');
+    expect(parsed.items[3].corner, '4 works');
+
+    expect(
+      MovieBoxBffService.filterFallbackSearchItems(
+        parsed.items,
+        MovieBoxSearchTab.all,
+      ).length,
+      4,
+    );
+    expect(
+      MovieBoxBffService.filterFallbackSearchItems(
+        parsed.items,
+        MovieBoxSearchTab.movies,
+      ).map((e) => e.id).toList(),
+      ['101'],
+    );
+    expect(
+      MovieBoxBffService.filterFallbackSearchItems(
+        parsed.items,
+        MovieBoxSearchTab.shorts,
+      ).map((e) => e.id).toList(),
+      ['707'],
+    );
+    expect(
+      MovieBoxBffService.filterFallbackSearchItems(
+        parsed.items,
+        MovieBoxSearchTab.education,
+      ).map((e) => e.id).toList(),
+      ['505'],
+    );
+    expect(
+      MovieBoxBffService.filterFallbackSearchItems(
+        parsed.items,
+        MovieBoxSearchTab.people,
+      ).map((e) => e.id).toList(),
+      ['st_1'],
+    );
+  });
+
+  testWidgets(
+      'MovieBox SearchScreen displays all 8 tabs and switches tab queries cleanly including People cards',
+      (WidgetTester tester) async {
+    AppStorageService.instance.configureForTest(null);
+    final requestedTabs = <MovieBoxSearchTab>[];
+
+    await tester.pumpWidget(
+      MaterialApp(
+        key: const ValueKey('moviebox_8_tabs_search_app'),
+        theme: buildMovieBoxClayLightTheme(),
+        home: SearchScreen(
+          initialServer: AppServer.server1,
+          movieBoxSearchOverride: (query, tab, page) async {
+            requestedTabs.add(tab);
+            switch (tab) {
+              case MovieBoxSearchTab.people:
+                return (
+                  const [
+                    MovieItem(
+                      id: 'st_99',
+                      title: 'Hrithik Roshan',
+                      source: 'staff',
+                      genre: 'Actor',
+                      corner: '18 works',
+                    ),
+                  ],
+                  false,
+                );
+              case MovieBoxSearchTab.education:
+                return (
+                  const [
+                    MovieItem(
+                      id: 'edu_1',
+                      title: 'Space Science 101',
+                      subjectType: 5,
+                      genre: 'Education',
+                    ),
+                  ],
+                  false,
+                );
+              default:
+                return (
+                  [
+                    MovieItem(
+                      id: 'mb_${tab.apiTabId}',
+                      title: 'Hit ${tab.label}',
+                    ),
+                  ],
+                  false,
+                );
+            }
+          },
+        ),
+      ),
+    );
+    await tester.pump();
+
+    await tester.enterText(find.byType(TextField), 'Krrish');
+    await tester.tap(find.text('Go'));
+    await tester.pumpAndSettle();
+
+    expect(requestedTabs, [MovieBoxSearchTab.all]);
+    expect(find.text('Hit All'), findsOneWidget);
+    expect(find.text('All'), findsOneWidget);
+    expect(find.text('Movies'), findsOneWidget);
+    expect(find.text('Series'), findsOneWidget);
+    expect(find.text('Shorts'), findsOneWidget);
+
+    await tester.drag(find.byType(ListView).first, const Offset(-300, 0));
+    await tester.pumpAndSettle();
+    expect(find.text('Sports'), findsOneWidget);
+    expect(find.text('Music'), findsOneWidget);
+    expect(find.text('People'), findsOneWidget);
+    expect(find.text('Education'), findsOneWidget);
+
+    await tester.tap(find.text('People'));
+    await tester.pumpAndSettle();
+    expect(requestedTabs, [MovieBoxSearchTab.all, MovieBoxSearchTab.people]);
+    expect(find.text('Hrithik Roshan'), findsOneWidget);
+
+    await tester.tap(find.text('Education'));
+    await tester.pumpAndSettle();
+    expect(find.text('Space Science 101'), findsOneWidget);
+  });
 }
 
 void _noopBanner(HeroBanner _) {}

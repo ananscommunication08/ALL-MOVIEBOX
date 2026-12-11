@@ -481,4 +481,90 @@ class MovieBoxBffTest {
         assertEquals("", parsed.last().title)
         assertEquals("https://img.example/view_more.jpg", parsed.last().coverUrl)
     }
+
+    @Test
+    fun parseSearchSuggestAndSearchV2_parsesResultsStaffAndDetailUrlFallback() {
+        val suggestJson = """
+            {
+              "code": 0,
+              "data": {
+                "items": [
+                  {"type": 0, "word": "Krrish 3", "subject": null, "staff": null},
+                  {"type": 0, "word": "krrish 3"},
+                  {"type": 1, "word": null, "subject": {"title": "Koi... Mil Gaya"}},
+                  {"type": 2, "word": "", "staff": {"name": "Hrithik Roshan"}}
+                ]
+              }
+            }
+        """.trimIndent()
+        val suggestions = MovieBoxBffApiClient.parseSearchSuggestionsResponse(suggestJson)
+        assertEquals(listOf("Krrish 3", "Koi... Mil Gaya", "Hrithik Roshan"), suggestions)
+
+        val searchV2Json = """
+            {
+              "code": 0,
+              "data": {
+                "pager": {"hasMore": true, "nextPage": "2", "page": "1", "perPage": 10},
+                "results": [
+                  {
+                    "topicType": "SUBJECT",
+                    "subjects": [
+                      {
+                        "subjectId": "101",
+                        "subjectType": 1,
+                        "title": "Krrish",
+                        "detailPath": null,
+                        "detailUrl": "https://movie-box.co/detail/krrish-hindi-e9jud4zbPK5",
+                        "cover": {"url": "https://img.example.com/krrish.jpg"}
+                      },
+                      {
+                        "subjectId": "707",
+                        "subjectType": 7,
+                        "title": "Quick Drama Short",
+                        "detailUrl": "https://movie-box.co/detail/quick-short-abc123",
+                        "cover": {"url": "https://img.example.com/short.jpg"}
+                      },
+                      {
+                        "subjectId": "505",
+                        "subjectType": 5,
+                        "title": "Science Lesson",
+                        "genre": "Education",
+                        "cover": {"url": "https://img.example.com/edu.jpg"}
+                      }
+                    ],
+                    "staffs": []
+                  },
+                  {
+                    "topicType": "STAFF",
+                    "subjects": [],
+                    "staffs": [
+                      {
+                        "staffId": "st_1",
+                        "name": "Master Hrithik",
+                        "avatarUrl": "",
+                        "description": "Actor",
+                        "subjectNum": 4,
+                        "staffTypes": [{"id": 1, "name": "Actor"}]
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+        """.trimIndent()
+
+        val parsed = MovieBoxBffApiClient.parseSearchV2Response(searchV2Json)
+        assertTrue(parsed.isSuccess)
+        assertTrue(parsed.hasMore)
+        assertEquals(4, parsed.items.size)
+        assertEquals("krrish-hindi-e9jud4zbPK5", parsed.items[0].detailPath)
+        assertEquals(7, parsed.items[1].subjectType)
+        assertTrue(parsed.items[1].isShortsContent)
+        assertEquals("quick-short-abc123", parsed.items[1].detailPath)
+        assertEquals(5, parsed.items[2].subjectType)
+        assertEquals("st_1", parsed.items[3].id)
+        assertEquals("staff", parsed.items[3].source)
+        assertEquals("Actor", parsed.items[3].genre)
+        assertEquals("4 works", parsed.items[3].corner)
+    }
 }

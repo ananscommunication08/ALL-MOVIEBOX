@@ -304,7 +304,13 @@ fun HomeScreen(
                         onClearSearch = { viewModel.clearSearch() },
                         onBackClick = { viewModel.navigateBack() },
                         onMovieClick = { movie ->
-                            if (movie.subjectType == 7 || uiState.activeServer == AppServer.SERVER_2 || uiState.activeServer == AppServer.SERVER_4 || uiState.activeServer == AppServer.SERVER_5 || movie.isStoryTvServer || movie.isFreeReelsServer || movie.isVskitServer) {
+                            if (movie.source.equals("staff", ignoreCase = true)) {
+                                viewModel.openStarProfile(
+                                    staffId = movie.id,
+                                    name = movie.title,
+                                    avatarUrl = movie.coverUrl
+                                )
+                            } else if (movie.subjectType == 7 || uiState.activeServer == AppServer.SERVER_2 || uiState.activeServer == AppServer.SERVER_4 || uiState.activeServer == AppServer.SERVER_5 || movie.isStoryTvServer || movie.isFreeReelsServer || movie.isVskitServer) {
                                 viewModel.openShortsPlayer(movie, playlist = uiState.searchResults)
                             } else {
                                 viewModel.openMovieDetail(movie, playlist = uiState.searchResults, isFromShortsPage = false)
@@ -318,6 +324,11 @@ fun HomeScreen(
                         },
                         onClearRecentSearches = {
                             viewModel.clearRecentSearches()
+                        },
+                        isMovieBoxServer = uiState.activeServer == AppServer.SERVER_1,
+                        selectedMovieBoxSearchTab = uiState.selectedMovieBoxSearchTab,
+                        onSelectMovieBoxSearchTab = { tab ->
+                            viewModel.selectMovieBoxSearchTab(tab)
                         }
                     )
                 }

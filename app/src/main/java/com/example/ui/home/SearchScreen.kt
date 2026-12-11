@@ -77,6 +77,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.model.MovieBoxSearchTab
 import com.example.data.model.MovieItem
 import com.example.ui.home.components.MovieCard
 import com.example.ui.theme.DarkBackground
@@ -103,6 +104,9 @@ fun SearchScreen(
     recentSearches: List<String> = emptyList(),
     onSelectRecentSearch: (String) -> Unit = {},
     onClearRecentSearches: () -> Unit = {},
+    isMovieBoxServer: Boolean = false,
+    selectedMovieBoxSearchTab: MovieBoxSearchTab = MovieBoxSearchTab.ALL,
+    onSelectMovieBoxSearchTab: (MovieBoxSearchTab) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     BackHandler(onBack = onBackClick)
@@ -334,6 +338,28 @@ fun SearchScreen(
             }
         }
 
+        if (isMovieBoxServer && committedSearchQuery.isNotBlank() && searchSuggestions.isEmpty()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(DarkSurface.copy(alpha = 0.96f))
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
+                    .testTag("moviebox_search_tabs_row"),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                MovieBoxSearchTab.entries.forEach { tab ->
+                    SearchFilterChip(
+                        text = tab.label,
+                        isSelected = selectedMovieBoxSearchTab == tab,
+                        onClick = { onSelectMovieBoxSearchTab(tab) },
+                        modifier = Modifier.testTag("search_tab_${tab.apiTabId.lowercase()}")
+                    )
+                }
+            }
+        }
+
         // Main Content Area (Results Grid, Loading, Empty, or Quick Explorer)
         Box(
             modifier = Modifier
@@ -421,10 +447,10 @@ fun SearchScreen(
                                     Spacer(modifier = Modifier.width(6.dp))
                                 }
                                 Text(
-                                    text = if (isMovieBoxSearchAutoLoading) "${filteredResults.size} loaded (fetching all...)" else "${filteredResults.size} found",
-                                    color = if (isMovieBoxSearchAutoLoading) MovieBoxRed else Color(0xFFA1A1AA),
+                                    text = "${filteredResults.size} found",
+                                    color = Color(0xFFA1A1AA),
                                     fontSize = 12.sp,
-                                    fontWeight = if (isMovieBoxSearchAutoLoading) FontWeight.Medium else FontWeight.Normal
+                                    fontWeight = FontWeight.Normal
                                 )
                             }
                         }
@@ -439,7 +465,7 @@ fun SearchScreen(
                             modifier = Modifier.fillMaxSize()
                         ) {
                             itemsIndexed(filteredResults, key = { index, item ->
-                                if (item.id.isNotBlank()) "${item.id}_$index" else "${item.title}_$index"
+                                if (item.id.isNotBlank()) "${item.id}_${item.source}_$index" else "${item.title}_$index"
                             }) { _, movie ->
                                 MovieCard(
                                     movie = movie,
@@ -465,7 +491,7 @@ fun SearchScreen(
                                         )
                                         Spacer(modifier = Modifier.width(8.dp))
                                         Text(
-                                            text = "Auto-loading more results...",
+                                            text = "Loading more results...",
                                             color = Color(0xFFA1A1AA),
                                             fontSize = 12.sp
                                         )
@@ -652,7 +678,8 @@ fun SearchScreen(
 private fun SearchFilterChip(
     text: String,
     isSelected: Boolean,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     var isFocused by remember { mutableStateOf(false) }
     Surface(
@@ -662,7 +689,7 @@ private fun SearchFilterChip(
             width = if (isFocused) 2.5.dp else 1.dp,
             color = if (isFocused) Color.White else (if (isSelected) MovieBoxRed else DarkSurfaceBorder)
         ),
-        modifier = Modifier
+        modifier = modifier
             .onFocusChanged { isFocused = it.isFocused }
             .focusable()
             .clickable(onClick = onClick)

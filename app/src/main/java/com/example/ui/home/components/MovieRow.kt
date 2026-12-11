@@ -28,6 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -216,8 +217,9 @@ fun MovieCard(
         movie.subjectTypeInfo
     }
 
+    val isStaffCard = movie.source.equals("staff", ignoreCase = true)
     val imageModel = movie.coverUrl.ifBlank { movie.backdropUrl }
-    if (imageModel.isBlank()) return
+    if (imageModel.isBlank() && !isStaffCard) return
     val context = LocalContext.current
     val decodeW = if (isCompact) 180 else 260
     val decodeH = if (isCompact) 270 else 390
@@ -259,14 +261,30 @@ fun MovieCard(
             }
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
-                AsyncImage(
-                    model = imageRequest,
-                    contentDescription = movie.title,
-                    contentScale = ContentScale.FillBounds,
-                    placeholder = placeholderPainter,
-                    error = placeholderPainter,
-                    modifier = Modifier.fillMaxSize()
-                )
+                if (imageModel.isNotBlank()) {
+                    AsyncImage(
+                        model = imageRequest,
+                        contentDescription = movie.title,
+                        contentScale = ContentScale.FillBounds,
+                        placeholder = placeholderPainter,
+                        error = placeholderPainter,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(DarkSurfaceVariant),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Person,
+                            contentDescription = movie.title,
+                            tint = Color(0xFF9CA3AF),
+                            modifier = Modifier.size(40.dp)
+                        )
+                    }
+                }
 
                 // Corner tag (rank badges are intentionally never shown on cards)
                 if (movie.corner.isNotBlank()) {
@@ -286,7 +304,7 @@ fun MovieCard(
                 }
 
                 // Distinct Subject Type Badge (Bottom Left)
-                if (!isCollectionTile) {
+                if (!isCollectionTile && !isStaffCard) {
                     SubjectTypeBadge(
                         subjectTypeInfo = effectiveSubjectTypeInfo,
                         modifier = Modifier

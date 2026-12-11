@@ -19,6 +19,7 @@ import com.example.data.model.MobileBffTabFeedState
 import com.example.data.model.MovieBoxBffTab
 import com.example.data.model.MovieBoxDeepLinkParser
 import com.example.data.model.MovieBoxDeepLinkRoute
+import com.example.data.model.MovieBoxSearchTab
 import com.example.data.model.MovieItem
 import com.example.data.model.RankingCategoryTab
 import com.example.data.model.StaffProfileInfo
@@ -90,6 +91,7 @@ data class HomeUiState(
     val isSearchingMovies: Boolean = false,
     val isMovieBoxSearchAutoLoading: Boolean = false,
     val hasMoreSearchResults: Boolean = false,
+    val selectedMovieBoxSearchTab: MovieBoxSearchTab = MovieBoxSearchTab.ALL,
     val isSearchOpen: Boolean = false,
     val selectedMovie: MovieItem? = null,
     val playingMovie: MovieItem? = null,
@@ -1654,6 +1656,15 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun selectMovieBoxSearchTab(tab: MovieBoxSearchTab) {
+        if (_uiState.value.selectedMovieBoxSearchTab == tab) return
+        _uiState.update { it.copy(selectedMovieBoxSearchTab = tab) }
+        val q = _uiState.value.committedSearchQuery.trim()
+        if (q.isNotBlank()) {
+            submitSearch(q)
+        }
+    }
+
     /**
      * Triggered ONLY when the user presses Enter on the keyboard OR selects a suggestion!
      * As explicitly requested: "jab tab search par type karke enter na kare ya suggetion select na kare search result search search par nhi jayega ok"
@@ -1778,93 +1789,46 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
             } else {
-                // Server 1 search (MovieBox Server)
-                val localMatches = (collectAllMobileBffItems() + _uiState.value.feedData.sections.flatMap { it.items })
-                    .distinctBy { it.id.ifBlank { it.title } }
-                    .filter {
-                        it.title.contains(q, ignoreCase = true) ||
+                // Server 1 search (MovieBox Mobile BFF Primary with H5 Fallback)
+                val activeTab = _uiState.value.selectedMovieBoxSearchTab
+                val localMatches = if (activeTab == MovieBoxSearchTab.ALL) {
+                    (collectAllMobileBffItems() + _uiState.value.feedData.sections.flatMap { it.items })
+                        .distinctBy { it.id.ifBlank { it.title } }
+                        .filter {
+                            it.title.contains(q, ignoreCase = true) ||
                                 it.genre.contains(q, ignoreCase = true) ||
                                 it.country.contains(q, ignoreCase = true)
-                    }
+                        }
+                } else {
+                    emptyList()
+                }
 
                 movieBoxSearchPage = 1
                 movieBoxSearchHasMore = false
                 isMovieBoxSearchLoadingNextPage = false
 
-                // 1. Fetch Page 1 immediately
                 val (page1Matches, initialHasMore) = try {
-                    repository.searchMoviesPage(q, page = 1, perPage = 20)
+                    repository.searchMoviesPage(q, page = 1, perPage = 20, tab = activeTab)
                 } catch (e: Exception) {
-                    android.util.Log.e("HomeViewModel", "Remote search error page 1 for '$q'", e)
+                    android.util.Log.e("HomeViewModel", "Remote search error page 1 for '$q' (${activeTab.apiTabId})", e)
                     Pair(emptyList<MovieItem>(), false)
                 }
 
                 movieBoxSearchPage = 1
-                movieBoxSearchHasMore = initialHasMore
+                movieBoxSearchHasMore = initialHasMore && page1Matches.isNotEmpty()
 
                 val initialCombined = if (page1Matches.isNotEmpty()) {
-                    (page1Matches + localMatches).distinctBy { it.id.ifBlank { it.title } }
+                    page1Matches.distinctBy { "${it.id.ifBlank { it.title }}_${it.source}" }
                 } else {
                     localMatches
                 }
 
-                // Show page 1 results immediately so user has zero wait time
                 _uiState.update {
                     it.copy(
                         searchResults = initialCombined,
                         isSearchingMovies = false,
-                        isMovieBoxSearchAutoLoading = initialHasMore,
-                        hasMoreSearchResults = initialHasMore
-                    )
-                }
-
-                // 2. Auto-load all remaining pages continuously in background without needing scroll
-                var currentPage = 1
-                var hasMore = initialHasMore
-                val accumulated = initialCombined.toMutableList()
-
-                while (isActive && hasMore) {
-                    currentPage++
-                    movieBoxSearchPage = currentPage
-                    isMovieBoxSearchLoadingNextPage = true
-
-                    val (nextItems, nextHasMore) = try {
-                        repository.searchMoviesPage(q, page = currentPage, perPage = 20)
-                    } catch (e: Exception) {
-                        android.util.Log.e("HomeViewModel", "Remote search error page $currentPage for '$q'", e)
-                        Pair(emptyList<MovieItem>(), false)
-                    }
-
-                    isMovieBoxSearchLoadingNextPage = false
-                    hasMore = nextHasMore && nextItems.isNotEmpty()
-                    movieBoxSearchHasMore = hasMore
-
-                    if (nextItems.isNotEmpty()) {
-                        val existingKeys = accumulated.map { it.id.ifBlank { it.title } }.toSet()
-                        val newUnique = nextItems.filter { it.id.ifBlank { it.title } !in existingKeys }
-                        if (newUnique.isNotEmpty()) {
-                            accumulated.addAll(newUnique)
-                            _uiState.update {
-                                it.copy(
-                                    searchResults = accumulated.toList(),
-                                    isMovieBoxSearchAutoLoading = hasMore,
-                                    hasMoreSearchResults = hasMore
-                                )
-                            }
-                        }
-                    } else {
-                        hasMore = false
-                        movieBoxSearchHasMore = false
-                    }
-
-                    // Yield and brief pause between pages so UI stays responsive and updates smoothly
-                    delay(60)
-                }
-
-                _uiState.update {
-                    it.copy(
                         isMovieBoxSearchAutoLoading = false,
-                        hasMoreSearchResults = false
+                        hasMoreSearchResults = movieBoxSearchHasMore
                     )
                 }
             }
@@ -1910,6 +1874,8 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         if (activeSrv != AppServer.SERVER_1) return
         if (!movieBoxSearchHasMore || isMovieBoxSearchLoadingNextPage) return
 
+        val activeTab = _uiState.value.selectedMovieBoxSearchTab
+
         viewModelScope.launch {
             if (!movieBoxSearchHasMore || isMovieBoxSearchLoadingNextPage) return@launch
             isMovieBoxSearchLoadingNextPage = true
@@ -1917,9 +1883,16 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
             val nextPage = movieBoxSearchPage + 1
             val (items, hasMore) = try {
-                repository.searchMoviesPage(q, page = nextPage, perPage = 20)
-            } catch (e: Exception) {
+                repository.searchMoviesPage(q, page = nextPage, perPage = 20, tab = activeTab)
+            } catch (_: Exception) {
                 Pair(emptyList<MovieItem>(), false)
+            }
+
+            if (_uiState.value.committedSearchQuery.trim() != q ||
+                _uiState.value.selectedMovieBoxSearchTab != activeTab
+            ) {
+                isMovieBoxSearchLoadingNextPage = false
+                return@launch
             }
 
             movieBoxSearchPage = nextPage
@@ -1928,12 +1901,12 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
             if (items.isNotEmpty()) {
                 _uiState.update { state ->
-                    val existingKeys = state.searchResults.map { it.id.ifBlank { it.title } }.toSet()
-                    val newUnique = items.filter { it.id.ifBlank { it.title } !in existingKeys }
+                    val existingKeys = state.searchResults.map { "${it.id.ifBlank { it.title }}_${it.source}" }.toSet()
+                    val newUnique = items.filter { "${it.id.ifBlank { it.title }}_${it.source}" !in existingKeys }
                     state.copy(
                         searchResults = state.searchResults + newUnique,
-                        isMovieBoxSearchAutoLoading = movieBoxSearchHasMore,
-                        hasMoreSearchResults = movieBoxSearchHasMore
+                        isMovieBoxSearchAutoLoading = false,
+                        hasMoreSearchResults = movieBoxSearchHasMore && newUnique.isNotEmpty()
                     )
                 }
             } else {
@@ -1965,7 +1938,8 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                 isSearchingMovies = false,
                 isSearchingSuggestions = false,
                 isMovieBoxSearchAutoLoading = false,
-                hasMoreSearchResults = false
+                hasMoreSearchResults = false,
+                selectedMovieBoxSearchTab = MovieBoxSearchTab.ALL
             )
         }
     }

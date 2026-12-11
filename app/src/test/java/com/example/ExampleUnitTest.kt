@@ -206,4 +206,36 @@ class ExampleUnitTest {
     assertTrue(bannerShorts.isShort)
     assertTrue(bannerShorts.isShortsContent)
   }
+
+  @Test
+  fun movieBoxSearchBff_tabsAndFallbackFiltersWorkAcrossAll8Categories() {
+    assertEquals(
+      listOf("All", "Movie", "TV", "ShortTV", "Sports", "Music", "People", "Education"),
+      com.example.data.model.MovieBoxSearchTab.entries.map { it.apiTabId }
+    )
+    assertEquals(
+      listOf("All", "Movies", "Series", "Shorts", "Sports", "Music", "People", "Education"),
+      com.example.data.model.MovieBoxSearchTab.entries.map { it.label }
+    )
+
+    val items = listOf(
+      com.example.data.model.MovieItem(id = "m1", title = "Krrish", subjectType = 1, source = "moviebox"),
+      com.example.data.model.MovieItem(id = "s1", title = "Krrish Series", subjectType = 2, isSeries = true, source = "moviebox"),
+      com.example.data.model.MovieItem(id = "sh1", title = "Quick Short", subjectType = 7, isShort = true, source = "moviebox"),
+      com.example.data.model.MovieItem(id = "sp1", title = "IPL Match", subjectType = 9, genre = "Sports", source = "moviebox"),
+      com.example.data.model.MovieItem(id = "mu1", title = "Dil Na Diya", subjectType = 6, genre = "Music", source = "moviebox"),
+      com.example.data.model.MovieItem(id = "st1", title = "Hrithik Roshan", subjectType = 0, source = "staff", genre = "Actor"),
+      com.example.data.model.MovieItem(id = "ed1", title = "Physics 101", subjectType = 5, genre = "Education", source = "moviebox")
+    )
+
+    assertEquals(7, com.example.data.repository.MovieBoxRepository.filterFallbackSearchItems(items, com.example.data.model.MovieBoxSearchTab.ALL).size)
+    assertEquals(listOf("m1"), com.example.data.repository.MovieBoxRepository.filterFallbackSearchItems(items, com.example.data.model.MovieBoxSearchTab.MOVIES).map { it.id })
+    assertEquals(listOf("s1"), com.example.data.repository.MovieBoxRepository.filterFallbackSearchItems(items, com.example.data.model.MovieBoxSearchTab.SERIES).map { it.id })
+    assertEquals(listOf("sh1"), com.example.data.repository.MovieBoxRepository.filterFallbackSearchItems(items, com.example.data.model.MovieBoxSearchTab.SHORTS).map { it.id })
+    assertEquals(listOf("sp1"), com.example.data.repository.MovieBoxRepository.filterFallbackSearchItems(items, com.example.data.model.MovieBoxSearchTab.SPORTS).map { it.id })
+    assertEquals(listOf("mu1"), com.example.data.repository.MovieBoxRepository.filterFallbackSearchItems(items, com.example.data.model.MovieBoxSearchTab.MUSIC).map { it.id })
+    assertEquals(listOf("st1"), com.example.data.repository.MovieBoxRepository.filterFallbackSearchItems(items, com.example.data.model.MovieBoxSearchTab.PEOPLE).map { it.id })
+    assertEquals(listOf("ed1"), com.example.data.repository.MovieBoxRepository.filterFallbackSearchItems(items, com.example.data.model.MovieBoxSearchTab.EDUCATION).map { it.id })
+  }
 }
+

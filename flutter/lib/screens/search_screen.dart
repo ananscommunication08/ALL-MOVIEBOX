@@ -1,15 +1,18 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import '../models/movie_models.dart';
+import '../models/moviebox_bff_models.dart';
 import '../services/app_storage_service.dart';
 import '../services/freereels_api_service.dart';
 import '../services/jiosaavn_api_service.dart';
 import '../services/lookr_api_service.dart';
 import '../services/moviebox_api_service.dart';
+import '../services/moviebox_bff_service.dart';
 import '../services/storytv_api_service.dart';
 import '../theme/clay_theme.dart';
 import '../widgets/clay_movie_grid.dart';
 import '../widgets/clay_widgets.dart';
+import 'mobile_bff_pages.dart';
 import 'music_player_screen.dart';
 import 'player_detail_screen.dart';
 import 'saavn_collection_screen.dart';
@@ -18,6 +21,7 @@ class SearchScreen extends StatefulWidget {
   const SearchScreen({
     super.key,
     this.initialServer = AppServer.server1,
+    this.movieBoxSearchOverride,
     this.lookrSearchOverride,
     this.storyTvSearchOverride,
     this.saavnSearchOverride,
@@ -25,6 +29,11 @@ class SearchScreen extends StatefulWidget {
   });
 
   final AppServer initialServer;
+  final Future<(List<MovieItem>, bool)> Function(
+    String query,
+    MovieBoxSearchTab tab,
+    int page,
+  )? movieBoxSearchOverride;
   final Future<(List<MovieItem>, bool)> Function(String query, int page)?
       lookrSearchOverride;
   final Future<(List<MovieItem>, bool)> Function(String query, int page)?
@@ -42,12 +51,6 @@ class SearchScreen extends StatefulWidget {
 }
 
 class _SearchScreenState extends State<SearchScreen> {
-  static const List<String> _videoFilterLabels = [
-    'All',
-    'Movies',
-    'Series',
-    'Music',
-  ];
   static const List<String> _saavnFilterLabels = [
     'Music',
     'Album',
@@ -71,7 +74,7 @@ class _SearchScreenState extends State<SearchScreen> {
   String _activeQuery = '';
   String? _freeReelsCursor;
 
-  int _selectedVideoFilter = 0;
+  MovieBoxSearchTab _selectedMovieBoxTab = MovieBoxSearchTab.all;
   int _selectedSaavnFilter = 0;
 
   List<String> _suggestions = [];
@@ -116,7 +119,10 @@ class _SearchScreenState extends State<SearchScreen> {
       List<String> list = [];
       switch (_selectedServer) {
         case AppServer.server1:
-          list = await MovieBoxApiService.fetchSearchSuggestions(trimmed);
+          final primary = await MovieBoxBffService.fetchSearchSuggestions(trimmed);
+          list = primary.isNotEmpty
+              ? primary
+              : await MovieBoxApiService.fetchSearchSuggestions(trimmed);
         case AppServer.server3:
           list = await LookrApiService.fetchSearchSuggestions(trimmed);
         case AppServer.server4:
@@ -288,6 +294,82 @@ class _SearchScreenState extends State<SearchScreen> {
     });
   }
 
+  Future<(List<MovieItem>, bool)> _fetchMovieBoxPage(
+    String query, {
+    required MovieBoxSearchTab tab,
+    required int page,
+  }) async {
+    if (widget.movieBoxSearchOverride != null) {
+      return widget.movieBoxSearchOverride!(query, tab, page);
+    }
+    final bffResult = await MovieBoxBffService.searchV2(
+      query,
+      tab: tab,
+      page: page,
+      perPage: 20,
+    );
+    if (bffResult.isSuccess) {
+      return (bffResult.items, bffResult.hasMore);
+    }
+    final (fallbackItems, fallbackMore) =
+        await MovieBoxApiService.searchMoviesPage(query, page: page);
+    return (
+      MovieBoxBffService.filterFallbackSearchItems(fallbackItems, tab),
+      fallbackMore,
+    );
+  }
+
+  Future<void> _executeMovieBoxTabSearch(
+    String query, {
+    required MovieBoxSearchTab tab,
+    required int page,
+    int? generation,
+  }) async {
+    final requestGen =
+        generation ?? (page == 1 ? ++_searchGeneration : _searchGeneration);
+
+    if (page == 1) {
+      setState(() {
+        _isSearching = true;
+        _isLoadingMore = false;
+        _page = 1;
+        _hasMore = false;
+        _videoResults = [];
+      });
+    }
+
+    final (items, more) = await _fetchMovieBoxPage(
+      query,
+      tab: tab,
+      page: page,
+    );
+    if (!mounted ||
+        requestGen != _searchGeneration ||
+        _activeQuery != query ||
+        _selectedMovieBoxTab != tab) {
+      return;
+    }
+
+    setState(() {
+      if (page == 1) {
+        _videoResults = items;
+      } else {
+        final existing = _videoResults
+            .map((e) => '${e.id.isNotEmpty ? e.id : e.title}_${e.source}')
+            .toSet();
+        final fresh = items
+            .where((e) => !existing
+                .contains('${e.id.isNotEmpty ? e.id : e.title}_${e.source}'))
+            .toList();
+        _videoResults = [..._videoResults, ...fresh];
+      }
+      _page = page;
+      _hasMore = more && items.isNotEmpty;
+      _isSearching = false;
+      _isLoadingMore = false;
+    });
+  }
+
   Future<void> _executeSearch(String rawQuery) async {
     final trimmed = rawQuery.trim();
     if (trimmed.isEmpty) return;
@@ -321,16 +403,23 @@ class _SearchScreenState extends State<SearchScreen> {
       return;
     }
 
+    if (_selectedServer == AppServer.server1) {
+      await _executeMovieBoxTabSearch(
+        trimmed,
+        tab: _selectedMovieBoxTab,
+        page: 1,
+        generation: requestGen,
+      );
+      return;
+    }
+
     var results = <MovieItem>[];
     var hasMore = false;
     String? frCursor;
 
     switch (_selectedServer) {
       case AppServer.server1:
-        final (items, more) =
-            await MovieBoxApiService.searchMoviesPage(trimmed, page: 1);
-        results = items;
-        hasMore = more;
+        break;
       case AppServer.server3:
         final (items, more) = widget.lookrSearchOverride != null
             ? await widget.lookrSearchOverride!(trimmed, 1)
@@ -395,18 +484,23 @@ class _SearchScreenState extends State<SearchScreen> {
       return;
     }
 
+    if (_selectedServer == AppServer.server1) {
+      await _executeMovieBoxTabSearch(
+        requestQuery,
+        tab: _selectedMovieBoxTab,
+        page: nextPage,
+        generation: requestGen,
+      );
+      return;
+    }
+
     var fetched = <MovieItem>[];
     var more = false;
     String? nextFrCursor = _freeReelsCursor;
 
     switch (_selectedServer) {
       case AppServer.server1:
-        final (items, m) = await MovieBoxApiService.searchMoviesPage(
-          requestQuery,
-          page: nextPage,
-        );
-        fetched = items;
-        more = m;
+        break;
       case AppServer.server3:
         final (items, m) = widget.lookrSearchOverride != null
             ? await widget.lookrSearchOverride!(requestQuery, nextPage)
@@ -459,44 +553,7 @@ class _SearchScreenState extends State<SearchScreen> {
     });
   }
 
-  List<MovieItem> get _filteredVideoResults {
-    switch (_selectedVideoFilter) {
-      case 1: // Movies
-        return _videoResults
-            .where(
-              (m) =>
-                  !m.isSeries &&
-                  !m.isShortsContent &&
-                  m.subjectType != 6 &&
-                  m.subjectType != 2 &&
-                  m.subjectType != 7,
-            )
-            .toList();
-      case 2: // Series
-        return _videoResults
-            .where(
-              (m) =>
-                  m.isSeries ||
-                  m.isShortsContent ||
-                  m.subjectType == 2 ||
-                  m.subjectType == 7,
-            )
-            .toList();
-      case 3: // Music
-        return _videoResults
-            .where(
-              (m) =>
-                  m.subjectType == 6 ||
-                  m.source == 'jiosaavn' ||
-                  m.genre.toLowerCase().contains('music') ||
-                  m.corner.toLowerCase().contains('music'),
-            )
-            .toList();
-      case 0: // All
-      default:
-        return _videoResults;
-    }
-  }
+  List<MovieItem> get _filteredVideoResults => _videoResults;
 
   @override
   Widget build(BuildContext context) {
@@ -576,6 +633,7 @@ class _SearchScreenState extends State<SearchScreen> {
                           _activeQuery = '';
                           _freeReelsCursor = null;
                           _hasMore = false;
+                          _selectedMovieBoxTab = MovieBoxSearchTab.all;
                         });
                       },
                       child: Padding(
@@ -615,38 +673,59 @@ class _SearchScreenState extends State<SearchScreen> {
   }
 
   Widget _buildFilterTabs() {
-    final isSaavn = _selectedServer == AppServer.server6;
-    final labels = isSaavn ? _saavnFilterLabels : _videoFilterLabels;
-    final selectedIdx = isSaavn ? _selectedSaavnFilter : _selectedVideoFilter;
-
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
-      child: Row(
-        children: [
-          for (var i = 0; i < labels.length; i++) ...[
-            if (i > 0) const SizedBox(width: 8),
-            Expanded(
-              child: ClayPillChip(
-                label: labels[i],
-                selected: selectedIdx == i,
-                accentColor: _selectedServer.accentColor,
-                borderRadius: 8,
-                expand: true,
-                onTap: () {
-                  if (isSaavn) {
+    if (_selectedServer == AppServer.server6) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
+        child: Row(
+          children: [
+            for (var i = 0; i < _saavnFilterLabels.length; i++) ...[
+              if (i > 0) const SizedBox(width: 8),
+              Expanded(
+                child: ClayPillChip(
+                  label: _saavnFilterLabels[i],
+                  selected: _selectedSaavnFilter == i,
+                  accentColor: _selectedServer.accentColor,
+                  borderRadius: 8,
+                  expand: true,
+                  onTap: () {
                     if (_selectedSaavnFilter == i) return;
                     setState(() => _selectedSaavnFilter = i);
                     if (_activeQuery.isNotEmpty) {
                       _executeSaavnSearch(_activeQuery, page: 1);
                     }
-                  } else {
-                    setState(() => _selectedVideoFilter = i);
-                  }
-                },
+                  },
+                ),
               ),
-            ),
+            ],
           ],
-        ],
+        ),
+      );
+    }
+
+    final tabs = MovieBoxSearchTab.values;
+    return SizedBox(
+      height: 48,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
+        itemCount: tabs.length,
+        separatorBuilder: (_, __) => const SizedBox(width: 8),
+        itemBuilder: (context, index) {
+          final tab = tabs[index];
+          return ClayPillChip(
+            label: tab.label,
+            selected: _selectedMovieBoxTab == tab,
+            accentColor: _selectedServer.accentColor,
+            borderRadius: 8,
+            onTap: () {
+              if (_selectedMovieBoxTab == tab) return;
+              setState(() => _selectedMovieBoxTab = tab);
+              if (_activeQuery.isNotEmpty) {
+                _executeMovieBoxTabSearch(_activeQuery, tab: tab, page: 1);
+              }
+            },
+          );
+        },
       ),
     );
   }
@@ -780,6 +859,18 @@ class _SearchScreenState extends State<SearchScreen> {
                   ),
                 );
               }
+              return;
+            }
+            if (_selectedServer == AppServer.server1 &&
+                movie.source.toLowerCase() == 'staff') {
+              Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => MobileStaffProfileScreen(
+                    staffId: movie.id,
+                    initialName: movie.title,
+                  ),
+                ),
+              );
               return;
             }
             final idx =
