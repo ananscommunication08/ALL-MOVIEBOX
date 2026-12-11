@@ -3564,14 +3564,16 @@ void main() {
                 "title": "UGC Anime Series",
                 "subjectType": 2,
                 "corner": "ShortTV",
-                "detailPath": "ugc-anime-101"
+                "detailPath": "ugc-anime-101",
+                "cover": {"url": "https://img.example/101.jpg"}
               },
               {
                 "subjectId": "102",
                 "title": "Real Short",
                 "subjectType": 7,
                 "corner": "Short",
-                "detailPath": "minitv-102"
+                "detailPath": "minitv-102",
+                "cover": {"url": "https://img.example/102.jpg"}
               }
             ]
           }
@@ -3581,7 +3583,8 @@ void main() {
     ''';
     final bffParsed =
         MovieBoxBffService.parseOperatingResponse(bffJson, MovieBoxBffTab.shorts);
-    final subjects = bffParsed.blocks.first.subjects;
+    final subjects =
+        (bffParsed.blocks.first as CarouselSectionBlock).section.items;
     expect(subjects.length, 2);
     expect(subjects[0].subjectType, 2);
     expect(subjects[0].isShort, isFalse);
@@ -3602,13 +3605,15 @@ void main() {
                 "subjectType": 1,
                 "corner": "Short",
                 "genre": "Short",
-                "detailPath": "ugc-anime-201"
+                "detailPath": "ugc-anime-201",
+                "cover": {"url": "https://img.example/201.jpg"}
               },
               {
                 "subjectId": "202",
                 "title": "SubjectType 7 Short",
                 "subjectType": 7,
-                "detailPath": "short-202"
+                "detailPath": "short-202",
+                "cover": {"url": "https://img.example/202.jpg"}
               }
             ]
           }
@@ -3617,7 +3622,7 @@ void main() {
     }
     ''';
     final homeParsed = MovieBoxApiService.parseHomeFeedJson(homeFeedJson);
-    final rowItems = homeParsed.categories.first.items;
+    final rowItems = homeParsed.sections.first.items;
     expect(rowItems.length, 2);
     expect(rowItems[0].isShort, isFalse);
     expect(rowItems[0].isShortsContent, isFalse);
@@ -3639,12 +3644,12 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           theme: theme,
-          home: Scaffold(
+          home: const Scaffold(
             body: ClayShortsSettingsSheet(
-              streams: const [sampleStream],
+              streams: [sampleStream],
               selectedStream: sampleStream,
               onSelectStream: _noopStream,
-              dubs: const [],
+              dubs: [],
               selectedDubIndex: 0,
               onSelectDub: _noopInt,
             ),

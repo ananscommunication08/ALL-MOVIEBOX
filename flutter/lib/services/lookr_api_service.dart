@@ -174,7 +174,6 @@ class LookrApiService {
         }
         final tagStr = (raw['tag'] ?? '').toString();
         final itemUrl = (raw['itemUrl'] ?? '').toString();
-        final classification = (raw['classification'] ?? '').toString();
         final rawCorner = _extractCornerText(
           raw['corner'] ?? raw['cornerTag'],
         );

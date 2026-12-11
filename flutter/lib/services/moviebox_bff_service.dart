@@ -904,7 +904,6 @@ class MovieBoxBffService {
                   opId: opId,
                   index: cIdx,
                   sectionTitle: title,
-                  isShortsTab: isShortsTab,
                   defaultRowCount: rowCount,
                 );
                 if (parsed != null) parsedCustomItems.add(parsed);
@@ -971,7 +970,6 @@ class MovieBoxBffService {
                     opId: opId,
                     index: aIdx,
                     sectionTitle: title,
-                    isShortsTab: isShortsTab,
                     defaultRowCount: 1,
                     allowIconImage: true,
                   );
@@ -1010,7 +1008,6 @@ class MovieBoxBffService {
     required String opId,
     required int index,
     required String sectionTitle,
-    required bool isShortsTab,
     required int defaultRowCount,
     bool allowIconImage = false,
   }) {
