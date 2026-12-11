@@ -2030,15 +2030,13 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         val isStorySource = item.source.equals("storytv", ignoreCase = true)
         val isFreeReelsSource = item.source.equals("freereels", ignoreCase = true)
         val isVskitSource = item.source.equals("vskit", ignoreCase = true)
-        val shouldPlayInShorts = item.isShortsPlayer ||
-            item.subjectType == 7 ||
-            isVskitSource ||
+        val shouldPlayInShorts = isVskitSource ||
             isStorySource ||
             isFreeReelsSource ||
-            (item.isSeries && item.season == 0 && item.episode > 0)
+            item.subjectType == 7
 
         val resolvedSubjectType = when {
-            shouldPlayInShorts && item.subjectType <= 1 -> 7
+            (isVskitSource || isStorySource || isFreeReelsSource) && item.subjectType <= 1 -> 7
             item.isSeries && !shouldPlayInShorts && item.subjectType <= 1 -> 2
             else -> item.subjectType
         }

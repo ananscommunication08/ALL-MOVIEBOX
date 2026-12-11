@@ -325,7 +325,7 @@ class ClayCustomCollectionRow extends StatelessWidget {
                         country: item.subject!.country,
                         corner: item.subject!.corner,
                         duration: item.subject!.duration,
-                        isShort: item.subject!.isShort,
+                        isShort: item.subject!.isShortsContent,
                         detailPath: item.subject!.detailPath,
                         directUrl: item.subject!.directUrl,
                         source: item.subject!.source,

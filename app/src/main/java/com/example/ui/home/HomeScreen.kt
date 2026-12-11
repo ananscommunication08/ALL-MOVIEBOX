@@ -149,7 +149,7 @@ fun HomeScreen(
                         onOpenWatchHistory = { viewModel.openWatchHistory() },
                         onBannerClick = { banner ->
                             val movieItem = banner.toMovieItem()
-                            if (movieItem.subjectType == 7 || movieItem.subjectTypeInfo.isDirectShortsPlayer || uiState.activeServer == AppServer.SERVER_2 || uiState.activeServer == AppServer.SERVER_4 || uiState.activeServer == AppServer.SERVER_5 || movieItem.isStoryTvServer || movieItem.isFreeReelsServer) {
+                            if (movieItem.subjectType == 7 || uiState.activeServer == AppServer.SERVER_2 || uiState.activeServer == AppServer.SERVER_4 || uiState.activeServer == AppServer.SERVER_5 || movieItem.isStoryTvServer || movieItem.isFreeReelsServer || movieItem.isVskitServer) {
                                 viewModel.openShortsPlayer(movieItem)
                             } else {
                                 viewModel.openBannerDetail(banner)
@@ -157,26 +157,26 @@ fun HomeScreen(
                         },
                         onPlayBanner = { banner ->
                             val movieItem = banner.toMovieItem()
-                            if (movieItem.subjectType == 7 || movieItem.subjectTypeInfo.isDirectShortsPlayer || uiState.activeServer == AppServer.SERVER_2 || uiState.activeServer == AppServer.SERVER_4 || uiState.activeServer == AppServer.SERVER_5 || movieItem.isStoryTvServer || movieItem.isFreeReelsServer) {
+                            if (movieItem.subjectType == 7 || uiState.activeServer == AppServer.SERVER_2 || uiState.activeServer == AppServer.SERVER_4 || uiState.activeServer == AppServer.SERVER_5 || movieItem.isStoryTvServer || movieItem.isFreeReelsServer || movieItem.isVskitServer) {
                                 viewModel.openShortsPlayer(movieItem)
                             } else {
                                 viewModel.openMovieDetail(movieItem, isFromShortsPage = false)
                             }
                         },
-                        onMovieClick = { movie, playlist, isFromHotShortTv ->
-                            if (movie.subjectType == 7 || movie.subjectTypeInfo.isDirectShortsPlayer || uiState.activeServer == AppServer.SERVER_2 || uiState.activeServer == AppServer.SERVER_4 || uiState.activeServer == AppServer.SERVER_5 || movie.isStoryTvServer || movie.isFreeReelsServer || (uiState.activeServer == AppServer.SERVER_1 && isFromHotShortTv)) {
+                        onMovieClick = { movie, playlist, _ ->
+                            if (movie.subjectType == 7 || uiState.activeServer == AppServer.SERVER_2 || uiState.activeServer == AppServer.SERVER_4 || uiState.activeServer == AppServer.SERVER_5 || movie.isStoryTvServer || movie.isFreeReelsServer || movie.isVskitServer) {
                                 viewModel.openShortsPlayer(movie, playlist)
                             } else {
                                 viewModel.openMovieDetail(movie, playlist = playlist, isFromShortsPage = false)
                             }
                         },
                         onViewMoreClick = { section, isShorts, isLandscape ->
-                            val isHotShortTv = if (uiState.activeServer == AppServer.SERVER_1) {
-                                section.isHotShortTvSection
+                            val isShortsPage = if (uiState.activeServer == AppServer.SERVER_1 || uiState.activeServer == AppServer.SERVER_3) {
+                                false
                             } else {
                                 section.isHotShortTvSection || isShorts || true
                             }
-                            viewModel.openSectionPage(section, isShortsSection = isHotShortTv, isLandscape = isLandscape)
+                            viewModel.openSectionPage(section, isShortsSection = isShortsPage, isLandscape = isLandscape)
                         },
                         onToggleServer = { viewModel.toggleServer() },
                         onSelectServer = { server -> viewModel.switchServer(server) },
@@ -202,7 +202,7 @@ fun HomeScreen(
                         onOpenWatchHistory = { viewModel.openWatchHistory() },
                         onBannerClick = { banner ->
                             val movieItem = banner.toMovieItem()
-                            if (movieItem.subjectType == 7 || movieItem.subjectTypeInfo.isDirectShortsPlayer || uiState.activeServer == AppServer.SERVER_2 || uiState.activeServer == AppServer.SERVER_4 || uiState.activeServer == AppServer.SERVER_5 || movieItem.isStoryTvServer || movieItem.isFreeReelsServer) {
+                            if (movieItem.subjectType == 7 || uiState.activeServer == AppServer.SERVER_2 || uiState.activeServer == AppServer.SERVER_4 || uiState.activeServer == AppServer.SERVER_5 || movieItem.isStoryTvServer || movieItem.isFreeReelsServer || movieItem.isVskitServer) {
                                 viewModel.openShortsPlayer(movieItem)
                             } else {
                                 viewModel.openBannerDetail(banner)
@@ -210,26 +210,26 @@ fun HomeScreen(
                         },
                         onPlayBanner = { banner ->
                             val movieItem = banner.toMovieItem()
-                            if (movieItem.subjectType == 7 || movieItem.subjectTypeInfo.isDirectShortsPlayer || uiState.activeServer == AppServer.SERVER_2 || uiState.activeServer == AppServer.SERVER_4 || uiState.activeServer == AppServer.SERVER_5 || movieItem.isStoryTvServer || movieItem.isFreeReelsServer) {
+                            if (movieItem.subjectType == 7 || uiState.activeServer == AppServer.SERVER_2 || uiState.activeServer == AppServer.SERVER_4 || uiState.activeServer == AppServer.SERVER_5 || movieItem.isStoryTvServer || movieItem.isFreeReelsServer || movieItem.isVskitServer) {
                                 viewModel.openShortsPlayer(movieItem)
                             } else {
                                 viewModel.openMovieDetail(movieItem, isFromShortsPage = false)
                             }
                         },
-                        onMovieClick = { movie, playlist, isFromHotShortTv ->
-                            if (movie.subjectType == 7 || movie.subjectTypeInfo.isDirectShortsPlayer || uiState.activeServer == AppServer.SERVER_2 || uiState.activeServer == AppServer.SERVER_4 || uiState.activeServer == AppServer.SERVER_5 || movie.isStoryTvServer || movie.isFreeReelsServer || (uiState.activeServer == AppServer.SERVER_1 && isFromHotShortTv)) {
+                        onMovieClick = { movie, playlist, _ ->
+                            if (movie.subjectType == 7 || uiState.activeServer == AppServer.SERVER_2 || uiState.activeServer == AppServer.SERVER_4 || uiState.activeServer == AppServer.SERVER_5 || movie.isStoryTvServer || movie.isFreeReelsServer || movie.isVskitServer) {
                                 viewModel.openShortsPlayer(movie, playlist)
                             } else {
                                 viewModel.openMovieDetail(movie, playlist = playlist, isFromShortsPage = false)
                             }
                         },
                         onViewMoreClick = { section, isShorts, isLandscape ->
-                            val isHotShortTv = if (uiState.activeServer == AppServer.SERVER_1) {
-                                section.isHotShortTvSection
+                            val isShortsPage = if (uiState.activeServer == AppServer.SERVER_1 || uiState.activeServer == AppServer.SERVER_3) {
+                                false
                             } else {
                                 section.isHotShortTvSection || isShorts || true
                             }
-                            viewModel.openSectionPage(section, isShortsSection = isHotShortTv, isLandscape = isLandscape)
+                            viewModel.openSectionPage(section, isShortsSection = isShortsPage, isLandscape = isLandscape)
                         },
                         onToggleServer = { viewModel.toggleServer() },
                         onSelectServer = { server -> viewModel.switchServer(server) },
@@ -304,7 +304,7 @@ fun HomeScreen(
                         onClearSearch = { viewModel.clearSearch() },
                         onBackClick = { viewModel.navigateBack() },
                         onMovieClick = { movie ->
-                            if (movie.subjectType == 7 || movie.isShort || movie.subjectTypeInfo.isDirectShortsPlayer || uiState.activeServer == AppServer.SERVER_2 || uiState.activeServer == AppServer.SERVER_4 || uiState.activeServer == AppServer.SERVER_5 || movie.isStoryTvServer || movie.isFreeReelsServer) {
+                            if (movie.subjectType == 7 || uiState.activeServer == AppServer.SERVER_2 || uiState.activeServer == AppServer.SERVER_4 || uiState.activeServer == AppServer.SERVER_5 || movie.isStoryTvServer || movie.isFreeReelsServer || movie.isVskitServer) {
                                 viewModel.openShortsPlayer(movie, playlist = uiState.searchResults)
                             } else {
                                 viewModel.openMovieDetail(movie, playlist = uiState.searchResults, isFromShortsPage = false)
@@ -347,15 +347,15 @@ fun HomeScreen(
                     isLoading = uiState.isGenrePageLoading,
                     isLoadingMore = uiState.isGenrePageLoadingMore,
                     hasMore = uiState.genrePageHasMore,
-                    isShortsPage = if (uiState.activeServer == AppServer.SERVER_1) {
-                        section.isHotShortTvSection
+                    isShortsPage = if (uiState.activeServer == AppServer.SERVER_1 || uiState.activeServer == AppServer.SERVER_3) {
+                        false
                     } else {
                         isShorts
                     },
                     isLandscape = isLandscape,
                     onBackClick = { viewModel.navigateBack() },
-                    onMovieClick = { movie, playlist, isShortsFromPage ->
-                        if (movie.subjectType == 7 || movie.subjectTypeInfo.isDirectShortsPlayer || uiState.activeServer == AppServer.SERVER_2 || uiState.activeServer == AppServer.SERVER_4 || movie.isStoryTvServer || movie.isFreeReelsServer || (uiState.activeServer == AppServer.SERVER_1 && isShortsFromPage && section.isHotShortTvSection)) {
+                    onMovieClick = { movie, playlist, _ ->
+                        if (movie.subjectType == 7 || uiState.activeServer == AppServer.SERVER_2 || uiState.activeServer == AppServer.SERVER_4 || uiState.activeServer == AppServer.SERVER_5 || movie.isStoryTvServer || movie.isFreeReelsServer || movie.isVskitServer) {
                             viewModel.openShortsPlayer(movie, playlist)
                         } else {
                             viewModel.openMovieDetail(movie, playlist = playlist, isFromShortsPage = false)
@@ -394,8 +394,8 @@ fun HomeScreen(
                     isLoadingMore = uiState.isMobileRankingLoadingMore,
                     hasMore = uiState.mobileRankingHasMore,
                     onSelectCategory = { catType -> viewModel.selectRankingCategory(catType) },
-                    onMovieClick = { movie, list, isShort ->
-                        if (isShort || movie.subjectType == 7) {
+                    onMovieClick = { movie, list, _ ->
+                        if (movie.subjectType == 7 || movie.isStoryTvServer || movie.isFreeReelsServer || movie.isVskitServer) {
                             viewModel.openShortsPlayer(movie, list)
                         } else {
                             viewModel.openMovieDetail(movie, playlist = list)
@@ -414,8 +414,8 @@ fun HomeScreen(
                     isLoading = uiState.isMobileCategoryLoading,
                     isLoadingMore = uiState.isMobileCategoryLoadingMore,
                     hasMore = uiState.mobileCategoryHasMore,
-                    onMovieClick = { movie, list, isShort ->
-                        if (isShort || movie.subjectType == 7) {
+                    onMovieClick = { movie, list, _ ->
+                        if (movie.subjectType == 7 || movie.isStoryTvServer || movie.isFreeReelsServer || movie.isVskitServer) {
                             viewModel.openShortsPlayer(movie, list)
                         } else {
                             viewModel.openMovieDetail(movie, playlist = list)
@@ -434,8 +434,8 @@ fun HomeScreen(
                     isLoading = uiState.isStarProfileLoading,
                     isLoadingMore = uiState.isStarProfileLoadingMore,
                     hasMore = uiState.starProfileHasMore,
-                    onMovieClick = { movie, list, isShort ->
-                        if (isShort || movie.subjectType == 7) {
+                    onMovieClick = { movie, list, _ ->
+                        if (movie.subjectType == 7 || movie.isStoryTvServer || movie.isFreeReelsServer || movie.isVskitServer) {
                             viewModel.openShortsPlayer(movie, list)
                         } else {
                             viewModel.openMovieDetail(movie, playlist = list)

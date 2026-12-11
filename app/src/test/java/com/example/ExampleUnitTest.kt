@@ -1,5 +1,6 @@
 package com.example
 
+import com.example.data.model.toMovieItem
 import com.example.ui.home.components.PlayerDoubleTapFeedback
 import com.example.ui.home.components.PlayerGestureType
 import com.example.ui.home.components.PlayerSeekHudState
@@ -109,5 +110,100 @@ class ExampleUnitTest {
     assertEquals(2, feed.sections.size)
     assertEquals(2, feed.trendingEntries.size)
     assertTrue(feed.trendingHasMore)
+  }
+
+  @Test
+  fun playerDoubleTapFeedback_supportsProgressiveMultiTapSeconds() {
+    val tap1 = PlayerDoubleTapFeedback(isRight = true, totalSeconds = 10)
+    val tap2 = tap1.copy(totalSeconds = tap1.totalSeconds + 10)
+    val tap3 = tap2.copy(totalSeconds = tap2.totalSeconds + 10)
+    assertEquals(10, tap1.totalSeconds)
+    assertEquals(20, tap2.totalSeconds)
+    assertEquals(30, tap3.totalSeconds)
+
+    val rev1 = PlayerDoubleTapFeedback(isRight = false, totalSeconds = 10)
+    val rev2 = rev1.copy(totalSeconds = rev1.totalSeconds + 10)
+    assertFalse(rev2.isRight)
+    assertEquals(20, rev2.totalSeconds)
+  }
+
+  @Test
+  fun movieItem_strictSubjectType7ShortsGatingForMovieBoxAndLookr() {
+    val nonShortsWithShortCorner = com.example.data.model.MovieItem(
+      id = "m1",
+      title = "Short Title",
+      genre = "Short",
+      corner = "Shorts",
+      subjectType = 2,
+      isSeries = true,
+      source = "moviebox"
+    )
+    assertFalse(nonShortsWithShortCorner.isShortsContent)
+
+    val lookrNonShorts = com.example.data.model.MovieItem(
+      id = "l1",
+      title = "Lookr Portrait Drama",
+      corner = "ShortTV",
+      subjectType = 2,
+      isSeries = true,
+      source = "lookr"
+    )
+    assertFalse(lookrNonShorts.isShortsContent)
+
+    val movieBoxShorts = com.example.data.model.MovieItem(
+      id = "s1",
+      title = "True Short",
+      subjectType = 7,
+      source = "moviebox"
+    )
+    assertTrue(movieBoxShorts.isShortsContent)
+
+    val lookrShorts = com.example.data.model.MovieItem(
+      id = "s2",
+      title = "Lookr True Short",
+      subjectType = 7,
+      source = "lookr"
+    )
+    assertTrue(lookrShorts.isShortsContent)
+
+    val storyTvItem = com.example.data.model.MovieItem(
+      id = "st1",
+      title = "Story TV Show",
+      subjectType = 1,
+      isStoryTvServer = true
+    )
+    val freeReelsItem = com.example.data.model.MovieItem(
+      id = "fr1",
+      title = "FreeReels Show",
+      subjectType = 2,
+      isFreeReelsServer = true
+    )
+    val vskitItem = com.example.data.model.MovieItem(
+      id = "vk1",
+      title = "VSKit Show",
+      subjectType = 2,
+      isVskitServer = true
+    )
+    assertTrue(storyTvItem.isShortsContent)
+    assertTrue(freeReelsItem.isShortsContent)
+    assertTrue(vskitItem.isShortsContent)
+
+    val bannerNonShorts = com.example.data.model.HeroBanner(
+      id = "b1",
+      title = "Short Film",
+      genre = "Short",
+      corner = "Shorts",
+      subjectType = 1
+    ).toMovieItem()
+    assertFalse(bannerNonShorts.isShort)
+    assertFalse(bannerNonShorts.isShortsContent)
+
+    val bannerShorts = com.example.data.model.HeroBanner(
+      id = "b2",
+      title = "Mini Short",
+      subjectType = 7
+    ).toMovieItem()
+    assertTrue(bannerShorts.isShort)
+    assertTrue(bannerShorts.isShortsContent)
   }
 }

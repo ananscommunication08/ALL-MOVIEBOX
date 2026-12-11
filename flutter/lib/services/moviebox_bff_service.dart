@@ -378,7 +378,7 @@ class MovieBoxBffService {
           if (nestedSubj != null) {
             final movie = parseBffMovieItem(
               nestedSubj,
-              isShortCategory: true,
+              isShortCategory: false,
               defaultDeepLink: _str(obj['deepLink']),
             );
             if (movie.coverUrl.isNotEmpty || movie.backdropUrl.isNotEmpty) {
@@ -408,6 +408,8 @@ class MovieBoxBffService {
               _str(_asMap(obj['videoAddress'])?['url']),
               _str(obj['videoUrl']),
             ]);
+            final rawSt = _int(obj['subjectType']);
+            final st = rawSt > 0 ? rawSt : 7;
             if (coverUrl.isNotEmpty) {
               list.add(
                 MovieItem(
@@ -418,9 +420,9 @@ class MovieBoxBffService {
                   corner: cornerText,
                   detailPath: _str(obj['detailPath']),
                   directUrl: directUrl,
-                  isShort: true,
-                  isSeries: true,
-                  subjectType: 7,
+                  isShort: st == 7,
+                  isSeries: st == 2 || st == 7,
+                  subjectType: st,
                   coverWidth:
                       _int(coverObj?['width']) > 0 ? _int(coverObj?['width']) : 540,
                   coverHeight: _int(coverObj?['height']) > 0
@@ -544,7 +546,7 @@ class MovieBoxBffService {
       }
       final subjects = _parseSubjectArray(
         dataObj['subjects'],
-        isShortCategory: tabId == '13',
+        isShortCategory: false,
       );
       final pager = _asMap(dataObj['pager']);
       final hasMore = pager != null && pager['hasMore'] is bool
@@ -603,7 +605,7 @@ class MovieBoxBffService {
       final subjectsArr = dataObj['subjects'] ?? dataObj['items'];
       final items = _parseSubjectArray(
         subjectsArr,
-        isShortCategory: isShortTab,
+        isShortCategory: false,
       ).toList();
       final moreCard = _parseMoreCard(_asMap(dataObj['more']));
       if (moreCard != null &&
@@ -719,7 +721,6 @@ class MovieBoxBffService {
 
       final banners = <HeroBanner>[];
       final blocks = <MobileBffBlock>[];
-      final isShortsTab = tab == MovieBoxBffTab.shorts;
 
       for (var i = 0; i < itemsArray.length; i++) {
         final opObj = itemsArray[i];
@@ -767,7 +768,7 @@ class MovieBoxBffService {
                 final bItem = bannerArr[bIdx];
                 if (bItem is! Map<String, dynamic>) continue;
                 final parsedBanner =
-                    _parseBannerItem(bItem, bIdx, isShortsTab);
+                    _parseBannerItem(bItem, bIdx, false);
                 final isNonMediaOrPromo = isPromoOrAdEntry(
                       title: parsedBanner.title,
                       deepLink: parsedBanner.deepLink,
@@ -818,7 +819,7 @@ class MovieBoxBffService {
                 ]);
                 final subjects = _parseSubjectArray(
                   tObj['subjects'],
-                  isShortCategory: isShortsTab,
+                  isShortCategory: false,
                 ).toList();
                 final subMoreCard = _parseMoreCard(_asMap(tObj['more']));
                 if (subMoreCard != null &&
@@ -864,11 +865,9 @@ class MovieBoxBffService {
               title,
               _cleanTitle(_str(playListData?['label'])),
             ]);
-            final isShortSection = isShortsTab ||
-                resolvedTitle.toLowerCase().contains('short');
             final movies = _parseSubjectArray(
               subjectsArr,
-              isShortCategory: isShortSection,
+              isShortCategory: false,
             )
                 .where((m) => m.corner.trim().toUpperCase() != 'LIVE')
                 .toList();
@@ -939,7 +938,7 @@ class MovieBoxBffService {
                 rankingObj?['subjects'];
             final movies = _parseSubjectArray(
               fallbackArr,
-              isShortCategory: isShortsTab,
+              isShortCategory: false,
             )
                 .where((m) => m.corner.trim().toUpperCase() != 'LIVE')
                 .toList();
@@ -1026,8 +1025,7 @@ class MovieBoxBffService {
     if (cSubjectObj != null) {
       parsedSubject = parseBffMovieItem(
         cSubjectObj,
-        isShortCategory:
-            isShortsTab || sectionTitle.toLowerCase().contains('short'),
+        isShortCategory: false,
         defaultDeepLink: cDeepLink,
       );
     } else if (cSubjectId.isNotEmpty &&
@@ -1117,17 +1115,13 @@ class MovieBoxBffService {
 
     final rawSubjType = _int(bSubject?['subjectType']) > 0
         ? _int(bSubject?['subjectType'])
-        : (_int(bItem['subjectType']) > 0
-            ? _int(bItem['subjectType'])
-            : (isShortTab ? 7 : 0));
+        : _int(bItem['subjectType']);
     final effectiveType = rawSubjType > 0
         ? rawSubjType
-        : (bCorner.toLowerCase().contains('short')
-            ? 7
-            : (bGenre.toLowerCase().contains('tv series') ||
-                    bGenre.toLowerCase() == 'series'
-                ? 2
-                : 1));
+        : (bGenre.toLowerCase().contains('tv series') ||
+                bGenre.toLowerCase() == 'series'
+            ? 2
+            : 1);
     final isSeries = effectiveType == 2 ||
         effectiveType == 7 ||
         RegExp(r'\b(\d+)\s*(?:EP|ep|Episodes|Ep)\b').hasMatch(bCorner) ||
@@ -1286,29 +1280,22 @@ class MovieBoxBffService {
             ? _int(sObj['totalEpisodes'])
             : _int(sObj['maxEp']));
 
-    final isShortMovie = isShortCategory ||
-        rawSubjectType == 7 ||
-        (source.toLowerCase() == 'ugc-anime.com' &&
-            uploadBy.toLowerCase() == 'minitv');
-
     final effectiveSubjectType = rawSubjectType > 0
         ? rawSubjectType
-        : (isShortMovie || corner.toLowerCase().contains('short')
-            ? 7
-            : (genre.toLowerCase().contains('music') ||
-                    genre.toLowerCase().contains('song')
-                ? 6
-                : (genre.toLowerCase().contains('kids') ||
-                        genre.toLowerCase().contains('cartoon')
-                    ? 5
-                    : (genre.toLowerCase().contains('sport') ||
-                            genre.toLowerCase().contains('live')
-                        ? 9
-                        : (totalEpCount > 1 ||
-                                corner.toLowerCase().contains('season') ||
-                                genre.toLowerCase().contains('tv series')
-                            ? 2
-                            : 1)))));
+        : (genre.toLowerCase().contains('music') ||
+                genre.toLowerCase().contains('song')
+            ? 6
+            : (genre.toLowerCase().contains('kids') ||
+                    genre.toLowerCase().contains('cartoon')
+                ? 5
+                : (genre.toLowerCase().contains('sport') ||
+                        genre.toLowerCase().contains('live')
+                    ? 9
+                    : (totalEpCount > 1 ||
+                            corner.toLowerCase().contains('season') ||
+                            genre.toLowerCase().contains('tv series')
+                        ? 2
+                        : 1))));
 
     final isSeriesItem = effectiveSubjectType != 6 &&
         effectiveSubjectType != 1 &&
@@ -1336,7 +1323,7 @@ class MovieBoxBffService {
       country: country,
       corner: corner,
       duration: durationFormatted,
-      isShort: isShortMovie || effectiveSubjectType == 7,
+      isShort: effectiveSubjectType == 7,
       detailPath: _str(sObj['detailPath']),
       source: source,
       uploadBy: uploadBy,

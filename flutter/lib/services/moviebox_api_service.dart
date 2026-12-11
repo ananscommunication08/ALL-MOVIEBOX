@@ -402,22 +402,20 @@ class MovieBoxApiService {
 
         final effectiveType = rawType > 0
             ? rawType
-            : (corner.toLowerCase().contains('short')
-                ? 7
-                : (genreLower.contains('music') || genreLower.contains('song')
-                    ? 6
-                    : (genreLower.contains('kids') ||
-                            genreLower.contains('cartoon')
-                        ? 5
-                        : (genreLower.contains('sport') ||
-                                genreLower.contains('live')
-                            ? 9
-                            : (genreHasSeries ||
-                                    cornerHasEpisodes ||
-                                    titleHasEpisodes ||
-                                    hasExplicitSeasons
-                                ? 2
-                                : 1)))));
+            : (genreLower.contains('music') || genreLower.contains('song')
+                ? 6
+                : (genreLower.contains('kids') ||
+                        genreLower.contains('cartoon')
+                    ? 5
+                    : (genreLower.contains('sport') ||
+                            genreLower.contains('live')
+                        ? 9
+                        : (genreHasSeries ||
+                                cornerHasEpisodes ||
+                                titleHasEpisodes ||
+                                hasExplicitSeasons
+                            ? 2
+                            : 1))));
 
         final isSeries = effectiveType != 6 &&
             effectiveType != 1 &&
@@ -810,12 +808,10 @@ class MovieBoxApiService {
 
               final effectiveType = bSubjectType > 0
                   ? bSubjectType
-                  : (bCorner.toLowerCase().contains('short')
-                      ? 7
-                      : (bGenre.toLowerCase().contains('series') ||
-                              bGenre.toLowerCase().contains('tv show')
-                          ? 2
-                          : 1));
+                  : (bGenre.toLowerCase().contains('series') ||
+                          bGenre.toLowerCase().contains('tv show')
+                      ? 2
+                      : 1);
 
               final isSeries = effectiveType == 2 ||
                   effectiveType == 7 ||
@@ -867,7 +863,7 @@ class MovieBoxApiService {
           final subjects = opObj['subjects'];
           final movies = _parseSubjectList(
             subjects,
-            isShortCategory: title.toLowerCase().contains('short'),
+            isShortCategory: false,
           );
           if (movies.isNotEmpty) {
             sections.add(
@@ -887,7 +883,7 @@ class MovieBoxApiService {
           final customItems = customData?['items'];
           final movies = <MovieItem>[];
           if (customItems is List) {
-            final isShortCategory = title.toLowerCase().contains('short');
+            const isShortCategory = false;
             for (var cIdx = 0; cIdx < customItems.length; cIdx++) {
               final cItem = customItems[cIdx];
               if (cItem is! Map<String, dynamic>) continue;
@@ -1052,12 +1048,6 @@ class MovieBoxApiService {
       fallbackSubjectId: subjectId,
     );
 
-    final isShortMovie = isShort ||
-        (source.toLowerCase() == 'ugc-anime.com' &&
-            uploadBy.toLowerCase() == 'minitv') ||
-        title.toLowerCase().contains('short') ||
-        genre.toLowerCase().contains('short');
-
     final rawSubjectType = _int(sObj['subjectType']);
     final epMatch = RegExp(r'\b(\d+)\s*(?:EP|ep|Episodes|Ep)\b')
         .firstMatch(corner);
@@ -1068,23 +1058,21 @@ class MovieBoxApiService {
 
     final effectiveSubjectType = rawSubjectType > 0
         ? rawSubjectType
-        : (isShortMovie || corner.toLowerCase().contains('short')
-            ? 7
-            : (genre.toLowerCase().contains('music') ||
-                    genre.toLowerCase().contains('song')
-                ? 6
-                : (genre.toLowerCase().contains('kids') ||
-                        genre.toLowerCase().contains('cartoon')
-                    ? 5
-                    : (genre.toLowerCase().contains('sport') ||
-                            genre.toLowerCase().contains('wrestling') ||
-                            genre.toLowerCase().contains('live')
-                        ? 9
-                        : (totalEp > 1 ||
-                                corner.toLowerCase().contains('season') ||
-                                genre.toLowerCase().contains('series')
-                            ? 2
-                            : 1)))));
+        : (genre.toLowerCase().contains('music') ||
+                genre.toLowerCase().contains('song')
+            ? 6
+            : (genre.toLowerCase().contains('kids') ||
+                    genre.toLowerCase().contains('cartoon')
+                ? 5
+                : (genre.toLowerCase().contains('sport') ||
+                        genre.toLowerCase().contains('wrestling') ||
+                        genre.toLowerCase().contains('live')
+                    ? 9
+                    : (totalEp > 1 ||
+                            corner.toLowerCase().contains('season') ||
+                            genre.toLowerCase().contains('series')
+                        ? 2
+                        : 1))));
 
     final isSeriesItem = effectiveSubjectType != 6 &&
         effectiveSubjectType != 1 &&
@@ -1108,7 +1096,7 @@ class MovieBoxApiService {
       country: country,
       corner: corner,
       duration: duration,
-      isShort: isShortMovie || effectiveSubjectType == 7,
+      isShort: effectiveSubjectType == 7,
       detailPath: _str(sObj['detailPath']),
       source: source,
       uploadBy: uploadBy,

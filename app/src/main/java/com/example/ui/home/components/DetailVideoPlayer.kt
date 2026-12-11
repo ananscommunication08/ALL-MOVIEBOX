@@ -56,8 +56,6 @@ import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.FastForward
-import androidx.compose.material.icons.filled.FastRewind
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.Info
@@ -71,6 +69,7 @@ import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
@@ -725,7 +724,12 @@ fun DetailVideoPlayer(
     var isFetchingStream by remember { mutableStateOf(true) }
     var playbackError by remember { mutableStateOf<String?>(null) }
     var lastLoadedStreamKey by remember { mutableStateOf("") }
-    var isVideoPortrait by remember { mutableStateOf(isFromShortsPage || movie.isShort) }
+    val isNonShortsMovieBoxOrLookr = remember(movie.isStoryTvServer, movie.isFreeReelsServer, movie.isVskitServer, movie.subjectType) {
+        !movie.isStoryTvServer && !movie.isFreeReelsServer && !movie.isVskitServer && movie.subjectType != 7
+    }
+    var isVideoPortrait by remember(movie.id, isFromShortsPage, isNonShortsMovieBoxOrLookr) {
+        mutableStateOf(if (isNonShortsMovieBoxOrLookr) false else (isFromShortsPage || movie.isShort))
+    }
     val isYouTubeMovie = remember(movie.source) { movie.source.equals("youtube", ignoreCase = true) }
     var useYouTubeWebEmbed by remember(movie.id, movie.detailPath) { mutableStateOf(isYouTubeMovie) }
     var ytWebSeekRequestMs by remember { mutableLongStateOf(-1L) }
@@ -1174,10 +1178,10 @@ fun DetailVideoPlayer(
         }
     }
 
-    // Auto-dismiss double-tap feedback after 800ms
+    // Auto-dismiss double-tap feedback after 950ms
     LaunchedEffect(doubleTapFeedback) {
         if (doubleTapFeedback != null) {
-            delay(800L)
+            delay(950L)
             doubleTapFeedback = null
         }
     }
@@ -1230,6 +1234,8 @@ fun DetailVideoPlayer(
                 val effH = if (rot == 90 || rot == 270) currentVideoSize.width else currentVideoSize.height
                 val isPortrait = if (effW > 0 && effH > 0) {
                     effH > effW
+                } else if (isNonShortsMovieBoxOrLookr) {
+                    isVideoPortrait
                 } else {
                     isVideoPortrait || isFromShortsPage || movie.isShort || movie.genre.contains("Short", ignoreCase = true)
                 }
@@ -1707,30 +1713,55 @@ fun DetailVideoPlayer(
         list
     }
 
+    fun performProgressiveTapSeek(isRight: Boolean) {
+        val dur = if (durationMs > 0) durationMs else exoPlayer.duration.coerceAtLeast(0L)
+        val basePos = if (useYouTubeWebEmbed) currentPositionMs else exoPlayer.currentPosition
+        val delta = if (isRight) 10_000L else -10_000L
+        val targetPos = (basePos + delta).coerceIn(0L, if (dur > 0) dur else Long.MAX_VALUE)
+        if (useYouTubeWebEmbed) ytWebSeekRequestMs = targetPos else exoPlayer.seekTo(targetPos)
+        currentPositionMs = targetPos
+        val prev = doubleTapFeedback
+        val nextSeconds = if (prev != null && prev.isRight == isRight) prev.totalSeconds + 10 else 10
+        doubleTapFeedback = PlayerDoubleTapFeedback(
+            isRight = isRight,
+            totalSeconds = nextSeconds,
+            timestamp = System.currentTimeMillis()
+        )
+    }
+
+    var activeSeekFeedbackAtPress by remember { mutableStateOf<PlayerDoubleTapFeedback?>(null) }
+
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(Color.Black)
             .pointerInput(isLocked) {
                 detectTapGestures(
-                    onTap = {
-                        controlsVisible = !controlsVisible
+                    onPress = {
+                        activeSeekFeedbackAtPress = doubleTapFeedback
+                        tryAwaitRelease()
+                    },
+                    onTap = { offset ->
+                        val active = doubleTapFeedback ?: activeSeekFeedbackAtPress
+                        val isRight = offset.x >= size.width / 2f
+                        if (!isLocked && active != null && active.isRight == isRight) {
+                            performProgressiveTapSeek(isRight)
+                        } else {
+                            doubleTapFeedback = null
+                            controlsVisible = !controlsVisible
+                        }
                     },
                     onDoubleTap = { offset ->
                         if (!isLocked) {
-                            val isRight = offset.x >= size.width / 2f
-                            val dur = if (durationMs > 0) durationMs else exoPlayer.duration.coerceAtLeast(0L)
-                            val basePos = if (useYouTubeWebEmbed) currentPositionMs else exoPlayer.currentPosition
-                            if (isRight) {
-                                val targetPos = (basePos + 10000L).coerceAtMost(if (dur > 0) dur else Long.MAX_VALUE)
-                                if (useYouTubeWebEmbed) ytWebSeekRequestMs = targetPos else exoPlayer.seekTo(targetPos)
-                                currentPositionMs = targetPos
-                                doubleTapFeedback = PlayerDoubleTapFeedback(isRight = true, timestamp = System.currentTimeMillis())
+                            val xFrac = if (size.width > 0) offset.x / size.width.toFloat() else 0.5f
+                            if (xFrac in 0.35f..0.65f) {
+                                if (useYouTubeWebEmbed) {
+                                    isPlaying = !isPlaying
+                                } else {
+                                    if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
+                                }
                             } else {
-                                val targetPos = (basePos - 10000L).coerceAtLeast(0L)
-                                if (useYouTubeWebEmbed) ytWebSeekRequestMs = targetPos else exoPlayer.seekTo(targetPos)
-                                currentPositionMs = targetPos
-                                doubleTapFeedback = PlayerDoubleTapFeedback(isRight = false, timestamp = System.currentTimeMillis())
+                                performProgressiveTapSeek(offset.x >= size.width / 2f)
                             }
                         }
                     }
@@ -2004,7 +2035,7 @@ fun DetailVideoPlayer(
             ) {
                 Surface(
                     shape = RoundedCornerShape(16.dp),
-                    color = Color(0xEE18181B),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
                     shadowElevation = 8.dp
                 ) {
                     Row(
@@ -2013,13 +2044,13 @@ fun DetailVideoPlayer(
                         modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp)
                     ) {
                         CircularProgressIndicator(
-                            color = Color(0xFFE50914),
+                            color = MaterialTheme.colorScheme.primary,
                             strokeWidth = 3.dp,
                             modifier = Modifier.size(24.dp)
                         )
                         Text(
                             text = "Loading Episode $selectedEpisode...",
-                            color = Color.White,
+                            color = MaterialTheme.colorScheme.onSurface,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Medium
                         )
@@ -2260,20 +2291,7 @@ fun DetailVideoPlayer(
                                 }
                             )
 
-                            // 3. Fast Rewind (<<)
-                            TvPlayerControlButton(
-                                icon = Icons.Default.FastRewind,
-                                contentDescription = "Rewind",
-                                iconSize = 28.dp,
-                                onClick = {
-                                    val basePos = if (useYouTubeWebEmbed) currentPositionMs else exoPlayer.currentPosition
-                                    val newPos = (basePos - 10000L).coerceAtLeast(0L)
-                                    if (useYouTubeWebEmbed) ytWebSeekRequestMs = newPos else exoPlayer.seekTo(newPos)
-                                    currentPositionMs = newPos
-                                }
-                            )
-
-                            // 4. White Solid Circle Play / Pause Button with Circular Loading Indicator around it
+                            // 3. White Solid Circle Play / Pause Button with Circular Loading Indicator around it
                             Box(
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier.size(64.dp)
@@ -2305,20 +2323,6 @@ fun DetailVideoPlayer(
                                     }
                                 )
                             }
-
-                            // 5. Fast Forward (>>)
-                            TvPlayerControlButton(
-                                icon = Icons.Default.FastForward,
-                                contentDescription = "Fast Forward",
-                                iconSize = 28.dp,
-                                onClick = {
-                                    val maxDur = if (durationMs > 0) durationMs else exoPlayer.duration
-                                    val basePos = if (useYouTubeWebEmbed) currentPositionMs else exoPlayer.currentPosition
-                                    val newPos = (basePos + 10000L).coerceAtMost(if (maxDur > 0) maxDur else Long.MAX_VALUE)
-                                    if (useYouTubeWebEmbed) ytWebSeekRequestMs = newPos else exoPlayer.seekTo(newPos)
-                                    currentPositionMs = newPos
-                                }
-                            )
 
                             // 6. Settings Gear Button (Opens Settings Modal Dialog)
                             TvPlayerControlButton(
@@ -2409,8 +2413,8 @@ fun DetailVideoPlayer(
             ) {
                 Surface(
                     shape = RoundedCornerShape(24.dp),
-                    color = Color(0xEE18181B),
-                    border = BorderStroke(1.dp, Color(0xFFEF4444)),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error),
                     shadowElevation = 8.dp
                 ) {
                     Row(
@@ -2420,13 +2424,13 @@ fun DetailVideoPlayer(
                         Icon(
                             imageVector = Icons.Default.Info,
                             contentDescription = null,
-                            tint = Color(0xFFEF4444),
+                            tint = MaterialTheme.colorScheme.error,
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(Modifier.width(8.dp))
                         Text(
                             text = noDubMessage ?: "",
-                            color = Color.White,
+                            color = MaterialTheme.colorScheme.onSurface,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold
                         )

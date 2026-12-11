@@ -311,7 +311,6 @@ object MovieBoxApiClient {
                             ?: bItem.optInt("subjectType", 0)
                         val effectiveBannerSubjectType = when {
                             bSubjectType > 0 -> bSubjectType
-                            bCorner.contains("Short", ignoreCase = true) -> 7
                             bGenre.contains("TV Series", ignoreCase = true) || bGenre.contains("TV Show", ignoreCase = true) || bGenre.equals("Series", ignoreCase = true) -> 2
                             else -> 1
                         }
@@ -361,7 +360,7 @@ object MovieBoxApiClient {
                 }
                 "SUBJECTS_MOVIE", "APPOINTMENT_LIST" -> {
                     val subjectsArray = opObj.optJSONArray("subjects") ?: JSONArray()
-                    val movies = parseSubjectArray(subjectsArray, isShortCategory = title.contains("Short", ignoreCase = true))
+                    val movies = parseSubjectArray(subjectsArray, isShortCategory = false)
                     if (movies.isNotEmpty()) {
                         sections.add(
                             CategorySection(
@@ -384,7 +383,7 @@ object MovieBoxApiClient {
                         val cItem = customItemsArray.optJSONObject(cIndex) ?: continue
                         val cSubject = cItem.optJSONObject("subject")
                         val itemMovie = if (cSubject != null) {
-                            parseMovieItem(cSubject, isShort = title.contains("Short", ignoreCase = true))
+                            parseMovieItem(cSubject, isShort = false)
                         } else {
                             val cTitle = cItem.optString("title")
                             val cImgObj = cItem.optJSONObject("image")
@@ -396,7 +395,7 @@ object MovieBoxApiClient {
                                 title = cTitle,
                                 coverUrl = cImg,
                                 backdropUrl = cImg,
-                                isShort = title.contains("Short", ignoreCase = true),
+                                isShort = false,
                                 coverWidth = cWidth,
                                 coverHeight = cHeight
                             )
@@ -465,10 +464,8 @@ object MovieBoxApiClient {
         val durationFormatted = formatDuration(durationSec)
         val source = sObj.optString("source")
         val uploadBy = sObj.optString("uploadBy")
-        val isShortMovie = isShort ||
-            (source.equals("ugc-anime.com", ignoreCase = true) && uploadBy.equals("MiniTV", ignoreCase = true)) ||
-            (sObj.toString().contains("ugc-anime.com", ignoreCase = true) && sObj.toString().contains("MiniTV", ignoreCase = true)) ||
-            title.contains("Short", ignoreCase = true) || genre.contains("Short", ignoreCase = true)
+        @Suppress("UNUSED_VARIABLE")
+        val unusedIsShort = isShort
 
         val dubsArray = sObj.optJSONArray("dubs")
         val parsedDubs = mutableListOf<com.example.data.model.DubLanguage>()
@@ -502,7 +499,6 @@ object MovieBoxApiClient {
 
         val effectiveSubjectType = when {
             rawSubjectType > 0 -> rawSubjectType
-            isShortMovie || corner.contains("Short", ignoreCase = true) -> 7
             genre.contains("Music", ignoreCase = true) || genre.contains("Song", ignoreCase = true) -> 6
             genre.contains("Kids", ignoreCase = true) || genre.contains("Cartoon", ignoreCase = true) || corner.contains("Kids", ignoreCase = true) -> 5
             genre.contains("Sport", ignoreCase = true) || genre.contains("Wrestling", ignoreCase = true) || genre.contains("Live", ignoreCase = true) -> 9
@@ -539,7 +535,7 @@ object MovieBoxApiClient {
             country = country,
             corner = corner,
             duration = durationFormatted,
-            isShort = isShortMovie || effectiveSubjectType == 7,
+            isShort = effectiveSubjectType == 7,
             detailPath = sObj.optString("detailPath"),
             source = source,
             uploadBy = uploadBy,
@@ -891,7 +887,6 @@ object MovieBoxApiClient {
 
                 val effectiveDetailSubjectType = when {
                     subjectType > 0 -> subjectType
-                    corner.contains("Short", ignoreCase = true) -> 7
                     genre.contains("Music", ignoreCase = true) || genre.contains("Song", ignoreCase = true) -> 6
                     genre.contains("Kids", ignoreCase = true) || genre.contains("Cartoon", ignoreCase = true) || corner.contains("Kids", ignoreCase = true) -> 5
                     genre.contains("Sport", ignoreCase = true) || genre.contains("Wrestling", ignoreCase = true) || genre.contains("Live", ignoreCase = true) -> 9

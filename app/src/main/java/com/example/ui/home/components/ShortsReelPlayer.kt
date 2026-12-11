@@ -73,6 +73,7 @@ import kotlinx.coroutines.withContext
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -2299,9 +2300,10 @@ fun ShortsReelPlayer(
                     },
                 contentAlignment = Alignment.BottomCenter
             ) {
+                val colorScheme = MaterialTheme.colorScheme
                 Surface(
                     shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
-                    color = Color(0xFF18181B),
+                    color = colorScheme.surface,
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable(
@@ -2324,13 +2326,13 @@ fun ShortsReelPlayer(
                             Column {
                                 Text(
                                     text = "All Episodes",
-                                    color = Color.White,
+                                    color = colorScheme.onSurface,
                                     fontSize = 17.sp,
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
                                     text = "${safeList.size} Episodes available",
-                                    color = Color.White.copy(alpha = 0.6f),
+                                    color = colorScheme.onSurfaceVariant,
                                     fontSize = 12.sp
                                 )
                             }
@@ -2338,12 +2340,12 @@ fun ShortsReelPlayer(
                                 onClick = { showChooseEpisodeModal = false },
                                 modifier = Modifier
                                     .size(36.dp)
-                                    .background(Color.White.copy(alpha = 0.1f), CircleShape)
+                                    .background(colorScheme.surfaceVariant, CircleShape)
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Close,
                                     contentDescription = "Close",
-                                    tint = Color.White,
+                                    tint = colorScheme.onSurface,
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
@@ -2370,12 +2372,12 @@ fun ShortsReelPlayer(
                                     val isSelected = selectedRangeIndex == rIdx
                                     Surface(
                                         shape = RoundedCornerShape(16.dp),
-                                        color = if (isSelected) MovieBoxRed else Color.White.copy(alpha = 0.08f),
+                                        color = if (isSelected) colorScheme.primary else colorScheme.surfaceVariant,
                                         modifier = Modifier.clickable { selectedRangeIndex = rIdx }
                                     ) {
                                         Text(
                                             text = "$startEp-$endEp",
-                                            color = if (isSelected) Color.White else Color.White.copy(alpha = 0.75f),
+                                            color = if (isSelected) colorScheme.onPrimary else colorScheme.onSurfaceVariant,
                                             fontSize = 12.sp,
                                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
@@ -2404,7 +2406,7 @@ fun ShortsReelPlayer(
 
                                 Surface(
                                     shape = RoundedCornerShape(8.dp),
-                                    color = if (isCurrentPlaying) MovieBoxRed else Color(0xFF27272A),
+                                    color = if (isCurrentPlaying) colorScheme.primary else colorScheme.surfaceVariant,
                                     modifier = Modifier
                                         .height(46.dp)
                                         .clickable {
@@ -2420,7 +2422,7 @@ fun ShortsReelPlayer(
                                     ) {
                                         Text(
                                             text = epItem.episodeFormatted.toIntOrNull()?.toString() ?: epItem.episodeFormatted,
-                                            color = Color.White,
+                                            color = if (isCurrentPlaying) colorScheme.onPrimary else colorScheme.onSurface,
                                             fontSize = 14.sp,
                                             fontWeight = if (isCurrentPlaying) FontWeight.Bold else FontWeight.Medium
                                         )

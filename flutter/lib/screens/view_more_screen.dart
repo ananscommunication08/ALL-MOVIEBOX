@@ -155,7 +155,7 @@ class _ViewMoreScreenState extends State<ViewMoreScreen> {
       genreTopId: topId,
       page: 1,
       perPage: 20,
-      isShortCategory: widget.section.isShortsSection,
+      isShortCategory: false,
     );
 
     if (!mounted) return;
@@ -263,7 +263,7 @@ class _ViewMoreScreenState extends State<ViewMoreScreen> {
       genreTopId: topId,
       page: nextPage,
       perPage: 20,
-      isShortCategory: widget.section.isShortsSection,
+      isShortCategory: false,
     );
 
     if (!mounted) return;

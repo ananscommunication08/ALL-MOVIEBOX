@@ -50,6 +50,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.ui.geometry.CornerRadius
@@ -244,7 +245,7 @@ fun MovieDetailScreen(
         SubjectTypeInfo.from(
             code = typeCode,
             isSeriesFallback = detailedInfo?.isSeries ?: activeMovie.isSeries,
-            isShortsFallback = activeMovie.isShortsContent || activeMovie.isShort,
+            isShortsFallback = activeMovie.isShortsContent,
             genreOrTag = (detailedInfo?.genre ?: activeMovie.genre).ifBlank { detailedInfo?.corner ?: activeMovie.corner }
         )
     }
@@ -261,7 +262,7 @@ fun MovieDetailScreen(
             val title = activeMovie.title
             when {
                 activeMovie.isSeries -> true
-                activeMovie.isShort -> true
+                activeMovie.subjectType == 7 -> true
                 activeMovie.totalEpisodes > 1 -> true
                 Regex("""\b(\d+)\s*(?:EP|ep|Episodes|Ep)\b""").containsMatchIn(corner) -> true
                 corner.contains("Season", ignoreCase = true) || corner.contains("Series", ignoreCase = true) -> true
@@ -804,14 +805,15 @@ fun MovieDetailScreen(
 
             // 3. BOTTOM SECTION: SEASONS & EPISODES (Only for online series, skipped for downloaded offline video)
             if (!isDownloaded && isSeries) {
+                val colorScheme = MaterialTheme.colorScheme
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(Color(0xFF141418))
+                        .background(colorScheme.background)
                         .navigationBarsPadding()
                         .padding(horizontal = 14.dp, vertical = 10.dp)
                 ) {
-                    HorizontalDivider(color = Color(0xFF27272A), thickness = 0.8.dp)
+                    HorizontalDivider(color = colorScheme.outlineVariant, thickness = 0.8.dp)
                     Spacer(modifier = Modifier.height(8.dp))
 
                     // Season Selector Row (Border radius 10px)
@@ -823,7 +825,7 @@ fun MovieDetailScreen(
                         Box {
                             Surface(
                                 shape = RoundedCornerShape(5.dp),
-                                color = Color(0xFF22222A),
+                                color = colorScheme.surfaceVariant,
                                 modifier = Modifier
                                     .clickable { showSeasonDropdown = true }
                                     .testTag("season_selector_box")
@@ -835,14 +837,14 @@ fun MovieDetailScreen(
                                 ) {
                                     Text(
                                         text = String.format("Season %02d", selectedSeason),
-                                        color = Color.White,
+                                        color = colorScheme.onSurface,
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.SemiBold
                                     )
                                     Icon(
                                         imageVector = Icons.Default.KeyboardArrowDown,
                                         contentDescription = "Choose Season",
-                                        tint = Color.White,
+                                        tint = colorScheme.onSurface,
                                         modifier = Modifier.size(16.dp)
                                     )
                                 }
@@ -851,7 +853,7 @@ fun MovieDetailScreen(
                             DropdownMenu(
                                 expanded = showSeasonDropdown,
                                 onDismissRequest = { showSeasonDropdown = false },
-                                modifier = Modifier.background(DarkSurface)
+                                modifier = Modifier.background(colorScheme.surface)
                             ) {
                                 availableSeasons.forEach { sNum ->
                                     val sLabel = String.format("Season %02d", sNum)
@@ -859,7 +861,7 @@ fun MovieDetailScreen(
                                         text = {
                                             Text(
                                                 text = sLabel,
-                                                color = if (sNum == selectedSeason) MovieBoxRed else Color.White,
+                                                color = if (sNum == selectedSeason) colorScheme.primary else colorScheme.onSurface,
                                                 fontSize = 12.sp,
                                                 fontWeight = if (sNum == selectedSeason) FontWeight.Bold else FontWeight.Normal
                                             )
@@ -892,8 +894,8 @@ fun MovieDetailScreen(
                             // FIXED "ALL" BUTTON (Remains pinned to left even when episodes scroll horizontally)
                             Surface(
                                 shape = RoundedCornerShape(5.dp),
-                                color = Color(0xFF262634),
-                                border = BorderStroke(1.dp, Color(0xFF3F3F52)),
+                                color = colorScheme.surfaceVariant,
+                                border = BorderStroke(1.dp, colorScheme.outline),
                                 modifier = Modifier
                                     .clickable {
                                         val currentEpNum = selectedEpisode.toIntOrNull() ?: 1
@@ -911,19 +913,20 @@ fun MovieDetailScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.Center
                                 ) {
+                                    val gridIconTint = colorScheme.primary
                                     Canvas(modifier = Modifier.size(11.dp)) {
                                         val gap = 1.8.dp.toPx()
                                         val boxSize = (size.width - gap) / 2f
                                         val corner = CornerRadius(1.dp.toPx(), 1.dp.toPx())
-                                        drawRoundRect(color = MovieBoxRed, topLeft = Offset(0f, 0f), size = Size(boxSize, boxSize), cornerRadius = corner)
-                                        drawRoundRect(color = MovieBoxRed, topLeft = Offset(boxSize + gap, 0f), size = Size(boxSize, boxSize), cornerRadius = corner)
-                                        drawRoundRect(color = MovieBoxRed, topLeft = Offset(0f, boxSize + gap), size = Size(boxSize, boxSize), cornerRadius = corner)
-                                        drawRoundRect(color = MovieBoxRed, topLeft = Offset(boxSize + gap, boxSize + gap), size = Size(boxSize, boxSize), cornerRadius = corner)
+                                        drawRoundRect(color = gridIconTint, topLeft = Offset(0f, 0f), size = Size(boxSize, boxSize), cornerRadius = corner)
+                                        drawRoundRect(color = gridIconTint, topLeft = Offset(boxSize + gap, 0f), size = Size(boxSize, boxSize), cornerRadius = corner)
+                                        drawRoundRect(color = gridIconTint, topLeft = Offset(0f, boxSize + gap), size = Size(boxSize, boxSize), cornerRadius = corner)
+                                        drawRoundRect(color = gridIconTint, topLeft = Offset(boxSize + gap, boxSize + gap), size = Size(boxSize, boxSize), cornerRadius = corner)
                                     }
                                     Spacer(modifier = Modifier.width(4.dp))
                                     Text(
                                         text = "All",
-                                        color = Color.White,
+                                        color = colorScheme.onSurface,
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.Bold
                                     )
@@ -943,7 +946,7 @@ fun MovieDetailScreen(
                                     val isSelected = (ep == selectedEpisode)
                                     Surface(
                                         shape = RoundedCornerShape(5.dp),
-                                        color = if (isSelected) MovieBoxRed else Color(0xFF22222A),
+                                        color = if (isSelected) colorScheme.primary else colorScheme.surfaceVariant,
                                         modifier = Modifier
                                             .clickable {
                                                 if (selectedEpisode != ep) {
@@ -959,7 +962,7 @@ fun MovieDetailScreen(
                                         Box(contentAlignment = Alignment.Center) {
                                             Text(
                                                 text = ep,
-                                                color = Color.White,
+                                                color = if (isSelected) colorScheme.onPrimary else colorScheme.onSurface,
                                                 fontSize = 12.sp,
                                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
                                             )
@@ -1003,15 +1006,16 @@ fun MovieDetailScreen(
                 .fillMaxWidth()
                 .wrapContentHeight()
         ) {
+            val sheetColorScheme = MaterialTheme.colorScheme
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
                     .wrapContentHeight()
                     .navigationBarsPadding(),
                 shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp),
-                color = Color(0xFF16161E),
+                color = sheetColorScheme.surface,
                 shadowElevation = 16.dp,
-                border = BorderStroke(1.dp, Color(0xFF282836))
+                border = BorderStroke(1.dp, sheetColorScheme.outline)
             ) {
                 Column(
                     modifier = Modifier
@@ -1030,7 +1034,7 @@ fun MovieDetailScreen(
                                 .width(38.dp)
                                 .height(4.dp)
                                 .clip(RoundedCornerShape(2.dp))
-                                .background(Color(0xFF454558))
+                                .background(sheetColorScheme.onSurfaceVariant.copy(alpha = 0.45f))
                         )
                     }
 
@@ -1046,31 +1050,32 @@ fun MovieDetailScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
+                            val headerGridTint = sheetColorScheme.primary
                             Canvas(modifier = Modifier.size(14.dp)) {
                                 val gap = 2.dp.toPx()
                                 val boxSize = (size.width - gap) / 2f
                                 val corner = CornerRadius(1.5.dp.toPx(), 1.5.dp.toPx())
-                                drawRoundRect(color = MovieBoxRed, topLeft = Offset(0f, 0f), size = Size(boxSize, boxSize), cornerRadius = corner)
-                                drawRoundRect(color = MovieBoxRed, topLeft = Offset(boxSize + gap, 0f), size = Size(boxSize, boxSize), cornerRadius = corner)
-                                drawRoundRect(color = MovieBoxRed, topLeft = Offset(0f, boxSize + gap), size = Size(boxSize, boxSize), cornerRadius = corner)
-                                drawRoundRect(color = MovieBoxRed, topLeft = Offset(boxSize + gap, boxSize + gap), size = Size(boxSize, boxSize), cornerRadius = corner)
+                                drawRoundRect(color = headerGridTint, topLeft = Offset(0f, 0f), size = Size(boxSize, boxSize), cornerRadius = corner)
+                                drawRoundRect(color = headerGridTint, topLeft = Offset(boxSize + gap, 0f), size = Size(boxSize, boxSize), cornerRadius = corner)
+                                drawRoundRect(color = headerGridTint, topLeft = Offset(0f, boxSize + gap), size = Size(boxSize, boxSize), cornerRadius = corner)
+                                drawRoundRect(color = headerGridTint, topLeft = Offset(boxSize + gap, boxSize + gap), size = Size(boxSize, boxSize), cornerRadius = corner)
                             }
 
                             Text(
                                 text = if (isSeries) String.format("Season %02d Episodes", selectedSeason) else "All Episodes",
-                                color = Color.White,
+                                color = sheetColorScheme.onSurface,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Bold
                             )
 
                             Surface(
                                 shape = RoundedCornerShape(4.dp),
-                                color = MovieBoxRed.copy(alpha = 0.15f),
-                                border = BorderStroke(0.5.dp, MovieBoxRed.copy(alpha = 0.4f))
+                                color = sheetColorScheme.primary.copy(alpha = 0.15f),
+                                border = BorderStroke(0.5.dp, sheetColorScheme.primary.copy(alpha = 0.4f))
                             ) {
                                 Text(
                                     text = "${episodes.size} eps",
-                                    color = MovieBoxRed,
+                                    color = sheetColorScheme.primary,
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
@@ -1087,7 +1092,7 @@ fun MovieDetailScreen(
                                 Box {
                                     Surface(
                                         shape = RoundedCornerShape(6.dp),
-                                        color = Color(0xFF262634),
+                                        color = sheetColorScheme.surfaceVariant,
                                         modifier = Modifier.clickable { showSheetSeasonMenu = true }
                                     ) {
                                         Row(
@@ -1097,14 +1102,14 @@ fun MovieDetailScreen(
                                         ) {
                                             Text(
                                                 text = String.format("S%02d", selectedSeason),
-                                                color = Color.White,
+                                                color = sheetColorScheme.onSurface,
                                                 fontSize = 12.sp,
                                                 fontWeight = FontWeight.SemiBold
                                             )
                                             Icon(
                                                 imageVector = Icons.Default.KeyboardArrowDown,
                                                 contentDescription = "Switch Season",
-                                                tint = Color.White,
+                                                tint = sheetColorScheme.onSurface,
                                                 modifier = Modifier.size(14.dp)
                                             )
                                         }
@@ -1113,14 +1118,14 @@ fun MovieDetailScreen(
                                     DropdownMenu(
                                         expanded = showSheetSeasonMenu,
                                         onDismissRequest = { showSheetSeasonMenu = false },
-                                        modifier = Modifier.background(DarkSurface)
+                                        modifier = Modifier.background(sheetColorScheme.surface)
                                     ) {
                                         availableSeasons.forEach { sNum ->
                                             DropdownMenuItem(
                                                 text = {
                                                     Text(
                                                         text = String.format("Season %02d", sNum),
-                                                        color = if (sNum == selectedSeason) MovieBoxRed else Color.White,
+                                                        color = if (sNum == selectedSeason) sheetColorScheme.primary else sheetColorScheme.onSurface,
                                                         fontSize = 12.sp,
                                                         fontWeight = if (sNum == selectedSeason) FontWeight.Bold else FontWeight.Normal
                                                     )
@@ -1148,7 +1153,7 @@ fun MovieDetailScreen(
                                 Icon(
                                     imageVector = Icons.Default.Close,
                                     contentDescription = "Close",
-                                    tint = Color(0xFFA0A0B0),
+                                    tint = sheetColorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(18.dp)
                                 )
                             }
@@ -1171,10 +1176,10 @@ fun MovieDetailScreen(
 
                                 Surface(
                                     shape = RoundedCornerShape(6.dp),
-                                    color = if (isTabSelected) MovieBoxRed else Color(0xFF22222E),
+                                    color = if (isTabSelected) sheetColorScheme.primary else sheetColorScheme.surfaceVariant,
                                     border = BorderStroke(
                                         1.dp,
-                                        if (isTabSelected) MovieBoxRed else Color(0xFF333342)
+                                        if (isTabSelected) sheetColorScheme.primary else sheetColorScheme.outline
                                     ),
                                     modifier = Modifier
                                         .clickable { selectedChunkIndex = chunkIdx }
@@ -1182,7 +1187,7 @@ fun MovieDetailScreen(
                                 ) {
                                     Text(
                                         text = tabLabel,
-                                        color = if (isTabSelected) Color.White else Color(0xFFC0C0D0),
+                                        color = if (isTabSelected) sheetColorScheme.onPrimary else sheetColorScheme.onSurfaceVariant,
                                         fontSize = 12.sp,
                                         fontWeight = if (isTabSelected) FontWeight.Bold else FontWeight.Medium,
                                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
@@ -1193,7 +1198,7 @@ fun MovieDetailScreen(
                     }
 
                     HorizontalDivider(
-                        color = Color(0xFF262634),
+                        color = sheetColorScheme.outlineVariant,
                         thickness = 0.5.dp,
                         modifier = Modifier.padding(vertical = 3.dp)
                     )
@@ -1225,10 +1230,10 @@ fun MovieDetailScreen(
                                     val isSelected = (ep == selectedEpisode)
                                     Surface(
                                         shape = RoundedCornerShape(4.dp),
-                                        color = if (isSelected) MovieBoxRed else Color(0xFF22222D),
+                                        color = if (isSelected) sheetColorScheme.primary else sheetColorScheme.surfaceVariant,
                                         border = BorderStroke(
                                             if (isSelected) 1.dp else 0.5.dp,
-                                            if (isSelected) Color.White else Color(0xFF333342)
+                                            if (isSelected) sheetColorScheme.onPrimary else sheetColorScheme.outline
                                         ),
                                         modifier = Modifier
                                             .weight(1f)
@@ -1246,7 +1251,7 @@ fun MovieDetailScreen(
                                         Box(contentAlignment = Alignment.Center) {
                                             Text(
                                                 text = ep,
-                                                color = Color.White,
+                                                color = if (isSelected) sheetColorScheme.onPrimary else sheetColorScheme.onSurface,
                                                 fontSize = if (ep.length > 2) 9.sp else 11.sp,
                                                 fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.Medium
                                             )

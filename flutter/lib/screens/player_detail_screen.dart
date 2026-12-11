@@ -135,7 +135,10 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
   double _brightness = 0.65;
   double _volume = 0.70;
   bool _isFastSpeed = false;
-  Offset _lastDoubleTapLocal = Offset.zero;
+  Timer? _pendingSingleTapTimer;
+  int? _pendingTapSide;
+  int _tapSeekSide = 0;
+  int _tapSeekSeconds = 0;
   double _gestureStartXFrac = 0.5;
   double _gestureStartH = 1.0;
   double _horizontalSeekAccumDx = 0.0;
@@ -344,7 +347,7 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
     required String label,
     double? progress,
     Alignment alignment = Alignment.center,
-    Duration duration = const Duration(milliseconds: 900),
+    Duration duration = const Duration(milliseconds: 950),
     bool autoHide = true,
   }) {
     _hudTimer?.cancel();
@@ -361,6 +364,8 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
           _hudIcon = null;
           _hudLabel = null;
           _hudProgress = null;
+          _tapSeekSide = 0;
+          _tapSeekSeconds = 0;
         });
       });
     }
@@ -368,6 +373,8 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
 
   void _clearGestureHud() {
     _hudTimer?.cancel();
+    _tapSeekSide = 0;
+    _tapSeekSeconds = 0;
     if (!mounted) return;
     setState(() {
       _hudIcon = null;
@@ -376,24 +383,87 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
     });
   }
 
-  void _handleZoneDoubleTap(double width) {
-    final w = width > 0 ? width : 1.0;
-    final normX = (_lastDoubleTapLocal.dx / w).clamp(0.0, 1.0);
-    if (normX < 0.34) {
-      _seekRelative(-10);
-      _showGestureHud(
-        icon: Icons.fast_rewind_rounded,
-        label: '-10s',
-        alignment: Alignment.centerLeft,
-      );
-    } else if (normX > 0.66) {
-      _seekRelative(10);
-      _showGestureHud(
-        icon: Icons.fast_forward_rounded,
-        label: '+10s',
-        alignment: Alignment.centerRight,
-      );
+  void _applyProgressiveTapSeek(int side) {
+    final step = side < 0 ? -10 : 10;
+    if (_tapSeekSide != side) {
+      _tapSeekSide = side;
+      _tapSeekSeconds = step;
     } else {
+      _tapSeekSeconds += step;
+    }
+    _seekRelative(step);
+    final label = _tapSeekSeconds > 0
+        ? '+${_tapSeekSeconds}s'
+        : '${_tapSeekSeconds}s';
+    _showGestureHud(
+      icon: side > 0 ? Icons.fast_forward_rounded : Icons.fast_rewind_rounded,
+      label: label,
+      alignment: side > 0 ? Alignment.centerRight : Alignment.centerLeft,
+      duration: const Duration(milliseconds: 950),
+    );
+  }
+
+  void _handlePlayerTapUp(double width, Offset localPos) {
+    final w = width > 0 ? width : 1.0;
+    final normX = (localPos.dx / w).clamp(0.0, 1.0);
+    final zoneSide = normX < 0.34 ? -1 : (normX > 0.66 ? 1 : 0);
+
+    if (_isLocked) {
+      _pendingSingleTapTimer?.cancel();
+      _pendingTapSide = null;
+      _tapSeekSide = 0;
+      _tapSeekSeconds = 0;
+      _toggleControls();
+      return;
+    }
+
+    // Active YouTube-style multi-tap window on the same side adds +10s/-10s immediately.
+    if (_tapSeekSide != 0 &&
+        (_hudTimer?.isActive ?? false) &&
+        zoneSide == _tapSeekSide &&
+        zoneSide != 0) {
+      _pendingSingleTapTimer?.cancel();
+      _pendingTapSide = null;
+      _applyProgressiveTapSeek(zoneSide);
+      return;
+    }
+
+    // Second tap of a double-tap in the same zone.
+    if ((_pendingSingleTapTimer?.isActive ?? false) &&
+        _pendingTapSide == zoneSide) {
+      _pendingSingleTapTimer?.cancel();
+      _pendingTapSide = null;
+      _handleZoneDoubleTap(w, localPos);
+      return;
+    }
+
+    // First tap: wait briefly for potential double-tap, otherwise toggle controls.
+    _pendingSingleTapTimer?.cancel();
+    _pendingTapSide = zoneSide;
+    _tapSeekSide = 0;
+    _tapSeekSeconds = 0;
+    _pendingSingleTapTimer = Timer(const Duration(milliseconds: 260), () {
+      _pendingTapSide = null;
+      if (mounted) {
+        _toggleControls();
+      }
+    });
+  }
+
+  void _handleZoneDoubleTap(double width, Offset localPos) {
+    final w = width > 0 ? width : 1.0;
+    final normX = (localPos.dx / w).clamp(0.0, 1.0);
+    if (normX < 0.34) {
+      _tapSeekSide = 0;
+      _tapSeekSeconds = 0;
+      _applyProgressiveTapSeek(-1);
+    } else if (normX > 0.66) {
+      _tapSeekSide = 0;
+      _tapSeekSeconds = 0;
+      _applyProgressiveTapSeek(1);
+    } else {
+      _tapSeekSide = 0;
+      _tapSeekSeconds = 0;
       _togglePlayPause();
       final playing = _controller?.value.isPlaying ?? false;
       _showGestureHud(
@@ -406,6 +476,8 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
 
   void _startFastSpeed() {
     if (_isLocked) return;
+    _tapSeekSide = 0;
+    _tapSeekSeconds = 0;
     setState(() => _isFastSpeed = true);
     final ctrl = _controller;
     if (ctrl != null && ctrl.value.isInitialized) {
@@ -437,6 +509,7 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
       MusicPlaybackController.instance.endSuppressMiniPlayer();
     }
     _hideControlsTimer?.cancel();
+    _pendingSingleTapTimer?.cancel();
     _hudTimer?.cancel();
     _liveMetaRevision.dispose();
     _downloadSnapshotNotifier.dispose();
@@ -448,6 +521,17 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
     c?.removeListener(_onVideoTick);
     c?.dispose();
     super.dispose();
+  }
+
+  bool get _isNonShortsMovieBoxOrLookr =>
+      !_isShortsMode && !_isStoryTv && !_isFreeReels;
+
+  bool get _isPortraitVideoDimensions {
+    if (!_isNonShortsMovieBoxOrLookr) return false;
+    final ctrl = _controller;
+    if (ctrl == null || !ctrl.value.isInitialized) return false;
+    final sz = ctrl.value.size;
+    return sz.height > sz.width && sz.width > 0;
   }
 
   void _applyOrientationForCurrentMode() {
@@ -474,10 +558,16 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
           systemNavigationBarIconBrightness: Brightness.light,
         ),
       );
-      SystemChrome.setPreferredOrientations(const [
-        DeviceOrientation.landscapeLeft,
-        DeviceOrientation.landscapeRight,
-      ]);
+      if (_isPortraitVideoDimensions) {
+        SystemChrome.setPreferredOrientations(const [
+          DeviceOrientation.portraitUp,
+        ]);
+      } else {
+        SystemChrome.setPreferredOrientations(const [
+          DeviceOrientation.landscapeLeft,
+          DeviceOrientation.landscapeRight,
+        ]);
+      }
     } else {
       SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
       SystemChrome.setPreferredOrientations(const [
@@ -815,6 +905,9 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
         _controller = ctrl;
         _isLoadingStream = false;
       });
+      if (_isFullscreen) {
+        _applyOrientationForCurrentMode();
+      }
       _scheduleHideControls();
     } catch (_) {
       unawaited(pendingCtrl?.dispose());
@@ -1416,6 +1509,9 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
         _controller = ctrl;
         _isLoadingStream = false;
       });
+      if (_isFullscreen) {
+        _applyOrientationForCurrentMode();
+      }
       _scheduleHideControls();
     } catch (_) {
       if (!mounted || activeGen != _streamLoadGeneration) return;
@@ -1735,6 +1831,13 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
                         _totalEpisodesCount > 0 ? _totalEpisodesCount : 1,
                         (i) => i + 1,
                       ));
+            final clay = ctx.clay;
+            final sheetBg = clay.isDark
+                ? clay.surfaceElevated
+                : ClayPalette.playerLavender;
+            final handleColor = clay.isDark
+                ? clay.textMuted.withValues(alpha: 0.45)
+                : const Color(0xFFB7AEDF);
             return SafeArea(
               top: false,
               child: Padding(
@@ -1745,7 +1848,7 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
                   ),
                   child: Container(
                     decoration: BoxDecoration(
-                      color: ClayPalette.playerLavender,
+                      color: sheetBg,
                       borderRadius: BorderRadius.circular(10),
                     ),
                     padding: const EdgeInsets.fromLTRB(14, 10, 14, 14),
@@ -1756,7 +1859,7 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
                           width: 44,
                           height: 5,
                           decoration: BoxDecoration(
-                            color: const Color(0xFFB7AEDF),
+                            color: handleColor,
                             borderRadius: BorderRadius.circular(999),
                           ),
                         ),
@@ -1964,12 +2067,8 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
                 builder: (ctx, box) {
                   return GestureDetector(
                     behavior: HitTestBehavior.translucent,
-                    onTap: _toggleControls,
-                    onDoubleTapDown: (d) =>
-                        _lastDoubleTapLocal = d.localPosition,
-                    onDoubleTap: _isLocked
-                        ? null
-                        : () => _handleZoneDoubleTap(box.maxWidth),
+                    onTapUp: (d) =>
+                        _handlePlayerTapUp(box.maxWidth, d.localPosition),
                     onLongPressStart:
                         _isLocked ? null : (_) => _startFastSpeed(),
                     onLongPressEnd: _isLocked ? null : (_) => _stopFastSpeed(),
@@ -1977,6 +2076,9 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
                     onHorizontalDragStart: _isLocked
                         ? null
                         : (_) {
+                            _pendingSingleTapTimer?.cancel();
+                            _tapSeekSide = 0;
+                            _tapSeekSeconds = 0;
                             _horizontalSeekAccumDx = 0.0;
                             _horizontalSeekDeltaSec = 0;
                             _horizontalSeekStartPos =
@@ -2208,11 +2310,10 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
                                   builder: (ctx, box) {
                                     return GestureDetector(
                                       behavior: HitTestBehavior.translucent,
-                                      onTap: _toggleControls,
-                                      onDoubleTapDown: (d) =>
-                                          _lastDoubleTapLocal = d.localPosition,
-                                      onDoubleTap: () =>
-                                          _handleZoneDoubleTap(box.maxWidth),
+                                      onTapUp: (d) => _handlePlayerTapUp(
+                                        box.maxWidth,
+                                        d.localPosition,
+                                      ),
                                       onLongPressStart: (_) =>
                                           _startFastSpeed(),
                                       onLongPressEnd: (_) => _stopFastSpeed(),
@@ -2271,15 +2372,8 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
                                                   : () {},
                                             ),
                                           ),
-                                          const SizedBox(width: 6),
+                                          const SizedBox(width: 14),
                                         ],
-                                        ClayCleanDirectionButton(
-                                          isForward: false,
-                                          tooltip: 'Replay 10s',
-                                          iconSize: 34,
-                                          onTap: () => _seekRelative(-10),
-                                        ),
-                                        const SizedBox(width: 10),
                                         ClayCleanPlayerIconButton(
                                           icon: isPlaying
                                               ? Icons.pause_rounded
@@ -2288,15 +2382,8 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
                                           iconSize: 34,
                                           onTap: _togglePlayPause,
                                         ),
-                                        const SizedBox(width: 10),
-                                        ClayCleanDirectionButton(
-                                          isForward: true,
-                                          tooltip: 'Forward 10s',
-                                          iconSize: 34,
-                                          onTap: () => _seekRelative(10),
-                                        ),
                                         if (_isSeries) ...[
-                                          const SizedBox(width: 6),
+                                          const SizedBox(width: 14),
                                           Opacity(
                                             opacity: _hasNextEpisode ? 1.0 : 0.45,
                                             child: ClayCleanPlayerIconButton(
@@ -2698,12 +2785,16 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
   }
 
   Widget _buildErrorOverlay() {
+    final clay = context.clay;
+    final cardBg =
+        clay.isDark ? clay.surfaceElevated : ClayPalette.playerLavender;
+    final textColor = clay.isDark ? clay.textPrimary : ClayPalette.playerPlum;
     return Center(
       child: Container(
         margin: const EdgeInsets.symmetric(horizontal: 28),
         padding: const EdgeInsets.all(18),
         decoration: BoxDecoration(
-          color: ClayPalette.playerLavender,
+          color: cardBg,
           borderRadius: BorderRadius.circular(10),
           boxShadow: [
             BoxShadow(
@@ -2724,8 +2815,8 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
             Text(
               _streamError!,
               textAlign: TextAlign.center,
-              style: const TextStyle(
-                color: ClayPalette.playerPlum,
+              style: TextStyle(
+                color: textColor,
                 fontSize: 13,
                 fontWeight: FontWeight.w700,
               ),
@@ -2990,12 +3081,18 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
             : 'S$_selectedSeason • Ep $_selectedEpisode')
         : (_isOfflineMode ? 'Movie • Offline' : 'Movie');
 
+    final isPortraitFs = _isFullscreen &&
+        (_isPortraitVideoDimensions ||
+            MediaQuery.sizeOf(context).width <
+                MediaQuery.sizeOf(context).height);
+    final safePad = MediaQuery.paddingOf(context);
+
     return Stack(
       fit: StackFit.expand,
       children: [
-        // Top Bar: 100% full width across notch/cutout (no SafeArea clipping or dark gradient filter)
+        // Top Bar: full width across notch/cutout, clearing status bar when in portrait fullscreen
         Positioned(
-          top: 12,
+          top: isPortraitFs ? (safePad.top + 8) : 12,
           left: 16,
           right: 16,
           child: Row(
@@ -3098,7 +3195,7 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
               ],
             ),
           ),
-          // Center Controls: Uniform equal-size buttons (36px) for Series & Movies
+          // Center Controls: Uniform equal-size buttons (36px) without FF/RW buttons
           if (!_isLoadingStream && _activePanel == _LandscapePanel.none)
             Center(
               child: Row(
@@ -3114,15 +3211,8 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
                         onTap: _hasPrevEpisode ? _goToPrevEpisode : () {},
                       ),
                     ),
-                    const SizedBox(width: 18),
+                    const SizedBox(width: 24),
                   ],
-                  ClayCleanDirectionButton(
-                    isForward: false,
-                    tooltip: 'Replay 10s',
-                    iconSize: 36,
-                    onTap: () => _seekRelative(-10),
-                  ),
-                  const SizedBox(width: 20),
                   ClayCleanPlayerIconButton(
                     icon: isPlaying
                         ? Icons.pause_rounded
@@ -3131,15 +3221,8 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
                     iconSize: 36,
                     onTap: _togglePlayPause,
                   ),
-                  const SizedBox(width: 20),
-                  ClayCleanDirectionButton(
-                    isForward: true,
-                    tooltip: 'Forward 10s',
-                    iconSize: 36,
-                    onTap: () => _seekRelative(10),
-                  ),
                   if (_isSeries) ...[
-                    const SizedBox(width: 18),
+                    const SizedBox(width: 24),
                     Opacity(
                       opacity: _hasNextEpisode ? 1.0 : 0.45,
                       child: ClayCleanPlayerIconButton(
@@ -3157,7 +3240,7 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
           Positioned(
             left: 16,
             right: 16,
-            bottom: 12,
+            bottom: isPortraitFs ? (safePad.bottom + 12) : 12,
             child: ValueListenableBuilder<
                 ({Duration pos, Duration dur, bool buffering})>(
               valueListenable: _videoProgressNotifier,
@@ -3229,6 +3312,14 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
       );
     }
 
+    final clay = context.clay;
+    final sheetBg =
+        clay.isDark ? clay.surfaceElevated : ClayPalette.playerLavender;
+    final isPortraitFullscreen = _isFullscreen &&
+        (_isPortraitVideoDimensions ||
+            MediaQuery.sizeOf(context).width <
+                MediaQuery.sizeOf(context).height);
+
     return SafeArea(
       top: false,
       left: false,
@@ -3281,7 +3372,7 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
                   margin: const EdgeInsets.fromLTRB(12, 0, 12, 10),
                   padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
                   decoration: BoxDecoration(
-                    color: ClayPalette.playerLavender,
+                    color: sheetBg,
                     borderRadius: BorderRadius.circular(10),
                     boxShadow: [
                       BoxShadow(
@@ -3310,8 +3401,8 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
                         (_isOfflineMode && activeOfflineSeason != _selectedSeason)
                             ? -1
                             : _selectedEpisode,
-                    pageSize: 50,
-                    crossAxisCount: 25,
+                    pageSize: isPortraitFullscreen ? 25 : 50,
+                    crossAxisCount: isPortraitFullscreen ? 5 : 25,
                     onSelectEpisode: (ep) {
                       setState(() {
                         _activePanel = _LandscapePanel.none;
@@ -3346,6 +3437,11 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
     if (_hudIcon == null && _hudLabel == null) {
       return const SizedBox.shrink();
     }
+    final clay = context.clay;
+    final hudBg = clay.isDark
+        ? clay.surfaceElevated.withValues(alpha: 0.94)
+        : ClayPalette.playerLavender.withValues(alpha: 0.94);
+    final hudFg = clay.isDark ? clay.textPrimary : ClayPalette.playerPlum;
     final margin = switch (_hudAlignment) {
       Alignment.centerLeft => const EdgeInsets.only(left: 24),
       Alignment.centerRight => const EdgeInsets.only(right: 24),
@@ -3359,8 +3455,15 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
           margin: margin,
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
           decoration: BoxDecoration(
-            color: Colors.black.withValues(alpha: 0.72),
+            color: hudBg,
             borderRadius: BorderRadius.circular(14),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.28),
+                blurRadius: 12,
+                offset: const Offset(0, 4),
+              ),
+            ],
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -3369,14 +3472,14 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   if (_hudIcon != null) ...[
-                    Icon(_hudIcon, color: Colors.white, size: 22),
+                    Icon(_hudIcon, color: hudFg, size: 22),
                     const SizedBox(width: 7),
                   ],
                   if (_hudLabel != null)
                     Text(
                       _hudLabel!,
-                      style: const TextStyle(
-                        color: Colors.white,
+                      style: TextStyle(
+                        color: hudFg,
                         fontSize: 13.5,
                         fontWeight: FontWeight.w800,
                       ),
@@ -3392,9 +3495,11 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
                     child: LinearProgressIndicator(
                       value: _hudProgress!.clamp(0.0, 1.0),
                       minHeight: 5,
-                      backgroundColor: Colors.white.withValues(alpha: 0.28),
-                      valueColor: const AlwaysStoppedAnimation<Color>(
-                        ClayPalette.coralPink,
+                      backgroundColor: hudFg.withValues(alpha: 0.22),
+                      valueColor: AlwaysStoppedAnimation<Color>(
+                        clay.isDark
+                            ? ClayPalette.coralPink
+                            : ClayPalette.coralPinkDark,
                       ),
                     ),
                   ),

@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.Widgets
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -54,7 +55,6 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.data.download.MovieDownloadManager
 import com.example.data.model.MovieStream
-import com.example.ui.theme.MovieBoxRed
 
 data class DownloadQualityOption(
     val qualityLabel: String,
@@ -192,14 +192,16 @@ fun DownloadQualityDialog(
         if (isGridMode) 440.dp else 380.dp
     }
 
+    val colorScheme = MaterialTheme.colorScheme
+
     Dialog(
         onDismissRequest = onDismissRequest,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         Surface(
             shape = RoundedCornerShape(14.dp),
-            color = Color(0xFF1B2430), // Dark slate navy
-            border = BorderStroke(1.dp, Color(0xFF2D3748)),
+            color = colorScheme.surface,
+            border = BorderStroke(1.dp, colorScheme.outline),
             modifier = modifier
                 .fillMaxWidth(if (isLandscape) 0.88f else 0.95f)
                 .widthIn(max = maxDialogWidth)
@@ -224,14 +226,14 @@ fun DownloadQualityDialog(
                 ) {
                     Surface(
                         shape = CircleShape,
-                        color = MovieBoxRed.copy(alpha = 0.15f),
+                        color = colorScheme.primary.copy(alpha = 0.15f),
                         modifier = Modifier.size(36.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = Icons.Default.FileDownload,
                                 contentDescription = null,
-                                tint = MovieBoxRed,
+                                tint = colorScheme.primary,
                                 modifier = Modifier.size(20.dp)
                             )
                         }
@@ -242,7 +244,7 @@ fun DownloadQualityDialog(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = if (isGridMode) "Download Episodes" else "Download Quality",
-                            color = Color.White,
+                            color = colorScheme.onSurface,
                             fontSize = 16.sp,
                             fontWeight = FontWeight.Bold
                         )
@@ -250,7 +252,7 @@ fun DownloadQualityDialog(
                             if (currentDubLabel.isNotBlank()) {
                                 Text(
                                     text = "Audio: $currentDubLabel",
-                                    color = MovieBoxRed,
+                                    color = colorScheme.primary,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Medium
                                 )
@@ -259,7 +261,7 @@ fun DownloadQualityDialog(
                             if (isSeriesOrShorts && isGridMode) {
                                 Text(
                                     text = "Batch Select",
-                                    color = Color(0xFF818CF8),
+                                    color = colorScheme.secondary,
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.SemiBold
                                 )
@@ -274,13 +276,13 @@ fun DownloadQualityDialog(
                             modifier = Modifier
                                 .size(36.dp)
                                 .background(
-                                    if (isGridMode) MovieBoxRed.copy(alpha = 0.2f) else Color.White.copy(alpha = 0.08f),
+                                    if (isGridMode) colorScheme.primary.copy(alpha = 0.2f) else colorScheme.surfaceVariant,
                                     CircleShape
                                 )
                                 .border(
                                     BorderStroke(
                                         1.dp,
-                                        if (isGridMode) MovieBoxRed else Color.White.copy(alpha = 0.15f)
+                                        if (isGridMode) colorScheme.primary else colorScheme.outline
                                     ),
                                     CircleShape
                                 )
@@ -289,7 +291,7 @@ fun DownloadQualityDialog(
                             Icon(
                                 imageVector = Icons.Default.Widgets,
                                 contentDescription = "Toggle batch episode grid",
-                                tint = if (isGridMode) MovieBoxRed else Color(0xFF94A3B8),
+                                tint = if (isGridMode) colorScheme.primary else colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(19.dp)
                             )
                         }
@@ -315,7 +317,7 @@ fun DownloadQualityDialog(
                                     .padding(vertical = 4.dp)
                                     .clickable { selectedOption = option }
                                     .background(
-                                        if (isSelected) Color(0xFF243042) else Color.Transparent,
+                                        if (isSelected) colorScheme.surfaceVariant else Color.Transparent,
                                         RoundedCornerShape(8.dp)
                                     )
                                     .padding(horizontal = 12.dp, vertical = 10.dp),
@@ -326,7 +328,7 @@ fun DownloadQualityDialog(
                                         .size(20.dp)
                                         .border(
                                             width = 2.dp,
-                                            color = if (isSelected) MovieBoxRed else Color(0xFF94A3B8),
+                                            color = if (isSelected) colorScheme.primary else colorScheme.onSurfaceVariant,
                                             shape = CircleShape
                                         ),
                                     contentAlignment = Alignment.Center
@@ -335,7 +337,7 @@ fun DownloadQualityDialog(
                                         Box(
                                             modifier = Modifier
                                                 .size(10.dp)
-                                                .background(MovieBoxRed, CircleShape)
+                                                .background(colorScheme.primary, CircleShape)
                                         )
                                     }
                                 }
@@ -346,21 +348,21 @@ fun DownloadQualityDialog(
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Text(
                                             text = option.qualityLabel,
-                                            color = if (isSelected) Color.White else Color(0xFFCBD5E1),
+                                            color = if (isSelected) colorScheme.onSurface else colorScheme.onSurfaceVariant,
                                             fontSize = 15.sp,
                                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold
                                         )
                                         Spacer(modifier = Modifier.width(8.dp))
                                         Text(
                                             text = option.estimatedSize,
-                                            color = if (isSelected) MovieBoxRed else Color(0xFF94A3B8),
+                                            color = if (isSelected) colorScheme.primary else colorScheme.onSurfaceVariant,
                                             fontSize = 12.sp,
                                             fontWeight = FontWeight.Medium
                                         )
                                     }
                                     Text(
                                         text = option.description,
-                                        color = Color(0xFF94A3B8),
+                                        color = colorScheme.onSurfaceVariant,
                                         fontSize = 12.sp
                                     )
                                 }
@@ -368,7 +370,7 @@ fun DownloadQualityDialog(
                         }
                     }
                 } else {
-                    // BATCH EPISODE GRID MODE (Matches user screenshot: Season tabs S01, S02... and number grid)
+                    // BATCH EPISODE GRID MODE (Season tabs S01, S02... and number grid)
 
                     // 1. Quality Chips Selector
                     Row(
@@ -377,7 +379,7 @@ fun DownloadQualityDialog(
                     ) {
                         Text(
                             text = "Quality:",
-                            color = Color(0xFFCBD5E1),
+                            color = colorScheme.onSurfaceVariant,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold
                         )
@@ -390,10 +392,10 @@ fun DownloadQualityDialog(
                                 val isOptSelected = opt.qualityLabel == selectedOption.qualityLabel
                                 Surface(
                                     shape = RoundedCornerShape(8.dp),
-                                    color = if (isOptSelected) MovieBoxRed else Color(0xFF243042),
+                                    color = if (isOptSelected) colorScheme.primary else colorScheme.surfaceVariant,
                                     border = BorderStroke(
                                         1.dp,
-                                        if (isOptSelected) MovieBoxRed else Color(0xFF334155)
+                                        if (isOptSelected) colorScheme.primary else colorScheme.outline
                                     ),
                                     modifier = Modifier.clickable { selectedOption = opt }
                                 ) {
@@ -403,14 +405,14 @@ fun DownloadQualityDialog(
                                     ) {
                                         Text(
                                             text = opt.qualityLabel,
-                                            color = Color.White,
+                                            color = if (isOptSelected) colorScheme.onPrimary else colorScheme.onSurface,
                                             fontSize = 12.sp,
                                             fontWeight = if (isOptSelected) FontWeight.Bold else FontWeight.Medium
                                         )
                                         Spacer(modifier = Modifier.width(4.dp))
                                         Text(
                                             text = opt.estimatedSize,
-                                            color = if (isOptSelected) Color.White.copy(alpha = 0.85f) else Color(0xFF94A3B8),
+                                            color = if (isOptSelected) colorScheme.onPrimary.copy(alpha = 0.85f) else colorScheme.onSurfaceVariant,
                                             fontSize = 10.sp
                                         )
                                     }
@@ -439,7 +441,7 @@ fun DownloadQualityDialog(
                                     text = sLabel,
                                     fontSize = if (isLandscape) 14.sp else 16.sp,
                                     fontWeight = if (isTabSelected) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (isTabSelected) Color.White else Color(0xFF94A3B8)
+                                    color = if (isTabSelected) colorScheme.onSurface else colorScheme.onSurfaceVariant
                                 )
                                 Spacer(modifier = Modifier.height(3.dp))
                                 Box(
@@ -447,7 +449,7 @@ fun DownloadQualityDialog(
                                         .height(3.dp)
                                         .width(32.dp)
                                         .background(
-                                            if (isTabSelected) Color(0xFF818CF8) else Color.Transparent,
+                                            if (isTabSelected) colorScheme.primary else Color.Transparent,
                                             shape = RoundedCornerShape(1.5.dp)
                                         )
                                 )
@@ -471,15 +473,15 @@ fun DownloadQualityDialog(
                     ) {
                         Text(
                             text = "Selected: ${selectedEpisodes.size} ep",
-                            color = Color(0xFFCBD5E1),
+                            color = colorScheme.onSurfaceVariant,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold
                         )
 
                         Surface(
                             shape = RoundedCornerShape(12.dp),
-                            color = if (allCurrentSeasonSelected) MovieBoxRed.copy(alpha = 0.2f) else Color.White.copy(alpha = 0.08f),
-                            border = BorderStroke(1.dp, if (allCurrentSeasonSelected) MovieBoxRed else Color(0xFF475569)),
+                            color = if (allCurrentSeasonSelected) colorScheme.primary.copy(alpha = 0.2f) else colorScheme.surfaceVariant,
+                            border = BorderStroke(1.dp, if (allCurrentSeasonSelected) colorScheme.primary else colorScheme.outline),
                             modifier = Modifier
                                 .clickable {
                                     val newSet = selectedEpisodes.toMutableSet()
@@ -499,13 +501,13 @@ fun DownloadQualityDialog(
                                 Icon(
                                     imageVector = Icons.Default.DoneAll,
                                     contentDescription = null,
-                                    tint = if (allCurrentSeasonSelected) MovieBoxRed else Color(0xFFCBD5E1),
+                                    tint = if (allCurrentSeasonSelected) colorScheme.primary else colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(14.dp)
                                 )
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text(
                                     text = if (allCurrentSeasonSelected) "Deselect All" else "Select All",
-                                    color = if (allCurrentSeasonSelected) MovieBoxRed else Color(0xFFCBD5E1),
+                                    color = if (allCurrentSeasonSelected) colorScheme.primary else colorScheme.onSurfaceVariant,
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.SemiBold
                                 )
@@ -528,10 +530,10 @@ fun DownloadQualityDialog(
                             val isEpSelected = selectedEpisodes.contains(currentTabSeason to ep)
                             Surface(
                                 shape = RoundedCornerShape(8.dp),
-                                color = if (isEpSelected) Color(0xFF3F51B5).copy(alpha = 0.35f) else Color(0xFF243042),
+                                color = if (isEpSelected) colorScheme.primaryContainer else colorScheme.surfaceVariant,
                                 border = BorderStroke(
                                     1.5.dp,
-                                    if (isEpSelected) Color(0xFF818CF8) else Color(0xFF334155)
+                                    if (isEpSelected) colorScheme.primary else colorScheme.outline
                                 ),
                                 modifier = Modifier
                                     .height(if (isLandscape) 38.dp else 44.dp)
@@ -553,7 +555,7 @@ fun DownloadQualityDialog(
                                 ) {
                                     Text(
                                         text = ep.toString(),
-                                        color = if (isEpSelected) Color.White else Color(0xFFCBD5E1),
+                                        color = if (isEpSelected) colorScheme.onPrimaryContainer else colorScheme.onSurfaceVariant,
                                         fontSize = if (isLandscape) 13.sp else 14.sp,
                                         fontWeight = if (isEpSelected) FontWeight.Bold else FontWeight.Medium
                                     )
@@ -579,7 +581,7 @@ fun DownloadQualityDialog(
                     ) {
                         Text(
                             text = "CANCEL",
-                            color = Color(0xFF94A3B8),
+                            color = colorScheme.onSurfaceVariant,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Bold
                         )
@@ -616,7 +618,7 @@ fun DownloadQualityDialog(
                         }
                         Text(
                             text = okText,
-                            color = MovieBoxRed,
+                            color = colorScheme.primary,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Bold
                         )

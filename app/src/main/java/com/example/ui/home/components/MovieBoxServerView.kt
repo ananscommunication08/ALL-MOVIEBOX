@@ -406,7 +406,7 @@ fun MovieBoxServerView(
                                         )
                                     },
                                     onMovieClick = { movie ->
-                                        onMovieClick(movie, resolvedItems, movie.subjectType == 7 || activeTab == MovieBoxBffTab.SHORTS)
+                                        onMovieClick(movie, resolvedItems, movie.subjectType == 7)
                                     }
                                 )
                             }
@@ -422,7 +422,6 @@ fun MovieBoxServerView(
                                     if (visibleItems.isNotEmpty()) {
                                         val section = rawSection.copy(items = visibleItems)
                                         val isLandscape = section.isLandscapeDetected
-                                        val isShortsRow = activeTab == MovieBoxBffTab.SHORTS || section.isShortsSection
                                         val useCompactCards = shouldUseCompactMovieBoxCards(
                                             hasDestination = section.hasViewMoreDestination,
                                             totalCount = visibleItems.size,
@@ -433,7 +432,7 @@ fun MovieBoxServerView(
                                             isLandscape = isLandscape,
                                             compactCards = useCompactCards,
                                             onMovieClick = { movie ->
-                                                onMovieClick(movie, visibleItems, isShortsRow || movie.subjectType == 7)
+                                                onMovieClick(movie, visibleItems, movie.subjectType == 7)
                                             },
                                             onViewMoreClick = if (section.hasViewMoreDestination) {
                                                 { clickedSection ->
@@ -489,7 +488,7 @@ fun MovieBoxServerView(
                                             val subj = item.subject
                                             if (subj != null && (subj.id.isNotBlank() || subj.detailPath.isNotBlank())) {
                                                 val playlist = playableItems.ifEmpty { listOf(subj) }
-                                                onMovieClick(subj, playlist, subj.subjectType == 7 || activeTab == MovieBoxBffTab.SHORTS)
+                                                onMovieClick(subj, playlist, subj.subjectType == 7)
                                             } else if (item.deepLink.isNotBlank()) {
                                                 onDeepLinkClick(
                                                     item.deepLink,
@@ -555,12 +554,12 @@ fun MovieBoxServerView(
                                             onMovieClick(
                                                 movie,
                                                 visibleTrendingItems,
-                                                isShortsFeed || movie.subjectType == 7
+                                                movie.subjectType == 7
                                             )
                                         },
                                         modifier = Modifier.weight(1f),
                                         useFixedDimension = false,
-                                        forceShortsTag = isShortsFeed || movie.subjectType == 7
+                                        forceShortsTag = movie.subjectType == 7
                                     )
                                 }
                                 val missingSlots = gridColumns - rowItems.size

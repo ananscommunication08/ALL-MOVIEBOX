@@ -91,7 +91,7 @@ enum class SubjectTypeInfo(
                 else -> {
                     val lower = genreOrTag.lowercase()
                     when {
-                        isShortsFallback || lower.contains("short tv") || lower.contains("mini drama") || lower.contains("shorts") -> SHORT_TV_MINI_DRAMA
+                        isShortsFallback -> SHORT_TV_MINI_DRAMA
                         lower.contains("music") || lower.contains("song") -> MUSIC_VIDEO
                         lower.contains("kids") || lower.contains("learning") || lower.contains("educational") || lower.contains("cartoon") -> EDUCATIONAL_KIDS
                         lower.contains("sport") || lower.contains("wrestling") || lower.contains("wwe") || lower.contains("live") -> LIVE_SPORTS

@@ -84,7 +84,7 @@ data class MovieItem(
         get() = SubjectTypeInfo.from(
             code = subjectType,
             isSeriesFallback = isSeries,
-            isShortsFallback = isShortsContent || isShort,
+            isShortsFallback = isShortsContent,
             genreOrTag = genre.ifBlank { corner }
         )
 
@@ -95,10 +95,7 @@ data class MovieItem(
         get() = isStoryTvServer ||
                 isFreeReelsServer ||
                 isVskitServer ||
-                subjectType == 7 ||
-                (source.equals("ugc-anime.com", ignoreCase = true) && uploadBy.equals("MiniTV", ignoreCase = true)) ||
-                (source.contains("ugc-anime", ignoreCase = true) && uploadBy.contains("MiniTV", ignoreCase = true)) ||
-                isShort
+                subjectType == 7
 }
 
 data class HeroBanner(
@@ -140,7 +137,7 @@ fun HeroBanner.toMovieItem(): MovieItem {
         detailPath = detailPath,
         isSeries = isSeries,
         subjectType = effectiveSubjType,
-        isShort = !isSeries && (genre.contains("Short", ignoreCase = true) || corner.contains("Short", ignoreCase = true) || effectiveSubjType == 7),
+        isShort = effectiveSubjType == 7,
         deepLink = deepLink
     )
 }
@@ -263,10 +260,7 @@ data class SubjectDetailResult(
     val rawJson: String = ""
 ) {
     val isShortsFromSource: Boolean
-        get() = subjectType == 7 ||
-                (source.equals("ugc-anime.com", ignoreCase = true) && uploadBy.equals("MiniTV", ignoreCase = true)) ||
-                (source.contains("ugc-anime", ignoreCase = true) && uploadBy.contains("MiniTV", ignoreCase = true)) ||
-                (rawJson.contains("ugc-anime.com", ignoreCase = true) && rawJson.contains("MiniTV", ignoreCase = true))
+        get() = subjectType == 7
 
     val subjectTypeInfo: SubjectTypeInfo
         get() = SubjectTypeInfo.from(

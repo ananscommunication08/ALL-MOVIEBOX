@@ -20,6 +20,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -109,13 +110,16 @@ fun VideoAudioSettingsDialog(
         mutableStateOf(initial)
     }
 
+    val colorScheme = MaterialTheme.colorScheme
+
     Dialog(
         onDismissRequest = onDismissRequest,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         Surface(
-            shape = RoundedCornerShape(8.dp),
-            color = Color(0xFF1B2430), // Dark slate navy
+            shape = RoundedCornerShape(12.dp),
+            color = colorScheme.surface,
+            border = BorderStroke(1.dp, colorScheme.outline),
             modifier = modifier
                 .widthIn(max = 360.dp)
                 .fillMaxWidth(0.9f)
@@ -143,7 +147,7 @@ fun VideoAudioSettingsDialog(
                     ) {
                         Text(
                             text = "VIDEO",
-                            color = if (activeTab == "VIDEO") Color(0xFF3B82F6) else Color(0xFF94A3B8),
+                            color = if (activeTab == "VIDEO") colorScheme.primary else colorScheme.onSurfaceVariant,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Bold
                         )
@@ -153,7 +157,7 @@ fun VideoAudioSettingsDialog(
                                 modifier = Modifier
                                     .fillMaxWidth(0.55f)
                                     .height(2.5.dp)
-                                    .background(Color(0xFF3B82F6), RoundedCornerShape(2.dp))
+                                    .background(colorScheme.primary, RoundedCornerShape(2.dp))
                             )
                         }
                     }
@@ -168,7 +172,7 @@ fun VideoAudioSettingsDialog(
                     ) {
                         Text(
                             text = "AUDIO",
-                            color = if (activeTab == "AUDIO") Color(0xFF3B82F6) else Color(0xFF94A3B8),
+                            color = if (activeTab == "AUDIO") colorScheme.primary else colorScheme.onSurfaceVariant,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Bold
                         )
@@ -178,7 +182,7 @@ fun VideoAudioSettingsDialog(
                                 modifier = Modifier
                                     .fillMaxWidth(0.55f)
                                     .height(2.5.dp)
-                                    .background(Color(0xFF3B82F6), RoundedCornerShape(2.dp))
+                                    .background(colorScheme.primary, RoundedCornerShape(2.dp))
                             )
                         }
                     }
@@ -211,7 +215,7 @@ fun VideoAudioSettingsDialog(
                             ) {
                                 Text(
                                     text = opt,
-                                    color = Color.White,
+                                    color = colorScheme.onSurface,
                                     fontSize = 14.sp,
                                     fontWeight = FontWeight.Normal
                                 )
@@ -222,7 +226,7 @@ fun VideoAudioSettingsDialog(
                                         .border(
                                             BorderStroke(
                                                 2.dp,
-                                                if (isSelected) Color(0xFF3B82F6) else Color.White.copy(alpha = 0.7f)
+                                                if (isSelected) colorScheme.primary else colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
                                             ),
                                             CircleShape
                                         ),
@@ -232,7 +236,7 @@ fun VideoAudioSettingsDialog(
                                         Box(
                                             modifier = Modifier
                                                 .size(10.dp)
-                                                .background(Color(0xFF3B82F6), CircleShape)
+                                                .background(colorScheme.primary, CircleShape)
                                         )
                                     }
                                 }
@@ -260,7 +264,7 @@ fun VideoAudioSettingsDialog(
                                 ) {
                                     Text(
                                         text = audio.label,
-                                        color = Color.White,
+                                        color = colorScheme.onSurface,
                                         fontSize = 14.sp,
                                         fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal
                                     )
@@ -268,11 +272,11 @@ fun VideoAudioSettingsDialog(
                                         Spacer(Modifier.width(6.dp))
                                         Surface(
                                             shape = RoundedCornerShape(4.dp),
-                                            color = Color(0xFF3B82F6).copy(alpha = 0.25f)
+                                            color = colorScheme.primaryContainer
                                         ) {
                                             Text(
                                                 text = "DUB",
-                                                color = Color(0xFF93C5FD),
+                                                color = colorScheme.onPrimaryContainer,
                                                 fontSize = 10.sp,
                                                 fontWeight = FontWeight.Bold,
                                                 modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
@@ -287,7 +291,7 @@ fun VideoAudioSettingsDialog(
                                         .border(
                                             BorderStroke(
                                                 2.dp,
-                                                if (isSelected) Color(0xFF3B82F6) else Color.White.copy(alpha = 0.7f)
+                                                if (isSelected) colorScheme.primary else colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
                                             ),
                                             CircleShape
                                         ),
@@ -297,7 +301,7 @@ fun VideoAudioSettingsDialog(
                                         Box(
                                             modifier = Modifier
                                                 .size(10.dp)
-                                                .background(Color(0xFF3B82F6), CircleShape)
+                                                .background(colorScheme.primary, CircleShape)
                                         )
                                     }
                                 }
@@ -319,7 +323,7 @@ fun VideoAudioSettingsDialog(
                     TextButton(onClick = onDismissRequest) {
                         Text(
                             text = "CANCEL",
-                            color = Color(0xFF94A3B8),
+                            color = colorScheme.onSurfaceVariant,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Bold
                         )
@@ -338,7 +342,7 @@ fun VideoAudioSettingsDialog(
                     ) {
                         Text(
                             text = "OK",
-                            color = Color(0xFF3B82F6),
+                            color = colorScheme.primary,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Bold
                         )

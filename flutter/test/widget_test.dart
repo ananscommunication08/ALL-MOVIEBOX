@@ -20,6 +20,7 @@ import 'package:moviebox_clay/services/app_storage_service.dart';
 import 'package:moviebox_clay/services/download_manager.dart';
 import 'package:moviebox_clay/services/freereels_api_service.dart';
 import 'package:moviebox_clay/services/jiosaavn_api_service.dart';
+import 'package:moviebox_clay/services/moviebox_api_service.dart';
 import 'package:moviebox_clay/services/moviebox_bff_service.dart';
 import 'package:moviebox_clay/services/music_playback_controller.dart';
 import 'package:moviebox_clay/services/storytv_api_service.dart';
@@ -606,7 +607,7 @@ void main() {
     expect(find.byTooltip('Back'), findsNothing);
     expect(find.byTooltip('Fullscreen'), findsNothing);
     expect(find.byTooltip('Exit Fullscreen'), findsNothing);
-    expect(find.byType(ClayCleanDirectionButton), findsNWidgets(2));
+    expect(find.byType(ClayCleanDirectionButton), findsNothing);
 
     // Uniform Mini-Player center control icon sizes (34.0)
     final miniPlayBtn = tester.widget<ClayCleanPlayerIconButton>(
@@ -615,13 +616,7 @@ void main() {
         matching: find.byType(ClayCleanPlayerIconButton),
       ),
     );
-    final miniDirBtns = tester
-        .widgetList<ClayCleanDirectionButton>(
-          find.byType(ClayCleanDirectionButton),
-        )
-        .toList();
     expect(miniPlayBtn.iconSize, 34);
-    expect(miniDirBtns.every((b) => b.iconSize == 34), isTrue);
 
     final miniPlayerRect = tester.getRect(find.byType(AspectRatio).first);
     final seekBarRect = tester.getRect(find.byType(ClayThinSeekBar).first);
@@ -631,7 +626,7 @@ void main() {
     expect(seekBarRect.top, lessThan(miniPlayerRect.bottom));
     expect(seekBarRect.bottom, greaterThan(miniPlayerRect.bottom));
 
-    // Mini-Player double-tap left shows -10s HUD, right shows +10s HUD
+    // Mini-Player YouTube-style progressive multi-tap seek (-10s -> -20s -> -30s, +10s -> +20s -> +30s)
     await tester.tapAt(
       Offset(miniPlayerRect.left + 20, miniPlayerRect.center.dy),
     );
@@ -641,6 +636,17 @@ void main() {
     );
     await tester.pump(const Duration(milliseconds: 50));
     expect(find.text('-10s'), findsOneWidget);
+    await tester.tapAt(
+      Offset(miniPlayerRect.left + 20, miniPlayerRect.center.dy),
+    );
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(find.text('-20s'), findsOneWidget);
+    await tester.tapAt(
+      Offset(miniPlayerRect.left + 20, miniPlayerRect.center.dy),
+    );
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(find.text('-30s'), findsOneWidget);
+    expect(find.byTooltip('Play'), findsOneWidget);
     await tester.pump(const Duration(seconds: 1));
 
     await tester.tapAt(
@@ -652,6 +658,17 @@ void main() {
     );
     await tester.pump(const Duration(milliseconds: 50));
     expect(find.text('+10s'), findsOneWidget);
+    await tester.tapAt(
+      Offset(miniPlayerRect.right - 20, miniPlayerRect.center.dy),
+    );
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(find.text('+20s'), findsOneWidget);
+    await tester.tapAt(
+      Offset(miniPlayerRect.right - 20, miniPlayerRect.center.dy),
+    );
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(find.text('+30s'), findsOneWidget);
+    expect(find.byTooltip('Play'), findsOneWidget);
     await tester.pump(const Duration(seconds: 1));
 
     // Scroll ListView to inspect Languages, Overview, and uniform rectangular Cast Grid
@@ -691,13 +708,8 @@ void main() {
         matching: find.byType(ClayCleanPlayerIconButton),
       ),
     );
-    final fullDirBtns = tester
-        .widgetList<ClayCleanDirectionButton>(
-          find.byType(ClayCleanDirectionButton),
-        )
-        .toList();
+    expect(find.byType(ClayCleanDirectionButton), findsNothing);
     expect(fullPlayBtn.iconSize, 36);
-    expect(fullDirBtns.every((b) => b.iconSize == 36), isTrue);
 
     // Fullscreen gesture: left vertical drag triggers Brightness HUD
     final fullScreenSize = tester.getSize(find.byType(PlayerDetailScreen));
@@ -3471,7 +3483,227 @@ void main() {
     expect(find.text('Story TV Trending'), findsOneWidget);
     expect(find.text('Adhura Ishq'), findsOneWidget);
   });
+
+  test(
+      'MovieBox & Lookr strictly gate Shorts to subjectType == 7 while StoryTV/FreeReels remain Shorts',
+      () {
+    const nonShortsCorner = MovieItem(
+      id: 'mb1',
+      title: 'Short Film',
+      genre: 'Short',
+      corner: 'Shorts',
+      subjectType: 2,
+      isSeries: true,
+      source: 'moviebox',
+    );
+    expect(nonShortsCorner.isShortsContent, isFalse);
+
+    const lookrNonShorts = MovieItem(
+      id: 'lk1',
+      title: 'Portrait Drama',
+      corner: 'ShortTV',
+      subjectType: 2,
+      isSeries: true,
+      source: 'lookr',
+    );
+    expect(lookrNonShorts.isShortsContent, isFalse);
+
+    const mbShorts = MovieItem(
+      id: 'mb7',
+      title: 'True Short',
+      subjectType: 7,
+      source: 'moviebox',
+    );
+    expect(mbShorts.isShortsContent, isTrue);
+
+    const storyTvItem = MovieItem(
+      id: 'st1',
+      title: 'Story TV Drama',
+      subjectType: 1,
+      isStoryTvServer: true,
+    );
+    const freeReelsItem = MovieItem(
+      id: 'fr1',
+      title: 'FreeReels Drama',
+      subjectType: 2,
+      isFreeReelsServer: true,
+    );
+    expect(storyTvItem.isShortsContent, isTrue);
+    expect(freeReelsItem.isShortsContent, isTrue);
+
+    final bannerNonShorts = const HeroBanner(
+      id: 'b1',
+      title: 'Mini Drama',
+      genre: 'Short',
+      corner: 'ShortTV',
+      subjectType: 1,
+    ).toMovieItem();
+    expect(bannerNonShorts.isShort, isFalse);
+    expect(bannerNonShorts.isShortsContent, isFalse);
+
+    final bannerShorts = const HeroBanner(
+      id: 'b2',
+      title: 'Vertical Short',
+      subjectType: 7,
+    ).toMovieItem();
+    expect(bannerShorts.isShort, isTrue);
+    expect(bannerShorts.isShortsContent, isTrue);
+
+    const bffJson = '''
+    {
+      "data": {
+        "hasMore": false,
+        "operatingList": [
+          {
+            "type": "SUBJECTS_MOVIE",
+            "title": "Short TV Picks",
+            "opId": "op1",
+            "subjects": [
+              {
+                "subjectId": "101",
+                "title": "UGC Anime Series",
+                "subjectType": 2,
+                "corner": "ShortTV",
+                "detailPath": "ugc-anime-101"
+              },
+              {
+                "subjectId": "102",
+                "title": "Real Short",
+                "subjectType": 7,
+                "corner": "Short",
+                "detailPath": "minitv-102"
+              }
+            ]
+          }
+        ]
+      }
+    }
+    ''';
+    final bffParsed =
+        MovieBoxBffService.parseOperatingResponse(bffJson, MovieBoxBffTab.shorts);
+    final subjects = bffParsed.blocks.first.subjects;
+    expect(subjects.length, 2);
+    expect(subjects[0].subjectType, 2);
+    expect(subjects[0].isShort, isFalse);
+    expect(subjects[1].subjectType, 7);
+    expect(subjects[1].isShort, isTrue);
+
+    const homeFeedJson = '''
+    {
+      "data": {
+        "operatingList": [
+          {
+            "type": "SUBJECTS_MOVIE",
+            "title": "Shorts Spotlight",
+            "subjects": [
+              {
+                "subjectId": "201",
+                "title": "Corner Short But Type 1",
+                "subjectType": 1,
+                "corner": "Short",
+                "genre": "Short",
+                "detailPath": "ugc-anime-201"
+              },
+              {
+                "subjectId": "202",
+                "title": "SubjectType 7 Short",
+                "subjectType": 7,
+                "detailPath": "short-202"
+              }
+            ]
+          }
+        ]
+      }
+    }
+    ''';
+    final homeParsed = MovieBoxApiService.parseHomeFeedJson(homeFeedJson);
+    final rowItems = homeParsed.categories.first.items;
+    expect(rowItems.length, 2);
+    expect(rowItems[0].isShort, isFalse);
+    expect(rowItems[0].isShortsContent, isFalse);
+    expect(rowItems[1].isShort, isTrue);
+    expect(rowItems[1].isShortsContent, isTrue);
+  });
+
+  testWidgets(
+      'Player settings and aspect popups adapt container colors dynamically for Light and Dark themes',
+      (WidgetTester tester) async {
+    const sampleStream = MovieStream(
+      id: 's1',
+      resolution: '720p',
+      format: 'MP4',
+      url: 'https://cdn.example/720.mp4',
+    );
+
+    Future<Color?> extractContainerColor(ThemeData theme) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: theme,
+          home: Scaffold(
+            body: ClayShortsSettingsSheet(
+              streams: const [sampleStream],
+              selectedStream: sampleStream,
+              onSelectStream: _noopStream,
+              dubs: const [],
+              selectedDubIndex: 0,
+              onSelectDub: _noopInt,
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(find.text('Quality'), findsOneWidget);
+      final sheetFinder = find.byType(ClayShortsSettingsSheet);
+      final containers = tester
+          .widgetList<Container>(
+            find.descendant(of: sheetFinder, matching: find.byType(Container)),
+          )
+          .where((c) => c.decoration is BoxDecoration);
+      return (containers.first.decoration as BoxDecoration).color;
+    }
+
+    final lightBg = await extractContainerColor(buildMovieBoxClayLightTheme());
+    final darkBg = await extractContainerColor(buildMovieBoxClayDarkTheme());
+    expect(lightBg, ClayPalette.playerLavender);
+    expect(darkBg, ClayColors.dark.surfaceElevated);
+    expect(darkBg, isNot(ClayPalette.playerLavender));
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildMovieBoxClayDarkTheme(),
+        home: const Scaffold(
+          body: ClayLandscapeSettingsPanel(
+            streams: [sampleStream],
+            selectedStream: sampleStream,
+            onSelectStream: _noopStream,
+            dubs: [],
+            selectedDubIndex: 0,
+            onSelectDub: _noopInt,
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('Quality'), findsOneWidget);
+    final landscapeContainers = tester
+        .widgetList<Container>(
+          find.descendant(
+            of: find.byType(ClayLandscapeSettingsPanel),
+            matching: find.byType(Container),
+          ),
+        )
+        .where((c) => c.decoration is BoxDecoration)
+        .toList();
+    final darkPanelColors = landscapeContainers
+        .map((c) => (c.decoration as BoxDecoration).color)
+        .whereType<Color>()
+        .toList();
+    expect(darkPanelColors, contains(ClayColors.dark.surfaceElevated));
+    expect(darkPanelColors, isNot(contains(ClayPalette.playerLavender)));
+  });
 }
 
 void _noopBanner(HeroBanner _) {}
 void _noopMovie(MovieItem _) {}
+void _noopStream(MovieStream _) {}
+void _noopInt(int _) {}

@@ -215,9 +215,6 @@ class LookrApiService {
           rawLang = 'Hindi';
         }
 
-        final isShortTv = tag.toLowerCase() == 'short tv' ||
-            classification.toLowerCase() == 'short tv' ||
-            rawCorner.toLowerCase().contains('short');
         final cornerEp = int.tryParse(
               RegExp(r'\b(\d+)\s*(?:EP|ep|Episodes|Ep)\b')
                       .firstMatch(rawCorner)
@@ -227,28 +224,26 @@ class LookrApiService {
             0;
         final rawSubjectType = raw['subjectType'] is int
             ? raw['subjectType'] as int
-            : (raw['subjectType'].toString().toLowerCase() == 'series'
-                ? 2
-                : (raw['subjectType'].toString().toLowerCase() == 'movie'
-                    ? 1
-                    : 0));
+            : (int.tryParse(raw['subjectType'].toString()) ??
+                (raw['subjectType'].toString().toLowerCase() == 'series'
+                    ? 2
+                    : (raw['subjectType'].toString().toLowerCase() == 'movie'
+                        ? 1
+                        : 0)));
         final effectiveSubjectType = rawSubjectType > 0
             ? rawSubjectType
-            : (isShortTv
-                ? 7
-                : (tag.toLowerCase() == 'series' ||
-                        tag.toLowerCase() == 'anime' ||
-                        cornerEp > 1 ||
-                        rawCorner.toLowerCase().contains('season') ||
-                        rawCorner.toLowerCase().contains('series')
-                    ? 2
-                    : 1));
+            : (tag.toLowerCase() == 'series' ||
+                    tag.toLowerCase() == 'anime' ||
+                    cornerEp > 1 ||
+                    rawCorner.toLowerCase().contains('season') ||
+                    rawCorner.toLowerCase().contains('series')
+                ? 2
+                : 1);
         final isSeries = effectiveSubjectType == 2 ||
             effectiveSubjectType == 7 ||
             cornerEp > 1 ||
             rawCorner.toLowerCase().contains('season') ||
-            rawCorner.toLowerCase().contains('series') ||
-            isShortTv;
+            rawCorner.toLowerCase().contains('series');
 
         final parts = tagStr.split('·');
         final year = parts.isNotEmpty ? parts.first.trim() : '';
@@ -269,7 +264,7 @@ class LookrApiService {
               detailPath: detailPath,
               directUrl: itemUrl,
               source: 'lookr',
-              isShort: isShortTv || effectiveSubjectType == 7,
+              isShort: effectiveSubjectType == 7,
               totalEpisodes: cornerEp,
               isSeries: isSeries,
               corner: rawCorner,
@@ -381,20 +376,16 @@ class LookrApiService {
         final genreLower = genre.toLowerCase();
         final effectiveType = rawType > 0
             ? rawType
-            : (rawCorner.toLowerCase().contains('short')
-                ? 7
-                : (genreLower.contains('music')
-                    ? 6
-                    : (genreLower.contains('kids')
-                        ? 5
-                        : (genreLower.contains('sport')
-                            ? 9
-                            : (rawCorner.toLowerCase().contains('season') ||
-                                    rawCorner
-                                        .toLowerCase()
-                                        .contains('series')
-                                ? 2
-                                : 1)))));
+            : (genreLower.contains('music')
+                ? 6
+                : (genreLower.contains('kids')
+                    ? 5
+                    : (genreLower.contains('sport')
+                        ? 9
+                        : (rawCorner.toLowerCase().contains('season') ||
+                                rawCorner.toLowerCase().contains('series')
+                            ? 2
+                            : 1))));
         final isSeries = effectiveType == 2 || effectiveType == 7;
         final durSec = subj['durationSeconds'] is int
             ? subj['durationSeconds'] as int
@@ -590,11 +581,7 @@ class LookrApiService {
 
         final effectiveType = rawType > 0
             ? rawType
-            : (corner.toLowerCase().contains('short')
-                ? 7
-                : (genreHasSeries || cornerHasEp || hasExplicitSeasons
-                    ? 2
-                    : 1));
+            : (genreHasSeries || cornerHasEp || hasExplicitSeasons ? 2 : 1);
         final isSeries = effectiveType != 6 &&
             effectiveType != 1 &&
             (effectiveType == 2 ||

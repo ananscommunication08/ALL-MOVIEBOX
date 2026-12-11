@@ -27,6 +27,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
@@ -46,10 +47,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.MovieItem
-import com.example.ui.theme.DarkSurface
-import com.example.ui.theme.DarkSurfaceBorder
-import com.example.ui.theme.DarkSurfaceVariant
-import com.example.ui.theme.MovieBoxRed
 
 data class PresetStream(
     val title: String,
@@ -94,9 +91,11 @@ fun NetworkStreamDialog(
     var streamTitle by remember { mutableStateOf("ForBiggerBlazes.mp4") }
     var isError by remember { mutableStateOf(false) }
 
+    val colorScheme = MaterialTheme.colorScheme
+
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = DarkSurface,
+        containerColor = colorScheme.surface,
         shape = RoundedCornerShape(16.dp),
         title = {
             Row(
@@ -110,21 +109,21 @@ fun NetworkStreamDialog(
                 ) {
                     Surface(
                         shape = CircleShape,
-                        color = MovieBoxRed,
+                        color = colorScheme.primary,
                         modifier = Modifier.size(32.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = Icons.Default.Stream,
                                 contentDescription = null,
-                                tint = Color.White,
+                                tint = colorScheme.onPrimary,
                                 modifier = Modifier.size(18.dp)
                             )
                         }
                     }
                     Text(
                         text = "Network Stream",
-                        color = Color.White,
+                        color = colorScheme.onSurface,
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Bold
                     )
@@ -137,7 +136,7 @@ fun NetworkStreamDialog(
                     Icon(
                         imageVector = Icons.Default.Close,
                         contentDescription = "Close",
-                        tint = Color(0xFFA1A1AA)
+                        tint = colorScheme.onSurfaceVariant
                     )
                 }
             }
@@ -149,7 +148,7 @@ fun NetworkStreamDialog(
             ) {
                 Text(
                     text = "Plays any network stream or video link with universal codec support (HLS .m3u8, DASH .mpd, SmoothStreaming .ism, RTSP, MP4, MKV, WebM, TS, FLV).",
-                    color = Color(0xFFA1A1AA),
+                    color = colorScheme.onSurfaceVariant,
                     fontSize = 12.sp,
                     lineHeight = 16.sp
                 )
@@ -173,12 +172,12 @@ fun NetworkStreamDialog(
                     singleLine = true,
                     isError = isError,
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = Color.White,
-                        unfocusedTextColor = Color.White,
-                        focusedBorderColor = MovieBoxRed,
-                        unfocusedBorderColor = DarkSurfaceBorder,
-                        focusedContainerColor = DarkSurfaceVariant,
-                        unfocusedContainerColor = DarkSurfaceVariant
+                        focusedTextColor = colorScheme.onSurface,
+                        unfocusedTextColor = colorScheme.onSurface,
+                        focusedBorderColor = colorScheme.primary,
+                        unfocusedBorderColor = colorScheme.outline,
+                        focusedContainerColor = colorScheme.surfaceVariant,
+                        unfocusedContainerColor = colorScheme.surfaceVariant
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -193,12 +192,12 @@ fun NetworkStreamDialog(
                     placeholder = { Text("ForBiggerBlazes.mp4") },
                     singleLine = true,
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = Color.White,
-                        unfocusedTextColor = Color.White,
-                        focusedBorderColor = MovieBoxRed,
-                        unfocusedBorderColor = DarkSurfaceBorder,
-                        focusedContainerColor = DarkSurfaceVariant,
-                        unfocusedContainerColor = DarkSurfaceVariant
+                        focusedTextColor = colorScheme.onSurface,
+                        unfocusedTextColor = colorScheme.onSurface,
+                        focusedBorderColor = colorScheme.primary,
+                        unfocusedBorderColor = colorScheme.outline,
+                        focusedContainerColor = colorScheme.surfaceVariant,
+                        unfocusedContainerColor = colorScheme.surfaceVariant
                     ),
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -206,7 +205,7 @@ fun NetworkStreamDialog(
                 // Presets Title
                 Text(
                     text = "Quick Presets & Samples:",
-                    color = Color.White,
+                    color = colorScheme.onSurface,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold
                 )
@@ -219,10 +218,10 @@ fun NetworkStreamDialog(
                     items(PRESET_STREAMS) { preset ->
                         Surface(
                             shape = RoundedCornerShape(8.dp),
-                            color = if (streamUrl == preset.url) MovieBoxRed.copy(alpha = 0.25f) else DarkSurfaceVariant,
+                            color = if (streamUrl == preset.url) colorScheme.primary.copy(alpha = 0.25f) else colorScheme.surfaceVariant,
                             border = androidx.compose.foundation.BorderStroke(
                                 1.dp,
-                                if (streamUrl == preset.url) MovieBoxRed else DarkSurfaceBorder
+                                if (streamUrl == preset.url) colorScheme.primary else colorScheme.outline
                             ),
                             modifier = Modifier.clickable {
                                 streamUrl = preset.url
@@ -234,13 +233,13 @@ fun NetworkStreamDialog(
                             ) {
                                 Text(
                                     text = preset.title,
-                                    color = Color.White,
+                                    color = colorScheme.onSurface,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Medium
                                 )
                                 Text(
                                     text = preset.format,
-                                    color = MovieBoxRed,
+                                    color = colorScheme.primary,
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.Bold
                                 )
@@ -267,7 +266,7 @@ fun NetworkStreamDialog(
                     )
                     onPlayStream(streamMovie)
                 },
-                colors = ButtonDefaults.buttonColors(containerColor = MovieBoxRed),
+                colors = ButtonDefaults.buttonColors(containerColor = colorScheme.primary),
                 shape = RoundedCornerShape(8.dp),
                 modifier = Modifier.testTag("play_stream_button")
             ) {
@@ -278,16 +277,16 @@ fun NetworkStreamDialog(
                     Icon(
                         imageVector = Icons.Default.PlayArrow,
                         contentDescription = null,
-                        tint = Color.White,
+                        tint = colorScheme.onPrimary,
                         modifier = Modifier.size(18.dp)
                     )
-                    Text("Play Stream", color = Color.White, fontWeight = FontWeight.Bold)
+                    Text("Play Stream", color = colorScheme.onPrimary, fontWeight = FontWeight.Bold)
                 }
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancel", color = Color(0xFFA1A1AA))
+                Text("Cancel", color = colorScheme.onSurfaceVariant)
             }
         }
     )

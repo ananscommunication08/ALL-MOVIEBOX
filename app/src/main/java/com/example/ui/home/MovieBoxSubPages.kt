@@ -170,7 +170,7 @@ fun MobileRankingScreen(
                         movie = movie,
                         useFixedDimension = false,
                         onClick = {
-                            onMovieClick(movie, items, movie.subjectType == 7 || movie.isShort)
+                            onMovieClick(movie, items, movie.subjectType == 7)
                         }
                     )
                 }
@@ -247,7 +247,7 @@ fun MobileCategoryScreen(
                     items = items,
                     key = { idx, movie -> "cat_${movie.id.ifBlank { movie.title }}_$idx" }
                 ) { _, movie ->
-                    val isShort = movie.subjectType == 7 || movie.isShort
+                    val isShort = movie.subjectType == 7
                     if (isShort) {
                         ShortsGemCard(
                             movie = movie,
@@ -513,7 +513,7 @@ fun StarProfileScreen(
                     MovieCard(
                         movie = movie,
                         useFixedDimension = false,
-                        onClick = { onMovieClick(movie, items, movie.subjectType == 7 || movie.isShort) }
+                        onClick = { onMovieClick(movie, items, movie.subjectType == 7) }
                     )
                 }
             }

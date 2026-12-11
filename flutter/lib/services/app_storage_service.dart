@@ -378,7 +378,7 @@ class AppStorageService extends ChangeNotifier {
       releaseYear: movie.releaseYear,
       subjectType: movie.subjectType,
       isSeries: movie.isSeries,
-      isShort: movie.isShort || movie.isShortsContent,
+      isShort: movie.isShortsContent,
       seasonNumber: season,
       episodeNumber: episode,
       isAudio: false,

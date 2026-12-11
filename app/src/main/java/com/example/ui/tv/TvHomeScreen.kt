@@ -255,7 +255,7 @@ fun TvHomeMainFeedView(
                                         section = section,
                                         movies = section.items,
                                         onMovieClick = { movie ->
-                                            onMovieClick(movie, section.items, uiState.activeMobileTab == MovieBoxBffTab.SHORTS || section.isShortsSection || movie.subjectType == 7)
+                                            onMovieClick(movie, section.items, movie.subjectType == 7)
                                         },
                                         onViewMoreClick = {
                                             if (section.deepLink.isNotBlank() || section.rankingListId.isNotBlank() || section.genreTopId.isNotBlank()) {
@@ -325,7 +325,7 @@ fun TvHomeMainFeedView(
                                     onMovieClick(
                                         movie,
                                         activeMobileTabState.trendingItems,
-                                        uiState.activeMobileTab == MovieBoxBffTab.SHORTS || movie.subjectType == 7
+                                        movie.subjectType == 7
                                     )
                                 },
                                 onViewMoreClick = { onLoadMoreMobileTab() }
@@ -351,7 +351,7 @@ fun TvHomeMainFeedView(
                         TvCategoryRow(
                             section = section,
                             movies = section.items,
-                            onMovieClick = { movie -> onMovieClick(movie, section.items, section.isShortsSection) },
+                            onMovieClick = { movie -> onMovieClick(movie, section.items, movie.subjectType == 7) },
                             onViewMoreClick = {
                                 onViewMoreClick(section, section.isShortsSection, section.isLandscapeDetected)
                             }

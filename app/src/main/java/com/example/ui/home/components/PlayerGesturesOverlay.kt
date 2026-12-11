@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.BrightnessMedium
 import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.FastRewind
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -53,6 +54,7 @@ data class PlayerSeekHudState(
 
 data class PlayerDoubleTapFeedback(
     val isRight: Boolean, // true = +10 sec, false = -10 sec
+    val totalSeconds: Int = 10,
     val timestamp: Long = System.currentTimeMillis()
 )
 
@@ -71,7 +73,7 @@ fun formatGestureTime(millis: Long): String {
 
 /**
  * Visual Overlay HUD for Video Player Gestures:
- * 1. Double tap to seek (+10 sec / -10 sec)
+ * 1. Double/multi-tap to seek (+10 sec / +20 sec / +30 sec...)
  * 2. Swipe to seek (Position scrub & delta)
  * 3. Swipe to change settings (Brightness & Volume indicators)
  */
@@ -85,10 +87,15 @@ fun PlayerGesturesOverlay(
     volumeFraction: Float,
     modifier: Modifier = Modifier
 ) {
+    val colorScheme = MaterialTheme.colorScheme
+    val hudContainerColor = colorScheme.surface.copy(alpha = 0.88f)
+    val hudBorderColor = colorScheme.outline.copy(alpha = 0.55f)
+    val hudContentColor = colorScheme.onSurface
+
     Box(
         modifier = modifier.fillMaxSize()
     ) {
-        // 1. Double Tap to Seek Feedback (+10 sec or -10 sec)
+        // 1. Multi-Tap to Seek Feedback (-10/-20/-30 sec or +10/+20/+30 sec)
         AnimatedVisibility(
             visible = doubleTapFeedback != null,
             enter = fadeIn() + scaleIn(initialScale = 0.85f),
@@ -100,16 +107,15 @@ fun PlayerGesturesOverlay(
                     modifier = Modifier.fillMaxSize()
                 ) {
                     if (!feedback.isRight) {
-                        // Left side: -10 sec
                         Box(
                             modifier = Modifier
                                 .align(Alignment.CenterStart)
                                 .padding(start = 24.dp)
                                 .background(
-                                    color = Color.Black.copy(alpha = 0.75f),
+                                    color = hudContainerColor,
                                     shape = RoundedCornerShape(28.dp)
                                 )
-                                .border(1.5.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(28.dp))
+                                .border(1.5.dp, hudBorderColor, RoundedCornerShape(28.dp))
                                 .padding(horizontal = 22.dp, vertical = 14.dp)
                         ) {
                             Row(
@@ -118,29 +124,28 @@ fun PlayerGesturesOverlay(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.FastRewind,
-                                    contentDescription = "Rewind 10 seconds",
-                                    tint = Color.White,
+                                    contentDescription = "Rewind ${feedback.totalSeconds} seconds",
+                                    tint = hudContentColor,
                                     modifier = Modifier.size(26.dp)
                                 )
                                 Text(
-                                    text = "-10 sec",
-                                    color = Color.White,
+                                    text = "-${feedback.totalSeconds} sec",
+                                    color = hudContentColor,
                                     fontSize = 15.sp,
                                     fontWeight = FontWeight.Bold
                                 )
                             }
                         }
                     } else {
-                        // Right side: +10 sec
                         Box(
                             modifier = Modifier
                                 .align(Alignment.CenterEnd)
                                 .padding(end = 24.dp)
                                 .background(
-                                    color = Color.Black.copy(alpha = 0.75f),
+                                    color = hudContainerColor,
                                     shape = RoundedCornerShape(28.dp)
                                 )
-                                .border(1.5.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(28.dp))
+                                .border(1.5.dp, hudBorderColor, RoundedCornerShape(28.dp))
                                 .padding(horizontal = 22.dp, vertical = 14.dp)
                         ) {
                             Row(
@@ -148,15 +153,15 @@ fun PlayerGesturesOverlay(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Text(
-                                    text = "+10 sec",
-                                    color = Color.White,
+                                    text = "+${feedback.totalSeconds} sec",
+                                    color = hudContentColor,
                                     fontSize = 15.sp,
                                     fontWeight = FontWeight.Bold
                                 )
                                 Icon(
                                     imageVector = Icons.Default.FastForward,
-                                    contentDescription = "Forward 10 seconds",
-                                    tint = Color.White,
+                                    contentDescription = "Forward ${feedback.totalSeconds} seconds",
+                                    tint = hudContentColor,
                                     modifier = Modifier.size(26.dp)
                                 )
                             }
@@ -177,10 +182,10 @@ fun PlayerGesturesOverlay(
                 Box(
                     modifier = Modifier
                         .background(
-                            color = Color.Black.copy(alpha = 0.82f),
+                            color = hudContainerColor,
                             shape = RoundedCornerShape(18.dp)
                         )
-                        .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(18.dp))
+                        .border(1.dp, hudBorderColor, RoundedCornerShape(18.dp))
                         .padding(horizontal = 24.dp, vertical = 18.dp)
                 ) {
                     Column(
@@ -194,18 +199,18 @@ fun PlayerGesturesOverlay(
                             Icon(
                                 imageVector = if (state.isForward) Icons.Default.FastForward else Icons.Default.FastRewind,
                                 contentDescription = if (state.isForward) "Seek Forward" else "Seek Backward",
-                                tint = Color.White,
+                                tint = hudContentColor,
                                 modifier = Modifier.size(30.dp)
                             )
                             val deltaSec = (state.deltaMs / 1000).toInt()
                             val deltaText = if (deltaSec >= 0) "+${deltaSec}s" else "${deltaSec}s"
                             Surface(
                                 shape = RoundedCornerShape(6.dp),
-                                color = if (state.isForward) Color(0xFF2E7D32) else Color(0xFFC62828)
+                                color = if (state.isForward) colorScheme.primary else colorScheme.error
                             ) {
                                 Text(
                                     text = deltaText,
-                                    color = Color.White,
+                                    color = if (state.isForward) colorScheme.onPrimary else colorScheme.onError,
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.Bold,
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
@@ -215,7 +220,7 @@ fun PlayerGesturesOverlay(
 
                         Text(
                             text = "${formatGestureTime(state.targetMs)} / ${formatGestureTime(state.durationMs)}",
-                            color = Color.White,
+                            color = hudContentColor,
                             fontSize = 17.sp,
                             fontWeight = FontWeight.Bold
                         )
@@ -226,13 +231,13 @@ fun PlayerGesturesOverlay(
                                 modifier = Modifier
                                     .width(160.dp)
                                     .height(4.dp)
-                                    .background(Color.White.copy(alpha = 0.25f), RoundedCornerShape(2.dp))
+                                    .background(hudContentColor.copy(alpha = 0.25f), RoundedCornerShape(2.dp))
                             ) {
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth(progressFraction)
                                         .height(4.dp)
-                                        .background(Color.White, RoundedCornerShape(2.dp))
+                                        .background(colorScheme.primary, RoundedCornerShape(2.dp))
                                 )
                             }
                         }
@@ -258,10 +263,10 @@ fun PlayerGesturesOverlay(
             Box(
                 modifier = Modifier
                     .background(
-                        color = Color.Black.copy(alpha = 0.82f),
+                        color = hudContainerColor,
                         shape = RoundedCornerShape(18.dp)
                     )
-                    .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(18.dp))
+                    .border(1.dp, hudBorderColor, RoundedCornerShape(18.dp))
                     .padding(horizontal = 24.dp, vertical = 18.dp)
             ) {
                 Column(
@@ -271,12 +276,12 @@ fun PlayerGesturesOverlay(
                     Icon(
                         imageVector = icon,
                         contentDescription = "Brightness",
-                        tint = Color.White,
+                        tint = hudContentColor,
                         modifier = Modifier.size(32.dp)
                     )
                     Text(
                         text = "Brightness: $pct%",
-                        color = Color.White,
+                        color = hudContentColor,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -284,13 +289,13 @@ fun PlayerGesturesOverlay(
                         modifier = Modifier
                             .width(140.dp)
                             .height(6.dp)
-                            .background(Color.White.copy(alpha = 0.25f), RoundedCornerShape(3.dp))
+                            .background(hudContentColor.copy(alpha = 0.25f), RoundedCornerShape(3.dp))
                     ) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth(brightnessFraction.coerceIn(0f, 1f))
                                 .height(6.dp)
-                                .background(Color.White, RoundedCornerShape(3.dp))
+                                .background(colorScheme.secondary, RoundedCornerShape(3.dp))
                         )
                     }
                 }
@@ -310,10 +315,10 @@ fun PlayerGesturesOverlay(
             Box(
                 modifier = Modifier
                     .background(
-                        color = Color.Black.copy(alpha = 0.82f),
+                        color = hudContainerColor,
                         shape = RoundedCornerShape(18.dp)
                     )
-                    .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(18.dp))
+                    .border(1.dp, hudBorderColor, RoundedCornerShape(18.dp))
                     .padding(horizontal = 24.dp, vertical = 18.dp)
             ) {
                 Column(
@@ -323,12 +328,12 @@ fun PlayerGesturesOverlay(
                     Icon(
                         imageVector = icon,
                         contentDescription = "Volume",
-                        tint = Color.White,
+                        tint = hudContentColor,
                         modifier = Modifier.size(32.dp)
                     )
                     Text(
                         text = "Volume: $pct%",
-                        color = Color.White,
+                        color = hudContentColor,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -336,13 +341,13 @@ fun PlayerGesturesOverlay(
                         modifier = Modifier
                             .width(140.dp)
                             .height(6.dp)
-                            .background(Color.White.copy(alpha = 0.25f), RoundedCornerShape(3.dp))
+                            .background(hudContentColor.copy(alpha = 0.25f), RoundedCornerShape(3.dp))
                     ) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth(volumeFraction.coerceIn(0f, 1f))
                                 .height(6.dp)
-                                .background(Color(0xFF4CAF50), RoundedCornerShape(3.dp))
+                                .background(colorScheme.primary, RoundedCornerShape(3.dp))
                         )
                     }
                 }

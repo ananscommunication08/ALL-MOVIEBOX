@@ -37,6 +37,7 @@ class ClayPlayerCircleButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final clay = context.clay;
     final btn = ClayTapScale(
       onTap: onTap,
       pressedScale: 0.90,
@@ -49,11 +50,23 @@ class ClayPlayerCircleButton extends StatelessWidget {
             height: size,
             decoration: isActive
                 ? ClayDecorations.coralOrb(radius: 999, depth: 0.85)
-                : ClayDecorations.playerWhiteTile(radius: 999, depth: 0.85),
+                : (clay.isDark
+                    ? ClayDecorations.puffy(
+                        clay,
+                        color: clay.surfaceElevated,
+                        radius: 999,
+                        depth: 0.85,
+                      )
+                    : ClayDecorations.playerWhiteTile(
+                        radius: 999,
+                        depth: 0.85,
+                      )),
             child: Icon(
               icon,
               size: iconSize,
-              color: ClayPalette.playerPlum,
+              color: isActive
+                  ? ClayPalette.playerPlum
+                  : (clay.isDark ? clay.textPrimary : ClayPalette.playerPlum),
             ),
           ),
         ),
@@ -638,6 +651,13 @@ class _ClayShortsSettingsSheetState extends State<ClayShortsSettingsSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final clay = context.clay;
+    final sheetBg =
+        clay.isDark ? clay.surfaceElevated : ClayPalette.playerLavender;
+    final wellBg = clay.isDark ? clay.canvasDeep : ClayPalette.playerLavenderDeep;
+    final handleColor = clay.isDark
+        ? clay.textMuted.withValues(alpha: 0.45)
+        : const Color(0xFFB7AEDF);
     final dubLabels = widget.dubs.isNotEmpty
         ? widget.dubs.map((d) => d.displayName).toList()
         : const ['Original'];
@@ -648,11 +668,13 @@ class _ClayShortsSettingsSheetState extends State<ClayShortsSettingsSheet> {
         padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
         child: Container(
           decoration: BoxDecoration(
-            color: ClayPalette.playerLavender,
+            color: sheetBg,
             borderRadius: BorderRadius.circular(10),
             boxShadow: [
               BoxShadow(
-                color: ClayPalette.playerPlum.withValues(alpha: 0.28),
+                color: clay.isDark
+                    ? Colors.black.withValues(alpha: 0.45)
+                    : ClayPalette.playerPlum.withValues(alpha: 0.28),
                 offset: const Offset(0, 10),
                 blurRadius: 24,
               ),
@@ -666,7 +688,7 @@ class _ClayShortsSettingsSheetState extends State<ClayShortsSettingsSheet> {
                 width: 44,
                 height: 5,
                 decoration: BoxDecoration(
-                  color: const Color(0xFFB7AEDF),
+                  color: handleColor,
                   borderRadius: BorderRadius.circular(999),
                 ),
               ),
@@ -684,7 +706,7 @@ class _ClayShortsSettingsSheetState extends State<ClayShortsSettingsSheet> {
                 width: double.infinity,
                 padding: const EdgeInsets.all(6),
                 decoration: BoxDecoration(
-                  color: ClayPalette.playerLavenderDeep,
+                  color: wellBg,
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: _tabIndex == 0
@@ -729,9 +751,13 @@ class _ClayShortsSettingsSheetState extends State<ClayShortsSettingsSheet> {
     required int selectedIndex,
     required ValueChanged<int> onTapIndex,
   }) {
+    final clay = context.clay;
     return Row(
       children: List.generate(labels.length, (i) {
         final active = i == selectedIndex;
+        final textColor = active
+            ? ClayPalette.playerPlum
+            : (clay.isDark ? clay.textPrimary : ClayPalette.playerPlum);
         return Expanded(
           child: ClayTapScale(
             onTap: () => onTapIndex(i),
@@ -746,8 +772,8 @@ class _ClayShortsSettingsSheetState extends State<ClayShortsSettingsSheet> {
                 labels[i],
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  color: ClayPalette.playerPlum,
+                style: TextStyle(
+                  color: textColor,
                   fontSize: 13.5,
                   fontWeight: FontWeight.w800,
                 ),
@@ -773,13 +799,22 @@ class ClayShortsAspectSheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final clay = context.clay;
+    final sheetBg =
+        clay.isDark ? clay.surfaceElevated : ClayPalette.playerLavender;
+    final handleColor = clay.isDark
+        ? clay.textMuted.withValues(alpha: 0.45)
+        : const Color(0xFFB7AEDF);
+    final titleColor =
+        clay.isDark ? clay.textPrimary : ClayPalette.playerPlum;
+
     return SafeArea(
       top: false,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
         child: Container(
           decoration: BoxDecoration(
-            color: ClayPalette.playerLavender,
+            color: sheetBg,
             borderRadius: BorderRadius.circular(10),
           ),
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 18),
@@ -790,15 +825,15 @@ class ClayShortsAspectSheet extends StatelessWidget {
                 width: 44,
                 height: 5,
                 decoration: BoxDecoration(
-                  color: const Color(0xFFB7AEDF),
+                  color: handleColor,
                   borderRadius: BorderRadius.circular(999),
                 ),
               ),
               const SizedBox(height: 12),
-              const Text(
+              Text(
                 'Aspect ratio',
                 style: TextStyle(
-                  color: ClayPalette.playerPlum,
+                  color: titleColor,
                   fontSize: 15.5,
                   fontWeight: FontWeight.w800,
                 ),
@@ -817,6 +852,9 @@ class ClayShortsAspectSheet extends StatelessWidget {
                 itemBuilder: (context, idx) {
                   final mode = VideoAspectMode.values[idx];
                   final selected = mode == activeMode;
+                  final fg = selected
+                      ? ClayPalette.playerPlum
+                      : (clay.isDark ? clay.textPrimary : ClayPalette.playerPlum);
                   return ClayTapScale(
                     onTap: () {
                       onSelectMode(mode);
@@ -825,23 +863,30 @@ class ClayShortsAspectSheet extends StatelessWidget {
                     child: Container(
                       decoration: selected
                           ? ClayDecorations.coralOrb(radius: 8, depth: 0.85)
-                          : ClayDecorations.playerWhiteTile(
-                              radius: 8,
-                              depth: 0.75,
-                            ),
+                          : (clay.isDark
+                              ? ClayDecorations.puffy(
+                                  clay,
+                                  color: clay.surface,
+                                  radius: 8,
+                                  depth: 0.75,
+                                )
+                              : ClayDecorations.playerWhiteTile(
+                                  radius: 8,
+                                  depth: 0.75,
+                                )),
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
                           Icon(
                             mode.icon,
                             size: 20,
-                            color: ClayPalette.playerPlum,
+                            color: fg,
                           ),
                           const SizedBox(height: 5),
                           Text(
                             mode.label,
-                            style: const TextStyle(
-                              color: ClayPalette.playerPlum,
+                            style: TextStyle(
+                              color: fg,
                               fontSize: 12,
                               fontWeight: FontWeight.w700,
                             ),
@@ -890,6 +935,10 @@ class _ClayLandscapeSettingsPanelState
 
   @override
   Widget build(BuildContext context) {
+    final clay = context.clay;
+    final sheetBg =
+        clay.isDark ? clay.surfaceElevated : ClayPalette.playerLavender;
+    final wellBg = clay.isDark ? clay.canvasDeep : ClayPalette.playerLavenderDeep;
     final qualityList = widget.streams;
     final qualityLabels = qualityList.isNotEmpty
         ? qualityList.map((s) => s.displayLabel).toList()
@@ -908,7 +957,7 @@ class _ClayLandscapeSettingsPanelState
       margin: const EdgeInsets.fromLTRB(12, 0, 12, 10),
       padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
       decoration: BoxDecoration(
-        color: ClayPalette.playerLavender,
+        color: sheetBg,
         borderRadius: BorderRadius.circular(10),
         boxShadow: [
           BoxShadow(
@@ -932,13 +981,18 @@ class _ClayLandscapeSettingsPanelState
             width: double.infinity,
             padding: const EdgeInsets.all(5),
             decoration: BoxDecoration(
-              color: ClayPalette.playerLavenderDeep,
+              color: wellBg,
               borderRadius: BorderRadius.circular(8),
             ),
             child: _tabIndex == 0
                 ? Row(
                     children: List.generate(qualityLabels.length, (idx) {
                       final active = idx == selectedQualityIdx;
+                      final textColor = active
+                          ? ClayPalette.playerPlum
+                          : (clay.isDark
+                              ? clay.textPrimary
+                              : ClayPalette.playerPlum);
                       return Expanded(
                         child: ClayTapScale(
                           onTap: () {
@@ -957,8 +1011,8 @@ class _ClayLandscapeSettingsPanelState
                               qualityLabels[idx],
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                color: ClayPalette.playerPlum,
+                              style: TextStyle(
+                                color: textColor,
                                 fontSize: 13.5,
                                 fontWeight: FontWeight.w800,
                               ),
@@ -998,12 +1052,19 @@ class ClayLandscapeAspectPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final clay = context.clay;
+    final sheetBg =
+        clay.isDark ? clay.surfaceElevated : ClayPalette.playerLavender;
+    final wellBg = clay.isDark ? clay.canvasDeep : ClayPalette.playerLavenderDeep;
+    final titleColor =
+        clay.isDark ? clay.textPrimary : ClayPalette.playerPlum;
+
     return Container(
       width: double.infinity,
       margin: const EdgeInsets.fromLTRB(12, 0, 12, 10),
       padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
       decoration: BoxDecoration(
-        color: ClayPalette.playerLavender,
+        color: sheetBg,
         borderRadius: BorderRadius.circular(10),
         boxShadow: [
           BoxShadow(
@@ -1016,12 +1077,12 @@ class ClayLandscapeAspectPanel extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Padding(
-            padding: EdgeInsets.only(bottom: 10),
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
             child: Text(
               'Aspect ratio',
               style: TextStyle(
-                color: ClayPalette.playerPlum,
+                color: titleColor,
                 fontSize: 15,
                 fontWeight: FontWeight.w800,
               ),
@@ -1031,13 +1092,16 @@ class ClayLandscapeAspectPanel extends StatelessWidget {
             width: double.infinity,
             padding: const EdgeInsets.all(5),
             decoration: BoxDecoration(
-              color: ClayPalette.playerLavenderDeep,
+              color: wellBg,
               borderRadius: BorderRadius.circular(8),
             ),
             child: Row(
               children: List.generate(VideoAspectMode.values.length, (idx) {
                 final mode = VideoAspectMode.values[idx];
                 final selected = mode == activeMode;
+                final textColor = selected
+                    ? ClayPalette.playerPlum
+                    : (clay.isDark ? clay.textPrimary : ClayPalette.playerPlum);
                 return Expanded(
                   child: ClayTapScale(
                     onTap: () => onSelectMode(mode),
@@ -1052,8 +1116,8 @@ class ClayLandscapeAspectPanel extends StatelessWidget {
                         mode.label,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: ClayPalette.playerPlum,
+                        style: TextStyle(
+                          color: textColor,
                           fontSize: 13,
                           fontWeight: FontWeight.w800,
                         ),
@@ -1134,6 +1198,9 @@ class _ClayEpisodesPickerContentState extends State<ClayEpisodesPickerContent> {
 
   @override
   Widget build(BuildContext context) {
+    final clay = context.clay;
+    final titleColor =
+        clay.isDark ? clay.textPrimary : ClayPalette.playerPlum;
     final total = widget.episodeNumbers.length;
     final pageSize = widget.pageSize;
     final showRangeTabs = total > pageSize;
@@ -1155,11 +1222,11 @@ class _ClayEpisodesPickerContentState extends State<ClayEpisodesPickerContent> {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Center(
+        Center(
           child: Text(
             'Episodes',
             style: TextStyle(
-              color: ClayPalette.playerPlum,
+              color: titleColor,
               fontSize: 15.5,
               fontWeight: FontWeight.w800,
             ),
@@ -1176,6 +1243,9 @@ class _ClayEpisodesPickerContentState extends State<ClayEpisodesPickerContent> {
               itemBuilder: (context, idx) {
                 final s = widget.seasons[idx];
                 final active = s.seasonNumber == widget.selectedSeason;
+                final fg = active
+                    ? ClayPalette.playerPlum
+                    : (clay.isDark ? clay.textPrimary : ClayPalette.playerPlum);
                 return ClayTapScale(
                   onTap: () => widget.onSelectSeason(s.seasonNumber),
                   child: Container(
@@ -1183,14 +1253,21 @@ class _ClayEpisodesPickerContentState extends State<ClayEpisodesPickerContent> {
                     alignment: Alignment.center,
                     decoration: active
                         ? ClayDecorations.coralOrb(radius: 6, depth: 0.6)
-                        : ClayDecorations.playerWhiteTile(
-                            radius: 6,
-                            depth: 0.6,
-                          ),
+                        : (clay.isDark
+                            ? ClayDecorations.puffy(
+                                clay,
+                                color: clay.surface,
+                                radius: 6,
+                                depth: 0.6,
+                              )
+                            : ClayDecorations.playerWhiteTile(
+                                radius: 6,
+                                depth: 0.6,
+                              )),
                     child: Text(
                       'Season ${s.seasonNumber}',
-                      style: const TextStyle(
-                        color: ClayPalette.playerPlum,
+                      style: TextStyle(
+                        color: fg,
                         fontSize: 12.5,
                         fontWeight: FontWeight.w800,
                       ),
@@ -1213,6 +1290,9 @@ class _ClayEpisodesPickerContentState extends State<ClayEpisodesPickerContent> {
                 final start = chunkIdx * pageSize;
                 final end = (start + pageSize).clamp(0, total);
                 final active = chunkIdx == safeChunk;
+                final fg = active
+                    ? ClayPalette.playerPlum
+                    : (clay.isDark ? clay.textPrimary : ClayPalette.playerPlum);
                 return ClayTapScale(
                   onTap: () => setState(() => _selectedRangeIndex = chunkIdx),
                   child: Container(
@@ -1220,14 +1300,21 @@ class _ClayEpisodesPickerContentState extends State<ClayEpisodesPickerContent> {
                     alignment: Alignment.center,
                     decoration: active
                         ? ClayDecorations.coralOrb(radius: 6, depth: 0.6)
-                        : ClayDecorations.playerWhiteTile(
-                            radius: 6,
-                            depth: 0.6,
-                          ),
+                        : (clay.isDark
+                            ? ClayDecorations.puffy(
+                                clay,
+                                color: clay.surface,
+                                radius: 6,
+                                depth: 0.6,
+                              )
+                            : ClayDecorations.playerWhiteTile(
+                                radius: 6,
+                                depth: 0.6,
+                              )),
                     child: Text(
                       _rangeLabel(start, end),
-                      style: const TextStyle(
-                        color: ClayPalette.playerPlum,
+                      style: TextStyle(
+                        color: fg,
                         fontSize: 12,
                         fontWeight: FontWeight.w800,
                       ),
@@ -1283,6 +1370,11 @@ class _ClayEpisodesPickerContentState extends State<ClayEpisodesPickerContent> {
                   itemBuilder: (context, idx) {
                     final ep = visibleEpisodes[idx];
                     final active = ep == widget.selectedEpisode;
+                    final fg = active
+                        ? ClayPalette.playerPlum
+                        : (clay.isDark
+                            ? clay.textPrimary
+                            : ClayPalette.playerPlum);
                     return ClayTapScale(
                       onTap: () => widget.onSelectEpisode(ep),
                       child: Container(
@@ -1292,14 +1384,21 @@ class _ClayEpisodesPickerContentState extends State<ClayEpisodesPickerContent> {
                                 radius: isDenseRow ? 4 : 6,
                                 depth: 0.7,
                               )
-                            : ClayDecorations.playerWhiteTile(
-                                radius: isDenseRow ? 4 : 6,
-                                depth: 0.65,
-                              ),
+                            : (clay.isDark
+                                ? ClayDecorations.puffy(
+                                    clay,
+                                    color: clay.surface,
+                                    radius: isDenseRow ? 4 : 6,
+                                    depth: 0.65,
+                                  )
+                                : ClayDecorations.playerWhiteTile(
+                                    radius: isDenseRow ? 4 : 6,
+                                    depth: 0.65,
+                                  )),
                         child: Text(
                           '$ep',
                           style: TextStyle(
-                            color: ClayPalette.playerPlum,
+                            color: fg,
                             fontSize: isDenseRow ? 12 : 18,
                             fontWeight: FontWeight.w900,
                           ),
@@ -1336,10 +1435,12 @@ class _ClayInsetTabPair extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final clay = context.clay;
+    final wellBg = clay.isDark ? clay.canvasDeep : ClayPalette.playerLavenderDeep;
     return Container(
       padding: const EdgeInsets.all(5),
       decoration: BoxDecoration(
-        color: ClayPalette.playerLavenderDeep,
+        color: wellBg,
         borderRadius: BorderRadius.circular(8),
       ),
       child: Row(
@@ -1381,6 +1482,10 @@ class _TabPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final clay = context.clay;
+    final fg = active
+        ? ClayPalette.playerPlum
+        : (clay.isDark ? clay.textPrimary : ClayPalette.playerPlum);
     return ClayTapScale(
       onTap: onTap,
       child: AnimatedContainer(
@@ -1394,13 +1499,13 @@ class _TabPill extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             if (icon != null) ...[
-              Icon(icon, size: 16, color: ClayPalette.playerPlum),
+              Icon(icon, size: 16, color: fg),
               const SizedBox(width: 6),
             ],
             Text(
               label,
-              style: const TextStyle(
-                color: ClayPalette.playerPlum,
+              style: TextStyle(
+                color: fg,
                 fontSize: 13.5,
                 fontWeight: FontWeight.w800,
               ),
@@ -1426,6 +1531,7 @@ class _ClayMultiRowEqualGrid extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (labels.isEmpty) return const SizedBox.shrink();
+    final clay = context.clay;
     final perRow = labels.length <= 4
         ? labels.length
         : (labels.length / 2).ceil().clamp(3, 5);
@@ -1443,6 +1549,9 @@ class _ClayMultiRowEqualGrid extends StatelessWidget {
           Row(
             children: rows[r].map((idx) {
               final active = idx == selectedIndex;
+              final fg = active
+                  ? ClayPalette.playerPlum
+                  : (clay.isDark ? clay.textPrimary : ClayPalette.playerPlum);
               return Expanded(
                 child: ClayTapScale(
                   onTap: () => onTapIndex(idx),
@@ -1457,8 +1566,8 @@ class _ClayMultiRowEqualGrid extends StatelessWidget {
                       labels[idx],
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: ClayPalette.playerPlum,
+                      style: TextStyle(
+                        color: fg,
                         fontSize: 13,
                         fontWeight: FontWeight.w800,
                       ),

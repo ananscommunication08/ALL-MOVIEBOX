@@ -69,6 +69,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
@@ -796,6 +797,8 @@ fun FullScreenMusicPlayer(
         }
     }
 
+    val colorScheme = MaterialTheme.colorScheme
+
     // QUALITY SELECTOR DIALOG
     if (showQualityDialog) {
         val qualities = listOf(
@@ -805,9 +808,9 @@ fun FullScreenMusicPlayer(
         )
         AlertDialog(
             onDismissRequest = { showQualityDialog = false },
-            containerColor = Color(0xFF1F1B2E),
+            containerColor = colorScheme.surface,
             title = {
-                Text("Select Streaming & Download Quality", color = Color.White, fontWeight = FontWeight.Bold)
+                Text("Select Streaming & Download Quality", color = colorScheme.onSurface, fontWeight = FontWeight.Bold)
             },
             text = {
                 Column {
@@ -828,12 +831,12 @@ fun FullScreenMusicPlayer(
                                     playerManager.setQuality(bitrate)
                                     showQualityDialog = false
                                 },
-                                colors = RadioButtonDefaults.colors(selectedColor = Color(0xFF00D26A))
+                                colors = RadioButtonDefaults.colors(selectedColor = colorScheme.primary)
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Column {
-                                Text(label, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                                Text(desc, color = Color.White.copy(alpha = 0.6f), fontSize = 11.sp)
+                                Text(label, color = colorScheme.onSurface, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                                Text(desc, color = colorScheme.onSurfaceVariant, fontSize = 11.sp)
                             }
                         }
                     }
@@ -841,7 +844,7 @@ fun FullScreenMusicPlayer(
             },
             confirmButton = {
                 TextButton(onClick = { showQualityDialog = false }) {
-                    Text("Close", color = Color(0xFF00D26A))
+                    Text("Close", color = colorScheme.primary)
                 }
             }
         )
@@ -851,14 +854,14 @@ fun FullScreenMusicPlayer(
     if (showLyricsSheet) {
         ModalBottomSheet(
             onDismissRequest = { showLyricsSheet = false },
-            containerColor = Color(0xFF140D20),
+            containerColor = colorScheme.surface,
             dragHandle = {
                 Box(
                     modifier = Modifier
                         .padding(vertical = 12.dp)
                         .size(width = 40.dp, height = 4.dp)
                         .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.3f))
+                        .background(colorScheme.onSurfaceVariant.copy(alpha = 0.4f))
                 )
             }
         ) {
@@ -876,7 +879,7 @@ fun FullScreenMusicPlayer(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = song.title,
-                            color = Color.White,
+                            color = colorScheme.onSurface,
                             fontSize = 18.sp,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
@@ -884,7 +887,7 @@ fun FullScreenMusicPlayer(
                         )
                         Text(
                             text = song.artist.ifBlank { song.subtitle },
-                            color = Color(0xFF94A3B8),
+                            color = colorScheme.onSurfaceVariant,
                             fontSize = 13.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -893,7 +896,7 @@ fun FullScreenMusicPlayer(
                     if (currentLyrics != null && !isLoadingLyrics && currentLyrics != "No lyrics available for this song.") {
                         Text(
                             text = "Full Lyrics",
-                            color = Color(0xFF00D26A),
+                            color = colorScheme.primary,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold
                         )
@@ -909,11 +912,11 @@ fun FullScreenMusicPlayer(
                         contentAlignment = Alignment.Center
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            CircularProgressIndicator(color = Color(0xFF00D26A), strokeWidth = 3.dp)
+                            CircularProgressIndicator(color = colorScheme.primary, strokeWidth = 3.dp)
                             Spacer(modifier = Modifier.height(12.dp))
                             Text(
                                 text = "Finding lyrics for ${song.title}...",
-                                color = Color.White.copy(alpha = 0.7f),
+                                color = colorScheme.onSurfaceVariant,
                                 fontSize = 13.sp
                             )
                         }
@@ -932,21 +935,21 @@ fun FullScreenMusicPlayer(
                             Icon(
                                 imageVector = Icons.Default.Lyrics,
                                 contentDescription = null,
-                                tint = Color.White.copy(alpha = 0.3f),
+                                tint = colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
                                 modifier = Modifier.size(48.dp)
                             )
                             Spacer(modifier = Modifier.height(12.dp))
                             Text(
                                 text = "No lyrics found for this track.",
-                                color = Color.White.copy(alpha = 0.7f),
+                                color = colorScheme.onSurfaceVariant,
                                 fontSize = 14.sp
                             )
                             Spacer(modifier = Modifier.height(16.dp))
                             Button(
                                 onClick = { playerManager.fetchLyrics(force = true) },
-                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00D26A))
+                                colors = ButtonDefaults.buttonColors(containerColor = colorScheme.primary)
                             ) {
-                                Text("Retry Search", color = Color.Black, fontWeight = FontWeight.Bold)
+                                Text("Retry Search", color = colorScheme.onPrimary, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
@@ -959,7 +962,7 @@ fun FullScreenMusicPlayer(
                     ) {
                         Text(
                             text = currentLyrics!!,
-                            color = Color.White.copy(alpha = 0.92f),
+                            color = colorScheme.onSurface.copy(alpha = 0.92f),
                             fontSize = 16.sp,
                             lineHeight = 28.sp,
                             fontWeight = FontWeight.Medium,
@@ -975,14 +978,14 @@ fun FullScreenMusicPlayer(
     if (showQueueSheet) {
         ModalBottomSheet(
             onDismissRequest = { showQueueSheet = false },
-            containerColor = Color(0xFF140D20),
+            containerColor = colorScheme.surface,
             dragHandle = {
                 Box(
                     modifier = Modifier
                         .padding(vertical = 12.dp)
                         .size(width = 40.dp, height = 4.dp)
                         .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.3f))
+                        .background(colorScheme.onSurfaceVariant.copy(alpha = 0.4f))
                 )
             }
         ) {
@@ -999,7 +1002,7 @@ fun FullScreenMusicPlayer(
                 ) {
                     Text(
                         text = "Now Playing & Queue (${queue.size})",
-                        color = Color.White,
+                        color = colorScheme.onSurface,
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Bold
                     )
@@ -1014,7 +1017,7 @@ fun FullScreenMusicPlayer(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(if (isCurrent) Color(0xFF00D26A).copy(alpha = 0.15f) else Color.Transparent)
+                                .background(if (isCurrent) colorScheme.primaryContainer else Color.Transparent)
                                 .clickable {
                                     playerManager.playSong(item, queue)
                                 }
@@ -1023,7 +1026,7 @@ fun FullScreenMusicPlayer(
                         ) {
                             Text(
                                 text = "${index + 1}",
-                                color = if (isCurrent) Color(0xFF00D26A) else Color.White.copy(alpha = 0.5f),
+                                color = if (isCurrent) colorScheme.primary else colorScheme.onSurfaceVariant,
                                 fontSize = 13.sp,
                                 modifier = Modifier.width(28.dp)
                             )
@@ -1039,7 +1042,7 @@ fun FullScreenMusicPlayer(
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = item.title,
-                                    color = if (isCurrent) Color(0xFF00D26A) else Color.White,
+                                    color = if (isCurrent) colorScheme.primary else colorScheme.onSurface,
                                     fontSize = 14.sp,
                                     fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
                                     maxLines = 1,
@@ -1047,7 +1050,7 @@ fun FullScreenMusicPlayer(
                                 )
                                 Text(
                                     text = item.artist.ifBlank { item.subtitle },
-                                    color = Color.White.copy(alpha = 0.6f),
+                                    color = colorScheme.onSurfaceVariant,
                                     fontSize = 12.sp,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
@@ -1055,7 +1058,7 @@ fun FullScreenMusicPlayer(
                             }
                             Text(
                                 text = item.durationFormatted,
-                                color = Color.White.copy(alpha = 0.5f),
+                                color = colorScheme.onSurfaceVariant,
                                 fontSize = 12.sp
                             )
                         }

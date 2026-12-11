@@ -422,7 +422,7 @@ object MovieBoxBffApiClient {
                 if (nestedSubj != null) {
                     val movie = parseBffMovieItem(
                         nestedSubj,
-                        isShortCategory = true,
+                        isShortCategory = false,
                         defaultDeepLink = obj.optString("deepLink")
                     )
                     if (movie.coverUrl.isNotBlank() || movie.backdropUrl.isNotBlank()) {
@@ -442,6 +442,8 @@ object MovieBoxBffApiClient {
                     val directUrl = obj.optJSONObject("videoAddress")?.optString("url")
                         ?.ifBlank { obj.optString("videoUrl") }
                         ?: ""
+                    val rawSt = obj.optInt("subjectType", 0)
+                    val st = if (rawSt > 0) rawSt else 7
                     if (coverUrl.isNotBlank()) {
                         list.add(
                             MovieItem(
@@ -452,9 +454,9 @@ object MovieBoxBffApiClient {
                                 corner = cornerText,
                                 detailPath = obj.optString("detailPath"),
                                 directUrl = directUrl,
-                                isShort = true,
+                                isShort = st == 7,
                                 isSeries = true,
-                                subjectType = 7,
+                                subjectType = st,
                                 coverWidth = coverObj?.optInt("width", 540) ?: 540,
                                 coverHeight = coverObj?.optInt("height", 720) ?: 720,
                                 deepLink = obj.optString("deepLink")
@@ -556,7 +558,7 @@ object MovieBoxBffApiClient {
                 }
             }
             val subjectsArray = dataObj.optJSONArray("subjects") ?: JSONArray()
-            val subjects = parseSubjectArray(subjectsArray, isShortCategory = tabId == "13")
+            val subjects = parseSubjectArray(subjectsArray, isShortCategory = false)
             val pager = dataObj.optJSONObject("pager")
             val hasMore = pager?.optBoolean("hasMore", subjects.size >= perPage) ?: (subjects.size >= perPage)
             val nextPage = pager?.optInt("nextPage", page + 1) ?: (page + 1)
@@ -606,7 +608,7 @@ object MovieBoxBffApiClient {
             val subjectsArr = dataObj.optJSONArray("subjects")
                 ?: dataObj.optJSONArray("items")
                 ?: JSONArray()
-            val items = parseSubjectArray(subjectsArr, isShortCategory = isShortTab).toMutableList()
+            val items = parseSubjectArray(subjectsArr, isShortCategory = false).toMutableList()
             val moreCard = parseMoreCard(dataObj.optJSONObject("more"))
             if (moreCard != null && items.none { it.title.isBlank() }) {
                 items.add(moreCard)
@@ -783,7 +785,7 @@ object MovieBoxBffApiClient {
                                 .ifBlank { tObj.optString("id") }
                             val subjects = parseSubjectArray(
                                 tObj.optJSONArray("subjects") ?: JSONArray(),
-                                isShortCategory = isShortsTab
+                                isShortCategory = false
                             ).toMutableList()
                             val subMoreCard = parseMoreCard(tObj.optJSONObject("more"))
                             if (subMoreCard != null && subjects.none { it.title.isBlank() }) {
@@ -824,8 +826,7 @@ object MovieBoxBffApiClient {
                             ?: JSONArray()
                         val resolvedTitle = title
                             .ifBlank { cleanTitle(playListData?.optString("label") ?: "") }
-                        val isShortSection = isShortsTab || resolvedTitle.contains("Short", ignoreCase = true)
-                        val movies = parseSubjectArray(subjectsArr, isShortCategory = isShortSection)
+                        val movies = parseSubjectArray(subjectsArr, isShortCategory = false)
                             .filterNot { it.isLive || it.corner.trim().equals("LIVE", ignoreCase = true) }
                         if (movies.isNotEmpty()) {
                             blocks.add(
@@ -859,7 +860,7 @@ object MovieBoxBffApiClient {
                             val parsedSubject = when {
                                 cSubjectObj != null -> parseBffMovieItem(
                                     cSubjectObj,
-                                    isShortCategory = isShortsTab || title.contains("Short", ignoreCase = true),
+                                    isShortCategory = false,
                                     defaultDeepLink = cDeepLink
                                 )
                                 cSubjectId.isNotBlank() && (cDeepLink.isBlank() || cDeepLink.contains("/movie/detail", ignoreCase = true)) -> {
@@ -937,7 +938,7 @@ object MovieBoxBffApiClient {
                             ?: playListData?.optJSONArray("items")
                             ?: rankingObj?.optJSONArray("subjects")
                             ?: JSONArray()
-                        val movies = parseSubjectArray(fallbackArr, isShortCategory = isShortsTab)
+                        val movies = parseSubjectArray(fallbackArr, isShortCategory = false)
                             .filterNot { it.isLive || it.corner.trim().equals("LIVE", ignoreCase = true) }
                         if (movies.isNotEmpty()) {
                             blocks.add(
@@ -965,7 +966,7 @@ object MovieBoxBffApiClient {
                                     val aObj = altItems.optJSONObject(aIdx) ?: continue
                                     val aSubjObj = aObj.optJSONObject("subject")
                                     val aDeepLink = aObj.optString("deepLink")
-                                    val parsedSubj = aSubjObj?.let { parseBffMovieItem(it, isShortCategory = isShortsTab, defaultDeepLink = aDeepLink) }
+                                    val parsedSubj = aSubjObj?.let { parseBffMovieItem(it, isShortCategory = false, defaultDeepLink = aDeepLink) }
                                     if (parsedSubj != null &&
                                         (parsedSubj.isLive || parsedSubj.corner.trim().equals("LIVE", ignoreCase = true))
                                     ) {
@@ -1049,13 +1050,12 @@ object MovieBoxBffApiClient {
         val rYear = if (rDate.length >= 4) rDate.substring(0, 4) else ""
         val bGenre = bSubject?.optString("genre") ?: ""
         val bCorner = bSubject?.optString("corner") ?: ""
+        @Suppress("UNUSED_VARIABLE")
+        val unusedShortTab = isShortTab
         val bSubjectType = bSubject?.optInt("subjectType", 0)?.takeIf { it > 0 }
             ?: bItem.optInt("subjectType", 0)
-            .takeIf { it > 0 }
-            ?: if (isShortTab) 7 else 0
         val effectiveType = when {
             bSubjectType > 0 -> bSubjectType
-            bCorner.contains("Short", ignoreCase = true) -> 7
             bGenre.contains("TV Series", ignoreCase = true) || bGenre.equals("Series", ignoreCase = true) -> 2
             else -> 1
         }
@@ -1178,13 +1178,11 @@ object MovieBoxBffApiClient {
             ?: sObj.optInt("maxEp", 0).takeIf { it > 0 }
             ?: 0
 
-        val isShortMovie = isShortCategory ||
-            rawSubjectType == 7 ||
-            (source.equals("ugc-anime.com", ignoreCase = true) && uploadBy.equals("MiniTV", ignoreCase = true))
+        @Suppress("UNUSED_VARIABLE")
+        val unusedIsShortCategory = isShortCategory
 
         val effectiveSubjectType = when {
             rawSubjectType > 0 -> rawSubjectType
-            isShortMovie || corner.contains("Short", ignoreCase = true) -> 7
             genre.contains("Music", ignoreCase = true) || genre.contains("Song", ignoreCase = true) -> 6
             genre.contains("Kids", ignoreCase = true) || genre.contains("Cartoon", ignoreCase = true) -> 5
             genre.contains("Sport", ignoreCase = true) || genre.contains("Live", ignoreCase = true) -> 9
@@ -1220,7 +1218,7 @@ object MovieBoxBffApiClient {
             country = country,
             corner = corner,
             duration = durationFormatted,
-            isShort = isShortMovie || effectiveSubjectType == 7,
+            isShort = effectiveSubjectType == 7,
             detailPath = sObj.optString("detailPath"),
             source = source,
             uploadBy = uploadBy,

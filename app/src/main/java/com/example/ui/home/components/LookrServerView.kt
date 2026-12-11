@@ -208,7 +208,7 @@ fun LookrServerView(
                     LookrMediaCard(
                         item = item,
                         rank = index + 1,
-                        onClick = { onMovieClick(item, items, item.subjectType == 7 || item.isShort) }
+                        onClick = { onMovieClick(item, items, item.subjectType == 7) }
                     )
                 }
 

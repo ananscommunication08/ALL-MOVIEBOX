@@ -170,8 +170,6 @@ object LookrApiClient {
                     } else ""
                 }
 
-                val isShortTv = tag.equals("Short TV", ignoreCase = true) || classification.equals("Short TV", ignoreCase = true)
-
                 // Extract corner episodes if present
                 val cornerEp = Regex("""\b(\d+)\s*(?:EP|ep|Episodes|Ep)\b""").find(rawCorner)?.groupValues?.get(1)?.toIntOrNull()
                     ?: obj.optInt("episodeCount", 0).takeIf { it > 0 }
@@ -183,7 +181,6 @@ object LookrApiClient {
 
                 val effectiveSubjectType = when {
                     rawSubjectType > 0 -> rawSubjectType
-                    isShortTv -> 7
                     tag.contains("Music", ignoreCase = true) || classification.contains("Music", ignoreCase = true) -> 6
                     tag.contains("Kids", ignoreCase = true) || classification.contains("Kids", ignoreCase = true) -> 5
                     tag.contains("Sport", ignoreCase = true) || classification.contains("Sport", ignoreCase = true) -> 9
@@ -199,7 +196,6 @@ object LookrApiClient {
                     rawCorner.contains("Season", ignoreCase = true) || rawCorner.contains("Series", ignoreCase = true) -> true
                     Regex("""\b(\d+)\s*(?:EP|ep|Episodes|Ep)\b""").containsMatchIn(rawCorner) -> true
                     name.contains("Season ", ignoreCase = true) -> true
-                    isShortTv -> true
                     else -> false
                 }
 
@@ -221,7 +217,7 @@ object LookrApiClient {
                         directUrl = itemUrl,
                         detailPath = detailPath,
                         source = "lookr",
-                        isShort = isShortTv || effectiveSubjectType == 7,
+                        isShort = effectiveSubjectType == 7,
                         totalEpisodes = cornerEp,
                         isSeries = isSeries,
                         corner = rawCorner.ifBlank { if (isSeries) "Series" else "" },
@@ -397,7 +393,6 @@ object LookrApiClient {
 
                 val effectiveDetailSubjectType = when {
                     subjectType > 0 -> subjectType
-                    corner.contains("Short", ignoreCase = true) -> 7
                     genre.contains("Music", ignoreCase = true) || genre.contains("Song", ignoreCase = true) -> 6
                     genre.contains("Kids", ignoreCase = true) || genre.contains("Cartoon", ignoreCase = true) || corner.contains("Kids", ignoreCase = true) -> 5
                     genre.contains("Sport", ignoreCase = true) || genre.contains("Wrestling", ignoreCase = true) || genre.contains("Live", ignoreCase = true) -> 9
@@ -746,7 +741,6 @@ object LookrApiClient {
                 val rawSubjType = subjectObj.optInt("subjectType", 0)
                 val effectiveSubjectType = when {
                     rawSubjType > 0 -> rawSubjType
-                    rawCorner.contains("Short", ignoreCase = true) -> 7
                     genre.contains("Music", ignoreCase = true) -> 6
                     genre.contains("Kids", ignoreCase = true) -> 5
                     genre.contains("Sport", ignoreCase = true) -> 9

@@ -156,13 +156,10 @@ class SubjectTypeInfo {
       case 9:
         return liveSports;
       default:
-        final lower = genreOrTag.toLowerCase();
-        if (isShortsFallback ||
-            lower.contains('short tv') ||
-            lower.contains('mini drama') ||
-            lower.contains('shorts')) {
+        if (isShortsFallback) {
           return shortTv;
         }
+        final lower = genreOrTag.toLowerCase();
         if (lower.contains('music') || lower.contains('song')) {
           return musicVideo;
         }
@@ -527,8 +524,7 @@ class MovieItem {
   bool get isShortsContent =>
       isStoryTvServer ||
       isFreeReelsServer ||
-      subjectType == 7 ||
-      isShort;
+      subjectType == 7;
 
   bool get isLookrServer => source.toLowerCase() == 'lookr';
 
@@ -930,10 +926,7 @@ class HeroBanner {
       isFreeReelsServer: isFreeReelsServer,
       source: isFreeReelsServer ? 'freereels' : '',
       subjectType: effectiveType,
-      isShort: effectiveType == 7 ||
-          isFreeReelsServer ||
-          genre.toLowerCase().contains('short') ||
-          corner.toLowerCase().contains('short'),
+      isShort: effectiveType == 7 || isFreeReelsServer,
     );
   }
 }
