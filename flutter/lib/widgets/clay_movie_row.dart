@@ -88,7 +88,7 @@ class ClayMovieRow extends StatelessWidget {
             child: ListView.separated(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
               scrollDirection: Axis.horizontal,
-              cacheExtent: 360,
+              cacheExtent: 520,
               addAutomaticKeepAlives: false,
               itemCount: section.items.length,
               separatorBuilder: (_, __) => const SizedBox(width: 12),
@@ -123,15 +123,15 @@ class _TransparentPosterFrame extends StatelessWidget {
     required this.memCacheWidth,
     required this.maxWidthDiskCache,
     required this.radius,
-    required this.overlay,
     required this.fallbackIcon,
+    this.overlay,
   });
 
   final String imageUrl;
   final int memCacheWidth;
   final int maxWidthDiskCache;
   final double radius;
-  final Widget overlay;
+  final Widget? overlay;
   final Widget fallbackIcon;
 
   @override
@@ -139,6 +139,28 @@ class _TransparentPosterFrame extends StatelessWidget {
     final clay = context.clay;
     final cleanUrl = imageUrl.trim();
     final hasImage = cleanUrl.isNotEmpty;
+    final imageChild = hasImage
+        ? CachedNetworkImage(
+            imageUrl: cleanUrl,
+            memCacheWidth: memCacheWidth,
+            maxWidthDiskCache: maxWidthDiskCache,
+            fadeInDuration: Duration.zero,
+            fadeOutDuration: Duration.zero,
+            placeholderFadeInDuration: Duration.zero,
+            filterQuality: FilterQuality.low,
+            fit: BoxFit.fill,
+            width: double.infinity,
+            height: double.infinity,
+            placeholder: (_, __) => ColoredBox(color: clay.canvasDeep),
+            errorWidget: (_, __, ___) => Container(
+              color: clay.surfaceElevated,
+              child: fallbackIcon,
+            ),
+          )
+        : Container(
+            color: clay.surfaceElevated,
+            child: fallbackIcon,
+          );
 
     return Container(
       decoration: BoxDecoration(
@@ -147,35 +169,15 @@ class _TransparentPosterFrame extends StatelessWidget {
       ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(radius),
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            if (hasImage)
-              CachedNetworkImage(
-                imageUrl: cleanUrl,
-                memCacheWidth: memCacheWidth,
-                maxWidthDiskCache: maxWidthDiskCache,
-                fadeInDuration: Duration.zero,
-                fadeOutDuration: Duration.zero,
-                placeholderFadeInDuration: Duration.zero,
-                filterQuality: FilterQuality.low,
-                fit: BoxFit.fill,
-                width: double.infinity,
-                height: double.infinity,
-                placeholder: (_, __) => ColoredBox(color: clay.canvasDeep),
-                errorWidget: (_, __, ___) => Container(
-                  color: clay.surfaceElevated,
-                  child: fallbackIcon,
-                ),
-              )
-            else
-              Container(
-                color: clay.surfaceElevated,
-                child: fallbackIcon,
+        child: overlay == null
+            ? imageChild
+            : Stack(
+                fit: StackFit.expand,
+                children: [
+                  imageChild,
+                  overlay!,
+                ],
               ),
-            overlay,
-          ],
-        ),
       ),
     );
   }
@@ -265,17 +267,12 @@ class ClayPortraitMovieCard extends StatelessWidget {
         color: clay.textMuted,
       ),
       overlay: (languageBadge != null && languageBadge.isNotEmpty)
-          ? Stack(
-              fit: StackFit.expand,
-              children: [
-                Positioned(
-                  top: 6,
-                  left: 6,
-                  child: _MovieLanguageTag(language: languageBadge),
-                ),
-              ],
+          ? Positioned(
+              top: 6,
+              left: 6,
+              child: _MovieLanguageTag(language: languageBadge),
             )
-          : const SizedBox.shrink(),
+          : null,
     );
   }
 }
@@ -357,17 +354,12 @@ class ClayLandscapeMovieCard extends StatelessWidget {
       radius: 6,
       fallbackIcon: const SizedBox.shrink(),
       overlay: (languageBadge != null && languageBadge.isNotEmpty)
-          ? Stack(
-              fit: StackFit.expand,
-              children: [
-                Positioned(
-                  top: 6,
-                  left: 6,
-                  child: _MovieLanguageTag(language: languageBadge),
-                ),
-              ],
+          ? Positioned(
+              top: 6,
+              left: 6,
+              child: _MovieLanguageTag(language: languageBadge),
             )
-          : const SizedBox.shrink(),
+          : null,
     );
   }
 }

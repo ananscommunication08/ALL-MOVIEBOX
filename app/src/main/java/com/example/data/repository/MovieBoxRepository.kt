@@ -298,7 +298,7 @@ class MovieBoxRepository(private val context: Context) {
         tab: com.example.data.model.MovieBoxBffTab,
         pageNum: Int = 1,
         version: String = tab.initialVersion,
-        pageSize: Int = 8
+        pageSize: Int = 12
     ): com.example.data.model.MobileBffOperatingPageResult {
         return com.example.data.api.MovieBoxBffApiClient.fetchTabOperatingPage(
             tab = tab,

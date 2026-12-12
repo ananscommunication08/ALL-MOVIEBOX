@@ -1,3 +1,4 @@
+import 'dart:async' show unawaited;
 import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:typed_data';
@@ -6,6 +7,7 @@ import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:http/http.dart' as http;
 import '../models/movie_models.dart';
 import '../models/moviebox_bff_models.dart';
+import 'app_storage_service.dart';
 
 class MovieBoxBffService {
   MovieBoxBffService._();
@@ -129,6 +131,35 @@ class MovieBoxBffService {
     return Uri.parse('$_baseUrl$cleanEndpoint?$encodedQuery');
   }
 
+  static int _preferredTokenIndex = 0;
+
+  static final Map<String, MobileBffOperatingPageResult> _tabOperatingCache = {};
+  static final Map<String, GenreTopPageResult> _genreTopCache = {};
+  static final Map<String, RankingListPageResult> _rankingListCache = {};
+  static final Map<String, List<MovieItem>> _rankListMultiCache = {};
+
+  static MobileBffOperatingPageResult? getCachedTabOperatingPage(
+    MovieBoxBffTab tab,
+  ) {
+    return _tabOperatingCache[tab.id];
+  }
+
+  static Future<MobileBffOperatingPageResult?> loadDiskCachedTabOperatingPage(
+    MovieBoxBffTab tab,
+  ) async {
+    final mem = _tabOperatingCache[tab.id];
+    if (mem != null) return mem;
+    final raw = await AppStorageService.instance.readBffTabCacheJson(tab.id);
+    if (raw == null) return null;
+    final parsed = parseOperatingResponse(raw, tab);
+    if (parsed.isSuccess &&
+        (parsed.banners.isNotEmpty || parsed.blocks.isNotEmpty)) {
+      _tabOperatingCache[tab.id] = parsed;
+      return parsed;
+    }
+    return null;
+  }
+
   static Future<String?> _executeRequest({
     required String method,
     required String endpoint,
@@ -136,8 +167,11 @@ class MovieBoxBffService {
     String? jsonBody,
     String clientStatus = '1',
   }) async {
-    const tokens = [_primaryJwt, _secondaryJwt];
-    for (final token in tokens) {
+    final tokens = _preferredTokenIndex == 1
+        ? const [_secondaryJwt, _primaryJwt]
+        : const [_primaryJwt, _secondaryJwt];
+    for (var i = 0; i < tokens.length; i++) {
+      final token = tokens[i];
       final timestampMs = DateTime.now().millisecondsSinceEpoch;
       final clientBuild = buildClientBuild(timestampMs);
       final clientInfo = buildClientInfoJson(clientBuild);
@@ -156,7 +190,8 @@ class MovieBoxBffService {
         queryParams: queryParams,
       );
 
-      final request = http.Request(upperMethod, _buildWireUri(endpoint, queryParams));
+      final request =
+          http.Request(upperMethod, _buildWireUri(endpoint, queryParams));
       if (upperMethod == 'POST' && bodyBytes != null) {
         request.bodyBytes = bodyBytes;
       }
@@ -183,9 +218,9 @@ class MovieBoxBffService {
 
       try {
         final streamed =
-            await _client.send(request).timeout(const Duration(seconds: 15));
+            await _client.send(request).timeout(const Duration(seconds: 8));
         final resp = await http.Response.fromStream(streamed)
-            .timeout(const Duration(seconds: 15));
+            .timeout(const Duration(seconds: 8));
         if (resp.statusCode >= 200 &&
             resp.statusCode < 300 &&
             resp.body.trim().isNotEmpty) {
@@ -193,22 +228,25 @@ class MovieBoxBffService {
           if (root is Map<String, dynamic>) {
             final code = _int(root['code']);
             if (code == 0 && root['data'] != null) {
+              if (i == 1) {
+                _preferredTokenIndex = _preferredTokenIndex == 0 ? 1 : 0;
+              }
               return resp.body;
             }
           }
-          if (token == _primaryJwt) continue;
+          if (i == 0) continue;
           return null;
         } else {
           if ((resp.statusCode == 401 ||
                   resp.statusCode == 403 ||
                   resp.statusCode == 407) &&
-              token == _primaryJwt) {
+              i == 0) {
             continue;
           }
           return null;
         }
       } catch (_) {
-        if (token == _primaryJwt) continue;
+        if (i == 0) continue;
         return null;
       }
     }
@@ -220,7 +258,7 @@ class MovieBoxBffService {
     MovieBoxBffTab tab, {
     int pageNum = 1,
     String? version,
-    int pageSize = 8,
+    int pageSize = 12,
   }) async {
     if (tab == MovieBoxBffTab.shorts) {
       return fetchShortsTabOperating(version: version ?? tab.initialVersion);
@@ -236,7 +274,14 @@ class MovieBoxBffService {
       },
     );
     if (jsonStr == null) return const MobileBffOperatingPageResult();
-    return parseOperatingResponse(jsonStr, tab);
+    final parsed = parseOperatingResponse(jsonStr, tab);
+    if (pageNum == 1 &&
+        parsed.isSuccess &&
+        (parsed.banners.isNotEmpty || parsed.blocks.isNotEmpty)) {
+      _tabOperatingCache[tab.id] = parsed;
+      unawaited(AppStorageService.instance.writeBffTabCacheJson(tab.id, jsonStr));
+    }
+    return parsed;
   }
 
   // 2) Shorts Sections (GET tab-operating?tabId=13&version="")
@@ -451,9 +496,14 @@ class MovieBoxBffService {
     int page = 1,
     int perPage = 10,
   }) async {
-    if (categoryType.trim().isEmpty) return const GenreTopPageResult();
+    final catKey = categoryType.trim();
+    if (catKey.isEmpty) return const GenreTopPageResult();
+    final cacheKey = '$catKey:$page:$perPage';
+    final cached = _genreTopCache[cacheKey];
+    if (cached != null) return cached;
+
     final bodyJson = jsonEncode({
-      'type': categoryType,
+      'type': catKey,
       'page': page,
       'perPage': perPage,
     });
@@ -492,12 +542,17 @@ class MovieBoxBffService {
       final hasMore = pager != null && pager['hasMore'] is bool
           ? pager['hasMore'] as bool
           : items.length >= perPage;
-      return GenreTopPageResult(
+      final res = GenreTopPageResult(
         desc: desc,
         items: items,
         hasMore: hasMore,
         isSuccess: true,
       );
+      if (items.isNotEmpty) {
+        if (_genreTopCache.length >= 60) _genreTopCache.clear();
+        _genreTopCache[cacheKey] = res;
+      }
+      return res;
     } catch (_) {
       return const GenreTopPageResult();
     }
@@ -511,6 +566,10 @@ class MovieBoxBffService {
     int page = 1,
     int perPage = 12,
   }) async {
+    final cacheKey = '$tabId:$rankingListId:$categoryType:$page:$perPage';
+    final cached = _rankingListCache[cacheKey];
+    if (cached != null) return cached;
+
     final jsonStr = await _executeRequest(
       method: 'GET',
       endpoint: 'tab/ranking-list',
@@ -555,7 +614,7 @@ class MovieBoxBffService {
       final nextPage =
           _int(pager?['nextPage']) > 0 ? _int(pager?['nextPage']) : page + 1;
 
-      return RankingListPageResult(
+      final res = RankingListPageResult(
         title: title,
         categories: categories,
         currentCategoryType: currentCategory,
@@ -564,6 +623,11 @@ class MovieBoxBffService {
         nextPage: nextPage,
         isSuccess: true,
       );
+      if (subjects.isNotEmpty) {
+        if (_rankingListCache.length >= 60) _rankingListCache.clear();
+        _rankingListCache[cacheKey] = res;
+      }
+      return res;
     } catch (_) {
       return const RankingListPageResult();
     }
@@ -576,6 +640,10 @@ class MovieBoxBffService {
     bool isShortTab = false,
   }) async {
     if (opId.trim().isEmpty || categoryId.trim().isEmpty) return const [];
+    final cacheKey = '${opId.trim()}:${categoryId.trim()}:$isShortTab';
+    final cached = _rankListMultiCache[cacheKey];
+    if (cached != null) return cached;
+
     final jsonStr = await _executeRequest(
       method: 'GET',
       endpoint: 'tab-operating-ranklistmulti',
@@ -586,10 +654,15 @@ class MovieBoxBffService {
       clientStatus: '0',
     );
     if (jsonStr == null) return const [];
-    return parseOperatingRankListMultiResponse(
+    final items = parseOperatingRankListMultiResponse(
       jsonStr,
       isShortTab: isShortTab,
     );
+    if (items.isNotEmpty) {
+      if (_rankListMultiCache.length >= 60) _rankListMultiCache.clear();
+      _rankListMultiCache[cacheKey] = items;
+    }
+    return items;
   }
 
   @visibleForTesting

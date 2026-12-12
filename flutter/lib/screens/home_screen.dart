@@ -254,23 +254,74 @@ class _HomeScreenState extends State<HomeScreen> {
     final freshSessionId = MobileBffTabFeedState.generateSessionId();
 
     final prev = _mobileStateFor(tab);
-    setState(() {
-      _isMovieBoxLoading = true;
-      _mobileTabStates[tab] = prev.copyWith(
-        banners: forceRefresh ? const [] : prev.banners,
-        blocks: forceRefresh ? const [] : prev.blocks,
-        trendingItems: forceRefresh ? const [] : prev.trendingItems,
-        operatingPageNum: 1,
-        operatingVersion: tab.initialVersion,
-        operatingHasMore: tab != MovieBoxBffTab.shorts,
-        trendingPageNum: 0,
-        trendingHasMore: true,
-        sessionId: freshSessionId,
-        isLoadingInitial: true,
-        isLoadingMore: false,
-        hasFailed: false,
+    MobileBffOperatingPageResult? cachedPage;
+    if (!forceRefresh && tab != MovieBoxBffTab.shorts) {
+      cachedPage = MovieBoxBffService.getCachedTabOperatingPage(tab) ??
+          await MovieBoxBffService.loadDiskCachedTabOperatingPage(tab);
+      if (!mounted || _mobileLoadGen[tab] != gen) return;
+    }
+    final usableCache = (cachedPage != null &&
+            (cachedPage.banners.isNotEmpty || cachedPage.blocks.isNotEmpty))
+        ? cachedPage
+        : null;
+    final hasCache = usableCache != null;
+
+    if (usableCache != null) {
+      for (final block in usableCache.blocks) {
+        if (block is MultiTabRankingUiBlock && block.ranking.tabs.isNotEmpty) {
+          final firstCatId = block.ranking.tabs.first.categoryId.trim();
+          if (firstCatId.isNotEmpty) {
+            _selectedRankingSubTabs.putIfAbsent(
+              block.ranking.id,
+              () => firstCatId,
+            );
+          }
+        }
+      }
+      setState(() {
+        _isMobileBffActive = true;
+        _useMobileBffFallback = false;
+        _isMovieBoxLoading = false;
+        _mobileTabStates[tab] = prev.copyWith(
+          banners: usableCache.banners,
+          blocks: usableCache.blocks,
+          operatingPageNum: 1,
+          operatingVersion: usableCache.version.trim().isNotEmpty
+              ? usableCache.version
+              : tab.initialVersion,
+          operatingHasMore: usableCache.hasMore,
+          trendingPageNum: 0,
+          trendingHasMore: true,
+          sessionId: freshSessionId,
+          isLoadingInitial: false,
+          isLoadingMore: false,
+          hasLoadedOnce: true,
+          hasFailed: false,
+        );
+      });
+      _prefetchInitialBffImages(
+        banners: usableCache.banners,
+        blocks: usableCache.blocks,
       );
-    });
+    } else {
+      setState(() {
+        _isMovieBoxLoading = true;
+        _mobileTabStates[tab] = prev.copyWith(
+          banners: forceRefresh ? const [] : prev.banners,
+          blocks: forceRefresh ? const [] : prev.blocks,
+          trendingItems: forceRefresh ? const [] : prev.trendingItems,
+          operatingPageNum: 1,
+          operatingVersion: tab.initialVersion,
+          operatingHasMore: tab != MovieBoxBffTab.shorts,
+          trendingPageNum: 0,
+          trendingHasMore: true,
+          sessionId: freshSessionId,
+          isLoadingInitial: true,
+          isLoadingMore: false,
+          hasFailed: false,
+        );
+      });
+    }
 
     var accumulatedBanners = const <HeroBanner>[];
     var accumulatedBlocks = const <MobileBffBlock>[];
@@ -313,8 +364,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
       opHasMore = opRes.hasMore;
       if (attempts == 1 &&
-          opHasMore &&
-          accumulatedBlocks.length < 3 &&
+          !hasCache &&
           (accumulatedBanners.isNotEmpty || accumulatedBlocks.isNotEmpty)) {
         for (final block in accumulatedBlocks) {
           if (block is MultiTabRankingUiBlock && block.ranking.tabs.isNotEmpty) {
@@ -372,7 +422,8 @@ class _HomeScreenState extends State<HomeScreen> {
     var initialTrendingHasMore = true;
     var initialTrendingPage = 0;
 
-    if (tab == MovieBoxBffTab.shorts || !opHasMore || !anyOperatingSucceeded) {
+    if (!hasCache &&
+        (tab == MovieBoxBffTab.shorts || !opHasMore || !anyOperatingSucceeded)) {
       (List<MovieItem>, bool) trendingRes;
       try {
         trendingRes = tab == MovieBoxBffTab.shorts
@@ -402,7 +453,8 @@ class _HomeScreenState extends State<HomeScreen> {
       }
     }
 
-    if (accumulatedBlocks.isEmpty &&
+    if (!hasCache &&
+        accumulatedBlocks.isEmpty &&
         initialTrendingHasMore &&
         initialTrendingItems.isNotEmpty) {
       (List<MovieItem>, bool) page2Res;
@@ -444,6 +496,10 @@ class _HomeScreenState extends State<HomeScreen> {
         initialTrendingItems.isNotEmpty;
 
     if (!totalLoaded) {
+      if (hasCache) {
+        setState(() => _isMovieBoxLoading = false);
+        return;
+      }
       setState(() {
         _mobileTabStates[tab] = _mobileStateFor(tab).copyWith(
           isLoadingInitial: false,
@@ -462,15 +518,22 @@ class _HomeScreenState extends State<HomeScreen> {
     }
 
     setState(() {
-      _mobileTabStates[tab] = _mobileStateFor(tab).copyWith(
+      final current = _mobileStateFor(tab);
+      _mobileTabStates[tab] = current.copyWith(
         banners: accumulatedBanners,
         blocks: accumulatedBlocks,
-        trendingItems: initialTrendingItems,
+        trendingItems: initialTrendingItems.isNotEmpty
+            ? initialTrendingItems
+            : current.trendingItems,
         operatingPageNum: opPageNum,
         operatingVersion: opVersion,
         operatingHasMore: opHasMore,
-        trendingPageNum: initialTrendingPage,
-        trendingHasMore: initialTrendingHasMore,
+        trendingPageNum: initialTrendingPage > 0
+            ? initialTrendingPage
+            : current.trendingPageNum,
+        trendingHasMore: initialTrendingItems.isNotEmpty
+            ? initialTrendingHasMore
+            : current.trendingHasMore,
         sessionId: freshSessionId,
         isLoadingInitial: false,
         isLoadingMore: false,
@@ -481,11 +544,13 @@ class _HomeScreenState extends State<HomeScreen> {
       _useMobileBffFallback = false;
       _isMovieBoxLoading = false;
     });
-    _prefetchInitialBffImages(
-      banners: accumulatedBanners,
-      blocks: accumulatedBlocks,
-      trendingItems: initialTrendingItems,
-    );
+    if (!hasCache) {
+      _prefetchInitialBffImages(
+        banners: accumulatedBanners,
+        blocks: accumulatedBlocks,
+        trendingItems: initialTrendingItems,
+      );
+    }
   }
 
   void _prefetchInitialBffImages({
@@ -512,7 +577,7 @@ class _HomeScreenState extends State<HomeScreen> {
       );
     }
 
-    for (final b in banners.take(4)) {
+    for (final b in banners.take(2)) {
       warm(b.backdropUrl.isNotEmpty ? b.backdropUrl : b.posterUrl, 720, 760);
       final poster = b.posterUrl.isNotEmpty ? b.posterUrl : b.backdropUrl;
       if (poster.isNotEmpty) warm(poster, 140, 160);
@@ -520,7 +585,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
     var warmedRows = 0;
     for (final block in blocks) {
-      if (warmedRows >= 5) break;
+      if (warmedRows >= 2) break;
       switch (block) {
         case MultiTabRankingUiBlock():
           final subjects = block.ranking.tabs.isNotEmpty
@@ -537,7 +602,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   subjects.where((m) => m.title.trim().isNotEmpty).length,
             );
             final memW = isCompact ? 180 : 260;
-            for (final m in subjects.take(8)) {
+            for (final m in subjects.take(4)) {
               warm(
                 m.coverUrl.isNotEmpty ? m.coverUrl : m.backdropUrl,
                 memW,
@@ -566,7 +631,7 @@ class _HomeScreenState extends State<HomeScreen> {
             final memW = isLand
                 ? (isCompact ? 350 : 420)
                 : (isCompact ? 180 : 260);
-            for (final m in visibleItems.take(8)) {
+            for (final m in visibleItems.take(4)) {
               warm(
                 isLand
                     ? (m.backdropUrl.isNotEmpty ? m.backdropUrl : m.coverUrl)
@@ -599,15 +664,17 @@ class _HomeScreenState extends State<HomeScreen> {
             final memW = isLand
                 ? (isCompact ? 350 : 420)
                 : (isCompact ? 180 : 260);
-            for (final it in visible.take(8)) {
+            for (final it in visible.take(4)) {
               warm(it.imageUrl, memW, memW + 20);
             }
           }
       }
     }
 
-    for (final m in trendingItems.take(9)) {
-      warm(m.coverUrl.isNotEmpty ? m.coverUrl : m.backdropUrl, 260, 280);
+    if (blocks.isEmpty) {
+      for (final m in trendingItems.take(6)) {
+        warm(m.coverUrl.isNotEmpty ? m.coverUrl : m.backdropUrl, 260, 280);
+      }
     }
   }
 
@@ -1692,7 +1759,7 @@ class _HomeScreenState extends State<HomeScreen> {
       onRefresh: () => _refreshMobileBffTab(MovieBoxBffTab.home),
       child: CustomScrollView(
         controller: _scrollController,
-        cacheExtent: 550,
+        cacheExtent: 950,
         physics: const AlwaysScrollableScrollPhysics(),
         slivers: [
           if (_movieBoxFeed.heroBanners.isNotEmpty)
@@ -1825,7 +1892,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       onRefresh: () => _refreshMobileBffTab(_activeMobileTab),
                       child: CustomScrollView(
                         controller: _scrollController,
-                        cacheExtent: 550,
+                        cacheExtent: 950,
                         physics: const AlwaysScrollableScrollPhysics(),
                         slivers: [
                           if (tabState.banners.isNotEmpty)

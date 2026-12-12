@@ -221,8 +221,8 @@ fun MovieCard(
     val imageModel = movie.coverUrl.ifBlank { movie.backdropUrl }
     if (imageModel.isBlank() && !isStaffCard) return
     val context = LocalContext.current
-    val decodeW = if (isCompact) 180 else 260
-    val decodeH = if (isCompact) 270 else 390
+    val decodeW = if (isCompact) 180 else 240
+    val decodeH = if (isCompact) 270 else 360
     val imageRequest = remember(imageModel, context, decodeW, decodeH) {
         ImageRequest.Builder(context)
             .data(imageModel)
@@ -429,8 +429,8 @@ fun MovieLandscapeCard(
     val imageModel = movie.backdropUrl.ifBlank { movie.coverUrl }
     if (imageModel.isBlank()) return
     val context = LocalContext.current
-    val decodeW = if (isCompact) 352 else 420
-    val decodeH = if (isCompact) 198 else 236
+    val decodeW = if (isCompact) 352 else 400
+    val decodeH = if (isCompact) 198 else 225
     val imageRequest = remember(imageModel, context, decodeW, decodeH) {
         ImageRequest.Builder(context)
             .data(imageModel)

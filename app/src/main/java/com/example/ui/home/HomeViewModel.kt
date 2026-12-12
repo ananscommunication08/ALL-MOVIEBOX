@@ -217,6 +217,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     init {
+        com.example.data.api.MovieBoxBffApiClient.initDiskCache(application)
         com.example.data.repository.WatchHistoryManager.init(application)
         com.example.data.repository.RecentSearchesManager.init(application)
         val savedStars = favoriteStarsPrefs.getStringSet("favorite_star_ids", emptySet())?.toSet() ?: emptySet()
@@ -227,20 +228,24 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun loadData() {
-        // Keep current MovieBox H5 + bundled feed warm in background as automatic fallback
+        // Primary MovieBox Mobile BFF Home load (do not fire competing legacy H5 network requests at startup)
+        loadMobileBffTab(MovieBoxBffTab.HOME, isInitialLaunch = true)
+
+        // Load bundled classic feed from disk (< 5ms) in background solely as instant offline fallback
         viewModelScope.launch(Dispatchers.IO) {
-            repository.getHomeFeedStream().collectLatest { feed ->
-                val currentCategory = _uiState.value.selectedCategoryFilter
-                val currentPlatform = _uiState.value.selectedPlatform
+            val bundled = com.example.data.api.MovieBoxApiClient.loadBundledHomeFeed(getApplication())
+            if (bundled.sections.isNotEmpty() || bundled.heroBanners.isNotEmpty()) {
+                val stateSnap = _uiState.value
                 val filtered = computeFilteredSections(
-                    feed.sections,
-                    currentCategory,
-                    currentPlatform
+                    bundled.sections,
+                    stateSnap.selectedCategoryFilter,
+                    stateSnap.selectedPlatform
                 )
                 withContext(Dispatchers.Main) {
                     _uiState.update { state ->
-                        state.copy(
-                            feedData = feed,
+                        if (state.feedData.sections.isNotEmpty()) state
+                        else state.copy(
+                            feedData = bundled,
                             isLoading = if (state.useMobileBffFallback) false else state.isLoading,
                             filteredSections = filtered
                         )
@@ -248,9 +253,6 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
         }
-
-        // Primary MovieBox Mobile BFF Home load
-        loadMobileBffTab(MovieBoxBffTab.HOME, isInitialLaunch = true)
     }
 
     fun selectMobileTab(tab: MovieBoxBffTab) {
@@ -278,19 +280,17 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                 isRefreshing = false
             )
         }
-        if (_uiState.value.feedData.sections.isEmpty()) {
-            viewModelScope.launch {
-                val fallbackFeed = repository.refreshHomeFeed()
-                _uiState.update { state ->
-                    state.copy(
-                        feedData = fallbackFeed,
-                        filteredSections = computeFilteredSections(
-                            fallbackFeed.sections,
-                            state.selectedCategoryFilter,
-                            state.selectedPlatform
-                        )
+        viewModelScope.launch {
+            val fallbackFeed = repository.refreshHomeFeed()
+            _uiState.update { state ->
+                state.copy(
+                    feedData = fallbackFeed,
+                    filteredSections = computeFilteredSections(
+                        fallbackFeed.sections,
+                        state.selectedCategoryFilter,
+                        state.selectedPlatform
                     )
-                }
+                )
             }
         }
     }
@@ -339,21 +339,66 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     ) {
         mobileTabLoadJobs[tab]?.cancel()
         val freshSessionId = java.util.UUID.randomUUID().toString()
-        updateMobileTabState(tab) { prev ->
-            prev.copy(
-                banners = if (forceRefresh) emptyList() else prev.banners,
-                blocks = if (forceRefresh) emptyList() else prev.blocks,
-                trendingItems = if (forceRefresh) emptyList() else prev.trendingItems,
-                operatingPageNum = 1,
-                operatingVersion = tab.initialVersion,
-                operatingHasMore = tab != MovieBoxBffTab.SHORTS,
-                trendingPageNum = 0,
-                trendingHasMore = true,
-                sessionId = freshSessionId,
-                isLoadingInitial = true,
-                isLoadingMore = false,
-                hasFailed = false
-            )
+        val syncCached = if (!forceRefresh && tab != MovieBoxBffTab.SHORTS) {
+            com.example.data.api.MovieBoxBffApiClient.getCachedTabOperatingPage(tab)
+        } else {
+            null
+        }
+        val hasSyncCache = syncCached != null && (syncCached.banners.isNotEmpty() || syncCached.blocks.isNotEmpty())
+        if (hasSyncCache && syncCached != null) {
+            val cachedSubTabs = mutableMapOf<String, String>()
+            syncCached.blocks.filterIsInstance<MobileBffBlock.MultiTabRankingUiBlock>().forEach { block ->
+                val firstCatId = block.ranking.tabs.firstOrNull()?.categoryId
+                if (!firstCatId.isNullOrBlank()) {
+                    cachedSubTabs[block.ranking.id] = firstCatId
+                }
+            }
+            if (cachedSubTabs.isNotEmpty()) {
+                _uiState.update { state ->
+                    state.copy(selectedRankingSubTabs = cachedSubTabs + state.selectedRankingSubTabs)
+                }
+            }
+            updateMobileTabState(tab) { prev ->
+                prev.copy(
+                    banners = syncCached.banners,
+                    blocks = syncCached.blocks,
+                    operatingPageNum = 1,
+                    operatingVersion = syncCached.version.ifBlank { tab.initialVersion },
+                    operatingHasMore = syncCached.hasMore,
+                    trendingPageNum = 0,
+                    trendingHasMore = true,
+                    sessionId = freshSessionId,
+                    isLoadingInitial = false,
+                    isLoadingMore = false,
+                    hasLoadedOnce = true,
+                    hasFailed = false
+                )
+            }
+            _uiState.update {
+                it.copy(
+                    isMobileBffActive = true,
+                    useMobileBffFallback = false,
+                    isLoading = false,
+                    isRefreshing = false
+                )
+            }
+        } else {
+            updateMobileTabState(tab) { prev ->
+                prev.copy(
+                    banners = if (forceRefresh) emptyList() else prev.banners,
+                    blocks = if (forceRefresh) emptyList() else prev.blocks,
+                    trendingItems = if (forceRefresh) emptyList() else prev.trendingItems,
+                    operatingPageNum = 1,
+                    operatingVersion = tab.initialVersion,
+                    operatingHasMore = tab != MovieBoxBffTab.SHORTS,
+                    trendingPageNum = 0,
+                    trendingHasMore = true,
+                    sessionId = freshSessionId,
+                    isLoadingInitial = true,
+                    isLoadingMore = false,
+                    hasFailed = false
+                )
+            }
         }
 
         mobileTabLoadJobs[tab] = viewModelScope.launch {
@@ -399,7 +444,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                 val hasEnoughContent = accumulatedBlocks.size >= 3
                 val hasAnyContent = accumulatedBanners.isNotEmpty() || accumulatedBlocks.isNotEmpty()
 
-                if (hasAnyContent && opHasMore && !hasEnoughContent && attempts == 1 && tab != MovieBoxBffTab.SHORTS) {
+                if (hasAnyContent && attempts == 1 && !hasSyncCache) {
                     val page1SubTabs = mutableMapOf<String, String>()
                     accumulatedBlocks.filterIsInstance<MobileBffBlock.MultiTabRankingUiBlock>().forEach { block ->
                         val firstCatId = block.ranking.tabs.firstOrNull()?.categoryId
@@ -421,9 +466,17 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                             operatingHasMore = opHasMore,
                             sessionId = freshSessionId,
                             isLoadingInitial = false,
-                            isLoadingMore = true,
+                            isLoadingMore = false,
                             hasLoadedOnce = true,
                             hasFailed = false
+                        )
+                    }
+                    _uiState.update {
+                        it.copy(
+                            isMobileBffActive = true,
+                            useMobileBffFallback = false,
+                            isLoading = false,
+                            isRefreshing = false
                         )
                     }
                 }
@@ -452,7 +505,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             var initialTrendingItems = emptyList<MovieItem>()
             var initialTrendingHasMore = true
             var initialTrendingPage = 0
-            if (tab == MovieBoxBffTab.SHORTS || !opHasMore || !anyOperatingSucceeded) {
+            if (!hasSyncCache && (tab == MovieBoxBffTab.SHORTS || !opHasMore || !anyOperatingSucceeded)) {
                 val (items, hasMore) = try {
                     if (tab == MovieBoxBffTab.SHORTS) {
                         repository.fetchMobileBffShortsTrending(page = 1, sessionId = freshSessionId, perPage = 12)
@@ -472,7 +525,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             }
 
             // Tabs without operating sections (e.g. Indian / Shorts): prefetch page 2 immediately so multiple horizontal rows populate
-            if (accumulatedBlocks.isEmpty() && initialTrendingHasMore && initialTrendingItems.isNotEmpty()) {
+            if (!hasSyncCache && accumulatedBlocks.isEmpty() && initialTrendingHasMore && initialTrendingItems.isNotEmpty()) {
                 val (page2Items, page2HasMore) = try {
                     if (tab == MovieBoxBffTab.SHORTS) {
                         repository.fetchMobileBffShortsTrending(page = 2, sessionId = freshSessionId, perPage = 12)
@@ -494,6 +547,10 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             val totalLoaded = accumulatedBanners.isNotEmpty() || accumulatedBlocks.isNotEmpty() || initialTrendingItems.isNotEmpty()
 
             if (!totalLoaded) {
+                if (hasSyncCache) {
+                    _uiState.update { it.copy(isLoading = false, isRefreshing = false) }
+                    return@launch
+                }
                 updateMobileTabState(tab) { prev ->
                     prev.copy(
                         isLoadingInitial = false,
@@ -517,12 +574,12 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                 prev.copy(
                     banners = accumulatedBanners,
                     blocks = accumulatedBlocks,
-                    trendingItems = initialTrendingItems,
+                    trendingItems = if (initialTrendingItems.isNotEmpty()) initialTrendingItems else prev.trendingItems,
                     operatingPageNum = opPageNum,
                     operatingVersion = opVersion,
                     operatingHasMore = opHasMore,
-                    trendingPageNum = initialTrendingPage,
-                    trendingHasMore = initialTrendingHasMore,
+                    trendingPageNum = if (initialTrendingPage > 0) initialTrendingPage else prev.trendingPageNum,
+                    trendingHasMore = if (initialTrendingItems.isNotEmpty()) initialTrendingHasMore else prev.trendingHasMore,
                     sessionId = freshSessionId,
                     isLoadingInitial = false,
                     isLoadingMore = false,
@@ -764,18 +821,27 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         title: String = "Rankings"
     ) {
         mobileRankingJob?.cancel()
+        val cached = com.example.data.api.MovieBoxBffApiClient.getCachedTabRankingList(
+            tabId = tabId,
+            rankingListId = rankingListId,
+            categoryType = categoryType,
+            page = 1,
+            perPage = 12
+        )
         _uiState.update {
             it.copy(
-                mobileRankingTitle = title,
+                mobileRankingTitle = cached?.title?.ifBlank { title } ?: title,
                 mobileRankingTabId = tabId,
                 mobileRankingListId = rankingListId,
-                mobileRankingCategories = emptyList(),
-                mobileRankingSelectedCategoryType = categoryType,
-                mobileRankingItems = emptyList(),
-                isMobileRankingLoading = true,
+                mobileRankingCategories = cached?.categories ?: emptyList(),
+                mobileRankingSelectedCategoryType = cached?.currentCategoryType?.ifBlank {
+                    categoryType.ifBlank { cached.categories.firstOrNull()?.type ?: "" }
+                } ?: categoryType,
+                mobileRankingItems = cached?.subjects ?: emptyList(),
+                isMobileRankingLoading = cached == null,
                 isMobileRankingLoadingMore = false,
-                mobileRankingHasMore = false,
-                mobileRankingNextPage = 2,
+                mobileRankingHasMore = cached?.let { res -> res.hasMore && res.subjects.isNotEmpty() } ?: false,
+                mobileRankingNextPage = cached?.nextPage ?: 2,
                 screenStack = it.screenStack + AppScreen.MobileRanking(
                     tabId = tabId,
                     rankingListId = rankingListId,
@@ -784,6 +850,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                 )
             )
         }
+        if (cached != null) return
         mobileRankingJob = viewModelScope.launch {
             val res = try {
                 repository.fetchMobileBffRankingList(
@@ -818,16 +885,25 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         val state = _uiState.value
         if (state.mobileRankingSelectedCategoryType == categoryType && state.mobileRankingItems.isNotEmpty()) return
         mobileRankingJob?.cancel()
+        val cached = com.example.data.api.MovieBoxBffApiClient.getCachedTabRankingList(
+            tabId = state.mobileRankingTabId,
+            rankingListId = state.mobileRankingListId,
+            categoryType = categoryType,
+            page = 1,
+            perPage = 12
+        )
         _uiState.update {
             it.copy(
-                mobileRankingSelectedCategoryType = categoryType,
-                mobileRankingItems = emptyList(),
-                isMobileRankingLoading = true,
+                mobileRankingSelectedCategoryType = cached?.currentCategoryType?.ifBlank { categoryType } ?: categoryType,
+                mobileRankingCategories = cached?.categories?.ifEmpty { it.mobileRankingCategories } ?: it.mobileRankingCategories,
+                mobileRankingItems = cached?.subjects ?: emptyList(),
+                isMobileRankingLoading = cached == null,
                 isMobileRankingLoadingMore = false,
-                mobileRankingHasMore = false,
-                mobileRankingNextPage = 2
+                mobileRankingHasMore = cached?.let { res -> res.hasMore && res.subjects.isNotEmpty() } ?: false,
+                mobileRankingNextPage = cached?.nextPage ?: 2
             )
         }
+        if (cached != null) return
         mobileRankingJob = viewModelScope.launch {
             val res = try {
                 repository.fetchMobileBffRankingList(
@@ -885,19 +961,25 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
     fun openCategoryPage(categoryType: String, title: String = "Category") {
         mobileCategoryJob?.cancel()
+        val cached = com.example.data.api.MovieBoxBffApiClient.getCachedGenreTop(
+            categoryType = categoryType,
+            page = 1,
+            perPage = 12
+        )
         _uiState.update {
             it.copy(
                 mobileCategoryType = categoryType,
                 mobileCategoryTitle = title,
-                mobileCategoryDesc = "",
-                mobileCategoryItems = emptyList(),
-                isMobileCategoryLoading = true,
+                mobileCategoryDesc = cached?.desc ?: "",
+                mobileCategoryItems = cached?.items ?: emptyList(),
+                isMobileCategoryLoading = cached == null,
                 isMobileCategoryLoadingMore = false,
-                mobileCategoryHasMore = false,
+                mobileCategoryHasMore = cached?.let { res -> res.hasMore && res.items.isNotEmpty() } ?: false,
                 mobileCategoryPage = 1,
                 screenStack = it.screenStack + AppScreen.MobileCategory(categoryType = categoryType, title = title)
             )
         }
+        if (cached != null) return
         mobileCategoryJob = viewModelScope.launch {
             val res = try {
                 repository.fetchMobileBffGenreTop(categoryType = categoryType, page = 1, perPage = 12)

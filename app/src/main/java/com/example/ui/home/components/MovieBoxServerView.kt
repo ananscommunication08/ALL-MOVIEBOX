@@ -92,7 +92,7 @@ fun MovieBoxServerView(
     val listState = rememberLazyListState()
     val context = LocalContext.current
 
-    // Prefetch hero banners, top 5 operating blocks, and initial trending items with exact Coil MemoryCache keys
+    // Lightly prefetch only top visible hero banners & first 2 rows so visible cards load instantaneously
     LaunchedEffect(activeTab, tabState.banners.size, tabState.blocks.size, tabState.trendingItems.size) {
         val loader = Coil.imageLoader(context)
         fun warm(url: String, w: Int, h: Int) {
@@ -108,21 +108,23 @@ fun MovieBoxServerView(
                     .build()
             )
         }
-        tabState.banners.take(4).forEach { banner ->
+        tabState.banners.take(2).forEach { banner ->
             val bg = banner.backdropUrl.ifBlank { banner.posterUrl }
             warm(bg, 720, 405)
             val poster = banner.posterUrl.ifBlank { banner.backdropUrl }
             warm(poster, 140, 210)
         }
-        tabState.blocks.take(5).forEach { block ->
+        tabState.blocks.take(2).forEach { block ->
             warmBlockImages(block, selectedRankingSubTabs, inlineRankingCache, ::warm)
         }
-        tabState.trendingItems.take(12).forEach { movie ->
-            warm(movie.coverUrl.ifBlank { movie.backdropUrl }, 260, 390)
+        if (tabState.blocks.isEmpty()) {
+            tabState.trendingItems.take(6).forEach { movie ->
+                warm(movie.coverUrl.ifBlank { movie.backdropUrl }, 240, 360)
+            }
         }
     }
 
-    // Scroll-ahead prefetching so upcoming rows and trending items are already decoded in RAM before reaching viewport
+    // Gentle scroll-ahead prefetching without flooding the image socket queue
     LaunchedEffect(listState, activeTab, tabState.blocks.size, tabState.trendingItems.size) {
         val loader = Coil.imageLoader(context)
         val prefetchedIndices = HashSet<Int>()
@@ -144,17 +146,17 @@ fun MovieBoxServerView(
             .collect { lastVisible ->
                 val blockOffset = if (tabState.banners.isNotEmpty()) 1 else 0
                 val lookAheadStart = (lastVisible - blockOffset + 1).coerceAtLeast(0)
-                val lookAheadEnd = (lookAheadStart + 3).coerceAtMost(tabState.blocks.lastIndex)
+                val lookAheadEnd = (lookAheadStart + 1).coerceAtMost(tabState.blocks.lastIndex)
                 for (bi in lookAheadStart..lookAheadEnd) {
                     if (prefetchedIndices.add(bi)) {
                         warmBlockImages(tabState.blocks[bi], selectedRankingSubTabs, inlineRankingCache, ::warm)
                     }
                 }
                 val trendingStartIdx = blockOffset + tabState.blocks.size + 1
-                if (lastVisible + 3 >= trendingStartIdx && tabState.trendingItems.isNotEmpty()) {
+                if (lastVisible + 2 >= trendingStartIdx && tabState.trendingItems.isNotEmpty()) {
                     val approxTrendingItem = ((lastVisible - trendingStartIdx).coerceAtLeast(0)) * 3
-                    tabState.trendingItems.drop(approxTrendingItem).take(15).forEach { movie ->
-                        warm(movie.coverUrl.ifBlank { movie.backdropUrl }, 260, 390)
+                    tabState.trendingItems.drop(approxTrendingItem).take(6).forEach { movie ->
+                        warm(movie.coverUrl.ifBlank { movie.backdropUrl }, 240, 360)
                     }
                 }
             }
@@ -616,29 +618,6 @@ private fun MultiTabRankingSectionView(
 ) {
     val cardW = if (compactCards) 90.dp else 128.dp
     val cardH = if (compactCards) 135.dp else 192.dp
-    val context = LocalContext.current
-    LaunchedEffect(activeCategoryId, items.size, compactCards) {
-        if (items.isNotEmpty()) {
-            val loader = Coil.imageLoader(context)
-            val w = if (compactCards) 180 else 260
-            val h = if (compactCards) 270 else 390
-            items.take(8).forEach { movie ->
-                val url = movie.coverUrl.ifBlank { movie.backdropUrl }
-                if (url.isNotBlank()) {
-                    loader.enqueue(
-                        ImageRequest.Builder(context)
-                            .data(url)
-                            .size(w, h)
-                            .scale(Scale.FILL)
-                            .precision(Precision.INEXACT)
-                            .allowRgb565(true)
-                            .allowHardware(true)
-                            .build()
-                    )
-                }
-            }
-        }
-    }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -953,9 +932,9 @@ private inline fun warmBlockImages(
                 totalCount = visibleItems.size,
                 titledCount = visibleItems.count { it.title.isNotBlank() }
             )
-            val w = if (isLand) (if (isCompact) 352 else 420) else (if (isCompact) 180 else 260)
-            val h = if (isLand) (if (isCompact) 198 else 236) else (if (isCompact) 270 else 390)
-            visibleItems.take(8).forEach { item ->
+            val w = if (isLand) (if (isCompact) 352 else 400) else (if (isCompact) 180 else 240)
+            val h = if (isLand) (if (isCompact) 198 else 225) else (if (isCompact) 270 else 360)
+            visibleItems.take(4).forEach { item ->
                 val url = if (isLand) item.backdropUrl.ifBlank { item.coverUrl } else item.coverUrl.ifBlank { item.backdropUrl }
                 warm(url, w, h)
             }
@@ -972,9 +951,9 @@ private inline fun warmBlockImages(
                 totalCount = items.size,
                 titledCount = items.count { it.title.isNotBlank() }
             )
-            val w = if (isCompact) 180 else 260
-            val h = if (isCompact) 270 else 390
-            items.take(8).forEach { item ->
+            val w = if (isCompact) 180 else 240
+            val h = if (isCompact) 270 else 360
+            items.take(4).forEach { item ->
                 warm(item.coverUrl.ifBlank { item.backdropUrl }, w, h)
             }
         }
@@ -992,9 +971,9 @@ private inline fun warmBlockImages(
                 totalCount = visibleItems.size,
                 titledCount = visibleItems.count { it.title.isNotBlank() }
             )
-            val w = if (isLand) (if (isCompact) 352 else 420) else (if (isCompact) 180 else 260)
-            val h = if (isLand) (if (isCompact) 198 else 236) else (if (isCompact) 270 else 390)
-            visibleItems.take(8).forEach { item ->
+            val w = if (isLand) (if (isCompact) 352 else 400) else (if (isCompact) 180 else 240)
+            val h = if (isLand) (if (isCompact) 198 else 225) else (if (isCompact) 270 else 360)
+            visibleItems.take(4).forEach { item ->
                 warm(item.imageUrl, w, h)
             }
         }

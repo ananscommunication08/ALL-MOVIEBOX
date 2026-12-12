@@ -557,9 +557,8 @@ class _MobileStaffProfileScreenState extends State<MobileStaffProfileScreen> {
   Widget build(BuildContext context) {
     final clay = context.clay;
     final media = MediaQuery.of(context);
-    final topPadding = media.padding.top;
     final bottomPadding = media.padding.bottom;
-    final heroHeight = 480.0 + topPadding;
+    const heroHeight = 480.0;
     final screenWidth = media.size.width;
     final skeletonColumns =
         screenWidth >= 820 ? 5 : (screenWidth >= 560 ? 4 : 3);
@@ -577,59 +576,61 @@ class _MobileStaffProfileScreenState extends State<MobileStaffProfileScreen> {
 
     return Scaffold(
       backgroundColor: clay.canvas,
-      body: CustomScrollView(
-        controller: _scrollController,
-        cacheExtent: 1200,
-        physics: const BouncingScrollPhysics(
-          parent: AlwaysScrollableScrollPhysics(),
-        ),
-        slivers: [
-          SliverToBoxAdapter(
-            child: RepaintBoundary(
-              child: Stack(
-                children: [
-                  SizedBox(
-                    width: double.infinity,
-                    height: heroHeight,
-                    child: Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        if (resolvedAvatar.isNotEmpty)
-                          CachedNetworkImage(
-                            imageUrl: resolvedAvatar,
-                            fit: BoxFit.cover,
-                            alignment: Alignment.topCenter,
-                            memCacheWidth: 900,
-                            filterQuality: FilterQuality.low,
-                            fadeInDuration: Duration.zero,
-                            fadeOutDuration: Duration.zero,
-                            placeholderFadeInDuration: Duration.zero,
-                            placeholder: (_, __) =>
-                                _buildHeroFallback(resolvedName),
-                            errorWidget: (_, __, ___) =>
-                                _buildHeroFallback(resolvedName),
-                          )
-                        else
-                          _buildHeroFallback(resolvedName),
-                        // Soft top contrast scrim under status bar icons
-                        Positioned(
-                          top: 0,
-                          left: 0,
-                          right: 0,
-                          height: topPadding + 76,
-                          child: const DecoratedBox(
-                            decoration: BoxDecoration(
-                              gradient: LinearGradient(
-                                begin: Alignment.topCenter,
-                                end: Alignment.bottomCenter,
-                                colors: [
-                                  Color(0x5C000000),
-                                  Colors.transparent,
-                                ],
+      body: SafeArea(
+        bottom: false,
+        child: CustomScrollView(
+          controller: _scrollController,
+          cacheExtent: 1200,
+          physics: const BouncingScrollPhysics(
+            parent: AlwaysScrollableScrollPhysics(),
+          ),
+          slivers: [
+            SliverToBoxAdapter(
+              child: RepaintBoundary(
+                child: Stack(
+                  children: [
+                    SizedBox(
+                      width: double.infinity,
+                      height: heroHeight,
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          if (resolvedAvatar.isNotEmpty)
+                            CachedNetworkImage(
+                              imageUrl: resolvedAvatar,
+                              fit: BoxFit.cover,
+                              alignment: Alignment.topCenter,
+                              memCacheWidth: 900,
+                              filterQuality: FilterQuality.low,
+                              fadeInDuration: Duration.zero,
+                              fadeOutDuration: Duration.zero,
+                              placeholderFadeInDuration: Duration.zero,
+                              placeholder: (_, __) =>
+                                  _buildHeroFallback(resolvedName),
+                              errorWidget: (_, __, ___) =>
+                                  _buildHeroFallback(resolvedName),
+                            )
+                          else
+                            _buildHeroFallback(resolvedName),
+                          // Soft top contrast scrim
+                          const Positioned(
+                            top: 0,
+                            left: 0,
+                            right: 0,
+                            height: 64,
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                gradient: LinearGradient(
+                                  begin: Alignment.topCenter,
+                                  end: Alignment.bottomCenter,
+                                  colors: [
+                                    Color(0x5C000000),
+                                    Colors.transparent,
+                                  ],
+                                ),
                               ),
                             ),
                           ),
-                        ),
                         // Bottom dark gradient scrim behind name & role
                         const Positioned(
                           left: 0,
@@ -792,6 +793,7 @@ class _MobileStaffProfileScreenState extends State<MobileStaffProfileScreen> {
             ),
           ],
         ],
+        ),
       ),
     );
   }

@@ -39,6 +39,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.painter.ColorPainter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -101,9 +102,10 @@ fun HeroBannerCarousel(
             .testTag("hero_banner_carousel")
     ) {
         // 1. Large Hero Backdrop/Landscape Thumbnail in the background (fades smoothly when page changes, 100% clear with NO dark shadow or filter)
+        val heroPlaceholderPainter = remember { ColorPainter(Color(0xFF161822)) }
         Crossfade(
             targetState = currentBanner,
-            animationSpec = tween(durationMillis = 350),
+            animationSpec = tween(durationMillis = 180),
             modifier = Modifier.fillMaxSize(),
             label = "HeroBackdropCrossfade"
         ) { banner ->
@@ -124,6 +126,8 @@ fun HeroBannerCarousel(
                 model = backdropRequest,
                 contentDescription = banner.title,
                 contentScale = ContentScale.FillBounds,
+                placeholder = heroPlaceholderPainter,
+                error = heroPlaceholderPainter,
                 modifier = Modifier.fillMaxSize()
             )
         }
@@ -267,6 +271,8 @@ fun HeroBannerCarousel(
                                 model = posterRequest,
                                 contentDescription = banner.title,
                                 contentScale = ContentScale.FillBounds,
+                                placeholder = heroPlaceholderPainter,
+                                error = heroPlaceholderPainter,
                                 modifier = Modifier
                                     .padding(start = 8.dp, bottom = 3.dp)
                                     .width(44.dp)

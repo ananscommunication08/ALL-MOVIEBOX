@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:ui' show ImageFilter;
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import '../models/movie_models.dart';
@@ -192,49 +191,47 @@ class _HeroClayOverlayCard extends StatelessWidget {
         children: [
           ClipRRect(
             borderRadius: BorderRadius.circular(10),
-            child: BackdropFilter(
-              filter: ImageFilter.blur(sigmaX: 3.0, sigmaY: 3.0),
-              child: Container(
-                height: 64,
-                padding: const EdgeInsets.only(left: 60, right: 10),
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.10),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        banner.title,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.w800,
-                          shadows: [
-                            Shadow(color: Colors.black54, blurRadius: 5),
-                          ],
-                        ),
+            child: Container(
+              height: 64,
+              padding: const EdgeInsets.only(left: 60, right: 10),
+              decoration: BoxDecoration(
+                color: const Color(0xBD161922),
+                border: Border.all(color: const Color(0x28FFFFFF)),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      banner.title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w800,
+                        shadows: [
+                          Shadow(color: Colors.black54, blurRadius: 5),
+                        ],
                       ),
                     ),
-                    const SizedBox(width: 8),
-                    ClayTapScale(
-                      onTap: onPlayTap,
-                      pressedScale: 0.90,
-                      child: Container(
-                        width: 40,
-                        height: 40,
-                        decoration: ClayDecorations.crimsonOrb(depth: 0.75),
-                        child: const Icon(
-                          Icons.play_arrow_rounded,
-                          color: Colors.white,
-                          size: 24,
-                        ),
+                  ),
+                  const SizedBox(width: 8),
+                  ClayTapScale(
+                    onTap: onPlayTap,
+                    pressedScale: 0.90,
+                    child: Container(
+                      width: 40,
+                      height: 40,
+                      decoration: ClayDecorations.crimsonOrb(depth: 0.75),
+                      child: const Icon(
+                        Icons.play_arrow_rounded,
+                        color: Colors.white,
+                        size: 24,
                       ),
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             ),
           ),

@@ -183,7 +183,7 @@ class ClayMultiTabRankingSection extends StatelessWidget {
                 padding:
                     const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                 scrollDirection: Axis.horizontal,
-                cacheExtent: 360,
+                cacheExtent: 520,
                 addAutomaticKeepAlives: false,
                 itemCount: items.length,
                 separatorBuilder: (_, __) => const SizedBox(width: 12),
@@ -299,7 +299,7 @@ class ClayCustomCollectionRow extends StatelessWidget {
             child: ListView.separated(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
               scrollDirection: Axis.horizontal,
-              cacheExtent: 360,
+              cacheExtent: 520,
               addAutomaticKeepAlives: false,
               itemCount: visibleItems.length,
               separatorBuilder: (_, __) => const SizedBox(width: 12),

@@ -30,7 +30,6 @@ import com.example.ui.splash.SplashScreen
 import com.example.ui.theme.DarkBackground
 import com.example.ui.theme.MyApplicationTheme
 import kotlinx.coroutines.delay
-import okhttp3.Cache
 import okhttp3.ConnectionPool
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
@@ -59,18 +58,18 @@ class MainActivity : ComponentActivity() {
         com.example.data.repository.WatchHistoryManager.init(applicationContext)
         com.example.data.repository.RecentSearchesManager.init(applicationContext)
 
-        // Configure ultra-high-performance Coil ImageLoader for instantaneous image rendering
+        // Configure ultra-high-performance Coil ImageLoader without duplicate disk cache contention
         val imageDispatcher = okhttp3.Dispatcher().apply {
-            maxRequests = 96
-            maxRequestsPerHost = 32
+            maxRequests = 48
+            maxRequestsPerHost = 12
         }
         val imageOkHttpClient = OkHttpClient.Builder()
             .dispatcher(imageDispatcher)
-            .connectionPool(ConnectionPool(32, 5, TimeUnit.MINUTES))
-            .connectTimeout(6, TimeUnit.SECONDS)
-            .readTimeout(12, TimeUnit.SECONDS)
+            .protocols(listOf(okhttp3.Protocol.HTTP_2, okhttp3.Protocol.HTTP_1_1))
+            .connectionPool(ConnectionPool(16, 5, TimeUnit.MINUTES))
+            .connectTimeout(5, TimeUnit.SECONDS)
+            .readTimeout(10, TimeUnit.SECONDS)
             .retryOnConnectionFailure(true)
-            .cache(Cache(applicationContext.cacheDir.resolve("http_image_cache"), 200L * 1024 * 1024))
             .build()
 
         val isTv = com.example.util.DeviceUtils.isAndroidTv(applicationContext)
@@ -85,9 +84,9 @@ class MainActivity : ComponentActivity() {
         }
         val imageLoader = ImageLoader.Builder(applicationContext)
             .okHttpClient(imageOkHttpClient)
-            .fetcherDispatcher(kotlinx.coroutines.Dispatchers.IO.limitedParallelism(32))
-            .decoderDispatcher(kotlinx.coroutines.Dispatchers.Default.limitedParallelism(8))
-            .bitmapFactoryMaxParallelism(8)
+            .fetcherDispatcher(kotlinx.coroutines.Dispatchers.IO.limitedParallelism(16))
+            .decoderDispatcher(kotlinx.coroutines.Dispatchers.Default.limitedParallelism(6))
+            .bitmapFactoryMaxParallelism(6)
             .components {
                 add(coil.decode.SvgDecoder.Factory())
             }
@@ -133,16 +132,15 @@ class MainActivity : ComponentActivity() {
                         } catch (_: Exception) {}
                     }
 
-                    // Handle splash duration
+                    // Handle splash duration without stalling initial home render
                     LaunchedEffect(uiState.isLoading, updateInfo) {
                         if (updateInfo?.hasUpdate == true) {
-                            // If update is needed, transition immediately so update dialog is shown
                             isSplashVisible = false
                         } else if (!uiState.isLoading) {
-                            delay(180)
+                            delay(50)
                             isSplashVisible = false
                         } else {
-                            delay(500)
+                            delay(300)
                             isSplashVisible = false
                         }
                     }

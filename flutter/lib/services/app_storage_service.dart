@@ -480,4 +480,31 @@ class AppStorageService extends ChangeNotifier {
     await ensureLoaded();
     await _writeToDisk();
   }
+
+  Future<String?> readBffTabCacheJson(String tabId) async {
+    final key = tabId.trim();
+    if (key.isEmpty) return null;
+    try {
+      final dir = await _resolveDir();
+      final file = File('${dir.path}/moviebox_bff_tab_$key.json');
+      if (await file.exists()) {
+        final raw = await file.readAsString();
+        if (raw.trim().isNotEmpty) return raw;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  Future<void> writeBffTabCacheJson(String tabId, String jsonStr) async {
+    final key = tabId.trim();
+    if (key.isEmpty || jsonStr.trim().isEmpty) return;
+    try {
+      final dir = await _resolveDir();
+      if (!await dir.exists()) {
+        await dir.create(recursive: true);
+      }
+      final file = File('${dir.path}/moviebox_bff_tab_$key.json');
+      await file.writeAsString(jsonStr, flush: false);
+    } catch (_) {}
+  }
 }

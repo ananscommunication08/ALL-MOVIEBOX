@@ -341,6 +341,7 @@ fun StarProfileScreen(
         modifier = modifier
             .fillMaxSize()
             .background(DarkBackground)
+            .statusBarsPadding()
     ) {
         LazyVerticalGrid(
             state = gridState,

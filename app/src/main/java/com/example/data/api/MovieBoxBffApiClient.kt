@@ -55,11 +55,58 @@ object MovieBoxBffApiClient {
 
     private val client: OkHttpClient by lazy {
         OkHttpClient.Builder()
-            .connectionPool(ConnectionPool(8, 5, TimeUnit.MINUTES))
-            .connectTimeout(12, TimeUnit.SECONDS)
-            .readTimeout(15, TimeUnit.SECONDS)
-            .writeTimeout(15, TimeUnit.SECONDS)
+            .protocols(listOf(okhttp3.Protocol.HTTP_2, okhttp3.Protocol.HTTP_1_1))
+            .connectionPool(ConnectionPool(16, 5, TimeUnit.MINUTES))
+            .connectTimeout(6, TimeUnit.SECONDS)
+            .readTimeout(10, TimeUnit.SECONDS)
+            .writeTimeout(10, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(true)
             .build()
+    }
+
+    @Volatile
+    private var preferredTokenIndex: Int = 0
+
+    @Volatile
+    private var cachePrefs: android.content.SharedPreferences? = null
+
+    private val tabOperatingPageCache = ConcurrentHashMap<String, MobileBffOperatingPageResult>()
+    private val genreTopCache = ConcurrentHashMap<String, GenreTopPageResult>()
+    private val tabRankingListCache = ConcurrentHashMap<String, RankingListPageResult>()
+    private val rankListMultiCache = ConcurrentHashMap<String, List<MovieItem>>()
+
+    fun initDiskCache(context: android.content.Context) {
+        if (cachePrefs == null) {
+            cachePrefs = context.applicationContext.getSharedPreferences(
+                "moviebox_bff_page_cache",
+                android.content.Context.MODE_PRIVATE
+            )
+        }
+    }
+
+    fun getCachedTabOperatingPage(tab: MovieBoxBffTab): MobileBffOperatingPageResult? {
+        tabOperatingPageCache[tab.id]?.let { return it }
+        val raw = cachePrefs?.getString("tab_${tab.id}", null) ?: return null
+        val parsed = parseOperatingResponse(raw, tab)
+        if (parsed.isSuccess && (parsed.banners.isNotEmpty() || parsed.blocks.isNotEmpty())) {
+            tabOperatingPageCache[tab.id] = parsed
+            return parsed
+        }
+        return null
+    }
+
+    fun getCachedGenreTop(categoryType: String, page: Int = 1, perPage: Int = 12): GenreTopPageResult? {
+        return genreTopCache["$categoryType:$page:$perPage"]
+    }
+
+    fun getCachedTabRankingList(
+        tabId: String,
+        rankingListId: String,
+        categoryType: String = "",
+        page: Int = 1,
+        perPage: Int = 12
+    ): RankingListPageResult? {
+        return tabRankingListCache["$tabId:$rankingListId:$categoryType:$page:$perPage"]
     }
 
     internal fun md5Hex(bytes: ByteArray): String {
@@ -184,8 +231,12 @@ object MovieBoxBffApiClient {
         jsonBody: String? = null,
         clientStatus: String = "1"
     ): String? {
-        val tokens = listOf(PRIMARY_JWT, SECONDARY_JWT)
-        for (token in tokens) {
+        val tokens = if (preferredTokenIndex == 1) {
+            listOf(SECONDARY_JWT, PRIMARY_JWT)
+        } else {
+            listOf(PRIMARY_JWT, SECONDARY_JWT)
+        }
+        for ((idx, token) in tokens.withIndex()) {
             val timestampMs = System.currentTimeMillis()
             val clientBuild = buildClientBuild(timestampMs)
             val clientInfo = buildClientInfoJson(clientBuild)
@@ -247,16 +298,17 @@ object MovieBoxBffApiClient {
                         val root = JSONObject(respText)
                         val code = root.optInt("code", 0)
                         if (code == 0 && !root.isNull("data")) {
+                            preferredTokenIndex = if (token == SECONDARY_JWT) 1 else 0
                             return respText
                         }
                         Log.w(TAG, "BFF API business error on $endpoint code=$code msg=${root.optString("message")}")
-                        if (token == PRIMARY_JWT) {
+                        if (idx == 0) {
                             return@use
                         }
                         return null
                     } else {
                         Log.w(TAG, "BFF API HTTP ${resp.code} on $endpoint body=${respText?.take(200)}")
-                        if ((resp.code == 401 || resp.code == 403 || resp.code == 407) && token == PRIMARY_JWT) {
+                        if ((resp.code == 401 || resp.code == 403 || resp.code == 407) && idx == 0) {
                             return@use
                         }
                         return null
@@ -264,6 +316,7 @@ object MovieBoxBffApiClient {
                 }
             } catch (e: Exception) {
                 Log.w(TAG, "BFF API exception on $endpoint: ${e.message}")
+                if (idx == 0) continue
                 return null
             }
         }
@@ -275,7 +328,7 @@ object MovieBoxBffApiClient {
         tab: MovieBoxBffTab,
         pageNum: Int = 1,
         version: String = tab.initialVersion,
-        pageSize: Int = 8
+        pageSize: Int = 12
     ): MobileBffOperatingPageResult = withContext(Dispatchers.IO) {
         if (tab == MovieBoxBffTab.SHORTS) {
             return@withContext fetchShortsTabOperating(version)
@@ -292,7 +345,12 @@ object MovieBoxBffApiClient {
             queryParams = query
         ) ?: return@withContext MobileBffOperatingPageResult(isSuccess = false)
 
-        parseOperatingResponse(jsonStr, tab)
+        val parsed = parseOperatingResponse(jsonStr, tab)
+        if (pageNum == 1 && parsed.isSuccess && (parsed.banners.isNotEmpty() || parsed.blocks.isNotEmpty())) {
+            tabOperatingPageCache[tab.id] = parsed
+            cachePrefs?.edit()?.putString("tab_${tab.id}", jsonStr)?.apply()
+        }
+        parsed
     }
 
     // 2) Shorts Sections (GET tab-operating?tabId=13&version="")
@@ -309,7 +367,12 @@ object MovieBoxBffApiClient {
             queryParams = query
         ) ?: return@withContext MobileBffOperatingPageResult(isSuccess = false)
 
-        parseOperatingResponse(jsonStr, MovieBoxBffTab.SHORTS)
+        val parsed = parseOperatingResponse(jsonStr, MovieBoxBffTab.SHORTS)
+        if (parsed.isSuccess && (parsed.banners.isNotEmpty() || parsed.blocks.isNotEmpty())) {
+            tabOperatingPageCache[MovieBoxBffTab.SHORTS.id] = parsed
+            cachePrefs?.edit()?.putString("tab_${MovieBoxBffTab.SHORTS.id}", jsonStr)?.apply()
+        }
+        parsed
     }
 
     // 3) Infinite Trending Grid (POST subject-api/trending/v2)
@@ -484,6 +547,9 @@ object MovieBoxBffApiClient {
         perPage: Int = 10
     ): GenreTopPageResult = withContext(Dispatchers.IO) {
         if (categoryType.isBlank()) return@withContext GenreTopPageResult()
+        val cacheKey = "$categoryType:$page:$perPage"
+        genreTopCache[cacheKey]?.let { return@withContext it }
+
         val bodyJson = JSONObject().apply {
             put("type", categoryType)
             put("page", page)
@@ -512,12 +578,17 @@ object MovieBoxBffApiClient {
             }
             val pager = dataObj.optJSONObject("pager")
             val hasMore = pager?.optBoolean("hasMore", items.size >= perPage) ?: (items.size >= perPage)
-            GenreTopPageResult(
+            val res = GenreTopPageResult(
                 desc = desc,
                 items = items,
                 hasMore = hasMore,
                 isSuccess = true
             )
+            if (res.items.isNotEmpty()) {
+                if (genreTopCache.size >= 60) genreTopCache.clear()
+                genreTopCache[cacheKey] = res
+            }
+            res
         } catch (e: Exception) {
             Log.e(TAG, "Error parsing genre-top for $categoryType", e)
             GenreTopPageResult(isSuccess = false)
@@ -532,6 +603,9 @@ object MovieBoxBffApiClient {
         page: Int = 1,
         perPage: Int = 12
     ): RankingListPageResult = withContext(Dispatchers.IO) {
+        val cacheKey = "$tabId:$rankingListId:$categoryType:$page:$perPage"
+        tabRankingListCache[cacheKey]?.let { return@withContext it }
+
         val query = linkedMapOf(
             "tabId" to tabId,
             "categoryType" to categoryType,
@@ -565,7 +639,7 @@ object MovieBoxBffApiClient {
             val pager = dataObj.optJSONObject("pager")
             val hasMore = pager?.optBoolean("hasMore", subjects.size >= perPage) ?: (subjects.size >= perPage)
             val nextPage = pager?.optInt("nextPage", page + 1) ?: (page + 1)
-            RankingListPageResult(
+            val res = RankingListPageResult(
                 title = title,
                 categories = categories,
                 currentCategoryType = currentCategory,
@@ -574,6 +648,11 @@ object MovieBoxBffApiClient {
                 nextPage = nextPage,
                 isSuccess = true
             )
+            if (res.subjects.isNotEmpty()) {
+                if (tabRankingListCache.size >= 60) tabRankingListCache.clear()
+                tabRankingListCache[cacheKey] = res
+            }
+            res
         } catch (e: Exception) {
             Log.e(TAG, "Error parsing tab/ranking-list", e)
             RankingListPageResult(isSuccess = false)
@@ -587,6 +666,9 @@ object MovieBoxBffApiClient {
         isShortTab: Boolean = false
     ): List<MovieItem> = withContext(Dispatchers.IO) {
         if (opId.isBlank() || categoryId.isBlank()) return@withContext emptyList()
+        val cacheKey = "$opId:$categoryId:$isShortTab"
+        rankListMultiCache[cacheKey]?.let { return@withContext it }
+
         val query = linkedMapOf(
             "opId" to opId,
             "categoryId" to categoryId
@@ -598,7 +680,12 @@ object MovieBoxBffApiClient {
             clientStatus = "0"
         ) ?: return@withContext emptyList()
 
-        parseOperatingRankListMultiResponse(jsonStr, isShortTab = isShortTab)
+        val items = parseOperatingRankListMultiResponse(jsonStr, isShortTab = isShortTab)
+        if (items.isNotEmpty()) {
+            if (rankListMultiCache.size >= 60) rankListMultiCache.clear()
+            rankListMultiCache[cacheKey] = items
+        }
+        items
     }
 
     internal fun parseOperatingRankListMultiResponse(
