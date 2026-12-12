@@ -1531,7 +1531,6 @@ class MovieBoxBffService {
     }
   }
 
-  @visibleForTesting
   static List<MovieItem> filterFallbackSearchItems(
     List<MovieItem> items,
     MovieBoxSearchTab tab,

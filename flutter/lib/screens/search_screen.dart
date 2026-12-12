@@ -702,7 +702,7 @@ class _SearchScreenState extends State<SearchScreen> {
       );
     }
 
-    final tabs = MovieBoxSearchTab.values;
+    const tabs = MovieBoxSearchTab.values;
     return SizedBox(
       height: 48,
       child: ListView.separated(
