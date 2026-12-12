@@ -446,7 +446,30 @@ void main() {
 
     expect(find.byType(BackdropFilter), findsNothing);
     expect(find.text('Featured Film'), findsOneWidget);
-    expect(find.byIcon(Icons.play_arrow_rounded), findsOneWidget);
+    expect(find.byIcon(Icons.play_arrow_rounded), findsNothing);
+
+    final heroOverlayContainer = tester.widgetList<Container>(
+      find.descendant(
+        of: find.byType(ClayHeroCarousel),
+        matching: find.byType(Container),
+      ),
+    ).firstWhere((c) {
+      final dec = c.decoration;
+      return dec is BoxDecoration &&
+          dec.borderRadius == BorderRadius.circular(10);
+    });
+    final heroDec = heroOverlayContainer.decoration as BoxDecoration;
+    expect(heroDec.color, Colors.white.withValues(alpha: 0.10));
+    expect(
+      tester.getSize(find.byWidget(heroOverlayContainer)).height,
+      closeTo(32, 0.5),
+    );
+    expect(
+      find.byWidgetPredicate(
+        (w) => w is SizedBox && w.width == 44 && w.height == 66,
+      ),
+      findsOneWidget,
+    );
 
     // Hero tab PageView uses 78% viewportFraction so next tab peeks
     final heroPageView =
@@ -548,6 +571,33 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Banner One').first);
     expect(tappedBanner?.id, 'b1');
+
+    // Updating banners with same length (e.g. tab switch) after scrolling resets to index 0
+    await tester.drag(find.byType(PageView), const Offset(600, 0));
+    await tester.pumpAndSettle();
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildMovieBoxClayLightTheme(),
+        home: Scaffold(
+          body: ClayHeroCarousel(
+            banners: const [
+              HeroBanner(id: 'm1', title: 'Movie Tab First'),
+              HeroBanner(id: 'm2', title: 'Movie Tab Second'),
+              HeroBanner(id: 'm3', title: 'Movie Tab Third'),
+            ],
+            onBannerTap: (b) => tappedBanner = b,
+            onPlayTap: _noopBanner,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    tappedBanner = null;
+    await tester.tap(find.byType(ClayHeroCarousel));
+    expect(tappedBanner?.id, 'm1');
+    tappedBanner = null;
+    await tester.tap(find.text('Movie Tab First').first);
+    expect(tappedBanner?.id, 'm1');
 
     // MovieBox & Lookr Movie opens Portrait Detail Page with Full-Width Mini-Player (no rounded ClayContainer),
     // split genre tags, Download button only (no Episodes button), Languages chips, and Cast Grid (no ClipOval)

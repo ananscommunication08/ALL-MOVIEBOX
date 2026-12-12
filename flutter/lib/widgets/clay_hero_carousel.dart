@@ -10,12 +10,12 @@ class ClayHeroCarousel extends StatefulWidget {
     super.key,
     required this.banners,
     required this.onBannerTap,
-    required this.onPlayTap,
+    this.onPlayTap,
   });
 
   final List<HeroBanner> banners;
   final ValueChanged<HeroBanner> onBannerTap;
-  final ValueChanged<HeroBanner> onPlayTap;
+  final ValueChanged<HeroBanner>? onPlayTap;
 
   @override
   State<ClayHeroCarousel> createState() => _ClayHeroCarouselState();
@@ -23,7 +23,8 @@ class ClayHeroCarousel extends StatefulWidget {
 
 class _ClayHeroCarouselState extends State<ClayHeroCarousel> {
   static const int _loopMultiplier = 2000;
-  late final PageController _controller;
+  late PageController _controller;
+  late String _bannersSig;
   int _currentIndex = 0;
   Timer? _autoTimer;
 
@@ -31,9 +32,14 @@ class _ClayHeroCarouselState extends State<ClayHeroCarousel> {
       ? widget.banners.length * (_loopMultiplier ~/ 2)
       : 0;
 
+  static String _bannersSignature(List<HeroBanner> banners) => banners
+      .map((b) => '${b.id}|${b.title}|${b.backdropUrl}|${b.posterUrl}')
+      .join('||');
+
   @override
   void initState() {
     super.initState();
+    _bannersSig = _bannersSignature(widget.banners);
     _controller = PageController(
       viewportFraction: 0.78,
       initialPage: _initialVirtualPage,
@@ -44,11 +50,19 @@ class _ClayHeroCarouselState extends State<ClayHeroCarousel> {
   @override
   void didUpdateWidget(covariant ClayHeroCarousel oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.banners.length != widget.banners.length) {
+    final newSig = _bannersSignature(widget.banners);
+    if (newSig != _bannersSig) {
+      _bannersSig = newSig;
+      _autoTimer?.cancel();
       _currentIndex = 0;
-      if (_controller.hasClients && widget.banners.isNotEmpty) {
-        _controller.jumpToPage(_initialVirtualPage);
-      }
+      final oldController = _controller;
+      _controller = PageController(
+        viewportFraction: 0.78,
+        initialPage: _initialVirtualPage,
+      );
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        oldController.dispose();
+      });
       _startAutoScroll();
     }
   }
@@ -77,7 +91,8 @@ class _ClayHeroCarouselState extends State<ClayHeroCarousel> {
     if (widget.banners.isEmpty) return const SizedBox.shrink();
     final clay = context.clay;
     final len = widget.banners.length;
-    final currentBanner = widget.banners[_currentIndex.clamp(0, len - 1)];
+    final safeIndex = _currentIndex.clamp(0, len - 1);
+    final currentBanner = widget.banners[safeIndex];
     final totalPages = len > 1 ? len * _loopMultiplier : len;
 
     return RepaintBoundary(
@@ -96,7 +111,7 @@ class _ClayHeroCarouselState extends State<ClayHeroCarousel> {
                           currentBanner.posterUrl.isNotEmpty)
                       ? CachedNetworkImage(
                           key: ValueKey(
-                            currentBanner.id + currentBanner.backdropUrl,
+                            '${currentBanner.id}_${currentBanner.backdropUrl}',
                           ),
                           imageUrl: currentBanner.backdropUrl.isNotEmpty
                               ? currentBanner.backdropUrl
@@ -137,10 +152,12 @@ class _ClayHeroCarouselState extends State<ClayHeroCarousel> {
                   bottom: 10,
                   height: 80,
                   child: PageView.builder(
+                    key: ValueKey('hero_pager_$_bannersSig'),
                     controller: _controller,
                     padEnds: false,
                     itemCount: totalPages,
                     onPageChanged: (virtualIdx) {
+                      if (!mounted || len == 0) return;
                       setState(() => _currentIndex = virtualIdx % len);
                     },
                     itemBuilder: (context, virtualIndex) {
@@ -153,7 +170,6 @@ class _ClayHeroCarouselState extends State<ClayHeroCarousel> {
                         child: _HeroClayOverlayCard(
                           banner: banner,
                           onTap: () => widget.onBannerTap(banner),
-                          onPlayTap: () => widget.onPlayTap(banner),
                         ),
                       );
                     },
@@ -172,12 +188,10 @@ class _HeroClayOverlayCard extends StatelessWidget {
   const _HeroClayOverlayCard({
     required this.banner,
     required this.onTap,
-    required this.onPlayTap,
   });
 
   final HeroBanner banner;
   final VoidCallback onTap;
-  final VoidCallback onPlayTap;
 
   @override
   Widget build(BuildContext context) {
@@ -192,11 +206,10 @@ class _HeroClayOverlayCard extends StatelessWidget {
           ClipRRect(
             borderRadius: BorderRadius.circular(10),
             child: Container(
-              height: 64,
-              padding: const EdgeInsets.only(left: 60, right: 10),
+              height: 32,
+              padding: const EdgeInsets.only(left: 60, right: 12),
               decoration: BoxDecoration(
-                color: const Color(0xBD161922),
-                border: Border.all(color: const Color(0x28FFFFFF)),
+                color: Colors.white.withValues(alpha: 0.10),
                 borderRadius: BorderRadius.circular(10),
               ),
               child: Row(
@@ -204,30 +217,15 @@ class _HeroClayOverlayCard extends StatelessWidget {
                   Expanded(
                     child: Text(
                       banner.title,
-                      maxLines: 2,
+                      maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
                         color: Colors.white,
-                        fontSize: 13.5,
+                        fontSize: 12.5,
                         fontWeight: FontWeight.w800,
                         shadows: [
-                          Shadow(color: Colors.black54, blurRadius: 5),
+                          Shadow(color: Colors.black54, blurRadius: 4),
                         ],
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  ClayTapScale(
-                    onTap: onPlayTap,
-                    pressedScale: 0.90,
-                    child: Container(
-                      width: 40,
-                      height: 40,
-                      decoration: ClayDecorations.crimsonOrb(depth: 0.75),
-                      child: const Icon(
-                        Icons.play_arrow_rounded,
-                        color: Colors.white,
-                        size: 24,
                       ),
                     ),
                   ),

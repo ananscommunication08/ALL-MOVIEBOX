@@ -1898,6 +1898,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           if (tabState.banners.isNotEmpty)
                             SliverToBoxAdapter(
                               child: ClayHeroCarousel(
+                                key: ValueKey('mobile_hero_${_activeMobileTab.id}'),
                                 banners: tabState.banners,
                                 onBannerTap: (b) {
                                   if (b.subjectId.trim().isNotEmpty ||
