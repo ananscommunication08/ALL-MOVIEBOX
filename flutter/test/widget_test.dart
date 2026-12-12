@@ -398,7 +398,7 @@ void main() {
   });
 
   testWidgets(
-      'Player buttons have no glow shadows, Hero carousel uses BackdropFilter full width, and Grid header shows View More',
+      'Player buttons have no glow shadows, Hero carousel renders fast frosted overlay without BackdropFilter, and Grid header shows View More',
       (WidgetTester tester) async {
     final coralDeco = ClayDecorations.coralOrb();
     final whiteTileDeco = ClayDecorations.playerWhiteTile();
@@ -444,8 +444,9 @@ void main() {
     );
     await tester.pump();
 
-    expect(find.byType(BackdropFilter), findsOneWidget);
+    expect(find.byType(BackdropFilter), findsNothing);
     expect(find.text('Featured Film'), findsOneWidget);
+    expect(find.byIcon(Icons.play_arrow_rounded), findsOneWidget);
 
     // Hero tab PageView uses 78% viewportFraction so next tab peeks
     final heroPageView =
