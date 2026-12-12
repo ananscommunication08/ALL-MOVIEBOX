@@ -618,13 +618,36 @@ class MovieBoxBffService {
     }
   }
 
+  static final Map<String, StaffProfileInfo> _staffInfoCache = {};
+  static final Map<String, StaffSubjectListResult> _staffSubjectPageCache = {};
+
+  static StaffProfileInfo? getCachedStaffInfo(String staffId) {
+    final key = staffId.trim();
+    if (key.isEmpty) return null;
+    return _staffInfoCache[key];
+  }
+
+  static StaffSubjectListResult? getCachedStaffSubjectList(
+    String staffId, {
+    int start = 1,
+    int end = 15,
+  }) {
+    final key = staffId.trim();
+    if (key.isEmpty) return null;
+    return _staffSubjectPageCache['$key:$start:$end'];
+  }
+
   // 7) Star / Actor Profile Details (GET subject-api/staff-info)
   static Future<StaffProfileInfo?> fetchStaffInfo(String staffId) async {
-    if (staffId.trim().isEmpty) return null;
+    final key = staffId.trim();
+    if (key.isEmpty) return null;
+    final cached = _staffInfoCache[key];
+    if (cached != null) return cached;
+
     final jsonStr = await _executeRequest(
       method: 'GET',
       endpoint: 'subject-api/staff-info',
-      queryParams: {'staffId': staffId},
+      queryParams: {'staffId': key},
     );
     if (jsonStr == null) return null;
 
@@ -643,14 +666,17 @@ class MovieBoxBffService {
           if (name.isNotEmpty) types.add(name);
         }
       }
-      return StaffProfileInfo(
-        staffId: _firstNonEmpty([_str(dataObj['staffId']), staffId]),
+      final info = StaffProfileInfo(
+        staffId: _firstNonEmpty([_str(dataObj['staffId']), key]),
         name: _str(dataObj['name']).trim(),
         avatarUrl: _str(dataObj['avatarUrl']),
         description: _str(dataObj['description']).trim(),
         staffTypes: types,
         subjectNum: _int(dataObj['subjectNum']),
       );
+      if (_staffInfoCache.length >= 40) _staffInfoCache.clear();
+      _staffInfoCache[key] = info;
+      return info;
     } catch (_) {
       return null;
     }
@@ -660,14 +686,19 @@ class MovieBoxBffService {
   static Future<StaffSubjectListResult> fetchStaffSubjectList({
     required String staffId,
     int start = 1,
-    int end = 9,
+    int end = 15,
   }) async {
-    if (staffId.trim().isEmpty) return const StaffSubjectListResult();
+    final key = staffId.trim();
+    if (key.isEmpty) return const StaffSubjectListResult();
+    final cacheKey = '$key:$start:$end';
+    final cached = _staffSubjectPageCache[cacheKey];
+    if (cached != null) return cached;
+
     final jsonStr = await _executeRequest(
       method: 'GET',
       endpoint: 'subject-api/staff-subject-list',
       queryParams: {
-        'staffId': staffId,
+        'staffId': key,
         'start': '$start',
         'end': '$end',
         'pagerMode': '1',
@@ -690,12 +721,15 @@ class MovieBoxBffService {
       final hasMore = pager != null && pager['hasMore'] is bool
           ? pager['hasMore'] as bool
           : items.isNotEmpty;
-      return StaffSubjectListResult(
+      final result = StaffSubjectListResult(
         items: items,
         hasMore: hasMore,
         totalCount: totalCount,
         isSuccess: true,
       );
+      if (_staffSubjectPageCache.length >= 60) _staffSubjectPageCache.clear();
+      _staffSubjectPageCache[cacheKey] = result;
+      return result;
     } catch (_) {
       return const StaffSubjectListResult();
     }

@@ -3927,7 +3927,7 @@ void main() {
   });
 
   testWidgets(
-      'MobileStaffProfileScreen renders hero name, role, Filmography (count) header, and favorite toggle',
+      'MobileStaffProfileScreen renders tall hero portrait without back or heart icons and shows Filmography',
       (WidgetTester tester) async {
     expect(formatFilmographyTitle(307), 'Filmography (307)');
     expect(formatFilmographyTitle(0), 'Filmography');
@@ -3962,7 +3962,7 @@ void main() {
             staffSubjectsLoader: ({
               required String staffId,
               int start = 1,
-              int end = 12,
+              int end = 15,
             }) async =>
                 const StaffSubjectListResult(
               totalCount: 307,
@@ -3992,12 +3992,15 @@ void main() {
       expect(find.text('Filmography (307)'), findsOneWidget);
       expect(find.text('Zanjeer [Hindi]'), findsOneWidget);
       expect(find.text('Zanjeer'), findsOneWidget);
-      expect(find.byTooltip('Back'), findsOneWidget);
-
-      await tester.tap(find.byTooltip('Favorite star'));
-      await tester.pump();
-      expect(AppStorageService.instance.isFavoriteStaff('staff_307'), isTrue);
-      expect(find.byTooltip('Remove favorite star'), findsOneWidget);
+      expect(
+        tester.getTopLeft(find.text('Filmography (307)')).dy,
+        greaterThanOrEqualTo(460.0),
+      );
+      expect(find.byTooltip('Back'), findsNothing);
+      expect(find.byTooltip('Favorite star'), findsNothing);
+      expect(find.byIcon(Icons.arrow_back_rounded), findsNothing);
+      expect(find.byIcon(Icons.favorite_border_rounded), findsNothing);
+      expect(find.byIcon(Icons.favorite_rounded), findsNothing);
     } finally {
       AppStorageService.instance.configureForTest(null);
       if (tempDir.existsSync()) {

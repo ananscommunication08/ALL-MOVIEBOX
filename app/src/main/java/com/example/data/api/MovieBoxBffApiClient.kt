@@ -32,6 +32,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URLEncoder
 import java.security.MessageDigest
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ThreadLocalRandom
 import java.util.concurrent.TimeUnit
 import javax.crypto.Mac
@@ -622,9 +623,21 @@ object MovieBoxBffApiClient {
         }
     }
 
+    private val staffInfoCache = ConcurrentHashMap<String, StaffProfileInfo>()
+    private val staffSubjectPageCache = ConcurrentHashMap<String, StaffSubjectListResult>()
+
+    fun getCachedStaffInfo(staffId: String): StaffProfileInfo? = staffInfoCache[staffId]
+
+    fun getCachedStaffSubjects(
+        staffId: String,
+        start: Int = 1,
+        end: Int = 15
+    ): StaffSubjectListResult? = staffSubjectPageCache["$staffId:$start:$end"]
+
     // 7) Star / Actor Profile Details (GET subject-api/staff-info)
     suspend fun fetchStaffInfo(staffId: String): StaffProfileInfo? = withContext(Dispatchers.IO) {
         if (staffId.isBlank()) return@withContext null
+        staffInfoCache[staffId]?.let { return@withContext it }
         val jsonStr = executeRequest(
             method = "GET",
             endpoint = "subject-api/staff-info",
@@ -641,7 +654,7 @@ object MovieBoxBffApiClient {
                 val name = tObj.optString("name").trim()
                 if (name.isNotBlank()) types.add(name)
             }
-            StaffProfileInfo(
+            val parsed = StaffProfileInfo(
                 staffId = dataObj.optString("staffId").ifBlank { staffId },
                 name = dataObj.optString("name").trim(),
                 avatarUrl = dataObj.optString("avatarUrl"),
@@ -649,6 +662,9 @@ object MovieBoxBffApiClient {
                 staffTypes = types,
                 subjectNum = dataObj.optInt("subjectNum", 0)
             )
+            if (staffInfoCache.size > 40) staffInfoCache.clear()
+            staffInfoCache[staffId] = parsed
+            parsed
         } catch (e: Exception) {
             Log.e(TAG, "Error parsing staff-info for $staffId", e)
             null
@@ -659,9 +675,11 @@ object MovieBoxBffApiClient {
     suspend fun fetchStaffSubjectList(
         staffId: String,
         start: Int = 1,
-        end: Int = 9
+        end: Int = 15
     ): StaffSubjectListResult = withContext(Dispatchers.IO) {
         if (staffId.isBlank()) return@withContext StaffSubjectListResult()
+        val cacheKey = "$staffId:$start:$end"
+        staffSubjectPageCache[cacheKey]?.let { return@withContext it }
         val query = linkedMapOf(
             "staffId" to staffId,
             "start" to start.toString(),
@@ -682,12 +700,17 @@ object MovieBoxBffApiClient {
             val pager = dataObj.optJSONObject("pager")
             val totalCount = pager?.optInt("totalCount", 0) ?: 0
             val hasMore = pager?.optBoolean("hasMore", items.isNotEmpty()) ?: false
-            StaffSubjectListResult(
+            val parsed = StaffSubjectListResult(
                 items = items,
                 hasMore = hasMore,
                 totalCount = totalCount,
                 isSuccess = true
             )
+            if (parsed.items.isNotEmpty()) {
+                if (staffSubjectPageCache.size > 60) staffSubjectPageCache.clear()
+                staffSubjectPageCache[cacheKey] = parsed
+            }
+            parsed
         } catch (e: Exception) {
             Log.e(TAG, "Error parsing staff-subject-list for $staffId", e)
             StaffSubjectListResult(isSuccess = false)

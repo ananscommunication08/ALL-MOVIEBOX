@@ -383,7 +383,7 @@ class MovieBoxRepository(private val context: Context) {
     suspend fun fetchMobileBffStaffSubjects(
         staffId: String,
         start: Int = 1,
-        end: Int = 9
+        end: Int = 15
     ): com.example.data.model.StaffSubjectListResult {
         return com.example.data.api.MovieBoxBffApiClient.fetchStaffSubjectList(
             staffId = staffId,

@@ -943,7 +943,9 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     fun openStarProfile(staffId: String, name: String = "", avatarUrl: String = "") {
         if (staffId.isBlank()) return
         starProfileJob?.cancel()
-        val placeholderInfo = StaffProfileInfo(
+        val cachedInfo = com.example.data.api.MovieBoxBffApiClient.getCachedStaffInfo(staffId)
+        val cachedList = com.example.data.api.MovieBoxBffApiClient.getCachedStaffSubjects(staffId, 1, 15)
+        val placeholderInfo = cachedInfo ?: StaffProfileInfo(
             staffId = staffId,
             name = name.ifBlank { "Star Profile" },
             avatarUrl = avatarUrl
@@ -952,36 +954,56 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             it.copy(
                 starProfileId = staffId,
                 starProfileInfo = placeholderInfo,
-                starProfileItems = emptyList(),
-                isStarProfileLoading = true,
+                starProfileItems = cachedList?.items ?: emptyList(),
+                isStarProfileLoading = cachedList == null,
                 isStarProfileLoadingMore = false,
-                starProfileHasMore = false,
-                starProfileNextStart = 1,
-                starProfileTotalCount = 0,
+                starProfileHasMore = cachedList?.let { res -> res.hasMore && res.items.isNotEmpty() } ?: false,
+                starProfileNextStart = if (cachedList != null) cachedList.items.size + 1 else 1,
+                starProfileTotalCount = cachedList?.totalCount?.takeIf { c -> c > 0 }
+                    ?: (placeholderInfo.subjectNum.takeIf { n -> n > 0 } ?: (cachedList?.items?.size ?: 0)),
                 screenStack = it.screenStack + AppScreen.StarProfile(staffId = staffId, name = name, avatarUrl = avatarUrl)
             )
         }
+        if (cachedInfo != null && cachedList != null) return
+
         starProfileJob = viewModelScope.launch {
-            val infoDeferred = try {
-                repository.fetchMobileBffStaffInfo(staffId)
-            } catch (_: Exception) {
-                null
+            if (cachedInfo == null) {
+                launch {
+                    val info = try {
+                        repository.fetchMobileBffStaffInfo(staffId)
+                    } catch (_: Exception) {
+                        null
+                    }
+                    if (info != null) {
+                        _uiState.update { current ->
+                            if (current.starProfileId != staffId) return@update current
+                            current.copy(
+                                starProfileInfo = info,
+                                starProfileTotalCount = current.starProfileTotalCount.takeIf { c -> c > 0 } ?: info.subjectNum
+                            )
+                        }
+                    }
+                }
             }
-            val listRes = try {
-                repository.fetchMobileBffStaffSubjects(staffId = staffId, start = 1, end = 9)
-            } catch (_: Exception) {
-                com.example.data.model.StaffSubjectListResult(isSuccess = false)
-            }
-            _uiState.update { current ->
-                val mergedInfo = infoDeferred ?: current.starProfileInfo
-                current.copy(
-                    starProfileInfo = mergedInfo,
-                    starProfileItems = listRes.items,
-                    isStarProfileLoading = false,
-                    starProfileHasMore = listRes.hasMore && listRes.items.isNotEmpty(),
-                    starProfileNextStart = 10,
-                    starProfileTotalCount = listRes.totalCount.takeIf { it > 0 } ?: (mergedInfo?.subjectNum ?: listRes.items.size)
-                )
+            if (cachedList == null) {
+                launch {
+                    val listRes = try {
+                        repository.fetchMobileBffStaffSubjects(staffId = staffId, start = 1, end = 15)
+                    } catch (_: Exception) {
+                        com.example.data.model.StaffSubjectListResult(isSuccess = false)
+                    }
+                    _uiState.update { current ->
+                        if (current.starProfileId != staffId) return@update current
+                        current.copy(
+                            starProfileItems = listRes.items,
+                            isStarProfileLoading = false,
+                            starProfileHasMore = listRes.hasMore && listRes.items.isNotEmpty(),
+                            starProfileNextStart = listRes.items.size + 1,
+                            starProfileTotalCount = listRes.totalCount.takeIf { c -> c > 0 }
+                                ?: (current.starProfileInfo?.subjectNum?.takeIf { n -> n > 0 } ?: listRes.items.size)
+                        )
+                    }
+                }
             }
         }
     }
@@ -990,7 +1012,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         val state = _uiState.value
         if (state.isStarProfileLoading || state.isStarProfileLoadingMore || !state.starProfileHasMore) return
         val start = state.starProfileNextStart
-        val end = start + 8
+        val end = start + 14
         _uiState.update { it.copy(isStarProfileLoadingMore = true) }
         viewModelScope.launch {
             val res = try {

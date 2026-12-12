@@ -29,8 +29,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -49,14 +47,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.painter.ColorPainter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import coil.size.Precision
+import coil.size.Scale
 import com.example.data.model.MovieItem
 import com.example.data.model.RankingCategoryTab
 import com.example.data.model.StaffProfileInfo
@@ -282,8 +285,6 @@ fun StarProfileScreen(
     isLoading: Boolean,
     isLoadingMore: Boolean,
     hasMore: Boolean,
-    isFavorite: Boolean = false,
-    onToggleFavorite: () -> Unit = {},
     onMovieClick: (MovieItem, List<MovieItem>, Boolean) -> Unit,
     onLoadMore: () -> Unit,
     onBackClick: () -> Unit,
@@ -293,20 +294,40 @@ fun StarProfileScreen(
 
     val gridState = rememberLazyGridState()
     var bioExpanded by remember { mutableStateOf(false) }
+    val context = LocalContext.current
 
     val resolvedName = staffInfo?.name?.ifBlank { "Artist" } ?: "Artist"
-    val roleText = staffInfo?.staffTypes
-        .orEmpty()
-        .filter { it.isNotBlank() }
-        .joinToString(" • ")
-    val filmographyHeader = formatFilmographyTitle(totalCount)
+    val roleText = remember(staffInfo?.staffTypes) {
+        staffInfo?.staffTypes
+            .orEmpty()
+            .filter { it.isNotBlank() }
+            .joinToString(" • ")
+    }
+    val filmographyHeader = remember(totalCount) { formatFilmographyTitle(totalCount) }
+    val avatarUrl = staffInfo?.avatarUrl.orEmpty()
+    val heroImageRequest = remember(avatarUrl, context) {
+        if (avatarUrl.isBlank()) {
+            null
+        } else {
+            ImageRequest.Builder(context)
+                .data(avatarUrl)
+                .size(800, 1080)
+                .scale(Scale.FILL)
+                .precision(Precision.INEXACT)
+                .allowRgb565(true)
+                .allowHardware(true)
+                .crossfade(false)
+                .build()
+        }
+    }
+    val heroPlaceholderPainter = remember { ColorPainter(Color(0xFF1D1827)) }
 
     LaunchedEffect(gridState, hasMore, isLoading, isLoadingMore) {
         snapshotFlow {
             val info = gridState.layoutInfo
             val total = info.totalItemsCount
             val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: 0
-            total > 0 && lastVisible >= total - 4
+            total > 0 && lastVisible >= total - 7
         }
             .distinctUntilChanged()
             .collect { nearBottom ->
@@ -331,8 +352,8 @@ fun StarProfileScreen(
                 .fillMaxSize()
                 .navigationBarsPadding()
         ) {
-            // Full-bleed edge-to-edge hero portrait + rounded-top sheet overlap
-            item(span = { GridItemSpan(3) }) {
+            // Full-bleed edge-to-edge tall hero portrait + rounded-top sheet overlap
+            item(span = { GridItemSpan(3) }, contentType = "star_hero") {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -348,21 +369,23 @@ fun StarProfileScreen(
                         }
                         .testTag("star_profile_hero")
                 ) {
-                    // Tall edge-to-edge hero portrait
+                    // Tall edge-to-edge hero portrait (+33% taller: 520.dp)
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(390.dp)
+                            .height(520.dp)
                             .background(
                                 Brush.verticalGradient(
                                     colors = listOf(Color(0xFF282032), Color(0xFF15131D))
                                 )
                             )
                     ) {
-                        if (!staffInfo?.avatarUrl.isNullOrBlank()) {
+                        if (heroImageRequest != null) {
                             AsyncImage(
-                                model = staffInfo?.avatarUrl,
+                                model = heroImageRequest,
                                 contentDescription = resolvedName,
+                                placeholder = heroPlaceholderPainter,
+                                error = heroPlaceholderPainter,
                                 contentScale = ContentScale.Crop,
                                 alignment = Alignment.TopCenter,
                                 modifier = Modifier.fillMaxSize()
@@ -376,97 +399,70 @@ fun StarProfileScreen(
                                     imageVector = Icons.Default.Person,
                                     contentDescription = resolvedName,
                                     tint = Color(0xFF71717A),
-                                    modifier = Modifier.size(88.dp)
+                                    modifier = Modifier.size(96.dp)
                                 )
                             }
                         }
 
-                        // Soft top scrim for status icons & floating back button legibility
+                        // Soft top gradient scrim under system status icons
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(104.dp)
+                                .height(84.dp)
                                 .align(Alignment.TopCenter)
                                 .background(
                                     Brush.verticalGradient(
                                         colors = listOf(
-                                            Color.Black.copy(alpha = 0.48f),
+                                            Color.Black.copy(alpha = 0.36f),
                                             Color.Transparent
                                         )
                                     )
                                 )
                         )
 
-                        // Bottom dark gradient scrim behind name, role & favorite toggle
+                        // Bottom dark gradient scrim behind name & role
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(190.dp)
+                                .height(210.dp)
                                 .align(Alignment.BottomCenter)
                                 .background(
                                     Brush.verticalGradient(
                                         colors = listOf(
                                             Color.Transparent,
-                                            Color.Black.copy(alpha = 0.56f),
+                                            Color.Black.copy(alpha = 0.54f),
                                             Color.Black.copy(alpha = 0.90f)
                                         )
                                     )
                                 )
                         )
 
-                        // Actor Name, Role Subtitle & Favorite Action overlaid cleanly above rounded sheet
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
+                        // Actor Name & Role Subtitle overlaid cleanly above rounded sheet
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .align(Alignment.BottomCenter)
-                                .padding(start = 18.dp, end = 10.dp, bottom = 34.dp)
+                                .align(Alignment.BottomStart)
+                                .padding(start = 18.dp, end = 18.dp, bottom = 34.dp)
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = resolvedName,
+                                color = Color.White,
+                                fontSize = 24.sp,
+                                lineHeight = 29.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.testTag("star_profile_name")
+                            )
+                            if (roleText.isNotEmpty()) {
+                                Spacer(modifier = Modifier.height(3.dp))
                                 Text(
-                                    text = resolvedName,
-                                    color = Color.White,
-                                    fontSize = 24.sp,
-                                    lineHeight = 29.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.testTag("star_profile_name")
-                                )
-                                if (roleText.isNotEmpty()) {
-                                    Spacer(modifier = Modifier.height(3.dp))
-                                    Text(
-                                        text = roleText,
-                                        color = Color.White.copy(alpha = 0.78f),
-                                        fontSize = 13.5.sp,
-                                        fontWeight = FontWeight.Normal,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-
-                            Spacer(modifier = Modifier.width(8.dp))
-
-                            IconButton(
-                                onClick = onToggleFavorite,
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .testTag("star_profile_favorite_button")
-                            ) {
-                                Icon(
-                                    imageVector = if (isFavorite) {
-                                        Icons.Default.Favorite
-                                    } else {
-                                        Icons.Default.FavoriteBorder
-                                    },
-                                    contentDescription = if (isFavorite) {
-                                        "Remove favorite star"
-                                    } else {
-                                        "Favorite star"
-                                    },
-                                    tint = if (isFavorite) MovieBoxRed else Color.White,
-                                    modifier = Modifier.size(25.dp)
+                                    text = roleText,
+                                    color = Color.White.copy(alpha = 0.78f),
+                                    fontSize = 13.5.sp,
+                                    fontWeight = FontWeight.Normal,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
@@ -476,7 +472,7 @@ fun StarProfileScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(top = 370.dp)
+                            .padding(top = 500.dp)
                             .clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
                             .background(DarkBackground)
                             .padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 2.dp)
@@ -506,22 +502,22 @@ fun StarProfileScreen(
             }
 
             if (isLoading && items.isEmpty()) {
-                item(span = { GridItemSpan(3) }) {
+                item(span = { GridItemSpan(3) }, contentType = "star_loading") {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(200.dp),
+                            .height(160.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         CircularProgressIndicator(
                             color = MovieBoxRed,
                             strokeWidth = 3.dp,
-                            modifier = Modifier.size(36.dp)
+                            modifier = Modifier.size(34.dp)
                         )
                     }
                 }
             } else if (items.isEmpty()) {
-                item(span = { GridItemSpan(3) }) {
+                item(span = { GridItemSpan(3) }, contentType = "star_empty") {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -538,7 +534,8 @@ fun StarProfileScreen(
             } else {
                 itemsIndexed(
                     items = items,
-                    key = { idx, movie -> "star_${movie.id.ifBlank { movie.title }}_$idx" }
+                    key = { idx, movie -> "star_${movie.id.ifBlank { movie.title }}_$idx" },
+                    contentType = { _, _ -> "star_poster" }
                 ) { _, movie ->
                     MovieCard(
                         movie = movie,
@@ -549,30 +546,10 @@ fun StarProfileScreen(
             }
 
             if (isLoadingMore) {
-                item(span = { GridItemSpan(3) }) {
+                item(span = { GridItemSpan(3) }, contentType = "star_bottom_loader") {
                     SubPageBottomLoader()
                 }
             }
-        }
-
-        // Pinned translucent circular Back button overlaid within status bar safe area
-        IconButton(
-            onClick = onBackClick,
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .statusBarsPadding()
-                .padding(start = 12.dp, top = 8.dp)
-                .size(48.dp)
-                .clip(CircleShape)
-                .background(Color.Black.copy(alpha = 0.44f))
-                .testTag("star_profile_back_button")
-        ) {
-            Icon(
-                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                contentDescription = "Back",
-                tint = Color.White,
-                modifier = Modifier.size(22.dp)
-            )
         }
     }
 }
