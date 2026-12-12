@@ -144,8 +144,20 @@ object MovieBoxBffApiClient {
         return "$stamp.$hash"
     }
 
-    internal fun buildClientInfoJson(clientBuild: String): String {
-        return """{"package_name":"com.community.oneroom.clone1","version_name":"4.0.03.1029.03","version_code":50020134,"os":"android","os_version":"14","install_ch":"ps","device_id":"7687b2810a9648b3aeb459373125c9e4","install_store":"ps","gaid":"dfa2b45c-0134-49be-87b0-47203e73a707","brand":"Infinix","model":"Infinix X6711","system_language":"en","net":"NETWORK_WIFI","region":"IN","timezone":"Asia\/Kolkata","sp_code":"405872","X-Child-UID":"","X-PM-Active":"true","X-Client-Build":"$clientBuild","X-PM-Level":"2","X-Lab-Info":"1","X-Play-Mode":"2","X-Idle-Data":"0","X-Family-Mode":"1","X-Content-Mode":"0"}"""
+    internal fun buildClientInfoJson(
+        clientBuild: String,
+        familyMode: String = "1"
+    ): String {
+        return """{"package_name":"com.community.oneroom.clone1","version_name":"4.0.03.1029.03","version_code":50020134,"os":"android","os_version":"14","install_ch":"ps","device_id":"7687b2810a9648b3aeb459373125c9e4","install_store":"ps","gaid":"dfa2b45c-0134-49be-87b0-47203e73a707","brand":"Infinix","model":"Infinix X6711","system_language":"en","net":"NETWORK_WIFI","region":"IN","timezone":"Asia\/Kolkata","sp_code":"405872","X-Child-UID":"","X-PM-Active":"true","X-Client-Build":"$clientBuild","X-PM-Level":"2","X-Lab-Info":"1","X-Play-Mode":"2","X-Idle-Data":"0","X-Family-Mode":"$familyMode","X-Content-Mode":"0"}"""
+    }
+
+    internal fun effectiveFamilyModeForEndpoint(endpoint: String): String {
+        val clean = endpoint.trimStart('/')
+        return if (clean == "subject-api/search-suggest" || clean == "subject-api/search/v2") {
+            "0"
+        } else {
+            "1"
+        }
     }
 
     internal fun buildSignedUrlPath(endpoint: String, queryParams: Map<String, String>): String {
@@ -229,7 +241,8 @@ object MovieBoxBffApiClient {
         endpoint: String,
         queryParams: Map<String, String> = emptyMap(),
         jsonBody: String? = null,
-        clientStatus: String = "1"
+        clientStatus: String = "1",
+        familyMode: String = effectiveFamilyModeForEndpoint(endpoint)
     ): String? {
         val tokens = if (preferredTokenIndex == 1) {
             listOf(SECONDARY_JWT, PRIMARY_JWT)
@@ -239,7 +252,7 @@ object MovieBoxBffApiClient {
         for ((idx, token) in tokens.withIndex()) {
             val timestampMs = System.currentTimeMillis()
             val clientBuild = buildClientBuild(timestampMs)
-            val clientInfo = buildClientInfoJson(clientBuild)
+            val clientInfo = buildClientInfoJson(clientBuild, familyMode = familyMode)
             val upperMethod = method.uppercase()
             val bodyBytes = if (upperMethod == "POST") {
                 (jsonBody ?: "{}").toByteArray(Charsets.UTF_8)
@@ -276,7 +289,7 @@ object MovieBoxBffApiClient {
                 .header("x-lab-info", "1")
                 .header("x-play-mode", "2")
                 .header("x-idle-data", "0")
-                .header("x-family-mode", "1")
+                .header("x-family-mode", familyMode)
                 .header("x-content-mode", "0")
                 .header("x-client-status", clientStatus)
                 .header("priority", "u=1, i")
@@ -820,7 +833,8 @@ object MovieBoxBffApiClient {
             method = "GET",
             endpoint = "subject-api/search-suggest",
             queryParams = query,
-            clientStatus = "0"
+            clientStatus = "0",
+            familyMode = "0"
         ) ?: return@withContext emptyList()
 
         parseSearchSuggestionsResponse(jsonStr)
@@ -873,7 +887,8 @@ object MovieBoxBffApiClient {
             method = "POST",
             endpoint = "subject-api/search/v2",
             jsonBody = bodyJson,
-            clientStatus = "1"
+            clientStatus = "1",
+            familyMode = "0"
         ) ?: return@withContext MobileBffSearchPageResult(isSuccess = false)
 
         parseSearchV2Response(jsonStr)

@@ -42,8 +42,49 @@ class MovieBoxBffService {
     return '$stamp.$hash';
   }
 
-  static String buildClientInfoJson(String clientBuild) {
-    return '{"package_name":"com.community.oneroom.clone1","version_name":"4.0.03.1029.03","version_code":50020134,"os":"android","os_version":"14","install_ch":"ps","device_id":"7687b2810a9648b3aeb459373125c9e4","install_store":"ps","gaid":"dfa2b45c-0134-49be-87b0-47203e73a707","brand":"Infinix","model":"Infinix X6711","system_language":"en","net":"NETWORK_WIFI","region":"IN","timezone":"Asia\\/Kolkata","sp_code":"405872","X-Child-UID":"","X-PM-Active":"true","X-Client-Build":"$clientBuild","X-PM-Level":"2","X-Lab-Info":"1","X-Play-Mode":"2","X-Idle-Data":"0","X-Family-Mode":"1","X-Content-Mode":"0"}';
+  static String buildClientInfoJson(
+    String clientBuild, {
+    String familyMode = '1',
+  }) {
+    return '{"package_name":"com.community.oneroom.clone1","version_name":"4.0.03.1029.03","version_code":50020134,"os":"android","os_version":"14","install_ch":"ps","device_id":"7687b2810a9648b3aeb459373125c9e4","install_store":"ps","gaid":"dfa2b45c-0134-49be-87b0-47203e73a707","brand":"Infinix","model":"Infinix X6711","system_language":"en","net":"NETWORK_WIFI","region":"IN","timezone":"Asia\\/Kolkata","sp_code":"405872","X-Child-UID":"","X-PM-Active":"true","X-Client-Build":"$clientBuild","X-PM-Level":"2","X-Lab-Info":"1","X-Play-Mode":"2","X-Idle-Data":"0","X-Family-Mode":"$familyMode","X-Content-Mode":"0"}';
+  }
+
+  @visibleForTesting
+  static String effectiveFamilyModeForEndpoint(String endpoint) {
+    final clean = endpoint.replaceFirst(RegExp(r'^/+'), '');
+    if (clean == 'subject-api/search-suggest' ||
+        clean == 'subject-api/search/v2') {
+      return '0';
+    }
+    return '1';
+  }
+
+  @visibleForTesting
+  static Map<String, String> buildRequestHeaders({
+    required String token,
+    required String clientBuild,
+    required String clientInfo,
+    required String trSignature,
+    String clientStatus = '1',
+    String familyMode = '1',
+  }) {
+    return {
+      'User-Agent': _userAgent,
+      'authorization': token,
+      'x-child-uid': '',
+      'x-pm-active': 'true',
+      'x-pm-level': '2',
+      'x-lab-info': '1',
+      'x-play-mode': '2',
+      'x-idle-data': '0',
+      'x-family-mode': familyMode,
+      'x-content-mode': '0',
+      'x-client-status': clientStatus,
+      'priority': 'u=1, i',
+      'x-client-build': clientBuild,
+      'x-client-info': clientInfo,
+      'x-tr-signature': trSignature,
+    };
   }
 
   static String buildSignedUrlPath(
@@ -166,7 +207,10 @@ class MovieBoxBffService {
     Map<String, String> queryParams = const {},
     String? jsonBody,
     String clientStatus = '1',
+    String? familyMode,
   }) async {
+    final resolvedFamilyMode =
+        familyMode ?? effectiveFamilyModeForEndpoint(endpoint);
     final tokens = _preferredTokenIndex == 1
         ? const [_secondaryJwt, _primaryJwt]
         : const [_primaryJwt, _secondaryJwt];
@@ -174,7 +218,10 @@ class MovieBoxBffService {
       final token = tokens[i];
       final timestampMs = DateTime.now().millisecondsSinceEpoch;
       final clientBuild = buildClientBuild(timestampMs);
-      final clientInfo = buildClientInfoJson(clientBuild);
+      final clientInfo = buildClientInfoJson(
+        clientBuild,
+        familyMode: resolvedFamilyMode,
+      );
       final upperMethod = method.toUpperCase();
       final List<int>? bodyBytes =
           upperMethod == 'POST' ? utf8.encode(jsonBody ?? '{}') : null;
@@ -195,23 +242,16 @@ class MovieBoxBffService {
       if (upperMethod == 'POST' && bodyBytes != null) {
         request.bodyBytes = bodyBytes;
       }
-      request.headers.addAll({
-        'User-Agent': _userAgent,
-        'authorization': token,
-        'x-child-uid': '',
-        'x-pm-active': 'true',
-        'x-pm-level': '2',
-        'x-lab-info': '1',
-        'x-play-mode': '2',
-        'x-idle-data': '0',
-        'x-family-mode': '1',
-        'x-content-mode': '0',
-        'x-client-status': clientStatus,
-        'priority': 'u=1, i',
-        'x-client-build': clientBuild,
-        'x-client-info': clientInfo,
-        'x-tr-signature': trSignature,
-      });
+      request.headers.addAll(
+        buildRequestHeaders(
+          token: token,
+          clientBuild: clientBuild,
+          clientInfo: clientInfo,
+          trSignature: trSignature,
+          clientStatus: clientStatus,
+          familyMode: resolvedFamilyMode,
+        ),
+      );
       if (upperMethod == 'POST') {
         request.headers['Content-Type'] = wireContentType;
       }
@@ -1475,6 +1515,7 @@ class MovieBoxBffService {
         'resultMode': '2',
       },
       clientStatus: '0',
+      familyMode: '0',
     );
     if (jsonStr == null) return const [];
     return parseSearchSuggestionsResponse(jsonStr);
@@ -1532,6 +1573,7 @@ class MovieBoxBffService {
         'tabId': tab.apiTabId,
       }),
       clientStatus: '1',
+      familyMode: '0',
     );
     if (jsonStr == null) return const MobileBffSearchPageResult();
     return parseSearchV2Response(jsonStr);

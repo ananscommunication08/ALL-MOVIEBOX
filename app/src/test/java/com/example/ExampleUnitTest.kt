@@ -245,5 +245,37 @@ class ExampleUnitTest {
     assertEquals("Filmography", com.example.ui.home.formatFilmographyTitle(0))
     assertEquals("Filmography", com.example.ui.home.formatFilmographyTitle(-5))
   }
+
+  @Test
+  fun movieBoxBff_familyModeOffOnlyForSearchAndSuggestions() {
+    assertEquals(
+      "0",
+      com.example.data.api.MovieBoxBffApiClient.effectiveFamilyModeForEndpoint("subject-api/search-suggest")
+    )
+    assertEquals(
+      "0",
+      com.example.data.api.MovieBoxBffApiClient.effectiveFamilyModeForEndpoint("subject-api/search/v2")
+    )
+    assertEquals(
+      "1",
+      com.example.data.api.MovieBoxBffApiClient.effectiveFamilyModeForEndpoint("tab-operating")
+    )
+    assertEquals(
+      "1",
+      com.example.data.api.MovieBoxBffApiClient.effectiveFamilyModeForEndpoint("subject-api/trending/v2")
+    )
+    assertEquals(
+      "1",
+      com.example.data.api.MovieBoxBffApiClient.effectiveFamilyModeForEndpoint("subject-api/genre-top")
+    )
+    assertTrue(
+      com.example.data.api.MovieBoxBffApiClient.buildClientInfoJson("b1")
+        .contains(""""X-Family-Mode":"1"""")
+    )
+    assertTrue(
+      com.example.data.api.MovieBoxBffApiClient.buildClientInfoJson("b1", familyMode = "0")
+        .contains(""""X-Family-Mode":"0"""")
+    )
+  }
 }
 

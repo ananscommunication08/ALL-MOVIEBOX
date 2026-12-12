@@ -3890,6 +3890,45 @@ void main() {
       ).map((e) => e.id).toList(),
       ['st_1'],
     );
+
+    expect(
+      MovieBoxBffService.effectiveFamilyModeForEndpoint(
+        'subject-api/search-suggest',
+      ),
+      '0',
+    );
+    expect(
+      MovieBoxBffService.effectiveFamilyModeForEndpoint(
+        'subject-api/search/v2',
+      ),
+      '0',
+    );
+    expect(
+      MovieBoxBffService.effectiveFamilyModeForEndpoint('tab-operating'),
+      '1',
+    );
+    expect(
+      MovieBoxBffService.effectiveFamilyModeForEndpoint(
+        'subject-api/trending/v2',
+      ),
+      '1',
+    );
+    expect(
+      MovieBoxBffService.buildClientInfoJson('b1'),
+      contains('"X-Family-Mode":"1"'),
+    );
+    final searchClientInfo =
+        MovieBoxBffService.buildClientInfoJson('b1', familyMode: '0');
+    expect(searchClientInfo, contains('"X-Family-Mode":"0"'));
+    final searchHeaders = MovieBoxBffService.buildRequestHeaders(
+      token: 'Bearer test',
+      clientBuild: 'b1',
+      clientInfo: searchClientInfo,
+      trSignature: 'sig',
+      familyMode: '0',
+    );
+    expect(searchHeaders['x-family-mode'], '0');
+    expect(searchHeaders['x-client-info'], contains('"X-Family-Mode":"0"'));
   });
 
   testWidgets(
