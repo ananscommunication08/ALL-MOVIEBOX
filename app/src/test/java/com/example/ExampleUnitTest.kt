@@ -237,5 +237,13 @@ class ExampleUnitTest {
     assertEquals(listOf("st1"), com.example.data.repository.MovieBoxRepository.filterFallbackSearchItems(items, com.example.data.model.MovieBoxSearchTab.PEOPLE).map { it.id })
     assertEquals(listOf("ed1"), com.example.data.repository.MovieBoxRepository.filterFallbackSearchItems(items, com.example.data.model.MovieBoxSearchTab.EDUCATION).map { it.id })
   }
+
+  @Test
+  fun starProfile_formatFilmographyTitleFormatsCountCorrectly() {
+    assertEquals("Filmography (307)", com.example.ui.home.formatFilmographyTitle(307))
+    assertEquals("Filmography (1)", com.example.ui.home.formatFilmographyTitle(1))
+    assertEquals("Filmography", com.example.ui.home.formatFilmographyTitle(0))
+    assertEquals("Filmography", com.example.ui.home.formatFilmographyTitle(-5))
+  }
 }
 

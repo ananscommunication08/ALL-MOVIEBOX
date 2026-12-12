@@ -445,6 +445,8 @@ fun HomeScreen(
                     isLoading = uiState.isStarProfileLoading,
                     isLoadingMore = uiState.isStarProfileLoadingMore,
                     hasMore = uiState.starProfileHasMore,
+                    isFavorite = uiState.favoriteStarIds.contains(uiState.starProfileId),
+                    onToggleFavorite = { viewModel.toggleFavoriteStar(uiState.starProfileId) },
                     onMovieClick = { movie, list, _ ->
                         if (movie.subjectType == 7 || movie.isStoryTvServer || movie.isFreeReelsServer || movie.isVskitServer) {
                             viewModel.openShortsPlayer(movie, list)

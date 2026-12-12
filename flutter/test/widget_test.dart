@@ -10,6 +10,7 @@ import 'package:moviebox_clay/models/moviebox_bff_models.dart';
 import 'package:moviebox_clay/screens/download_picker_screen.dart';
 import 'package:moviebox_clay/screens/downloads_screen.dart';
 import 'package:moviebox_clay/screens/home_screen.dart';
+import 'package:moviebox_clay/screens/mobile_bff_pages.dart';
 import 'package:moviebox_clay/screens/music_player_screen.dart';
 import 'package:moviebox_clay/screens/player_detail_screen.dart';
 import 'package:moviebox_clay/screens/saavn_collection_screen.dart';
@@ -3923,6 +3924,71 @@ void main() {
     await tester.tap(find.text('Education'));
     await tester.pumpAndSettle();
     expect(find.text('Space Science 101'), findsOneWidget);
+  });
+
+  testWidgets(
+      'MobileStaffProfileScreen renders hero name, role, Filmography (count) header, and favorite toggle',
+      (WidgetTester tester) async {
+    expect(formatFilmographyTitle(307), 'Filmography (307)');
+    expect(formatFilmographyTitle(0), 'Filmography');
+
+    final tempDir = await Directory.systemTemp.createTemp('staff_fav_test_');
+    AppStorageService.instance.configureForTest(tempDir);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildMovieBoxClayDarkTheme(),
+        home: MobileStaffProfileScreen(
+          staffId: 'staff_307',
+          initialName: 'Priyanka Chopra Jonas',
+          staffInfoLoader: (_) async => const StaffProfileInfo(
+            staffId: 'staff_307',
+            name: 'Priyanka Chopra Jonas',
+            staffTypes: ['Actor'],
+            subjectNum: 317,
+          ),
+          staffSubjectsLoader: ({
+            required String staffId,
+            int start = 1,
+            int end = 12,
+          }) async =>
+              const StaffSubjectListResult(
+            totalCount: 307,
+            hasMore: true,
+            isSuccess: true,
+            items: [
+              MovieItem(
+                id: 'z1',
+                title: 'Zanjeer [Hindi]',
+                subjectType: 1,
+              ),
+              MovieItem(
+                id: 'z2',
+                title: 'Zanjeer',
+                subjectType: 1,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Priyanka Chopra Jonas'), findsOneWidget);
+    expect(find.text('Actor'), findsOneWidget);
+    expect(find.text('Filmography (307)'), findsOneWidget);
+    expect(find.text('Zanjeer [Hindi]'), findsOneWidget);
+    expect(find.text('Zanjeer'), findsOneWidget);
+    expect(find.byTooltip('Back'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Favorite star'));
+    await tester.pumpAndSettle();
+    expect(AppStorageService.instance.isFavoriteStaff('staff_307'), isTrue);
+    expect(find.byTooltip('Remove favorite star'), findsOneWidget);
+
+    if (await tempDir.exists()) {
+      await tempDir.delete(recursive: true);
+    }
   });
 }
 

@@ -17,6 +17,7 @@ import '../theme/clay_theme.dart';
 import '../widgets/clay_player_overlays.dart';
 import '../widgets/clay_widgets.dart';
 import 'download_picker_screen.dart';
+import 'mobile_bff_pages.dart';
 
 enum _LandscapePanel { none, settings, aspect, episodes }
 
@@ -2629,51 +2630,67 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
                       ),
                       itemBuilder: (_, idx) {
                         final actor = _activeCast[idx];
-                        return Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Expanded(
-                              child: ClipRRect(
-                                borderRadius: BorderRadius.circular(6),
-                                child: Container(
-                                  color: clay.surfaceElevated,
-                                  child: actor.avatarUrl.isNotEmpty
-                                      ? CachedNetworkImage(
-                                          imageUrl: actor.avatarUrl,
-                                          memCacheWidth: 200,
-                                          fit: BoxFit.fill,
-                                          errorWidget: (_, __, ___) => Icon(
+                        return GestureDetector(
+                          onTap: actor.staffId.isEmpty
+                              ? null
+                              : () {
+                                  Navigator.of(context).push(
+                                    MaterialPageRoute<void>(
+                                      builder: (_) => MobileStaffProfileScreen(
+                                        staffId: actor.staffId,
+                                        initialName: actor.name,
+                                        initialAvatarUrl: actor.avatarUrl,
+                                      ),
+                                    ),
+                                  );
+                                },
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Expanded(
+                                child: ClipRRect(
+                                  borderRadius: BorderRadius.circular(6),
+                                  child: Container(
+                                    color: clay.surfaceElevated,
+                                    child: actor.avatarUrl.isNotEmpty
+                                        ? CachedNetworkImage(
+                                            imageUrl: actor.avatarUrl,
+                                            memCacheWidth: 200,
+                                            fit: BoxFit.cover,
+                                            alignment: Alignment.topCenter,
+                                            errorWidget: (_, __, ___) => Icon(
+                                              Icons.person_rounded,
+                                              color: clay.textMuted,
+                                            ),
+                                          )
+                                        : Icon(
                                             Icons.person_rounded,
                                             color: clay.textMuted,
                                           ),
-                                        )
-                                      : Icon(
-                                          Icons.person_rounded,
-                                          color: clay.textMuted,
-                                        ),
-                                ),
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                            SizedBox(
-                              height: 28,
-                              child: Align(
-                                alignment: Alignment.topCenter,
-                                child: Text(
-                                  actor.name,
-                                  maxLines: 2,
-                                  textAlign: TextAlign.center,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    color: clay.textPrimary,
-                                    fontSize: 10.5,
-                                    fontWeight: FontWeight.w700,
-                                    height: 1.15,
                                   ),
                                 ),
                               ),
-                            ),
-                          ],
+                              const SizedBox(height: 4),
+                              SizedBox(
+                                height: 28,
+                                child: Align(
+                                  alignment: Alignment.topCenter,
+                                  child: Text(
+                                    actor.name,
+                                    maxLines: 2,
+                                    textAlign: TextAlign.center,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      color: clay.textPrimary,
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.w700,
+                                      height: 1.15,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
                         );
                       },
                     ),

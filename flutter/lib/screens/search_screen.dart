@@ -868,6 +868,7 @@ class _SearchScreenState extends State<SearchScreen> {
                   builder: (_) => MobileStaffProfileScreen(
                     staffId: movie.id,
                     initialName: movie.title,
+                    initialAvatarUrl: movie.coverUrl,
                   ),
                 ),
               );

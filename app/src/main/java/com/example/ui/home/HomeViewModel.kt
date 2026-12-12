@@ -181,7 +181,8 @@ data class HomeUiState(
     val isStarProfileLoadingMore: Boolean = false,
     val starProfileHasMore: Boolean = false,
     val starProfileNextStart: Int = 1,
-    val starProfileTotalCount: Int = 0
+    val starProfileTotalCount: Int = 0,
+    val favoriteStarIds: Set<String> = emptySet()
 ) {
     val currentScreen: AppScreen get() = screenStack.lastOrNull() ?: AppScreen.Home
 }
@@ -208,9 +209,20 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     private var vskitSearchHasMore = false
     private var isVskitSearchLoadingNextPage = false
 
+    private val favoriteStarsPrefs by lazy {
+        application.applicationContext.getSharedPreferences(
+            "moviebox_favorite_stars_prefs",
+            android.content.Context.MODE_PRIVATE
+        )
+    }
+
     init {
         com.example.data.repository.WatchHistoryManager.init(application)
         com.example.data.repository.RecentSearchesManager.init(application)
+        val savedStars = favoriteStarsPrefs.getStringSet("favorite_star_ids", emptySet())?.toSet() ?: emptySet()
+        if (savedStars.isNotEmpty()) {
+            _uiState.update { it.copy(favoriteStarIds = savedStars) }
+        }
         loadData()
     }
 
@@ -2367,6 +2379,21 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                 set.add(movieId)
             }
             state.copy(watchlistIds = set)
+        }
+    }
+
+    fun toggleFavoriteStar(staffId: String) {
+        val trimmed = staffId.trim()
+        if (trimmed.isEmpty()) return
+        _uiState.update { state ->
+            val set = state.favoriteStarIds.toMutableSet()
+            if (set.contains(trimmed)) {
+                set.remove(trimmed)
+            } else {
+                set.add(trimmed)
+            }
+            favoriteStarsPrefs.edit().putStringSet("favorite_star_ids", set).apply()
+            state.copy(favoriteStarIds = set)
         }
     }
 

@@ -172,6 +172,7 @@ class AppStorageService extends ChangeNotifier {
 
   final Map<String, List<String>> _recentByServer = {};
   final List<WatchHistoryEntry> _history = [];
+  final Set<String> _favoriteStaffIds = {};
 
   bool _loaded = false;
   bool _clearedHistoryBeforeLoad = false;
@@ -209,6 +210,7 @@ class AppStorageService extends ChangeNotifier {
     _loadFuture = null;
     _recentByServer.clear();
     _history.clear();
+    _favoriteStaffIds.clear();
     _safeNotify();
   }
 
@@ -219,6 +221,7 @@ class AppStorageService extends ChangeNotifier {
     _loadFuture = null;
     _recentByServer.clear();
     _history.clear();
+    _favoriteStaffIds.clear();
     await ensureLoaded();
   }
 
@@ -296,6 +299,13 @@ class AppStorageService extends ChangeNotifier {
                 _history.removeRange(100, _history.length);
               }
             }
+            final favStaffRaw = decoded['favoriteStaffIds'];
+            if (favStaffRaw is List) {
+              for (final id in favStaffRaw) {
+                final s = id.toString().trim();
+                if (s.isNotEmpty) _favoriteStaffIds.add(s);
+              }
+            }
           }
         }
       }
@@ -310,6 +320,7 @@ class AppStorageService extends ChangeNotifier {
       final payload = jsonEncode({
         'recentByServer': _recentByServer,
         'watchHistory': _history.map((e) => e.toJson()).toList(),
+        'favoriteStaffIds': _favoriteStaffIds.toList(),
       });
       await file.writeAsString(payload, flush: true);
     } catch (_) {}
@@ -446,6 +457,24 @@ class AppStorageService extends ChangeNotifier {
       _clearedHistoryBeforeLoad = true;
     }
     _history.clear();
+    _safeNotify();
+
+    await ensureLoaded();
+    await _writeToDisk();
+  }
+
+  bool isFavoriteStaff(String staffId) {
+    final trimmed = staffId.trim();
+    if (trimmed.isEmpty) return false;
+    return _favoriteStaffIds.contains(trimmed);
+  }
+
+  Future<void> toggleFavoriteStaff(String staffId) async {
+    final trimmed = staffId.trim();
+    if (trimmed.isEmpty) return;
+    if (!_favoriteStaffIds.add(trimmed)) {
+      _favoriteStaffIds.remove(trimmed);
+    }
     _safeNotify();
 
     await ensureLoaded();

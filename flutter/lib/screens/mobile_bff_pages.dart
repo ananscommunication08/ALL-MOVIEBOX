@@ -2,6 +2,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import '../models/movie_models.dart';
 import '../models/moviebox_bff_models.dart';
+import '../services/app_storage_service.dart';
 import '../services/moviebox_bff_service.dart';
 import '../theme/clay_theme.dart';
 import '../widgets/clay_movie_grid.dart';
@@ -364,15 +365,29 @@ class _MobileCategoryScreenState extends State<MobileCategoryScreen> {
   }
 }
 
+String formatFilmographyTitle(int totalCount) {
+  return totalCount > 0 ? 'Filmography ($totalCount)' : 'Filmography';
+}
+
 class MobileStaffProfileScreen extends StatefulWidget {
   const MobileStaffProfileScreen({
     super.key,
     required this.staffId,
     this.initialName = '',
+    this.initialAvatarUrl = '',
+    this.staffInfoLoader,
+    this.staffSubjectsLoader,
   });
 
   final String staffId;
   final String initialName;
+  final String initialAvatarUrl;
+  final Future<StaffProfileInfo?> Function(String staffId)? staffInfoLoader;
+  final Future<StaffSubjectListResult> Function({
+    required String staffId,
+    int start,
+    int end,
+  })? staffSubjectsLoader;
 
   @override
   State<MobileStaffProfileScreen> createState() =>
@@ -384,6 +399,8 @@ class _MobileStaffProfileScreenState extends State<MobileStaffProfileScreen> {
 
   StaffProfileInfo? _profile;
   List<MovieItem> _items = const [];
+  int _totalCount = 0;
+  bool _bioExpanded = false;
   bool _isLoading = true;
   bool _isLoadingMore = false;
   bool _hasMore = false;
@@ -392,6 +409,7 @@ class _MobileStaffProfileScreenState extends State<MobileStaffProfileScreen> {
   void initState() {
     super.initState();
     _scrollController.addListener(_onScroll);
+    AppStorageService.instance.ensureLoaded();
     _loadInitial();
   }
 
@@ -412,9 +430,12 @@ class _MobileStaffProfileScreenState extends State<MobileStaffProfileScreen> {
 
   Future<void> _loadInitial() async {
     setState(() => _isLoading = true);
+    final infoLoader = widget.staffInfoLoader ?? MovieBoxBffService.fetchStaffInfo;
+    final subjectsLoader =
+        widget.staffSubjectsLoader ?? MovieBoxBffService.fetchStaffSubjectList;
     final results = await Future.wait([
-      MovieBoxBffService.fetchStaffInfo(widget.staffId),
-      MovieBoxBffService.fetchStaffSubjectList(
+      infoLoader(widget.staffId),
+      subjectsLoader(
         staffId: widget.staffId,
         start: 1,
         end: 12,
@@ -426,6 +447,9 @@ class _MobileStaffProfileScreenState extends State<MobileStaffProfileScreen> {
     setState(() {
       _profile = profile;
       _items = listRes.items;
+      _totalCount = listRes.totalCount > 0
+          ? listRes.totalCount
+          : (profile?.subjectNum ?? listRes.items.length);
       _hasMore = listRes.hasMore && listRes.items.isNotEmpty;
       _isLoading = false;
     });
@@ -436,7 +460,9 @@ class _MobileStaffProfileScreenState extends State<MobileStaffProfileScreen> {
     setState(() => _isLoadingMore = true);
     final start = _items.length + 1;
     final end = start + 11;
-    final res = await MovieBoxBffService.fetchStaffSubjectList(
+    final subjectsLoader =
+        widget.staffSubjectsLoader ?? MovieBoxBffService.fetchStaffSubjectList;
+    final res = await subjectsLoader(
       staffId: widget.staffId,
       start: start,
       end: end,
@@ -453,142 +479,326 @@ class _MobileStaffProfileScreenState extends State<MobileStaffProfileScreen> {
     });
   }
 
+  Widget _buildHeroFallback(String resolvedName) {
+    return Container(
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xFF282032), Color(0xFF15131D)],
+        ),
+      ),
+      child: Center(
+        child: Semantics(
+          label: resolvedName,
+          child: const Icon(
+            Icons.person_rounded,
+            color: Color(0xFF71717A),
+            size: 88,
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final clay = context.clay;
+    final media = MediaQuery.of(context);
+    final topPadding = media.padding.top;
+    final bottomPadding = media.padding.bottom;
+    final heroHeight = 360.0 + topPadding;
+    final screenWidth = media.size.width;
+    final skeletonColumns =
+        screenWidth >= 820 ? 5 : (screenWidth >= 560 ? 4 : 3);
+
     final resolvedName = _profile?.name.isNotEmpty == true
         ? _profile!.name
-        : (widget.initialName.isNotEmpty ? widget.initialName : 'Profile');
+        : (widget.initialName.isNotEmpty ? widget.initialName : 'Artist');
+    final resolvedAvatar = _profile?.avatarUrl.isNotEmpty == true
+        ? _profile!.avatarUrl
+        : widget.initialAvatarUrl;
+    final roleText = (_profile?.staffTypes ?? const [])
+        .where((r) => r.trim().isNotEmpty)
+        .join(' • ');
+    final filmographyTitle = formatFilmographyTitle(_totalCount);
 
     return Scaffold(
       backgroundColor: clay.canvas,
-      body: SafeArea(
-        child: Column(
-          children: [
-            _MobileBffTopBar(
-              title: resolvedName,
-              accentColor: ClayPalette.movieBoxRed,
-            ),
-            Expanded(
-              child: _isLoading
-                  ? _buildSkeletonGrid(context)
-                  : CustomScrollView(
-                      controller: _scrollController,
-                      cacheExtent: 700,
-                      slivers: [
-                        if (_profile != null)
-                          SliverToBoxAdapter(
-                            child: Padding(
-                              padding: const EdgeInsets.fromLTRB(16, 4, 16, 14),
-                              child: ClayContainer(
-                                radius: 18,
-                                padding: const EdgeInsets.all(14),
-                                child: Row(
-                                  children: [
-                                    ClipRRect(
-                                      borderRadius: BorderRadius.circular(14),
-                                      child: SizedBox(
-                                        width: 68,
-                                        height: 68,
-                                        child: _profile!.avatarUrl.isNotEmpty
-                                            ? CachedNetworkImage(
-                                                imageUrl: _profile!.avatarUrl,
-                                                memCacheWidth: 160,
-                                                fit: BoxFit.fill,
-                                              )
-                                            : Container(
-                                                color: clay.canvasDeep,
-                                                child: Icon(
-                                                  Icons.person_rounded,
-                                                  color: clay.textMuted,
-                                                  size: 32,
-                                                ),
-                                              ),
-                                      ),
-                                    ),
-                                    const SizedBox(width: 14),
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Text(
-                                            resolvedName,
-                                            style: TextStyle(
-                                              color: clay.textPrimary,
-                                              fontSize: 16,
-                                              fontWeight: FontWeight.w800,
-                                            ),
-                                          ),
-                                          if (_profile!.staffTypes.isNotEmpty)
-                                            Text(
-                                              _profile!.staffTypes.join(' • '),
-                                              style: TextStyle(
-                                                color: clay.textSecondary,
-                                                fontSize: 12,
-                                                fontWeight: FontWeight.w600,
-                                              ),
-                                            ),
-                                          if (_profile!.description.isNotEmpty)
-                                            Padding(
-                                              padding:
-                                                  const EdgeInsets.only(top: 4),
-                                              child: Text(
-                                                _profile!.description,
-                                                maxLines: 2,
-                                                overflow: TextOverflow.ellipsis,
-                                                style: TextStyle(
-                                                  color: clay.textMuted,
-                                                  fontSize: 11.5,
-                                                ),
-                                              ),
-                                            ),
-                                        ],
-                                      ),
-                                    ),
+      body: Stack(
+        children: [
+          CustomScrollView(
+            controller: _scrollController,
+            cacheExtent: 700,
+            slivers: [
+              SliverToBoxAdapter(
+                child: Stack(
+                  children: [
+                    SizedBox(
+                      width: double.infinity,
+                      height: heroHeight,
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          if (resolvedAvatar.isNotEmpty)
+                            CachedNetworkImage(
+                              imageUrl: resolvedAvatar,
+                              fit: BoxFit.cover,
+                              alignment: Alignment.topCenter,
+                              placeholder: (_, __) =>
+                                  _buildHeroFallback(resolvedName),
+                              errorWidget: (_, __, ___) =>
+                                  _buildHeroFallback(resolvedName),
+                            )
+                          else
+                            _buildHeroFallback(resolvedName),
+                          // Top contrast scrim under status icons & floating back button
+                          Positioned(
+                            top: 0,
+                            left: 0,
+                            right: 0,
+                            height: topPadding + 76,
+                            child: const DecoratedBox(
+                              decoration: BoxDecoration(
+                                gradient: LinearGradient(
+                                  begin: Alignment.topCenter,
+                                  end: Alignment.bottomCenter,
+                                  colors: [
+                                    Color(0x7A000000),
+                                    Colors.transparent,
                                   ],
                                 ),
                               ),
                             ),
                           ),
-                        if (_items.isEmpty)
-                          SliverFillRemaining(
-                            hasScrollBody: false,
-                            child: _MobileBffEmptyRetry(
-                              clay: clay,
-                              message: 'No titles found for $resolvedName.',
-                              onRetry: _loadInitial,
+                          // Bottom dark gradient scrim behind name, role & favorite toggle
+                          const Positioned(
+                            left: 0,
+                            right: 0,
+                            bottom: 0,
+                            height: 190,
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                gradient: LinearGradient(
+                                  begin: Alignment.topCenter,
+                                  end: Alignment.bottomCenter,
+                                  colors: [
+                                    Colors.transparent,
+                                    Color(0x8F000000),
+                                    Color(0xE6000000),
+                                  ],
+                                ),
+                              ),
                             ),
-                          )
-                        else ...[
-                          ClayMovieSliverGrid(
-                            items: _items,
-                            onMovieTap: (movie) {
-                              final idx =
-                                  _items.indexWhere((m) => m.id == movie.id);
-                              Navigator.of(context).push(
-                                MaterialPageRoute<void>(
-                                  builder: (_) => PlayerDetailScreen(
-                                    movie: movie,
-                                    server: AppServer.server1,
-                                    playlist: _items,
-                                    initialPlaylistIndex: idx >= 0 ? idx : 0,
+                          ),
+                          // Overlaid actor name, role subtitle & favorite action
+                          Positioned(
+                            left: 18,
+                            right: 10,
+                            bottom: 34,
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.center,
+                              children: [
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text(
+                                        resolvedName,
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 24,
+                                          height: 1.2,
+                                          fontWeight: FontWeight.w800,
+                                        ),
+                                      ),
+                                      if (roleText.isNotEmpty) ...[
+                                        const SizedBox(height: 3),
+                                        Text(
+                                          roleText,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            color: Color(0xC7FFFFFF),
+                                            fontSize: 13.5,
+                                            fontWeight: FontWeight.w400,
+                                          ),
+                                        ),
+                                      ],
+                                    ],
                                   ),
                                 ),
-                              );
-                            },
-                          ),
-                          ClayGridLoadMoreSliver(
-                            isLoadingMore: _isLoadingMore,
-                            hasMore: _hasMore,
-                            onLoadMore: _loadMore,
+                                const SizedBox(width: 8),
+                                ListenableBuilder(
+                                  listenable: AppStorageService.instance,
+                                  builder: (context, _) {
+                                    final isFav = AppStorageService.instance
+                                        .isFavoriteStaff(widget.staffId);
+                                    return SizedBox(
+                                      width: 48,
+                                      height: 48,
+                                      child: IconButton(
+                                        tooltip: isFav
+                                            ? 'Remove favorite star'
+                                            : 'Favorite star',
+                                        onPressed: () {
+                                          AppStorageService.instance
+                                              .toggleFavoriteStaff(
+                                            widget.staffId,
+                                          );
+                                        },
+                                        icon: Icon(
+                                          isFav
+                                              ? Icons.favorite_rounded
+                                              : Icons.favorite_border_rounded,
+                                          color: isFav
+                                              ? ClayPalette.movieBoxRed
+                                              : Colors.white,
+                                          size: 25,
+                                        ),
+                                      ),
+                                    );
+                                  },
+                                ),
+                              ],
+                            ),
                           ),
                         ],
-                      ],
+                      ),
                     ),
+                    // Rounded-top sheet overlapping the bottom 20px of the hero photo
+                    Padding(
+                      padding: EdgeInsets.only(top: heroHeight - 20),
+                      child: Container(
+                        width: double.infinity,
+                        decoration: BoxDecoration(
+                          color: clay.canvas,
+                          borderRadius: const BorderRadius.vertical(
+                            top: Radius.circular(20),
+                          ),
+                        ),
+                        padding: const EdgeInsets.fromLTRB(16, 18, 16, 10),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              filmographyTitle,
+                              style: TextStyle(
+                                color: clay.textPrimary,
+                                fontSize: 18,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                            if (_profile?.description.isNotEmpty == true) ...[
+                              const SizedBox(height: 8),
+                              GestureDetector(
+                                onTap: () => setState(
+                                  () => _bioExpanded = !_bioExpanded,
+                                ),
+                                child: Text(
+                                  _profile!.description,
+                                  maxLines: _bioExpanded ? null : 3,
+                                  overflow: _bioExpanded
+                                      ? TextOverflow.visible
+                                      : TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: clay.textSecondary,
+                                    fontSize: 13,
+                                    height: 1.4,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (_isLoading)
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(14, 4, 14, 24),
+                  sliver: SliverGrid(
+                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: skeletonColumns,
+                      mainAxisSpacing: 10,
+                      crossAxisSpacing: 8,
+                      childAspectRatio: 0.56,
+                    ),
+                    delegate: SliverChildBuilderDelegate(
+                      (_, __) => const ClayShimmerBox(radius: 12),
+                      childCount: 9,
+                    ),
+                  ),
+                )
+              else if (_items.isEmpty)
+                SliverFillRemaining(
+                  hasScrollBody: false,
+                  child: _MobileBffEmptyRetry(
+                    clay: clay,
+                    message: 'No titles found for $resolvedName.',
+                    onRetry: _loadInitial,
+                  ),
+                )
+              else ...[
+                ClayMovieSliverGrid(
+                  items: _items,
+                  onMovieTap: (movie) {
+                    final idx = _items.indexWhere((m) => m.id == movie.id);
+                    Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => PlayerDetailScreen(
+                          movie: movie,
+                          server: AppServer.server1,
+                          playlist: _items,
+                          initialPlaylistIndex: idx >= 0 ? idx : 0,
+                        ),
+                      ),
+                    );
+                  },
+                ),
+                ClayGridLoadMoreSliver(
+                  isLoadingMore: _isLoadingMore,
+                  hasMore: _hasMore,
+                  onLoadMore: _loadMore,
+                ),
+                SliverToBoxAdapter(
+                  child: SizedBox(height: bottomPadding + 16),
+                ),
+              ],
+            ],
+          ),
+          // Floating circular translucent Back button inside top safe area
+          Positioned(
+            top: topPadding + 10,
+            left: 14,
+            child: Material(
+              color: const Color(0x70000000),
+              shape: const CircleBorder(
+                side: BorderSide(color: Color(0x28FFFFFF), width: 1),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: SizedBox(
+                width: 48,
+                height: 48,
+                child: IconButton(
+                  tooltip: 'Back',
+                  onPressed: () => Navigator.of(context).pop(),
+                  icon: const Icon(
+                    Icons.arrow_back_rounded,
+                    color: Colors.white,
+                    size: 22,
+                  ),
+                ),
+              ),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
