@@ -3932,62 +3932,77 @@ void main() {
     expect(formatFilmographyTitle(307), 'Filmography (307)');
     expect(formatFilmographyTitle(0), 'Filmography');
 
-    final tempDir = await Directory.systemTemp.createTemp('staff_fav_test_');
-    AppStorageService.instance.configureForTest(tempDir);
+    final tempDir =
+        Directory.systemTemp.createTempSync('staff_fav_test_');
+    try {
+      await tester.runAsync(() async {
+        AppStorageService.instance.configureForTest(tempDir);
+        await AppStorageService.instance.toggleFavoriteStaff('staff_persisted');
+        await AppStorageService.instance.reloadFromDiskForTest();
+      });
+      expect(
+        AppStorageService.instance.isFavoriteStaff('staff_persisted'),
+        isTrue,
+      );
 
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: buildMovieBoxClayDarkTheme(),
-        home: MobileStaffProfileScreen(
-          staffId: 'staff_307',
-          initialName: 'Priyanka Chopra Jonas',
-          staffInfoLoader: (_) async => const StaffProfileInfo(
+      AppStorageService.instance.configureForTest(null);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildMovieBoxClayDarkTheme(),
+          home: MobileStaffProfileScreen(
             staffId: 'staff_307',
-            name: 'Priyanka Chopra Jonas',
-            staffTypes: ['Actor'],
-            subjectNum: 317,
-          ),
-          staffSubjectsLoader: ({
-            required String staffId,
-            int start = 1,
-            int end = 12,
-          }) async =>
-              const StaffSubjectListResult(
-            totalCount: 307,
-            hasMore: true,
-            isSuccess: true,
-            items: [
-              MovieItem(
-                id: 'z1',
-                title: 'Zanjeer [Hindi]',
-                subjectType: 1,
-              ),
-              MovieItem(
-                id: 'z2',
-                title: 'Zanjeer',
-                subjectType: 1,
-              ),
-            ],
+            initialName: 'Priyanka Chopra Jonas',
+            staffInfoLoader: (_) async => const StaffProfileInfo(
+              staffId: 'staff_307',
+              name: 'Priyanka Chopra Jonas',
+              staffTypes: ['Actor'],
+              subjectNum: 317,
+            ),
+            staffSubjectsLoader: ({
+              required String staffId,
+              int start = 1,
+              int end = 12,
+            }) async =>
+                const StaffSubjectListResult(
+              totalCount: 307,
+              hasMore: true,
+              isSuccess: true,
+              items: [
+                MovieItem(
+                  id: 'z1',
+                  title: 'Zanjeer [Hindi]',
+                  subjectType: 1,
+                ),
+                MovieItem(
+                  id: 'z2',
+                  title: 'Zanjeer',
+                  subjectType: 1,
+                ),
+              ],
+            ),
           ),
         ),
-      ),
-    );
-    await tester.pumpAndSettle();
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
 
-    expect(find.text('Priyanka Chopra Jonas'), findsOneWidget);
-    expect(find.text('Actor'), findsOneWidget);
-    expect(find.text('Filmography (307)'), findsOneWidget);
-    expect(find.text('Zanjeer [Hindi]'), findsOneWidget);
-    expect(find.text('Zanjeer'), findsOneWidget);
-    expect(find.byTooltip('Back'), findsOneWidget);
+      expect(find.text('Priyanka Chopra Jonas'), findsOneWidget);
+      expect(find.text('Actor'), findsOneWidget);
+      expect(find.text('Filmography (307)'), findsOneWidget);
+      expect(find.text('Zanjeer [Hindi]'), findsOneWidget);
+      expect(find.text('Zanjeer'), findsOneWidget);
+      expect(find.byTooltip('Back'), findsOneWidget);
 
-    await tester.tap(find.byTooltip('Favorite star'));
-    await tester.pumpAndSettle();
-    expect(AppStorageService.instance.isFavoriteStaff('staff_307'), isTrue);
-    expect(find.byTooltip('Remove favorite star'), findsOneWidget);
-
-    if (await tempDir.exists()) {
-      await tempDir.delete(recursive: true);
+      await tester.tap(find.byTooltip('Favorite star'));
+      await tester.pump();
+      expect(AppStorageService.instance.isFavoriteStaff('staff_307'), isTrue);
+      expect(find.byTooltip('Remove favorite star'), findsOneWidget);
+    } finally {
+      AppStorageService.instance.configureForTest(null);
+      if (tempDir.existsSync()) {
+        tempDir.deleteSync(recursive: true);
+      }
     }
   });
 }

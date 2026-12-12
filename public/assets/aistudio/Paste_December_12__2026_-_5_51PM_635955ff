@@ -1,0 +1,487 @@
+2026-12-12T12:06:39.6799956Z Current runner version: '2.338.2'
+2026-12-12T12:06:39.6822657Z ##[group]Runner Image Provisioner
+2026-12-12T12:06:39.6823400Z Hosted Compute Agent
+2026-12-12T12:06:39.6823985Z Version: 20261111.635
+2026-12-12T12:06:39.6824613Z Commit: b8a594ea514ff44cadb5342986c68b1eac6e22ed
+2026-12-12T12:06:39.6825471Z Build Date: 2026-11-11T01:49:01Z
+2026-12-12T12:06:39.6826572Z Worker ID: {5b86c974-718e-4972-ac0f-4c977c09e631}
+2026-12-12T12:06:39.6827225Z Region: eastus
+2026-12-12T12:06:39.6827753Z Cloud: Azure
+2026-12-12T12:06:39.6828239Z ##[endgroup]
+2026-12-12T12:06:39.6829660Z ##[group]Operating System
+2026-12-12T12:06:39.6830267Z Ubuntu
+2026-12-12T12:06:39.6830711Z 26.04.1
+2026-12-12T12:06:39.6831218Z LTS
+2026-12-12T12:06:39.6831690Z ##[endgroup]
+2026-12-12T12:06:39.6832212Z ##[group]Runner Image
+2026-12-12T12:06:39.6832788Z Image: ubuntu-26.04
+2026-12-12T12:06:39.6833292Z Version: 20261129.15.1
+2026-12-12T12:06:39.6834487Z Included Software: https://github.com/actions/runner-images/blob/ubuntu26/20261129.15/images/ubuntu/Ubuntu2604-Readme.md
+2026-12-12T12:06:39.6836204Z Image Release: https://github.com/actions/runner-images/releases/tag/ubuntu26%2F20261129.15
+2026-12-12T12:06:39.6837103Z ##[endgroup]
+2026-12-12T12:06:39.6838312Z ##[group]GITHUB_TOKEN Permissions
+2026-12-12T12:06:39.6840704Z Contents: read
+2026-12-12T12:06:39.6841282Z Metadata: read
+2026-12-12T12:06:39.6841813Z Packages: read
+2026-12-12T12:06:39.6842367Z ##[endgroup]
+2026-12-12T12:06:39.6844422Z Secret source: Actions
+2026-12-12T12:06:39.6845491Z Cache mode: write
+2026-12-12T12:06:39.6846478Z Prepare workflow directory
+2026-12-12T12:06:39.7167665Z Prepare all required actions
+2026-12-12T12:06:39.7237153Z Getting action download info
+2026-12-12T12:06:40.0104272Z Download action repository 'actions/checkout@v4' (SHA:11d5960a326750d5838078e36cf38b85af677262)
+2026-12-12T12:06:40.0984367Z Download action repository 'actions/setup-java@v4' (SHA:cf277c60eb25467037889841efdb72551f06f6c3)
+2026-12-12T12:06:40.3270659Z Download action repository 'subosito/flutter-action@v2' (SHA:1a449444c387b1966244ae4d4f8c696479add0b2)
+2026-12-12T12:06:40.4022463Z Download action repository 'actions/upload-artifact@v4' (SHA:ea165f8d65b6e75b540449e92b4886f43607fa02)
+2026-12-12T12:06:40.6329132Z Getting action download info
+2026-12-12T12:06:40.7848558Z Download action repository 'actions/cache@v5' (SHA:caa296126883cff596d87d8935842f9db880ef25)
+2026-12-12T12:06:40.9465813Z Complete job name: Build Testable Android APK (Flutter)
+2026-12-12T12:06:41.0198409Z ##[group]Run actions/checkout@v4
+2026-12-12T12:06:41.0199686Z with:
+2026-12-12T12:06:41.0201374Z   repository: ananscommunication08/ALL-MOVIEBOX
+2026-12-12T12:06:41.0206496Z   token: ***
+2026-12-12T12:06:41.0206946Z   ssh-strict: true
+2026-12-12T12:06:41.0207323Z   ssh-user: git
+2026-12-12T12:06:41.0207714Z   persist-credentials: true
+2026-12-12T12:06:41.0209335Z   clean: true
+2026-12-12T12:06:41.0209757Z   sparse-checkout-cone-mode: true
+2026-12-12T12:06:41.0210949Z   fetch-depth: 1
+2026-12-12T12:06:41.0211350Z   fetch-tags: false
+2026-12-12T12:06:41.0211774Z   show-progress: true
+2026-12-12T12:06:41.0212255Z   lfs: false
+2026-12-12T12:06:41.0213073Z   submodules: false
+2026-12-12T12:06:41.0213483Z   set-safe-directory: true
+2026-12-12T12:06:41.0213908Z   allow-unsafe-pr-checkout: false
+2026-12-12T12:06:41.0215033Z ##[endgroup]
+2026-12-12T12:06:41.2390900Z Syncing repository: ananscommunication08/ALL-MOVIEBOX
+2026-12-12T12:06:41.2393894Z ##[group]Getting Git version info
+2026-12-12T12:06:41.2395704Z Working directory is '/home/runner/work/ALL-MOVIEBOX/ALL-MOVIEBOX'
+2026-12-12T12:06:41.2397355Z [command]/usr/bin/git version
+2026-12-12T12:06:41.2398542Z git version 2.56.1
+2026-12-12T12:06:41.2402429Z ##[endgroup]
+2026-12-12T12:06:41.2410500Z Temporarily overriding HOME='/home/runner/work/_temp/a3386c8c-a5fe-416c-b60f-9f7f501cab63' before making global git config changes
+2026-12-12T12:06:41.2413834Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-12T12:06:41.2416349Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/ALL-MOVIEBOX/ALL-MOVIEBOX
+2026-12-12T12:06:41.2457390Z Deleting the contents of '/home/runner/work/ALL-MOVIEBOX/ALL-MOVIEBOX'
+2026-12-12T12:06:41.2461094Z ##[group]Initializing the repository
+2026-12-12T12:06:41.2463563Z [command]/usr/bin/git init /home/runner/work/ALL-MOVIEBOX/ALL-MOVIEBOX
+2026-12-12T12:06:41.2552934Z hint: Using 'master' as the name for the initial branch. This default branch name
+2026-12-12T12:06:41.2555651Z hint: will change to "main" in Git 3.0. To configure the initial branch name
+2026-12-12T12:06:41.2557828Z hint: to use in all of your new repositories, which will suppress this warning,
+2026-12-12T12:06:41.2559598Z hint: call:
+2026-12-12T12:06:41.2560878Z hint:
+2026-12-12T12:06:41.2562539Z hint: 	git config --global init.defaultBranch <name>
+2026-12-12T12:06:41.2564356Z hint:
+2026-12-12T12:06:41.2566121Z hint: Names commonly chosen instead of 'master' are 'main', 'trunk' and
+2026-12-12T12:06:41.2568386Z hint: 'development'. The just-created branch can be renamed via this command:
+2026-12-12T12:06:41.2570054Z hint:
+2026-12-12T12:06:41.2570887Z hint: 	git branch -m <name>
+2026-12-12T12:06:41.2571823Z hint:
+2026-12-12T12:06:41.2572974Z hint: Disable this message with "git config set advice.defaultBranchName false"
+2026-12-12T12:06:41.2575185Z Initialized empty Git repository in /home/runner/work/ALL-MOVIEBOX/ALL-MOVIEBOX/.git/
+2026-12-12T12:06:41.2579281Z [command]/usr/bin/git remote add origin https://github.com/ananscommunication08/ALL-MOVIEBOX
+2026-12-12T12:06:41.2622056Z ##[endgroup]
+2026-12-12T12:06:41.2623710Z ##[group]Disabling automatic garbage collection
+2026-12-12T12:06:41.2625508Z [command]/usr/bin/git config --local gc.auto 0
+2026-12-12T12:06:41.2649404Z ##[endgroup]
+2026-12-12T12:06:41.2651121Z ##[group]Setting up auth
+2026-12-12T12:06:41.2653914Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-12T12:06:41.2678134Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-12T12:06:41.3018422Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-12T12:06:41.3045066Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-12T12:06:41.3228692Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-12T12:06:41.3252427Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-12T12:06:41.3415662Z [command]/usr/bin/git config --local http.https://github.com/.extraheader AUTHORIZATION: basic ***
+2026-12-12T12:06:41.3449429Z ##[endgroup]
+2026-12-12T12:06:41.3451606Z ##[group]Fetching the repository
+2026-12-12T12:06:41.3457927Z [command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +858a77758170411668d716e22d37b3af1836d030:refs/remotes/origin/main
+2026-12-12T12:06:44.8788185Z From https://github.com/ananscommunication08/ALL-MOVIEBOX
+2026-12-12T12:06:44.8788682Z  * [new ref]         858a77758170411668d716e22d37b3af1836d030 -> origin/main
+2026-12-12T12:06:44.8792148Z ##[endgroup]
+2026-12-12T12:06:44.8792578Z ##[group]Determining the checkout info
+2026-12-12T12:06:44.8794219Z ##[endgroup]
+2026-12-12T12:06:44.8800352Z [command]/usr/bin/git sparse-checkout disable
+2026-12-12T12:06:44.8854499Z [command]/usr/bin/git config --local --unset-all extensions.worktreeConfig
+2026-12-12T12:06:44.8880584Z ##[group]Checking out the ref
+2026-12-12T12:06:44.8884307Z [command]/usr/bin/git checkout --progress --force -B main refs/remotes/origin/main
+2026-12-12T12:06:45.0357095Z Switched to a new branch 'main'
+2026-12-12T12:06:45.0361435Z branch 'main' set up to track 'origin/main'.
+2026-12-12T12:06:45.0368678Z ##[endgroup]
+2026-12-12T12:06:45.0400546Z [command]/usr/bin/git log -1 --format=%H
+2026-12-12T12:06:45.0417665Z 858a77758170411668d716e22d37b3af1836d030
+2026-12-12T12:06:45.0643987Z ##[group]Run actions/setup-java@v4
+2026-12-12T12:06:45.0644244Z with:
+2026-12-12T12:06:45.0644425Z   distribution: temurin
+2026-12-12T12:06:45.0644620Z   java-version: 17
+2026-12-12T12:06:45.0645079Z   cache: gradle
+2026-12-12T12:06:45.0645284Z   java-package: jdk
+2026-12-12T12:06:45.0645471Z   check-latest: false
+2026-12-12T12:06:45.0645658Z   server-id: github
+2026-12-12T12:06:45.0645850Z   server-username: GITHUB_ACTOR
+2026-12-12T12:06:45.0646067Z   server-password: GITHUB_TOKEN
+2026-12-12T12:06:45.0646280Z   overwrite-settings: true
+2026-12-12T12:06:45.0646490Z   job-status: success
+2026-12-12T12:06:45.0648373Z   token: ***
+2026-12-12T12:06:45.0648551Z ##[endgroup]
+2026-12-12T12:06:45.1871099Z ##[warning]setup-java v4 is deprecated and will no longer receive updates. Please migrate to actions/setup-java@v5.
+2026-12-12T12:06:45.1879335Z ##[group]Installed distributions
+2026-12-12T12:06:45.1905442Z Resolved Java 17.0.21+2 from tool-cache
+2026-12-12T12:06:45.1905899Z Setting Java 17.0.21+2 as the default
+2026-12-12T12:06:45.1911397Z (node:2179) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+2026-12-12T12:06:45.1912062Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2026-12-12T12:06:45.1913713Z Creating toolchains.xml for JDK version 17 from temurin
+2026-12-12T12:06:45.1961768Z Writing to /home/runner/.m2/toolchains.xml
+2026-12-12T12:06:45.1962066Z 
+2026-12-12T12:06:45.1962651Z Java configuration:
+2026-12-12T12:06:45.1962988Z   Distribution: temurin
+2026-12-12T12:06:45.1963275Z   Version: 17.0.21+2
+2026-12-12T12:06:45.1963687Z   Path: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+2026-12-12T12:06:45.1964005Z 
+2026-12-12T12:06:45.1964466Z ##[endgroup]
+2026-12-12T12:06:45.1979924Z Creating settings.xml with server-id: github
+2026-12-12T12:06:45.1996913Z Writing to /home/runner/.m2/settings.xml
+2026-12-12T12:06:45.3249734Z Cache hit for: setup-java-Linux-x64-gradle-b6fa1f3a6ee9c1e26126d0ebd5d51983951eac61799cb0b3faeaf10c2cc3bef1
+2026-12-12T12:06:45.3323673Z (node:2179) [DEP0169] DeprecationWarning: `url.parse()` behavior is not standardized and prone to errors that have security implications. Use the WHATWG URL API instead. CVEs are not issued for `url.parse()` vulnerabilities.
+2026-12-12T12:06:46.3895838Z Received 205520896 of 1337802183 (15.4%), 195.8 MBs/sec
+2026-12-12T12:06:47.3916547Z Received 444596224 of 1337802183 (33.2%), 211.9 MBs/sec
+2026-12-12T12:06:48.3899103Z Received 616562688 of 1337802183 (46.1%), 195.9 MBs/sec
+2026-12-12T12:06:49.3951516Z Received 763363328 of 1337802183 (57.1%), 181.9 MBs/sec
+2026-12-12T12:06:50.3921814Z Received 1006632960 of 1337802183 (75.2%), 191.9 MBs/sec
+2026-12-12T12:06:51.3923819Z Received 1283457024 of 1337802183 (95.9%), 203.9 MBs/sec
+2026-12-12T12:06:51.5853333Z Received 1337802183 of 1337802183 (100.0%), 205.9 MBs/sec
+2026-12-12T12:06:51.5853743Z Cache Size: ~1276 MB (1337802183 B)
+2026-12-12T12:06:51.5975240Z [command]/usr/bin/tar -xf /home/runner/work/_temp/5814e276-a299-467d-ab2c-67f576699d03/cache.tzst -P -C /home/runner/work/ALL-MOVIEBOX/ALL-MOVIEBOX --use-compress-program unzstd
+2026-12-12T12:07:02.6325395Z Cache restored successfully
+2026-12-12T12:07:03.0276620Z Cache restored from key: setup-java-Linux-x64-gradle-b6fa1f3a6ee9c1e26126d0ebd5d51983951eac61799cb0b3faeaf10c2cc3bef1
+2026-12-12T12:07:03.1699529Z ##[group]Run subosito/flutter-action@v2
+2026-12-12T12:07:03.1699739Z with:
+2026-12-12T12:07:03.1699894Z   channel: stable
+2026-12-12T12:07:03.1700045Z   cache: true
+2026-12-12T12:07:03.1700193Z   architecture: X64
+2026-12-12T12:07:03.1700352Z   pub-cache-path: default
+2026-12-12T12:07:03.1700530Z   dry-run: false
+2026-12-12T12:07:03.1700721Z   git-source: https://github.com/flutter/flutter.git
+2026-12-12T12:07:03.1700931Z env:
+2026-12-12T12:07:03.1701145Z   JAVA_HOME: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+2026-12-12T12:07:03.1701594Z   JAVA_HOME_17_X64: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+2026-12-12T12:07:03.1701852Z ##[endgroup]
+2026-12-12T12:07:03.1749106Z ##[start-action display=Make yq tool available on Windows runners;id=__subosito_flutter-action.__run]
+2026-12-12T12:07:03.1756167Z ##[end-action id=__subosito_flutter-action.__run;outcome=skipped;conclusion=skipped;duration_ms=0]
+2026-12-12T12:07:03.1757734Z ##[start-action display=Make setup script executable;id=__subosito_flutter-action.__run_2]
+2026-12-12T12:07:03.1796561Z ##[group]Run chmod +x "$GITHUB_ACTION_PATH/setup.sh"
+2026-12-12T12:07:03.1796870Z [36;1mchmod +x "$GITHUB_ACTION_PATH/setup.sh"[0m
+2026-12-12T12:07:03.1821584Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-12T12:07:03.1821839Z env:
+2026-12-12T12:07:03.1822071Z   JAVA_HOME: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+2026-12-12T12:07:03.1822410Z   JAVA_HOME_17_X64: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+2026-12-12T12:07:03.1822685Z ##[endgroup]
+2026-12-12T12:07:03.2046561Z ##[end-action id=__subosito_flutter-action.__run_2;outcome=success;conclusion=success;duration_ms=28]
+2026-12-12T12:07:03.2048181Z ##[start-action display=Set action inputs;id=__subosito_flutter-action.flutter-action]
+2026-12-12T12:07:03.2167772Z ##[group]Run $GITHUB_ACTION_PATH/setup.sh -p \
+2026-12-12T12:07:03.2168049Z [36;1m$GITHUB_ACTION_PATH/setup.sh -p \[0m
+2026-12-12T12:07:03.2168264Z [36;1m  -n '' \[0m
+2026-12-12T12:07:03.2168415Z [36;1m  -f '' \[0m
+2026-12-12T12:07:03.2168577Z [36;1m  -a 'X64' \[0m
+2026-12-12T12:07:03.2168732Z [36;1m  -k '' \[0m
+2026-12-12T12:07:03.2168874Z [36;1m  -c '' \[0m
+2026-12-12T12:07:03.2169017Z [36;1m  -l '' \[0m
+2026-12-12T12:07:03.2169172Z [36;1m  -d 'default' \[0m
+2026-12-12T12:07:03.2169412Z [36;1m  -g 'https://github.com/flutter/flutter.git' \[0m
+2026-12-12T12:07:03.2169682Z [36;1m  stable[0m
+2026-12-12T12:07:03.2184936Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-12T12:07:03.2185195Z env:
+2026-12-12T12:07:03.2185424Z   JAVA_HOME: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+2026-12-12T12:07:03.2185762Z   JAVA_HOME_17_X64: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+2026-12-12T12:07:03.2186024Z ##[endgroup]
+2026-12-12T12:07:03.5352261Z ##[end-action id=__subosito_flutter-action.flutter-action;outcome=success;conclusion=success;duration_ms=330]
+2026-12-12T12:07:03.5355727Z ##[start-action display=Cache Flutter;id=__subosito_flutter-action.cache-flutter]
+2026-12-12T12:07:03.5542596Z ##[group]Run actions/cache@v5
+2026-12-12T12:07:03.5542784Z with:
+2026-12-12T12:07:03.5542973Z   path: /opt/hostedtoolcache/flutter/stable-3.50.3-x64
+2026-12-12T12:07:03.5543290Z   key: flutter-linux-stable-3.50.3-x64-493b58a7f990b9f69491a0116208c713946ece77
+2026-12-12T12:07:03.5543584Z   enableCrossOsArchive: false
+2026-12-12T12:07:03.5543783Z   fail-on-cache-miss: false
+2026-12-12T12:07:03.5543953Z   lookup-only: false
+2026-12-12T12:07:03.5544123Z   save-always: false
+2026-12-12T12:07:03.5544271Z env:
+2026-12-12T12:07:03.5544486Z   JAVA_HOME: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+2026-12-12T12:07:03.5545132Z   JAVA_HOME_17_X64: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+2026-12-12T12:07:03.5545403Z ##[endgroup]
+2026-12-12T12:07:03.6969708Z Cache hit for: flutter-linux-stable-3.50.3-x64-493b58a7f990b9f69491a0116208c713946ece77
+2026-12-12T12:07:04.7564038Z Received 192937984 of 1678833434 (11.5%), 183.6 MBs/sec
+2026-12-12T12:07:05.7557249Z Received 327155712 of 1678833434 (19.5%), 155.9 MBs/sec
+2026-12-12T12:07:06.7603005Z Received 465567744 of 1678833434 (27.7%), 147.9 MBs/sec
+2026-12-12T12:07:07.7572385Z Received 620756992 of 1678833434 (37.0%), 147.9 MBs/sec
+2026-12-12T12:07:08.7578789Z Received 775946240 of 1678833434 (46.2%), 147.9 MBs/sec
+2026-12-12T12:07:09.7583510Z Received 943718400 of 1678833434 (56.2%), 149.9 MBs/sec
+2026-12-12T12:07:10.7618627Z Received 1094713344 of 1678833434 (65.2%), 149.1 MBs/sec
+2026-12-12T12:07:11.7633474Z Received 1304428544 of 1678833434 (77.7%), 155.4 MBs/sec
+2026-12-12T12:07:12.7608569Z Received 1501560832 of 1678833434 (89.4%), 159.0 MBs/sec
+2026-12-12T12:07:13.7453156Z Received 1678833434 of 1678833434 (100.0%), 160.3 MBs/sec
+2026-12-12T12:07:13.7454455Z Cache Size: ~1601 MB (1678833434 B)
+2026-12-12T12:07:13.7544667Z [command]/usr/bin/tar -xf /home/runner/work/_temp/113c4f40-4e70-4b0d-9f37-27067f2a6f04/cache.tzst -P -C /home/runner/work/ALL-MOVIEBOX/ALL-MOVIEBOX --use-compress-program unzstd
+2026-12-12T12:07:23.3609383Z Cache restored successfully
+2026-12-12T12:07:23.7645939Z Cache restored from key: flutter-linux-stable-3.50.3-x64-493b58a7f990b9f69491a0116208c713946ece77
+2026-12-12T12:07:23.7729670Z ##[end-action id=__subosito_flutter-action.cache-flutter;outcome=success;conclusion=success;duration_ms=20237]
+2026-12-12T12:07:23.7732648Z ##[start-action display=Cache pub dependencies;id=__subosito_flutter-action.cache-pub]
+2026-12-12T12:07:23.9202014Z ##[group]Run actions/cache@v5
+2026-12-12T12:07:23.9202201Z with:
+2026-12-12T12:07:23.9202369Z   path: /home/runner/.pub-cache
+2026-12-12T12:07:23.9202676Z   key: flutter-pub-linux-stable-3.50.3-x64-493b58a7f990b9f69491a0116208c713946ece77-
+2026-12-12T12:07:23.9202984Z   enableCrossOsArchive: false
+2026-12-12T12:07:23.9203178Z   fail-on-cache-miss: false
+2026-12-12T12:07:23.9203356Z   lookup-only: false
+2026-12-12T12:07:23.9203717Z   save-always: false
+2026-12-12T12:07:23.9203898Z env:
+2026-12-12T12:07:23.9204137Z   JAVA_HOME: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+2026-12-12T12:07:23.9204470Z   JAVA_HOME_17_X64: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+2026-12-12T12:07:23.9204977Z ##[endgroup]
+2026-12-12T12:07:24.0725710Z Cache hit for: flutter-pub-linux-stable-3.50.3-x64-493b58a7f990b9f69491a0116208c713946ece77-
+2026-12-12T12:07:24.5320874Z Received 50100375 of 50100375 (100.0%), 118.3 MBs/sec
+2026-12-12T12:07:24.5321221Z Cache Size: ~48 MB (50100375 B)
+2026-12-12T12:07:24.5342244Z [command]/usr/bin/tar -xf /home/runner/work/_temp/721130f8-ce54-4c40-afb9-5a2b2e465d55/cache.tzst -P -C /home/runner/work/ALL-MOVIEBOX/ALL-MOVIEBOX --use-compress-program unzstd
+2026-12-12T12:07:25.0089604Z Cache restored successfully
+2026-12-12T12:07:25.0158091Z Cache restored from key: flutter-pub-linux-stable-3.50.3-x64-493b58a7f990b9f69491a0116208c713946ece77-
+2026-12-12T12:07:25.0240487Z ##[end-action id=__subosito_flutter-action.cache-pub;outcome=success;conclusion=success;duration_ms=1250]
+2026-12-12T12:07:25.0243506Z ##[start-action display=Run setup script;id=__subosito_flutter-action.__run_3]
+2026-12-12T12:07:25.0276995Z ##[group]Run $GITHUB_ACTION_PATH/setup.sh \
+2026-12-12T12:07:25.0277272Z [36;1m$GITHUB_ACTION_PATH/setup.sh \[0m
+2026-12-12T12:07:25.0277480Z [36;1m  -n '3.50.3' \[0m
+2026-12-12T12:07:25.0277666Z [36;1m  -a 'x64' \[0m
+2026-12-12T12:07:25.0277932Z [36;1m  -c '/opt/hostedtoolcache/flutter/stable-3.50.3-x64' \[0m
+2026-12-12T12:07:25.0278213Z [36;1m  -d '/home/runner/.pub-cache' \[0m
+2026-12-12T12:07:25.0278433Z [36;1m  stable[0m
+2026-12-12T12:07:25.0295001Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-12T12:07:25.0295262Z env:
+2026-12-12T12:07:25.0295502Z   JAVA_HOME: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+2026-12-12T12:07:25.0295857Z   JAVA_HOME_17_X64: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+2026-12-12T12:07:25.0296130Z ##[endgroup]
+2026-12-12T12:07:25.1233886Z ##[end-action id=__subosito_flutter-action.__run_3;outcome=success;conclusion=success;duration_ms=98]
+2026-12-12T12:07:25.1281706Z ##[group]Run rm -rf /tmp/flutter_android_scaffold
+2026-12-12T12:07:25.1282010Z [36;1mrm -rf /tmp/flutter_android_scaffold[0m
+2026-12-12T12:07:25.1282417Z [36;1mflutter create --platforms=android --org com.aistudio.moviebox --project-name clay /tmp/flutter_android_scaffold[0m
+2026-12-12T12:07:25.1282890Z [36;1mrm -f flutter/android/settings.gradle flutter/android/settings.gradle.kts \[0m
+2026-12-12T12:07:25.1283359Z [36;1m      flutter/android/build.gradle flutter/android/build.gradle.kts \[0m
+2026-12-12T12:07:25.1283715Z [36;1m      flutter/android/app/build.gradle flutter/android/app/build.gradle.kts[0m
+2026-12-12T12:07:25.1284017Z [36;1mmkdir -p flutter/android/gradle/wrapper[0m
+2026-12-12T12:07:25.1284324Z [36;1mcp -f /tmp/flutter_android_scaffold/android/gradlew flutter/android/gradlew[0m
+2026-12-12T12:07:25.1284705Z [36;1mcp -f /tmp/flutter_android_scaffold/android/gradlew.bat flutter/android/gradlew.bat[0m
+2026-12-12T12:07:25.1285406Z [36;1mcp -rf /tmp/flutter_android_scaffold/android/gradle/* flutter/android/gradle/[0m
+2026-12-12T12:07:25.1285832Z [36;1mcp -f /tmp/flutter_android_scaffold/android/gradle.properties flutter/android/gradle.properties[0m
+2026-12-12T12:07:25.1286257Z [36;1mcp -f /tmp/flutter_android_scaffold/android/settings.gradle* flutter/android/[0m
+2026-12-12T12:07:25.1286628Z [36;1mcp -f /tmp/flutter_android_scaffold/android/build.gradle* flutter/android/[0m
+2026-12-12T12:07:25.1287005Z [36;1mcp -f /tmp/flutter_android_scaffold/android/app/build.gradle* flutter/android/app/[0m
+2026-12-12T12:07:25.1287317Z [36;1mchmod +x flutter/android/gradlew[0m
+2026-12-12T12:07:25.1301176Z shell: /usr/bin/bash -e {0}
+2026-12-12T12:07:25.1301372Z env:
+2026-12-12T12:07:25.1301619Z   JAVA_HOME: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+2026-12-12T12:07:25.1301965Z   JAVA_HOME_17_X64: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+2026-12-12T12:07:25.1302320Z   FLUTTER_ROOT: /opt/hostedtoolcache/flutter/stable-3.50.3-x64/flutter
+2026-12-12T12:07:25.1302596Z   PUB_CACHE: /home/runner/.pub-cache
+2026-12-12T12:07:25.1302792Z ##[endgroup]
+2026-12-12T12:07:25.2885200Z Creating project ../../../../../tmp/flutter_android_scaffold...
+2026-12-12T12:07:25.7186062Z Got dependencies in `../../../../../tmp/flutter_android_scaffold`.
+2026-12-12T12:07:25.7804538Z Wrote 35 files.
+2026-12-12T12:07:25.7804830Z 
+2026-12-12T12:07:25.7804935Z All done!
+2026-12-12T12:07:25.7808548Z You can find general documentation for Flutter at: https://docs.flutter.dev/
+2026-12-12T12:07:25.7809094Z Detailed API documentation is available at: https://api.flutter.dev/
+2026-12-12T12:07:25.7809622Z If you prefer video documentation, consider: https://www.youtube.com/c/flutterdev
+2026-12-12T12:07:25.7809965Z 
+2026-12-12T12:07:25.7810144Z In order to run your application, type:
+2026-12-12T12:07:25.7810381Z 
+2026-12-12T12:07:25.7810551Z   $ cd ../../../../../tmp/flutter_android_scaffold
+2026-12-12T12:07:25.7810882Z   $ flutter run
+2026-12-12T12:07:25.7811017Z 
+2026-12-12T12:07:25.7811339Z Your application code is in ../../../../../tmp/flutter_android_scaffold/lib/main.dart.
+2026-12-12T12:07:25.7811679Z 
+2026-12-12T12:07:26.7660458Z ##[group]Run flutter pub get
+2026-12-12T12:07:26.7660706Z [36;1mflutter pub get[0m
+2026-12-12T12:07:26.7676234Z shell: /usr/bin/bash -e {0}
+2026-12-12T12:07:26.7676436Z env:
+2026-12-12T12:07:26.7676668Z   JAVA_HOME: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+2026-12-12T12:07:26.7677043Z   JAVA_HOME_17_X64: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+2026-12-12T12:07:26.7677384Z   FLUTTER_ROOT: /opt/hostedtoolcache/flutter/stable-3.50.3-x64/flutter
+2026-12-12T12:07:26.7677816Z   PUB_CACHE: /home/runner/.pub-cache
+2026-12-12T12:07:26.7678020Z ##[endgroup]
+2026-12-12T12:07:26.8907055Z Resolving dependencies...
+2026-12-12T12:07:27.0655611Z Downloading packages...
+2026-12-12T12:07:27.1784333Z + args 2.7.0
+2026-12-12T12:07:27.1784621Z + async 2.13.1
+2026-12-12T12:07:27.1784950Z + boolean_selector 2.1.2
+2026-12-12T12:07:27.1785228Z + cached_network_image 3.4.1 (4.1.1 available)
+2026-12-12T12:07:27.1785656Z + cached_network_image_platform_interface 4.1.1 (5.0.4 available)
+2026-12-12T12:07:27.1786003Z + cached_network_image_web 1.3.1 (2.0.5 available)
+2026-12-12T12:07:27.1786261Z + characters 1.4.1
+2026-12-12T12:07:27.1786420Z + cli_util 0.6.2
+2026-12-12T12:07:27.1786577Z + clock 1.1.3
+2026-12-12T12:07:27.1786723Z + code_assets 2.2.0
+2026-12-12T12:07:27.1787040Z + collection 1.19.1
+2026-12-12T12:07:27.1787193Z + crypto 3.0.8
+2026-12-12T12:07:27.1787350Z + csslib 1.0.2
+2026-12-12T12:07:27.1787510Z + cupertino_icons 1.0.9 (2.0.0 available)
+2026-12-12T12:07:27.1787712Z + fake_async 1.3.3
+2026-12-12T12:07:27.1787857Z + ffi 2.2.0
+2026-12-12T12:07:27.1788003Z + file 7.0.1
+2026-12-12T12:07:27.1788148Z + fixnum 1.1.1
+2026-12-12T12:07:27.1788313Z + flutter 0.0.0 from sdk flutter
+2026-12-12T12:07:27.1788507Z + flutter_cache_manager 3.6.0
+2026-12-12T12:07:27.1788701Z + flutter_lints 4.0.0 (6.0.0 available)
+2026-12-12T12:07:27.1788897Z + flutter_svg 2.6.0
+2026-12-12T12:07:27.1789071Z + flutter_test 0.0.0 from sdk flutter
+2026-12-12T12:07:27.1789277Z + flutter_web_plugins 0.0.0 from sdk flutter
+2026-12-12T12:07:27.1789478Z + hooks 2.2.0
+2026-12-12T12:07:27.1789625Z + html 0.15.8
+2026-12-12T12:07:27.1789777Z + http 1.7.0
+2026-12-12T12:07:27.1789918Z + http_parser 4.1.3
+2026-12-12T12:07:27.1790072Z + jni 1.2.1
+2026-12-12T12:07:27.1790210Z + jni_flutter 1.1.0
+2026-12-12T12:07:27.1790370Z + jni_util 1.0.0
+2026-12-12T12:07:27.1790523Z + leak_tracker 11.0.2
+2026-12-12T12:07:27.1790706Z + leak_tracker_flutter_testing 3.0.10
+2026-12-12T12:07:27.1790899Z + leak_tracker_testing 3.0.2
+2026-12-12T12:07:27.1791086Z + lints 4.0.0 (6.1.0 available)
+2026-12-12T12:07:27.1791286Z + listen 1.0.1
+2026-12-12T12:07:27.1791430Z + logging 1.3.0
+2026-12-12T12:07:27.1791582Z + matcher 0.12.20
+2026-12-12T12:07:27.1791765Z + material_color_utilities 0.13.0 (0.13.1 available)
+2026-12-12T12:07:27.1791978Z + meta 1.19.0
+2026-12-12T12:07:27.1792120Z + objective_c 9.6.4
+2026-12-12T12:07:27.1792278Z + octo_image 2.3.0
+2026-12-12T12:07:27.1792428Z + package_config 3.0.0
+2026-12-12T12:07:27.1792597Z + path 1.9.1
+2026-12-12T12:07:27.1792735Z + path_parsing 1.1.0
+2026-12-12T12:07:27.1792900Z + path_provider 2.1.6
+2026-12-12T12:07:27.1793069Z + path_provider_android 2.3.1
+2026-12-12T12:07:27.1793262Z + path_provider_foundation 2.6.0
+2026-12-12T12:07:27.1793445Z + path_provider_linux 2.2.2
+2026-12-12T12:07:27.1793638Z + path_provider_platform_interface 2.1.3
+2026-12-12T12:07:27.1793829Z + path_provider_windows 2.3.0
+2026-12-12T12:07:27.1794007Z + petitparser 7.3.0
+2026-12-12T12:07:27.1794163Z + platform 3.2.0
+2026-12-12T12:07:27.1794337Z + plugin_platform_interface 2.1.8
+2026-12-12T12:07:27.1794508Z + pub_semver 2.2.1
+2026-12-12T12:07:27.1794649Z + record_use 1.1.1
+2026-12-12T12:07:27.1795015Z + rxdart 0.28.0
+2026-12-12T12:07:27.1795227Z + sky_engine 0.0.0 from sdk flutter
+2026-12-12T12:07:27.1795452Z + source_span 1.10.2
+2026-12-12T12:07:27.1795657Z + sqflite 2.4.7
+2026-12-12T12:07:27.1795849Z + sqflite_android 2.4.7
+2026-12-12T12:07:27.1796061Z + sqflite_common 2.5.18
+2026-12-12T12:07:27.1796456Z + sqflite_darwin 2.4.6
+2026-12-12T12:07:27.1796694Z + sqflite_platform_interface 2.4.4+1
+2026-12-12T12:07:27.1796933Z + stack_trace 1.12.2
+2026-12-12T12:07:27.1797223Z + stream_channel 2.1.4
+2026-12-12T12:07:27.1797483Z + string_scanner 1.4.1
+2026-12-12T12:07:27.1798027Z + synchronized 3.6.1+3
+2026-12-12T12:07:27.1798227Z + term_glyph 1.2.2
+2026-12-12T12:07:27.1798417Z + test_api 0.7.14 (0.7.16 available)
+2026-12-12T12:07:27.1798612Z + typed_data 1.4.0
+2026-12-12T12:07:27.1798776Z + uuid 4.7.0
+2026-12-12T12:07:27.1798930Z + vector_graphics 1.3.2
+2026-12-12T12:07:27.1799113Z + vector_graphics_codec 1.2.0
+2026-12-12T12:07:27.1799303Z + vector_graphics_compiler 1.3.8
+2026-12-12T12:07:27.1799492Z + vector_math 2.4.4
+2026-12-12T12:07:27.1799725Z + video_player 2.14.1
+2026-12-12T12:07:27.1800071Z + video_player_android 2.13.0
+2026-12-12T12:07:27.1800316Z + video_player_avfoundation 2.12.6
+2026-12-12T12:07:27.1800604Z + video_player_platform_interface 6.9.0
+2026-12-12T12:07:27.1801081Z + video_player_web 2.4.0
+2026-12-12T12:07:27.1801386Z + vm_service 15.4.0
+2026-12-12T12:07:27.1801680Z + web 1.1.2
+2026-12-12T12:07:27.1801965Z + xdg_directories 1.1.0
+2026-12-12T12:07:27.1802302Z + xml 7.0.1 (7.2.0 available)
+2026-12-12T12:07:27.1802622Z + yaml 3.1.4
+2026-12-12T12:07:27.1802917Z Changed 86 dependencies!
+2026-12-12T12:07:27.1803446Z 9 packages have newer versions incompatible with dependency constraints.
+2026-12-12T12:07:27.1803815Z Try `flutter pub outdated` for more information.
+2026-12-12T12:07:27.3160926Z ##[group]Run flutter analyze
+2026-12-12T12:07:27.3161258Z [36;1mflutter analyze[0m
+2026-12-12T12:07:27.3177084Z shell: /usr/bin/bash -e {0}
+2026-12-12T12:07:27.3177492Z env:
+2026-12-12T12:07:27.3177783Z   JAVA_HOME: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+2026-12-12T12:07:27.3178238Z   JAVA_HOME_17_X64: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+2026-12-12T12:07:27.3178635Z   FLUTTER_ROOT: /opt/hostedtoolcache/flutter/stable-3.50.3-x64/flutter
+2026-12-12T12:07:27.3179001Z   PUB_CACHE: /home/runner/.pub-cache
+2026-12-12T12:07:27.3179274Z ##[endgroup]
+2026-12-12T12:07:32.7843475Z Analyzing flutter...                                            
+2026-12-12T12:07:32.7869552Z No issues found! (ran in 5.0s)
+2026-12-12T12:07:32.8008578Z ##[group]Run flutter test
+2026-12-12T12:07:32.8009037Z [36;1mflutter test[0m
+2026-12-12T12:07:32.8031090Z shell: /usr/bin/bash -e {0}
+2026-12-12T12:07:32.8031385Z env:
+2026-12-12T12:07:32.8031793Z   JAVA_HOME: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+2026-12-12T12:07:32.8032217Z   JAVA_HOME_17_X64: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+2026-12-12T12:07:32.8032676Z   FLUTTER_ROOT: /opt/hostedtoolcache/flutter/stable-3.50.3-x64/flutter
+2026-12-12T12:07:32.8033173Z   PUB_CACHE: /home/runner/.pub-cache
+2026-12-12T12:07:32.8033599Z ##[endgroup]
+2026-12-12T12:07:34.3793952Z 
+2026-12-12T12:07:41.5855231Z ##[group]✅ Passing tests
+2026-12-12T12:07:41.5856188Z ✅ MovieBox Claymorphism homepage defaults to light theme, toggles theme, opens bottom server sheet, and opens clean Search without filter chips
+2026-12-12T12:07:41.5937241Z ✅ movieLanguageBadge returns API language/dub/corner for MovieBox & Lookr and null for Story TV/FreeReels/non-language cards
+2026-12-12T12:07:41.6182417Z ✅ Portrait cards show only title under poster, language tag only on movies, and no extra/EP/Shorts tags
+2026-12-12T12:07:41.7237023Z ✅ Clay player panels render Quality/Audio without Auto, Aspect Ratio 6 tiles, and MusicPlayerScreen full screen
+2026-12-12T12:07:41.7275471Z ✅ MovieStream normalizes WxH dimensions and caps to top 3 highest qualities
+2026-12-12T12:07:41.7294672Z ✅ JioSaavnApiService.decryptMediaUrl handles invalid inputs gracefully
+2026-12-12T12:07:41.7960074Z ✅ Player buttons have no glow shadows, Hero carousel uses BackdropFilter full width, and Grid header shows View More
+2026-12-12T12:07:42.1751984Z ✅ ClayShortsHeroCarousel renders peek coverflow cards without dots and MovieBox/Lookr opens Detail Page with Mini-Player
+2026-12-12T12:07:42.2660457Z ✅ Series Detail shows Episodes + Download and opens non-scrollable 25-episode grid with Season tabs
+2026-12-12T12:07:42.3027250Z ✅ Server logo URLs and Lookr tab normal borderRadius 10
+2026-12-12T12:07:42.7266320Z ✅ DownloadPickerScreen opens directly to custom episode grid, preserves cross-season selections, and DownloadsScreen shows progress & menu
+2026-12-12T12:07:42.8505609Z ✅ AppStorageService persists per-server recent searches across restarts and SearchScreen Clear All clears active server only
+2026-12-12T12:07:43.0806698Z ✅ Lookr single-result search auto-opens PlayerDetailScreen, Lookr matches default language chip, and JioSaavn uses unified card grid
+2026-12-12T12:07:43.2309315Z ✅ WatchHistoryScreen persists played video/audio and Shorts player renders clean right-rail controls and thin seekbar without back icon
+2026-12-12T12:07:43.3678869Z ✅ HomeScreen JioSaavn renders all 10 sections and SaavnCollectionScreen opens Album/Playlist tracks
+2026-12-12T12:07:43.3716583Z ✅ JioSaavnApiService parses lrclib plainLyrics and strips LRC timestamps
+2026-12-12T12:07:43.4250961Z ✅ Shorts loading background renders pure black without cover thumbnail, and Up Next Queue cards match Cast-Grid uniform sizing
+2026-12-12T12:07:43.7193927Z ✅ GlobalMusicMiniPlayer uses pill clay layout with spinning circular art, dismisses on Close or server switch, and DownloadsScreen launches offline movie/series/shorts/music playback
+2026-12-12T12:07:43.7574454Z ✅ MovieBoxClayApp removes duplicate top status-bar padding below GlobalMusicMiniPlayer when active
+2026-12-12T12:07:43.7967627Z ✅ DownloadTask multi-episode subStatsText shows MB during download, completion, and file-size fallback
+2026-12-12T12:07:43.8021971Z ✅ StoryTvApiService and FreeReelsApiService normalize zero-based episodes across cursors
+2026-12-12T12:07:43.8756684Z ✅ Offline downloaded video players hide Settings button while MusicPlayerScreen lyrics popup maintains fixed width
+2026-12-12T12:07:43.8800824Z ✅ JioSaavnApiService filters sample dummy tracks and parses WebRadio station songs
+2026-12-12T12:07:43.9065140Z ✅ Shorts player overlay spans 100% height including punch-hole cutout area and has no dark gradient filter
+2026-12-12T12:07:43.9853297Z ✅ Offline multi-season series player builds per-season tabs and filters episodes cleanly while offline MusicPlayerScreen hides Download and Queue
+2026-12-12T12:07:44.1029146Z ✅ AppStorageService isolates watch history by server, DownloadsScreen aligns missing episode files, ViewMore hides unretryable retry chip, and SearchScreen guards stale load-more results
+2026-12-12T12:07:44.1176112Z ✅ MovieBoxBffService signing, operating parsing, ranklistmulti, and deep links honor no-promo and no-forced-title rules
+2026-12-12T12:07:44.1703410Z ✅ MovieBox BFF widgets render 6 tabs, multi-tab ranking sub-tabs, and omit empty titles cleanly
+2026-12-12T12:07:44.1907949Z ✅ ClayMovieRow shows View More only when onViewMoreTap is provided
+2026-12-12T12:07:44.2400019Z ✅ Compact MovieBox homepage cards use 90x135 portrait / 176x99 landscape, BoxFit.fill everywhere, and no #1 rank badges
+2026-12-12T12:07:44.2444526Z ✅ StoryTvApiService parses struct, handles last=true pagination quirk, mixed grid, episode cursor, and search
+2026-12-12T12:07:44.2655893Z ✅ ViewMoreScreen renders Story TV STORYTV_SECTION items cleanly
+2026-12-12T12:07:44.2827690Z ✅ MovieBox & Lookr strictly gate Shorts to subjectType == 7 while StoryTV/FreeReels remain Shorts
+2026-12-12T12:07:44.3235502Z ✅ Player settings and aspect popups adapt container colors dynamically for Light and Dark themes
+2026-12-12T12:07:44.3277124Z ✅ MovieBoxBffService parses search-suggest, search/v2 results, staff items, detailUrl fallback, and fallback tab filters
+2026-12-12T12:07:44.4020065Z ✅ MovieBox SearchScreen displays all 8 tabs and switches tab queries cleanly including People cards
+2026-12-12T12:17:44.4152821Z ##[endgroup]
+2026-12-12T12:17:44.4155380Z ##[group]❌ MobileStaffProfileScreen renders hero name, role, Filmography (count) header, and favorite toggle (failed)
+2026-12-12T12:17:44.4156225Z TimeoutException after 0:10:00.000000: Test timed out after 10 minutes.
+2026-12-12T12:17:44.4159411Z dart:isolate  _RawReceivePort._handleMessage
+2026-12-12T12:17:44.4159971Z ##[endgroup]
+2026-12-12T12:17:44.4341936Z 
+2026-12-12T12:17:44.4349481Z ##[error]36 tests passed, 1 failed.
+2026-12-12T12:17:44.4659557Z ##[error]Process completed with exit code 1.
+2026-12-12T12:17:44.4798393Z Post job cleanup.
+2026-12-12T12:17:44.4802631Z ##[start-action display=Cache pub dependencies;id=__108f0a3f-c0dc-4b05-b02d-b801fee98645.cache-pub]
+2026-12-12T12:17:44.4804625Z ##[end-action id=__108f0a3f-c0dc-4b05-b02d-b801fee98645.cache-pub;outcome=skipped;conclusion=skipped;duration_ms=0]
+2026-12-12T12:17:44.4806784Z ##[start-action display=Cache Flutter;id=__108f0a3f-c0dc-4b05-b02d-b801fee98645.cache-flutter]
+2026-12-12T12:17:44.4808692Z ##[end-action id=__108f0a3f-c0dc-4b05-b02d-b801fee98645.cache-flutter;outcome=skipped;conclusion=skipped;duration_ms=0]
+2026-12-12T12:17:44.4865310Z Post job cleanup.
+2026-12-12T12:17:44.5864043Z (node:3604) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+2026-12-12T12:17:44.5864618Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2026-12-12T12:17:44.5979127Z Post job cleanup.
+2026-12-12T12:17:44.6724498Z [command]/usr/bin/git version
+2026-12-12T12:17:44.6755686Z git version 2.56.1
+2026-12-12T12:17:44.6803786Z Temporarily overriding HOME='/home/runner/work/_temp/9caa959b-50a2-49b3-a056-66eb33e39b2a' before making global git config changes
+2026-12-12T12:17:44.6804656Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-12T12:17:44.6808986Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/ALL-MOVIEBOX/ALL-MOVIEBOX
+2026-12-12T12:17:44.6837058Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-12T12:17:44.6861457Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-12T12:17:44.7085524Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-12T12:17:44.7105189Z http.https://github.com/.extraheader
+2026-12-12T12:17:44.7112514Z [command]/usr/bin/git config --local --unset-all http.https://github.com/.extraheader
+2026-12-12T12:17:44.7142970Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-12T12:17:44.7311403Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-12T12:17:44.7336333Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-12T12:17:44.7632000Z Cleaning up orphan processes
+2026-12-12T12:17:44.7871185Z ##[warning]Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/checkout@v4, actions/setup-java@v4. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/
