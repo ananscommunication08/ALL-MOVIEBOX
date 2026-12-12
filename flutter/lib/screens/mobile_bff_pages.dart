@@ -692,7 +692,7 @@ class _MobileStaffProfileScreenState extends State<MobileStaffProfileScreen> {
                   ),
                   // Rounded-top sheet overlapping the bottom 20px of the hero photo
                   Padding(
-                    padding: EdgeInsets.only(top: heroHeight - 20),
+                    padding: const EdgeInsets.only(top: heroHeight - 20),
                     child: Container(
                       width: double.infinity,
                       decoration: BoxDecoration(
