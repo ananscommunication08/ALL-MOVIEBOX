@@ -277,5 +277,20 @@ class ExampleUnitTest {
         .contains(""""X-Family-Mode":"0"""")
     )
   }
+
+  @Test
+  fun lookrApiClient_detectsExpiredJwtAndNormalizesBearer() {
+    val expiredBearer =
+      "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1aWQiOjU2NTI1NDEwNzg2NjMyMTg4MDAsImV4cCI6MTc5NzA0OTI1NiwiaWF0IjoxNzg5MjcyOTU2fQ.9lDW-RX6eRIdW0GYGIn-Q9HvHRASck7WC8SlTJC0yE0"
+    val freshBearer =
+      "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1aWQiOjU2NTI1NDEwNzg2NjMyMTg4MDAsImV4cCI6MTgwNDkxMjExOCwiaWF0IjoxNzk3MTM1ODE4fQ.gI67LOcYWFp3CtHOp0XtWvYl6IhWwZou4B1GpOY5cTs"
+
+    assertTrue(com.example.data.api.LookrApiClient.isJwtExpired(expiredBearer, nowSeconds = 1797135906L))
+    assertFalse(com.example.data.api.LookrApiClient.isJwtExpired(freshBearer, nowSeconds = 1797135906L))
+    assertTrue(com.example.data.api.LookrApiClient.isJwtExpired("malformed"))
+    assertEquals("Bearer raw.jwt", com.example.data.api.LookrApiClient.normalizeBearerToken("raw.jwt"))
+    assertEquals("Bearer raw.jwt", com.example.data.api.LookrApiClient.normalizeBearerToken("Bearer raw.jwt"))
+    assertEquals("", com.example.data.api.LookrApiClient.normalizeBearerToken("   "))
+  }
 }
 

@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:http/http.dart' as http;
 import '../models/movie_models.dart';
 import 'storytv_api_service.dart';
@@ -8,6 +9,8 @@ import 'storytv_api_service.dart';
 class LookrApiService {
   LookrApiService._();
 
+  static const String _visitorLoginUrl =
+      'https://api.lookr.cloud/wefeed-gogo-bff/user/visitor-login';
   static const String _recommendUrl =
       'https://api.lookr.cloud/wefeed-gogo-bff/recommend';
   static const String _suggestUrl =
@@ -19,8 +22,11 @@ class LookrApiService {
   static const String _h5PlayUrl =
       'https://h5-api.aoneroom.com/wefeed-h5api-bff/subject/play';
 
-  static const String _authBearer =
-      'Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1aWQiOjU2NTI1NDEwNzg2NjMyMTg4MDAsImV4cCI6MTc5NzA0OTI1NiwiaWF0IjoxNzg5MjcyOTU2fQ.9lDW-RX6eRIdW0GYGIn-Q9HvHRASck7WC8SlTJC0yE0';
+  static const String _defaultBearer =
+      'Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1aWQiOjU2NTI1NDEwNzg2NjMyMTg4MDAsImV4cCI6MTgwNDkxMjExOCwiaWF0IjoxNzk3MTM1ODE4fQ.gI67LOcYWFp3CtHOp0XtWvYl6IhWwZou4B1GpOY5cTs';
+  static String _cachedBearer = _defaultBearer;
+  static Future<String>? _refreshInFlight;
+
   static const String _clientInfo =
       '{"package_name":"com.wecloud.lookr","version_name":"3.0.16.0706.03","version_code":316,"os":"android","os_version":"14","install_ch":"google-play","device_id":"45fc9f58647307f975f5c2e70048a08e","install_store":"ps","gaid":"ad74fab5dc9bf1f9","brand":"Infinix","model":"Infinix X6711","system_language":"en","net":"NETWORK_WIFI","region":"IN","timezone":"Asia/Kolkata","sp_code":"405872"}';
 
@@ -106,15 +112,144 @@ class LookrApiService {
     ),
   ];
 
-  static Map<String, String> _gogoHeaders() {
+  @visibleForTesting
+  static String normalizeBearerToken(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return '';
+    return trimmed.startsWith('Bearer ') ? trimmed : 'Bearer $trimmed';
+  }
+
+  @visibleForTesting
+  static bool isJwtExpired(String bearerOrJwt, {int? nowSeconds}) {
+    final raw = bearerOrJwt.replaceFirst(RegExp(r'^Bearer\s+'), '').trim();
+    final parts = raw.split('.');
+    if (parts.length < 2) return true;
+    try {
+      final normalized = base64Url.normalize(parts[1]);
+      final payloadJson = utf8.decode(base64Url.decode(normalized));
+      final map = jsonDecode(payloadJson);
+      if (map is! Map<String, dynamic>) return true;
+      final rawExp = map['exp'];
+      final exp = rawExp is int
+          ? rawExp
+          : int.tryParse((rawExp ?? '').toString()) ?? 0;
+      if (exp <= 0) return true;
+      final now = nowSeconds ?? DateTime.now().millisecondsSinceEpoch ~/ 1000;
+      return exp <= now + 60;
+    } catch (_) {
+      return true;
+    }
+  }
+
+  static Future<String> ensureAuthBearer({bool forceRefresh = false}) async {
+    if (!forceRefresh &&
+        _cachedBearer.isNotEmpty &&
+        !isJwtExpired(_cachedBearer)) {
+      return _cachedBearer;
+    }
+    final pending = _refreshInFlight;
+    if (pending != null) return pending;
+
+    final future = _fetchVisitorBearerToken().whenComplete(() {
+      _refreshInFlight = null;
+    });
+    _refreshInFlight = future;
+    return future;
+  }
+
+  static Future<String> _fetchVisitorBearerToken() async {
+    try {
+      final ts = DateTime.now().millisecondsSinceEpoch;
+      final resp = await http
+          .post(
+            Uri.parse(_visitorLoginUrl),
+            headers: {
+              'User-Agent': 'okhttp/4.12.0',
+              'Content-Type': 'application/json; charset=utf-8',
+              'x-client-info': _clientInfo,
+              'x-client-status': '0',
+              'x-tr-signature': '$ts|2|',
+            },
+            body: '{}',
+          )
+          .timeout(const Duration(seconds: 10));
+      if (resp.statusCode == 200 && resp.bodyBytes.isNotEmpty) {
+        final root = jsonDecode(_decodeBodyBytes(resp.bodyBytes));
+        if (root is Map<String, dynamic>) {
+          final data = root['data'];
+          if (data is Map<String, dynamic>) {
+            final bearer = normalizeBearerToken((data['token'] ?? '').toString());
+            if (bearer.isNotEmpty) {
+              _cachedBearer = bearer;
+              return bearer;
+            }
+          }
+        }
+      }
+    } catch (_) {
+      // Keep current cached token as fallback if visitor-login fails temporarily
+    }
+    return _cachedBearer;
+  }
+
+  static Map<String, String> _gogoHeaders({String? bearer}) {
     final ts = DateTime.now().millisecondsSinceEpoch;
     return {
       'User-Agent': 'okhttp/4.12.0',
       'x-client-info': _clientInfo,
       'x-client-status': '0',
       'x-tr-signature': '$ts|2|',
-      'authorization': _authBearer,
+      'authorization': bearer ?? _cachedBearer,
     };
+  }
+
+  static bool _isUnauthorizedResponse(http.Response resp) {
+    if (resp.statusCode == 401) return true;
+    if (resp.bodyBytes.isEmpty || resp.bodyBytes.length > 512) return false;
+    try {
+      final decoded = jsonDecode(_decodeBodyBytes(resp.bodyBytes));
+      if (decoded is Map<String, dynamic>) {
+        return decoded['code'] == 401;
+      }
+    } catch (_) {}
+    return false;
+  }
+
+  static Future<http.Response> _getWithAuthRetry(
+    Uri uri, {
+    required Map<String, String> Function(String bearer) buildHeaders,
+    Duration timeout = const Duration(seconds: 12),
+  }) async {
+    var bearer = await ensureAuthBearer();
+    var resp = await http
+        .get(uri, headers: buildHeaders(bearer))
+        .timeout(timeout);
+    if (_isUnauthorizedResponse(resp)) {
+      bearer = await ensureAuthBearer(forceRefresh: true);
+      resp = await http
+          .get(uri, headers: buildHeaders(bearer))
+          .timeout(timeout);
+    }
+    return resp;
+  }
+
+  static Future<http.Response> _postWithAuthRetry(
+    Uri uri, {
+    required Map<String, String> Function(String bearer) buildHeaders,
+    required String body,
+    Duration timeout = const Duration(seconds: 12),
+  }) async {
+    var bearer = await ensureAuthBearer();
+    var resp = await http
+        .post(uri, headers: buildHeaders(bearer), body: body)
+        .timeout(timeout);
+    if (_isUnauthorizedResponse(resp)) {
+      bearer = await ensureAuthBearer(forceRefresh: true);
+      resp = await http
+          .post(uri, headers: buildHeaders(bearer), body: body)
+          .timeout(timeout);
+    }
+    return resp;
   }
 
   static String _decodeBodyBytes(Uint8List bytes) {
@@ -143,9 +278,10 @@ class LookrApiService {
     });
 
     try {
-      final resp = await http
-          .get(uri, headers: _gogoHeaders())
-          .timeout(const Duration(seconds: 12));
+      final resp = await _getWithAuthRetry(
+        uri,
+        buildHeaders: (bearer) => _gogoHeaders(bearer: bearer),
+      );
 
       if (resp.statusCode != 200 || resp.bodyBytes.isEmpty) {
         return (<MovieItem>[], false);
@@ -294,9 +430,11 @@ class LookrApiService {
       'perPage': '10',
     });
     try {
-      final resp = await http
-          .get(uri, headers: _gogoHeaders())
-          .timeout(const Duration(seconds: 8));
+      final resp = await _getWithAuthRetry(
+        uri,
+        buildHeaders: (bearer) => _gogoHeaders(bearer: bearer),
+        timeout: const Duration(seconds: 8),
+      );
       if (resp.statusCode != 200 || resp.bodyBytes.isEmpty) return [];
       final root = jsonDecode(_decodeBodyBytes(resp.bodyBytes));
       if (root is! Map<String, dynamic>) return [];
@@ -325,21 +463,19 @@ class LookrApiService {
     if (trimmed.isEmpty) return (<MovieItem>[], false);
 
     try {
-      final resp = await http
-          .post(
-            Uri.parse(_searchUrl),
-            headers: {
-              ..._gogoHeaders(),
-              'Content-Type': 'application/json; charset=utf-8',
-            },
-            body: jsonEncode({
-              'page': page.toString(),
-              'perPage': perPage.toString(),
-              'keyword': trimmed,
-              'subjectType': '0',
-            }),
-          )
-          .timeout(const Duration(seconds: 12));
+      final resp = await _postWithAuthRetry(
+        Uri.parse(_searchUrl),
+        buildHeaders: (bearer) => {
+          ..._gogoHeaders(bearer: bearer),
+          'Content-Type': 'application/json; charset=utf-8',
+        },
+        body: jsonEncode({
+          'page': page.toString(),
+          'perPage': perPage.toString(),
+          'keyword': trimmed,
+          'subjectType': '0',
+        }),
+      );
 
       if (resp.statusCode != 200 || resp.bodyBytes.isEmpty) {
         return (<MovieItem>[], false);
@@ -454,25 +590,23 @@ class LookrApiService {
       final uri = Uri.parse(_h5DetailUrl).replace(queryParameters: params);
 
       try {
-        final resp = await http
-            .get(
-              uri,
-              headers: {
-                'pragma': 'no-cache',
-                'cache-control': 'no-cache',
-                'authorization': _authBearer,
-                'x-client-info': '{"timezone":"Asia/Calcutta"}',
-                'x-source': 'lookr',
-                'user-agent':
-                    'Mozilla/5.0 (Linux; Android 14; Infinix X6711 Build/UP1A.231005.007) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/154.0.8037.0 Mobile Safari/537.36 lookr/3.0.16;',
-                'accept': 'application/json',
-                'x-client-token': '1789287678,e6566463fe12ca178a4ed38a5fd6b689',
-                'x-request-lang': 'en',
-                'origin': 'https://netnaijafilm.run',
-                'referer': 'https://netnaijafilm.run/',
-              },
-            )
-            .timeout(const Duration(seconds: 12));
+        final resp = await _getWithAuthRetry(
+          uri,
+          buildHeaders: (bearer) => {
+            'pragma': 'no-cache',
+            'cache-control': 'no-cache',
+            'authorization': bearer,
+            'x-client-info': '{"timezone":"Asia/Calcutta"}',
+            'x-source': 'lookr',
+            'user-agent':
+                'Mozilla/5.0 (Linux; Android 14; Infinix X6711 Build/UP1A.231005.007) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/154.0.8037.0 Mobile Safari/537.36 lookr/3.0.16;',
+            'accept': 'application/json',
+            'x-client-token': '1789287678,e6566463fe12ca178a4ed38a5fd6b689',
+            'x-request-lang': 'en',
+            'origin': 'https://netnaijafilm.run',
+            'referer': 'https://netnaijafilm.run/',
+          },
+        );
         if (resp.statusCode != 200 || resp.bodyBytes.isEmpty) return null;
 
         final root = jsonDecode(_decodeBodyBytes(resp.bodyBytes));
@@ -711,19 +845,17 @@ class LookrApiService {
       final uri = Uri.parse(_h5PlayUrl).replace(queryParameters: params);
 
       try {
-        final resp = await http
-            .get(
-              uri,
-              headers: {
-                'origin': 'https://fzmovienow.top',
-                'referer': 'https://fzmovienow.top/',
-                'accept': 'application/json',
-                'x-source': 'lookr',
-                'authorization': _authBearer,
-                'user-agent': 'okhttp/4.12.0',
-              },
-            )
-            .timeout(const Duration(seconds: 12));
+        final resp = await _getWithAuthRetry(
+          uri,
+          buildHeaders: (bearer) => {
+            'origin': 'https://fzmovienow.top',
+            'referer': 'https://fzmovienow.top/',
+            'accept': 'application/json',
+            'x-source': 'lookr',
+            'authorization': bearer,
+            'user-agent': 'okhttp/4.12.0',
+          },
+        );
         if (resp.statusCode != 200 || resp.bodyBytes.isEmpty) return [];
 
         final root = jsonDecode(_decodeBodyBytes(resp.bodyBytes));

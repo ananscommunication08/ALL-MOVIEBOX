@@ -21,6 +21,7 @@ import 'package:moviebox_clay/services/app_storage_service.dart';
 import 'package:moviebox_clay/services/download_manager.dart';
 import 'package:moviebox_clay/services/freereels_api_service.dart';
 import 'package:moviebox_clay/services/jiosaavn_api_service.dart';
+import 'package:moviebox_clay/services/lookr_api_service.dart';
 import 'package:moviebox_clay/services/moviebox_api_service.dart';
 import 'package:moviebox_clay/services/moviebox_bff_service.dart';
 import 'package:moviebox_clay/services/music_playback_controller.dart';
@@ -4097,6 +4098,29 @@ void main() {
         tempDir.deleteSync(recursive: true);
       }
     }
+  });
+
+  test('LookrApiService detects expired JWTs and normalizes Bearer tokens', () {
+    const expiredBearer =
+        'Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1aWQiOjU2NTI1NDEwNzg2NjMyMTg4MDAsImV4cCI6MTc5NzA0OTI1NiwiaWF0IjoxNzg5MjcyOTU2fQ.9lDW-RX6eRIdW0GYGIn-Q9HvHRASck7WC8SlTJC0yE0';
+    const freshBearer =
+        'Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1aWQiOjU2NTI1NDEwNzg2NjMyMTg4MDAsImV4cCI6MTgwNDkxMjExOCwiaWF0IjoxNzk3MTM1ODE4fQ.gI67LOcYWFp3CtHOp0XtWvYl6IhWwZou4B1GpOY5cTs';
+
+    expect(
+      LookrApiService.isJwtExpired(expiredBearer, nowSeconds: 1797135906),
+      isTrue,
+    );
+    expect(
+      LookrApiService.isJwtExpired(freshBearer, nowSeconds: 1797135906),
+      isFalse,
+    );
+    expect(LookrApiService.isJwtExpired('malformed'), isTrue);
+    expect(LookrApiService.normalizeBearerToken('raw.jwt'), 'Bearer raw.jwt');
+    expect(
+      LookrApiService.normalizeBearerToken('Bearer raw.jwt'),
+      'Bearer raw.jwt',
+    );
+    expect(LookrApiService.normalizeBearerToken('   '), '');
   });
 }
 
