@@ -1,8 +1,6 @@
 package com.example.ui.home.components
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,13 +15,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.HighQuality
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -31,13 +30,20 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.data.model.DubLanguage
+import com.example.ui.theme.ClayPalette
+import com.example.ui.theme.ClayTheme
+import com.example.ui.theme.clayCoralOrb
+import com.example.ui.theme.clayPlayerWhiteTile
+import com.example.ui.theme.clayPuffy
 
 data class PlayerAudioTrack(
     val id: String,
@@ -53,12 +59,11 @@ data class PlayerAudioTrack(
 )
 
 /**
- * Reusable Video and Audio Settings Dialog:
- * - Tabs for VIDEO and AUDIO
- * - Options list is smoothly scrollable with weight(1f, fill = false)
- * - Maximum height bounded so CANCEL and OK buttons are NEVER pushed off screen
- *   even in landscape fullscreen mode
- * - Custom circular radio selection indicators matching the app theme
+ * Claymorphism Video and Audio Settings Dialog matching Flutter ClayShortsSettingsSheet:
+ * - Pastel Lavender (light) / SurfaceElevated (dark) surface with top drag pill
+ * - Inset Quality | Audio tab pair with CoralPink active pill
+ * - Inset well listing resolutions / audio dub tracks with CoralPink selected items
+ * - Clay CANCEL & OK action buttons always visible even in landscape fullscreen
  */
 @Composable
 fun VideoAudioSettingsDialog(
@@ -73,6 +78,12 @@ fun VideoAudioSettingsDialog(
     modifier: Modifier = Modifier
 ) {
     if (!show) return
+
+    val clay = ClayTheme.colors
+    val sheetBg = if (clay.isDark) clay.surfaceElevated else ClayPalette.PlayerLavender
+    val wellBg = if (clay.isDark) clay.canvasDeep else ClayPalette.PlayerLavenderDeep
+    val handleColor = if (clay.isDark) clay.textMuted.copy(alpha = 0.45f) else Color(0xFFB7AEDF)
+    val fgColor = if (clay.isDark) clay.textPrimary else ClayPalette.PlayerPlum
 
     val filteredResolutions = remember(videoResolutionOptions) {
         val list = videoResolutionOptions.filter {
@@ -110,93 +121,115 @@ fun VideoAudioSettingsDialog(
         mutableStateOf(initial)
     }
 
-    val colorScheme = MaterialTheme.colorScheme
-
     Dialog(
         onDismissRequest = onDismissRequest,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         Surface(
-            shape = RoundedCornerShape(12.dp),
-            color = colorScheme.surface,
-            border = BorderStroke(1.dp, colorScheme.outline),
+            shape = RoundedCornerShape(14.dp),
+            color = sheetBg,
+            shadowElevation = 18.dp,
             modifier = modifier
-                .widthIn(max = 360.dp)
-                .fillMaxWidth(0.9f)
-                .heightIn(max = 290.dp) // Constrained so OK and Cancel are ALWAYS visible in fullscreen
+                .widthIn(max = 380.dp)
+                .fillMaxWidth(0.92f)
+                .heightIn(max = 310.dp)
                 .padding(horizontal = 8.dp)
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 16.dp, bottom = 6.dp)
+                    .padding(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 14.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                // 1. TABS: VIDEO | AUDIO (Fixed at top)
+                // Top Drag Pill
+                Box(
+                    modifier = Modifier
+                        .width(44.dp)
+                        .height(5.dp)
+                        .clip(RoundedCornerShape(99.dp))
+                        .background(handleColor)
+                )
+
+                Spacer(Modifier.height(14.dp))
+
+                // Inset Quality | Audio Tab Pair
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 20.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(wellBg)
+                        .padding(5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    // VIDEO TAB
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
+                    val qualitySelected = activeTab == "VIDEO"
+                    Row(
                         modifier = Modifier
                             .weight(1f)
-                            .clickable { activeTab = "VIDEO" }
-                            .padding(bottom = 6.dp)
-                    ) {
-                        Text(
-                            text = "VIDEO",
-                            color = if (activeTab == "VIDEO") colorScheme.primary else colorScheme.onSurfaceVariant,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        if (activeTab == "VIDEO") {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth(0.55f)
-                                    .height(2.5.dp)
-                                    .background(colorScheme.primary, RoundedCornerShape(2.dp))
+                            .height(42.dp)
+                            .then(
+                                if (qualitySelected) Modifier.clayCoralOrb(radius = 6.dp)
+                                else Modifier.clip(RoundedCornerShape(6.dp))
                             )
-                        }
+                            .clickable { activeTab = "VIDEO" },
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.HighQuality,
+                            contentDescription = null,
+                            tint = if (qualitySelected) ClayPalette.PlayerPlum else fgColor,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = "Quality",
+                            color = if (qualitySelected) ClayPalette.PlayerPlum else fgColor,
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
                     }
 
-                    // AUDIO TAB
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
+                    val audioSelected = activeTab == "AUDIO"
+                    Row(
                         modifier = Modifier
                             .weight(1f)
-                            .clickable { activeTab = "AUDIO" }
-                            .padding(bottom = 6.dp)
-                    ) {
-                        Text(
-                            text = "AUDIO",
-                            color = if (activeTab == "AUDIO") colorScheme.primary else colorScheme.onSurfaceVariant,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        if (activeTab == "AUDIO") {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth(0.55f)
-                                    .height(2.5.dp)
-                                    .background(colorScheme.primary, RoundedCornerShape(2.dp))
+                            .height(42.dp)
+                            .then(
+                                if (audioSelected) Modifier.clayCoralOrb(radius = 6.dp)
+                                else Modifier.clip(RoundedCornerShape(6.dp))
                             )
-                        }
+                            .clickable { activeTab = "AUDIO" },
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.VolumeUp,
+                            contentDescription = null,
+                            tint = if (audioSelected) ClayPalette.PlayerPlum else fgColor,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = "Audio",
+                            color = if (audioSelected) ClayPalette.PlayerPlum else fgColor,
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
                     }
                 }
 
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(12.dp))
 
-                // 2. SCROLLABLE OPTIONS LIST (Takes flexible middle space, scrolls smoothly)
+                // Inset Well Options List
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f, fill = false)
-                        .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 20.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(wellBg)
+                        .padding(6.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     if (activeTab == "VIDEO") {
                         filteredResolutions.forEach { opt ->
@@ -205,41 +238,31 @@ fun VideoAudioSettingsDialog(
                             val isSelected = tempSelectedQuality.equals(opt, ignoreCase = true) ||
                                 (optDigits.isNotBlank() && tempDigits.isNotBlank() && (optDigits.contains(tempDigits) || tempDigits.contains(optDigits)))
 
-                            Row(
+                            val tileModifier = if (isSelected) {
+                                Modifier.clayCoralOrb(radius = 6.dp)
+                            } else if (clay.isDark) {
+                                Modifier.clayPuffy(clay, clay.surface, radius = 6.dp, depth = 0.55f)
+                            } else {
+                                Modifier.clayPlayerWhiteTile(radius = 6.dp)
+                            }
+
+                            Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .height(42.dp)
+                                    .then(tileModifier)
                                     .clickable { tempSelectedQuality = opt }
-                                    .padding(vertical = 10.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                                    .padding(horizontal = 14.dp),
+                                contentAlignment = Alignment.CenterStart
                             ) {
                                 Text(
                                     text = opt,
-                                    color = colorScheme.onSurface,
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.Normal
+                                    color = if (isSelected) ClayPalette.PlayerPlum else fgColor,
+                                    fontSize = 13.5.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
-
-                                Box(
-                                    modifier = Modifier
-                                        .size(20.dp)
-                                        .border(
-                                            BorderStroke(
-                                                2.dp,
-                                                if (isSelected) colorScheme.primary else colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
-                                            ),
-                                            CircleShape
-                                        ),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    if (isSelected) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(10.dp)
-                                                .background(colorScheme.primary, CircleShape)
-                                        )
-                                    }
-                                }
                             }
                         }
                     } else {
@@ -249,59 +272,49 @@ fun VideoAudioSettingsDialog(
 
                         tracks.forEach { audio ->
                             val isSelected = tempSelectedAudioTrackId == audio.id
+                            val tileModifier = if (isSelected) {
+                                Modifier.clayCoralOrb(radius = 6.dp)
+                            } else if (clay.isDark) {
+                                Modifier.clayPuffy(clay, clay.surface, radius = 6.dp, depth = 0.55f)
+                            } else {
+                                Modifier.clayPlayerWhiteTile(radius = 6.dp)
+                            }
 
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .height(42.dp)
+                                    .then(tileModifier)
                                     .clickable { tempSelectedAudioTrackId = audio.id }
-                                    .padding(vertical = 10.dp),
+                                    .padding(horizontal = 14.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.weight(1f, fill = false)
-                                ) {
-                                    Text(
-                                        text = audio.label,
-                                        color = colorScheme.onSurface,
-                                        fontSize = 14.sp,
-                                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal
-                                    )
-                                    if (audio.isDub) {
-                                        Spacer(Modifier.width(6.dp))
-                                        Surface(
-                                            shape = RoundedCornerShape(4.dp),
-                                            color = colorScheme.primaryContainer
-                                        ) {
-                                            Text(
-                                                text = "DUB",
-                                                color = colorScheme.onPrimaryContainer,
-                                                fontSize = 10.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
+                                Text(
+                                    text = audio.label,
+                                    color = if (isSelected) ClayPalette.PlayerPlum else fgColor,
+                                    fontSize = 13.5.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                if (audio.isDub) {
+                                    Spacer(Modifier.width(8.dp))
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(5.dp))
+                                            .background(
+                                                if (isSelected) ClayPalette.PlayerPlum.copy(alpha = 0.14f)
+                                                else ClayPalette.CoralPink.copy(alpha = 0.25f)
                                             )
-                                        }
-                                    }
-                                }
-
-                                Box(
-                                    modifier = Modifier
-                                        .size(20.dp)
-                                        .border(
-                                            BorderStroke(
-                                                2.dp,
-                                                if (isSelected) colorScheme.primary else colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
-                                            ),
-                                            CircleShape
-                                        ),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    if (isSelected) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(10.dp)
-                                                .background(colorScheme.primary, CircleShape)
+                                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                                    ) {
+                                        Text(
+                                            text = "DUB",
+                                            color = if (isSelected) ClayPalette.PlayerPlum else fgColor,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.ExtraBold
                                         )
                                     }
                                 }
@@ -310,41 +323,57 @@ fun VideoAudioSettingsDialog(
                     }
                 }
 
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(12.dp))
 
-                // 3. ACTION BUTTONS: CANCEL & OK (Always visible, pinned at bottom)
+                // Bottom Action Buttons: CANCEL & OK
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.End,
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    TextButton(onClick = onDismissRequest) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(42.dp)
+                            .then(
+                                if (clay.isDark) {
+                                    Modifier.clayPuffy(clay, clay.surface, radius = 8.dp, depth = 0.6f)
+                                } else {
+                                    Modifier.clayPlayerWhiteTile(radius = 8.dp)
+                                }
+                            )
+                            .clickable(onClick = onDismissRequest),
+                        contentAlignment = Alignment.Center
+                    ) {
                         Text(
                             text = "CANCEL",
-                            color = colorScheme.onSurfaceVariant,
+                            color = fgColor,
                             fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.ExtraBold
                         )
                     }
-                    Spacer(Modifier.width(8.dp))
-                    TextButton(
-                        onClick = {
-                            onVideoQualitySelected(tempSelectedQuality)
-                            if (tempSelectedAudioTrackId != currentAudioTrackId) {
-                                val selectedTrack = availableAudioTracks.firstOrNull { it.id == tempSelectedAudioTrackId }
-                                    ?: PlayerAudioTrack(tempSelectedAudioTrackId, tempSelectedAudioTrackId)
-                                onAudioTrackSelected(selectedTrack)
-                            }
-                            onDismissRequest()
-                        }
+
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(42.dp)
+                            .clayCoralOrb(radius = 8.dp)
+                            .clickable {
+                                onVideoQualitySelected(tempSelectedQuality)
+                                if (tempSelectedAudioTrackId != currentAudioTrackId) {
+                                    val selectedTrack = availableAudioTracks.firstOrNull { it.id == tempSelectedAudioTrackId }
+                                        ?: PlayerAudioTrack(tempSelectedAudioTrackId, tempSelectedAudioTrackId)
+                                    onAudioTrackSelected(selectedTrack)
+                                }
+                                onDismissRequest()
+                            },
+                        contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = "OK",
-                            color = colorScheme.primary,
+                            color = ClayPalette.PlayerPlum,
                             fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.ExtraBold
                         )
                     }
                 }

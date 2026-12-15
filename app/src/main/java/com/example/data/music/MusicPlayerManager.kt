@@ -77,6 +77,13 @@ class MusicPlayerManager private constructor(private val context: Context) {
     private val _isPlayerOpen = MutableStateFlow(false)
     val isPlayerOpen: StateFlow<Boolean> = _isPlayerOpen.asStateFlow()
 
+    private val _suppressMiniPlayer = MutableStateFlow(false)
+    val suppressMiniPlayer: StateFlow<Boolean> = _suppressMiniPlayer.asStateFlow()
+
+    fun setMiniPlayerSuppressed(suppressed: Boolean) {
+        _suppressMiniPlayer.value = suppressed
+    }
+
     private val _favoriteSongIds = MutableStateFlow<Set<String>>(emptySet())
     val favoriteSongIds: StateFlow<Set<String>> = _favoriteSongIds.asStateFlow()
 

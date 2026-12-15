@@ -1,6 +1,5 @@
 package com.example.ui.home.components
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -23,23 +22,19 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.LocalFireDepartment
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -58,12 +53,19 @@ import com.example.data.model.MobileBffTabFeedState
 import com.example.data.model.MovieBoxBffTab
 import com.example.data.model.MovieItem
 import com.example.data.model.MultiTabRankingBlock
-import com.example.ui.theme.DarkBackground
-import com.example.ui.theme.DarkSurfaceVariant
-import com.example.ui.theme.MovieBoxGold
-import com.example.ui.theme.MovieBoxRed
+import com.example.data.model.MultiTabRankingSubTab
+import com.example.ui.theme.ClayGridLoadMoreFooter
+import com.example.ui.theme.ClayHomeSkeleton
+import com.example.ui.theme.ClayLandscapeMovieCard
+import com.example.ui.theme.ClayPalette
+import com.example.ui.theme.ClayPillChip
+import com.example.ui.theme.ClayPortraitMovieCard
+import com.example.ui.theme.ClaySectionHeader
+import com.example.ui.theme.ClayServerEmptyRetryCard
+import com.example.ui.theme.ClayTheme
 import kotlinx.coroutines.flow.distinctUntilChanged
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MovieBoxServerView(
     activeTab: MovieBoxBffTab,
@@ -89,10 +91,10 @@ fun MovieBoxServerView(
     ) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val clay = ClayTheme.colors
     val listState = rememberLazyListState()
     val context = LocalContext.current
 
-    // Lightly prefetch only top visible hero banners & first 2 rows so visible cards load instantaneously
     LaunchedEffect(activeTab, tabState.banners.size, tabState.blocks.size, tabState.trendingItems.size) {
         val loader = Coil.imageLoader(context)
         fun warm(url: String, w: Int, h: Int) {
@@ -110,7 +112,7 @@ fun MovieBoxServerView(
         }
         tabState.banners.take(2).forEach { banner ->
             val bg = banner.backdropUrl.ifBlank { banner.posterUrl }
-            warm(bg, 720, 405)
+            warm(bg, 720, 504)
             val poster = banner.posterUrl.ifBlank { banner.backdropUrl }
             warm(poster, 140, 210)
         }
@@ -119,12 +121,11 @@ fun MovieBoxServerView(
         }
         if (tabState.blocks.isEmpty()) {
             tabState.trendingItems.take(6).forEach { movie ->
-                warm(movie.coverUrl.ifBlank { movie.backdropUrl }, 240, 360)
+                warm(movie.coverUrl.ifBlank { movie.backdropUrl }, 260, 390)
             }
         }
     }
 
-    // Gentle scroll-ahead prefetching without flooding the image socket queue
     LaunchedEffect(listState, activeTab, tabState.blocks.size, tabState.trendingItems.size) {
         val loader = Coil.imageLoader(context)
         val prefetchedIndices = HashSet<Int>()
@@ -156,18 +157,16 @@ fun MovieBoxServerView(
                 if (lastVisible + 2 >= trendingStartIdx && tabState.trendingItems.isNotEmpty()) {
                     val approxTrendingItem = ((lastVisible - trendingStartIdx).coerceAtLeast(0)) * 3
                     tabState.trendingItems.drop(approxTrendingItem).take(6).forEach { movie ->
-                        warm(movie.coverUrl.ifBlank { movie.backdropUrl }, 240, 360)
+                        warm(movie.coverUrl.ifBlank { movie.backdropUrl }, 260, 390)
                     }
                 }
             }
     }
 
-    // Reset scroll cleanly when switching top tabs
     LaunchedEffect(activeTab) {
         listState.scrollToItem(0)
     }
 
-    // Infinite scroll across operating pages -> trending/v2 or shorts/most-trending
     LaunchedEffect(
         listState,
         activeTab,
@@ -194,413 +193,357 @@ fun MovieBoxServerView(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .background(DarkBackground)
+            .background(clay.canvas)
     ) {
-        val gridColumns = if (maxWidth >= 600.dp) 5 else 3
+        val gridColumns = when {
+            maxWidth >= 820.dp -> 5
+            maxWidth >= 560.dp -> 4
+            else -> 3
+        }
 
         Column(
             modifier = Modifier.fillMaxSize()
         ) {
-        // 1. 6-Tab Top Switcher (Home, Movies, TV Series, Anime, Indian, Shorts)
-        LazyRow(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(DarkBackground)
-                .padding(top = 4.dp, bottom = 8.dp),
-            contentPadding = PaddingValues(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            items(MovieBoxBffTab.entries, key = { it.id }) { tab ->
-                val isSelected = tab == activeTab
-                Surface(
-                    shape = RoundedCornerShape(6.dp),
-                    color = if (isSelected) MovieBoxRed else Color(0xFF1A1C23),
-                    border = if (isSelected) null else BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)),
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .clickable { onSelectTab(tab) }
-                        .testTag("mobile_tab_${tab.id}")
-                ) {
-                    Text(
-                        text = tab.label,
-                        color = if (isSelected) Color.White else Color(0xFFB4B6C2),
-                        fontSize = 13.sp,
-                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                        modifier = Modifier.padding(horizontal = 15.dp, vertical = 8.dp)
+            // 1. 6-Tab Top Switcher (ClayMobileTabSwitcher)
+            LazyRow(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(clay.canvas)
+                    .padding(top = 6.dp, bottom = 8.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                items(MovieBoxBffTab.entries, key = { it.id }) { tab ->
+                    ClayPillChip(
+                        label = tab.label,
+                        selected = tab == activeTab,
+                        accentColor = ClayPalette.MovieBoxRed,
+                        borderRadius = 6.dp,
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 7.dp),
+                        onClick = { onSelectTab(tab) },
+                        modifier = Modifier.testTag("mobile_tab_${tab.id}")
                     )
                 }
             }
-        }
 
-        // 2. Tab Feed Content
-        when {
-            tabState.isLoadingInitial &&
-                tabState.banners.isEmpty() &&
-                tabState.blocks.isEmpty() &&
-                tabState.trendingItems.isEmpty() -> {
-                Box(
-                    modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        CircularProgressIndicator(
-                            color = MovieBoxRed,
-                            strokeWidth = 3.dp,
-                            modifier = Modifier.size(42.dp)
-                        )
-                        Spacer(modifier = Modifier.height(14.dp))
-                        Text(
-                            text = "Loading ${activeTab.label}...",
-                            color = Color(0xFFA1A1AA),
-                            fontSize = 14.sp
+            // 2. Tab Feed Content
+            val hasAnyTabContent = tabState.banners.isNotEmpty() ||
+                tabState.blocks.isNotEmpty() ||
+                tabState.trendingItems.isNotEmpty()
+
+            when {
+                tabState.isLoadingInitial && !hasAnyTabContent -> {
+                    ClayHomeSkeleton(modifier = Modifier.fillMaxSize())
+                }
+
+                tabState.hasFailed && !hasAnyTabContent -> {
+                    PullToRefreshBox(
+                        isRefreshing = false,
+                        onRefresh = onRefreshTab,
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        ClayServerEmptyRetryCard(
+                            icon = Icons.Rounded.CloudOff,
+                            accentColor = ClayPalette.MovieBoxRed,
+                            title = "Couldn't load ${activeTab.label}",
+                            subtitle = "Check your connection or switch to the classic feed.",
+                            onRetry = onRefreshTab,
+                            secondaryActionLabel = "Classic Feed",
+                            onSecondaryAction = onSwitchToClassic,
+                            modifier = Modifier.padding(bottom = 90.dp)
                         )
                     }
                 }
-            }
 
-            tabState.hasFailed &&
-                tabState.banners.isEmpty() &&
-                tabState.blocks.isEmpty() &&
-                tabState.trendingItems.isEmpty() -> {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(24.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(
-                            text = "Couldn't load ${activeTab.label}",
-                            color = Color.White,
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = "Check your connection or retry loading this feed.",
-                            color = Color(0xFF9CA3AF),
-                            fontSize = 13.sp
-                        )
-                        Spacer(modifier = Modifier.height(16.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Button(
-                                onClick = onRefreshTab,
-                                colors = ButtonDefaults.buttonColors(containerColor = MovieBoxRed),
-                                modifier = Modifier.testTag("mobile_tab_retry_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Refresh,
-                                    contentDescription = "Retry",
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Retry", fontWeight = FontWeight.Bold)
-                            }
-                            OutlinedButton(
-                                onClick = onSwitchToClassic,
-                                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f)),
-                                modifier = Modifier.testTag("mobile_tab_fallback_button")
-                            ) {
-                                Text("Classic Feed", color = Color.White)
-                            }
-                        }
-                    }
-                }
-            }
-
-            else -> {
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier.fillMaxSize()
-                ) {
-                    // A. Hero Banner Carousel
-                    if (tabState.banners.isNotEmpty()) {
-                        item(key = "mobile_hero_${activeTab.id}", contentType = "hero_banner") {
-                            HeroBannerCarousel(
-                                banners = tabState.banners,
-                                onBannerClick = { banner ->
-                                    if (banner.subjectId.isNotBlank() || banner.detailPath.isNotBlank()) {
-                                        onBannerClick(banner)
-                                    } else if (banner.deepLink.isNotBlank()) {
-                                        onDeepLinkClick(
-                                            banner.deepLink,
-                                            banner.title,
-                                            activeTab.operatingTabId,
-                                            "",
-                                            ""
-                                        )
-                                    } else {
-                                        onBannerClick(banner)
-                                    }
-                                },
-                                onPlayClick = { banner ->
-                                    if (banner.subjectId.isNotBlank() || banner.detailPath.isNotBlank()) {
-                                        onPlayBanner(banner)
-                                    } else if (banner.deepLink.isNotBlank()) {
-                                        onDeepLinkClick(
-                                            banner.deepLink,
-                                            banner.title,
-                                            activeTab.operatingTabId,
-                                            "",
-                                            ""
-                                        )
-                                    } else {
-                                        onPlayBanner(banner)
-                                    }
-                                }
-                            )
-                        }
-                    }
-
-                    // B. Dynamic Operating Blocks
-                    itemsIndexed(
-                        items = tabState.blocks,
-                        key = { index, block -> "${activeTab.id}_${block.blockId}_$index" },
-                        contentType = { _, block -> block::class.simpleName ?: "block" }
-                    ) { _, block ->
-                        when (block) {
-                            is MobileBffBlock.FilterBarBlock,
-                            is MobileBffBlock.PromoBannerBlock -> {
-                                // Standalone filter chip rows and promo/ad banners are omitted
-                            }
-
-                            is MobileBffBlock.MultiTabRankingUiBlock -> {
-                                val ranking = block.ranking
-                                val activeSubCatId = selectedRankingSubTabs[ranking.id]
-                                    ?: ranking.tabs.firstOrNull()?.categoryId.orEmpty()
-                                val activeSubTab = ranking.tabs.find { it.categoryId == activeSubCatId }
-                                    ?: ranking.tabs.firstOrNull()
-                                val cacheKey = "${ranking.id}_$activeSubCatId"
-                                val rawItems = activeSubTab?.subjects?.takeIf { it.isNotEmpty() }
-                                    ?: inlineRankingCache[cacheKey].orEmpty()
-                                val resolvedItems = rawItems.filterNot {
-                                    it.isLive || it.corner.trim().equals("LIVE", ignoreCase = true)
-                                }
-                                val titleSample = resolvedItems.ifEmpty {
-                                    ranking.tabs.firstOrNull()?.subjects.orEmpty().filterNot {
-                                        it.isLive || it.corner.trim().equals("LIVE", ignoreCase = true)
-                                    }
-                                }
-                                val useCompactCards = shouldUseCompactMovieBoxCards(
-                                    hasDestination = ranking.hasAllDestination,
-                                    totalCount = titleSample.size,
-                                    titledCount = titleSample.count { it.title.isNotBlank() }
-                                )
-                                val isLoadingSubTab = inlineRankingLoadingKeys.contains(cacheKey) && resolvedItems.isEmpty()
-
-                                MultiTabRankingSectionView(
-                                    ranking = ranking,
-                                    activeCategoryId = activeSubCatId,
-                                    items = resolvedItems,
-                                    isLoadingSubTab = isLoadingSubTab,
-                                    compactCards = useCompactCards,
-                                    onSelectSubTab = { subTab ->
-                                        onSelectRankingSubTab(ranking.id, subTab.categoryId, subTab.subjects)
-                                    },
-                                    onAllClick = {
-                                        onDeepLinkClick(
-                                            ranking.deepLink,
-                                            ranking.title,
-                                            ranking.tabId.ifBlank { activeTab.operatingTabId },
-                                            ranking.rankingListId,
-                                            ""
-                                        )
-                                    },
-                                    onMovieClick = { movie ->
-                                        onMovieClick(movie, resolvedItems, movie.subjectType == 7)
-                                    }
-                                )
-                            }
-
-                            is MobileBffBlock.CarouselSectionBlock -> {
-                                val rawSection = block.section
-                                if (!rawSection.type.equals("SPORT_LIVE", ignoreCase = true)) {
-                                    val visibleItems = rawSection.items.filter {
-                                        (it.coverUrl.isNotBlank() || it.backdropUrl.isNotBlank()) &&
-                                            !it.isLive &&
-                                            !it.corner.trim().equals("LIVE", ignoreCase = true)
-                                    }
-                                    if (visibleItems.isNotEmpty()) {
-                                        val section = rawSection.copy(items = visibleItems)
-                                        val isLandscape = section.isLandscapeDetected
-                                        val useCompactCards = shouldUseCompactMovieBoxCards(
-                                            hasDestination = section.hasViewMoreDestination,
-                                            totalCount = visibleItems.size,
-                                            titledCount = visibleItems.count { it.title.isNotBlank() }
-                                        )
-                                        MovieRow(
-                                            section = section,
-                                            isLandscape = isLandscape,
-                                            compactCards = useCompactCards,
-                                            onMovieClick = { movie ->
-                                                onMovieClick(movie, visibleItems, movie.subjectType == 7)
-                                            },
-                                            onViewMoreClick = if (section.hasViewMoreDestination) {
-                                                { clickedSection ->
-                                                    onDeepLinkClick(
-                                                        clickedSection.deepLink,
-                                                        clickedSection.title,
-                                                        activeTab.operatingTabId,
-                                                        clickedSection.rankingListId,
-                                                        clickedSection.genreTopId
-                                                    )
-                                                }
+                else -> {
+                    PullToRefreshBox(
+                        isRefreshing = false,
+                        onRefresh = onRefreshTab,
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        LazyColumn(
+                            state = listState,
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            if (tabState.banners.isNotEmpty()) {
+                                item(key = "mobile_hero_${activeTab.id}", contentType = "hero_banner") {
+                                    HeroBannerCarousel(
+                                        banners = tabState.banners,
+                                        onBannerClick = { banner ->
+                                            if (banner.subjectId.isNotBlank() || banner.detailPath.isNotBlank()) {
+                                                onBannerClick(banner)
+                                            } else if (banner.deepLink.isNotBlank()) {
+                                                onDeepLinkClick(
+                                                    banner.deepLink,
+                                                    banner.title,
+                                                    activeTab.operatingTabId,
+                                                    "",
+                                                    ""
+                                                )
                                             } else {
-                                                null
+                                                onBannerClick(banner)
                                             }
-                                        )
-                                    }
-                                }
-                            }
-
-                            is MobileBffBlock.CustomGridBlock -> {
-                                val visibleCustomItems = block.items.filter { item ->
-                                    item.imageUrl.isNotBlank() &&
-                                        item.subject?.isLive != true &&
-                                        item.subject?.corner?.trim()?.equals("LIVE", ignoreCase = true) != true
-                                }
-                                if (visibleCustomItems.isNotEmpty()) {
-                                    val filteredBlock = block.copy(items = visibleCustomItems)
-                                    val itemsWithDims = visibleCustomItems.filter { it.imageWidth > 0 && it.imageHeight > 0 }
-                                    val isLandscapeBlock = itemsWithDims.isNotEmpty() &&
-                                        itemsWithDims.count { it.imageWidth > it.imageHeight } * 2 >= itemsWithDims.size
-                                    val playableItems = visibleCustomItems.mapNotNull { it.subject }
-                                    val useCompactCards = shouldUseCompactMovieBoxCards(
-                                        hasDestination = filteredBlock.hasViewMoreDestination,
-                                        totalCount = visibleCustomItems.size,
-                                        titledCount = visibleCustomItems.count { it.title.isNotBlank() }
-                                    )
-                                    CustomHorizontalSectionView(
-                                        block = filteredBlock,
-                                        isLandscape = isLandscapeBlock,
-                                        compactCards = useCompactCards,
-                                        onViewMoreClick = if (filteredBlock.hasViewMoreDestination) {
-                                            {
+                                        },
+                                        onPlayClick = { banner ->
+                                            if (banner.subjectId.isNotBlank() || banner.detailPath.isNotBlank()) {
+                                                onPlayBanner(banner)
+                                            } else if (banner.deepLink.isNotBlank()) {
                                                 onDeepLinkClick(
-                                                    filteredBlock.deepLink,
-                                                    filteredBlock.title,
+                                                    banner.deepLink,
+                                                    banner.title,
                                                     activeTab.operatingTabId,
                                                     "",
                                                     ""
                                                 )
-                                            }
-                                        } else null,
-                                        onItemClick = { item ->
-                                            val subj = item.subject
-                                            if (subj != null && (subj.id.isNotBlank() || subj.detailPath.isNotBlank())) {
-                                                val playlist = playableItems.ifEmpty { listOf(subj) }
-                                                onMovieClick(subj, playlist, subj.subjectType == 7)
-                                            } else if (item.deepLink.isNotBlank()) {
-                                                onDeepLinkClick(
-                                                    item.deepLink,
-                                                    item.title.ifBlank { filteredBlock.title },
-                                                    activeTab.operatingTabId,
-                                                    "",
-                                                    ""
-                                                )
+                                            } else {
+                                                onPlayBanner(banner)
                                             }
                                         }
                                     )
                                 }
+                            } else {
+                                item(key = "mobile_hero_spacer_${activeTab.id}") {
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                }
                             }
-                        }
-                    }
 
-                    // C. Bottom Trending Section in Vertical Grid (NOT horizontal row)
-                    val visibleTrendingItems = tabState.trendingItems.filter {
-                        it.coverUrl.isNotBlank() || it.backdropUrl.isNotBlank()
-                    }
-                    if (visibleTrendingItems.isNotEmpty()) {
-                        val isShortsFeed = activeTab == MovieBoxBffTab.SHORTS
-                        val trendingSectionType = if (isShortsFeed) "MOBILE_SHORTS_TRENDING" else "MOBILE_TRENDING"
-                        val trendingTitle = if (isShortsFeed) "Most Trending Shorts" else "Trending"
+                            itemsIndexed(
+                                items = tabState.blocks,
+                                key = { index, block -> "${activeTab.id}_${block.blockId}_$index" },
+                                contentType = { _, block -> block::class.simpleName ?: "block" }
+                            ) { _, block ->
+                                when (block) {
+                                    is MobileBffBlock.FilterBarBlock,
+                                    is MobileBffBlock.PromoBannerBlock -> {
+                                    }
 
-                        item(key = "mobile_trending_header_${activeTab.id}", contentType = "trending_header") {
-                            TrendingGridHeader(
-                                title = trendingTitle,
-                                onViewMoreClick = {
-                                    onViewMoreSection(
-                                        CategorySection(
-                                            id = "mobile_trending_${activeTab.id}",
-                                            title = trendingTitle,
-                                            type = trendingSectionType,
-                                            items = visibleTrendingItems,
-                                            genreTopId = activeTab.trendingTabId
-                                        ),
-                                        isShortsFeed,
-                                        false
-                                    )
-                                }
-                            )
-                        }
+                                    is MobileBffBlock.MultiTabRankingUiBlock -> {
+                                        val ranking = block.ranking
+                                        val activeSubCatId = selectedRankingSubTabs[ranking.id]
+                                            ?: ranking.tabs.firstOrNull()?.categoryId.orEmpty()
+                                        val activeSubTab = ranking.tabs.find { it.categoryId == activeSubCatId }
+                                            ?: ranking.tabs.firstOrNull()
+                                        val cacheKey = "${ranking.id}_$activeSubCatId"
+                                        val rawItems = activeSubTab?.subjects?.takeIf { it.isNotEmpty() }
+                                            ?: inlineRankingCache[cacheKey].orEmpty()
+                                        val resolvedItems = rawItems.filterNot {
+                                            it.isLive || it.corner.trim().equals("LIVE", ignoreCase = true)
+                                        }
+                                        val titleSample = resolvedItems.ifEmpty {
+                                            ranking.tabs.firstOrNull()?.subjects.orEmpty().filterNot {
+                                                it.isLive || it.corner.trim().equals("LIVE", ignoreCase = true)
+                                            }
+                                        }
+                                        val useCompactCards = shouldUseCompactMovieBoxCards(
+                                            hasDestination = ranking.hasAllDestination,
+                                            totalCount = titleSample.size,
+                                            titledCount = titleSample.count { it.title.isNotBlank() }
+                                        )
+                                        val isLoadingSubTab = inlineRankingLoadingKeys.contains(cacheKey) && resolvedItems.isEmpty()
 
-                        val gridRows = visibleTrendingItems.chunked(gridColumns)
-                        itemsIndexed(
-                            items = gridRows,
-                            key = { rowIndex, rowItems ->
-                                "mobile_trending_grid_${activeTab.id}_${rowIndex}_${rowItems.firstOrNull()?.id ?: rowIndex}"
-                            },
-                            contentType = { _, _ -> "trending_grid_row" }
-                        ) { _, rowItems ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 5.dp),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                rowItems.forEach { movie ->
-                                    MovieCard(
-                                        movie = movie,
-                                        onClick = {
-                                            onMovieClick(
-                                                movie,
-                                                visibleTrendingItems,
-                                                movie.subjectType == 7
+                                        MultiTabRankingSectionView(
+                                            ranking = ranking,
+                                            activeCategoryId = activeSubCatId,
+                                            items = resolvedItems,
+                                            isLoadingSubTab = isLoadingSubTab,
+                                            compactCards = useCompactCards,
+                                            onSelectSubTab = { subTab ->
+                                                onSelectRankingSubTab(ranking.id, subTab.categoryId, subTab.subjects)
+                                            },
+                                            onAllClick = {
+                                                onDeepLinkClick(
+                                                    ranking.deepLink,
+                                                    ranking.title,
+                                                    ranking.tabId.ifBlank { activeTab.operatingTabId },
+                                                    ranking.rankingListId,
+                                                    ""
+                                                )
+                                            },
+                                            onMovieClick = { movie ->
+                                                onMovieClick(movie, resolvedItems, movie.subjectType == 7)
+                                            }
+                                        )
+                                    }
+
+                                    is MobileBffBlock.CarouselSectionBlock -> {
+                                        val rawSection = block.section
+                                        if (!rawSection.type.equals("SPORT_LIVE", ignoreCase = true)) {
+                                            val visibleItems = rawSection.items.filter {
+                                                (it.coverUrl.isNotBlank() || it.backdropUrl.isNotBlank()) &&
+                                                    !it.isLive &&
+                                                    !it.corner.trim().equals("LIVE", ignoreCase = true)
+                                            }
+                                            if (visibleItems.isNotEmpty()) {
+                                                val section = rawSection.copy(items = visibleItems)
+                                                val isLandscape = section.isLandscapeDetected
+                                                val useCompactCards = shouldUseCompactMovieBoxCards(
+                                                    hasDestination = section.hasViewMoreDestination,
+                                                    totalCount = visibleItems.size,
+                                                    titledCount = visibleItems.count { it.title.isNotBlank() }
+                                                )
+                                                MovieRow(
+                                                    section = section,
+                                                    isLandscape = isLandscape,
+                                                    compactCards = useCompactCards,
+                                                    onMovieClick = { movie ->
+                                                        onMovieClick(movie, visibleItems, movie.subjectType == 7)
+                                                    },
+                                                    onViewMoreClick = if (section.hasViewMoreDestination) {
+                                                        { clickedSection ->
+                                                            onDeepLinkClick(
+                                                                clickedSection.deepLink,
+                                                                clickedSection.title,
+                                                                activeTab.operatingTabId,
+                                                                clickedSection.rankingListId,
+                                                                clickedSection.genreTopId
+                                                            )
+                                                        }
+                                                    } else {
+                                                        null
+                                                    }
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    is MobileBffBlock.CustomGridBlock -> {
+                                        val visibleCustomItems = block.items.filter { item ->
+                                            item.imageUrl.isNotBlank() &&
+                                                item.subject?.isLive != true &&
+                                                item.subject?.corner?.trim()?.equals("LIVE", ignoreCase = true) != true
+                                        }
+                                        if (visibleCustomItems.isNotEmpty()) {
+                                            val filteredBlock = block.copy(items = visibleCustomItems)
+                                            val itemsWithDims = visibleCustomItems.filter { it.imageWidth > 0 && it.imageHeight > 0 }
+                                            val isLandscapeBlock = itemsWithDims.isNotEmpty() &&
+                                                itemsWithDims.count { it.imageWidth > it.imageHeight } * 2 >= itemsWithDims.size
+                                            val playableItems = visibleCustomItems.mapNotNull { it.subject }
+                                            val useCompactCards = shouldUseCompactMovieBoxCards(
+                                                hasDestination = filteredBlock.hasViewMoreDestination,
+                                                totalCount = visibleCustomItems.size,
+                                                titledCount = visibleCustomItems.count { it.title.isNotBlank() }
                                             )
-                                        },
-                                        modifier = Modifier.weight(1f),
-                                        useFixedDimension = false,
-                                        forceShortsTag = movie.subjectType == 7
-                                    )
-                                }
-                                val missingSlots = gridColumns - rowItems.size
-                                if (missingSlots > 0) {
-                                    repeat(missingSlots) {
-                                        Spacer(modifier = Modifier.weight(1f))
+                                            CustomHorizontalSectionView(
+                                                block = filteredBlock,
+                                                isLandscape = isLandscapeBlock,
+                                                compactCards = useCompactCards,
+                                                onViewMoreClick = if (filteredBlock.hasViewMoreDestination) {
+                                                    {
+                                                        onDeepLinkClick(
+                                                            filteredBlock.deepLink,
+                                                            filteredBlock.title,
+                                                            activeTab.operatingTabId,
+                                                            "",
+                                                            ""
+                                                        )
+                                                    }
+                                                } else null,
+                                                onItemClick = { item ->
+                                                    val subj = item.subject
+                                                    if (subj != null && (subj.id.isNotBlank() || subj.detailPath.isNotBlank())) {
+                                                        val playlist = playableItems.ifEmpty { listOf(subj) }
+                                                        onMovieClick(subj, playlist, subj.subjectType == 7)
+                                                    } else if (item.deepLink.isNotBlank()) {
+                                                        onDeepLinkClick(
+                                                            item.deepLink,
+                                                            item.title.ifBlank { filteredBlock.title },
+                                                            activeTab.operatingTabId,
+                                                            "",
+                                                            ""
+                                                        )
+                                                    }
+                                                }
+                                            )
+                                        }
                                     }
                                 }
                             }
-                        }
-                    }
 
-                    // Bottom Loader during Operating / Trending Pagination
-                    val stillHasMore = (activeTab != MovieBoxBffTab.SHORTS && tabState.operatingHasMore) || tabState.trendingHasMore
-                    if (tabState.isLoadingMore || stillHasMore) {
-                        item(key = "mobile_loading_more_${activeTab.id}") {
-                            if (tabState.isLoadingMore) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(vertical = 18.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    CircularProgressIndicator(
-                                        color = MovieBoxRed,
-                                        strokeWidth = 2.5.dp,
-                                        modifier = Modifier.size(28.dp)
+                            val visibleTrendingItems = tabState.trendingItems.filter {
+                                it.coverUrl.isNotBlank() || it.backdropUrl.isNotBlank()
+                            }
+                            if (visibleTrendingItems.isNotEmpty()) {
+                                val isShortsFeed = activeTab == MovieBoxBffTab.SHORTS
+                                val trendingSectionType = if (isShortsFeed) "MOBILE_SHORTS_TRENDING" else "MOBILE_TRENDING"
+                                val trendingTitle = if (isShortsFeed) "Most Trending Shorts" else "Trending"
+
+                                item(key = "mobile_trending_header_${activeTab.id}", contentType = "trending_header") {
+                                    ClaySectionHeader(
+                                        title = trendingTitle,
+                                        onViewMoreClick = {
+                                            onViewMoreSection(
+                                                CategorySection(
+                                                    id = "mobile_trending_${activeTab.id}",
+                                                    title = trendingTitle,
+                                                    type = trendingSectionType,
+                                                    items = visibleTrendingItems,
+                                                    genreTopId = activeTab.trendingTabId
+                                                ),
+                                                isShortsFeed,
+                                                false
+                                            )
+                                        }
+                                    )
+                                }
+
+                                val gridRows = visibleTrendingItems.chunked(gridColumns)
+                                itemsIndexed(
+                                    items = gridRows,
+                                    key = { rowIndex, rowItems ->
+                                        "mobile_trending_grid_${activeTab.id}_${rowIndex}_${rowItems.firstOrNull()?.id ?: rowIndex}"
+                                    },
+                                    contentType = { _, _ -> "trending_grid_row" }
+                                ) { _, rowItems ->
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 14.dp, vertical = 5.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        rowItems.forEach { movie ->
+                                            ClayPortraitMovieCard(
+                                                movie = movie,
+                                                onClick = {
+                                                    onMovieClick(
+                                                        movie,
+                                                        visibleTrendingItems,
+                                                        movie.subjectType == 7
+                                                    )
+                                                },
+                                                modifier = Modifier.weight(1f),
+                                                useFixedDimension = false
+                                            )
+                                        }
+                                        val missingSlots = gridColumns - rowItems.size
+                                        if (missingSlots > 0) {
+                                            repeat(missingSlots) {
+                                                Spacer(modifier = Modifier.weight(1f))
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            val stillHasMore = (activeTab != MovieBoxBffTab.SHORTS && tabState.operatingHasMore) || tabState.trendingHasMore
+                            if (tabState.isLoadingMore || stillHasMore) {
+                                item(key = "mobile_loading_more_${activeTab.id}") {
+                                    ClayGridLoadMoreFooter(
+                                        isLoadingMore = tabState.isLoadingMore,
+                                        hasMore = stillHasMore,
+                                        onLoadMore = onLoadMore,
+                                        accentColor = ClayPalette.MovieBoxRed
                                     )
                                 }
                             }
-                        }
-                    }
 
-                    item(key = "mobile_bottom_spacer_${activeTab.id}") {
-                        Spacer(modifier = Modifier.height(92.dp))
+                            item(key = "mobile_bottom_spacer_${activeTab.id}") {
+                                Spacer(modifier = Modifier.height(108.dp))
+                            }
+                        }
                     }
                 }
             }
-        }
         }
     }
 }
@@ -612,47 +555,43 @@ private fun MultiTabRankingSectionView(
     items: List<MovieItem>,
     isLoadingSubTab: Boolean,
     compactCards: Boolean,
-    onSelectSubTab: (com.example.data.model.MultiTabRankingSubTab) -> Unit,
+    onSelectSubTab: (MultiTabRankingSubTab) -> Unit,
     onAllClick: () -> Unit,
     onMovieClick: (MovieItem) -> Unit
 ) {
+    val clay = ClayTheme.colors
     val cardW = if (compactCards) 90.dp else 128.dp
     val cardH = if (compactCards) 135.dp else 192.dp
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 8.dp)
     ) {
-        // Section Header + "All >" (only show title if provided by API)
         if (ranking.title.isNotBlank()) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.weight(1f, fill = false)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .width(3.5.dp)
-                            .height(18.dp)
-                            .clip(RoundedCornerShape(2.dp))
-                            .background(MovieBoxGold)
-                    )
-                    Text(
-                        text = ranking.title,
-                        color = Color.White,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
+                Box(
+                    modifier = Modifier
+                        .width(5.dp)
+                        .height(20.dp)
+                        .clip(RoundedCornerShape(99.dp))
+                        .background(ClayPalette.Gold)
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                Text(
+                    text = ranking.title,
+                    color = clay.textPrimary,
+                    fontSize = 16.5.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
 
                 if (ranking.hasAllDestination) {
                     Row(
@@ -660,27 +599,27 @@ private fun MultiTabRankingSectionView(
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
                             .clickable(onClick = onAllClick)
-                            .padding(horizontal = 8.dp, vertical = 6.dp)
+                            .padding(horizontal = 6.dp, vertical = 8.dp)
                             .testTag("ranking_all_${ranking.id}")
                     ) {
                         Text(
                             text = "All",
-                            color = MovieBoxRed,
+                            color = ClayPalette.MovieBoxRed,
                             fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.ExtraBold
                         )
+                        Spacer(modifier = Modifier.width(2.dp))
                         Icon(
-                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                             contentDescription = "All Rankings",
-                            tint = MovieBoxRed,
-                            modifier = Modifier.size(16.dp)
+                            tint = ClayPalette.MovieBoxRed,
+                            modifier = Modifier.size(17.dp)
                         )
                     }
                 }
             }
         }
 
-        // Inline Category Tabs
         if (ranking.tabs.size > 1) {
             LazyRow(
                 modifier = Modifier.fillMaxWidth(),
@@ -688,44 +627,35 @@ private fun MultiTabRankingSectionView(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 items(ranking.tabs, key = { "${ranking.id}_${it.categoryId}_${it.title}" }) { subTab ->
-                    val isSelected = subTab.categoryId == activeCategoryId
-                    Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = if (isSelected) Color.White else DarkSurfaceVariant,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .clickable { onSelectSubTab(subTab) }
-                    ) {
-                        Text(
-                            text = subTab.title,
-                            color = if (isSelected) Color.Black else Color(0xFFB4B6C2),
-                            fontSize = 12.sp,
-                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                        )
-                    }
+                    ClayPillChip(
+                        label = subTab.title,
+                        selected = subTab.categoryId == activeCategoryId,
+                        accentColor = ClayPalette.MovieBoxRed,
+                        borderRadius = 6.dp,
+                        contentPadding = PaddingValues(horizontal = 13.dp, vertical = 6.dp),
+                        onClick = { onSelectSubTab(subTab) }
+                    )
                 }
             }
         }
 
-        // Horizontal Poster Row (compact 90x135 only when "All" is absent; normal 128x192 when "All" is present)
         if (isLoadingSubTab) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(cardH + 12.dp),
+                    .height(cardH + 16.dp),
                 contentAlignment = Alignment.Center
             ) {
                 CircularProgressIndicator(
-                    color = MovieBoxRed,
+                    color = ClayPalette.MovieBoxRed,
                     strokeWidth = 2.5.dp,
                     modifier = Modifier.size(28.dp)
                 )
             }
         } else if (items.isNotEmpty()) {
             LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(if (compactCards) 10.dp else 12.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 itemsIndexed(
@@ -734,7 +664,7 @@ private fun MultiTabRankingSectionView(
                     contentType = { _, _ -> "ranking_portrait_card" }
                 ) { index, movie ->
                     val isUntitledViewMore = movie.title.isBlank() && index == items.lastIndex
-                    MovieCard(
+                    ClayPortraitMovieCard(
                         movie = movie,
                         useFixedDimension = true,
                         cardWidth = cardW,
@@ -752,23 +682,6 @@ private fun MultiTabRankingSectionView(
             }
         }
     }
-}
-
-@Composable
-fun RankedPosterCard(
-    movie: MovieItem,
-    rank: Int,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    useFixedWidth: Boolean = true
-) {
-    MovieCard(
-        movie = movie,
-        onClick = onClick,
-        modifier = modifier,
-        useFixedDimension = useFixedWidth,
-        rank = rank
-    )
 }
 
 @Composable
@@ -792,64 +705,16 @@ private fun CustomHorizontalSectionView(
             .padding(vertical = 8.dp)
     ) {
         if (block.title.isNotBlank()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.weight(1f, fill = false)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .width(3.5.dp)
-                            .height(18.dp)
-                            .clip(RoundedCornerShape(2.dp))
-                            .background(MovieBoxRed)
-                    )
-                    Text(
-                        text = block.title,
-                        color = Color.White,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-
-                if (onViewMoreClick != null) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .clickable(onClick = onViewMoreClick)
-                            .padding(horizontal = 6.dp, vertical = 4.dp)
-                    ) {
-                        Text(
-                            text = "View More",
-                            color = MovieBoxRed,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                            contentDescription = "View More",
-                            tint = MovieBoxRed,
-                            modifier = Modifier.size(15.dp)
-                        )
-                    }
-                }
-            }
+            ClaySectionHeader(
+                title = block.title,
+                padding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                onViewMoreClick = onViewMoreClick
+            )
         }
 
-        // Compact only when "View More" is absent; normal size when "View More" is present
         LazyRow(
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(if (compactCards) 10.dp else 12.dp),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
             itemsIndexed(
@@ -877,7 +742,7 @@ private fun CustomHorizontalSectionView(
                     coverHeight = item.imageHeight
                 )
                 if (isLandscape) {
-                    MovieLandscapeCard(
+                    ClayLandscapeMovieCard(
                         movie = cardMovie,
                         onClick = { onItemClick(item) },
                         useFixedDimension = true,
@@ -886,7 +751,7 @@ private fun CustomHorizontalSectionView(
                         isCollectionTile = isCategoryArtworkTile
                     )
                 } else {
-                    MovieCard(
+                    ClayPortraitMovieCard(
                         movie = cardMovie,
                         onClick = { onItemClick(item) },
                         useFixedDimension = true,
@@ -932,8 +797,8 @@ private inline fun warmBlockImages(
                 totalCount = visibleItems.size,
                 titledCount = visibleItems.count { it.title.isNotBlank() }
             )
-            val w = if (isLand) (if (isCompact) 352 else 400) else (if (isCompact) 180 else 240)
-            val h = if (isLand) (if (isCompact) 198 else 225) else (if (isCompact) 270 else 360)
+            val w = if (isLand) (if (isCompact) 352 else 420) else (if (isCompact) 180 else 260)
+            val h = if (isLand) (if (isCompact) 198 else 236) else (if (isCompact) 270 else 390)
             visibleItems.take(4).forEach { item ->
                 val url = if (isLand) item.backdropUrl.ifBlank { item.coverUrl } else item.coverUrl.ifBlank { item.backdropUrl }
                 warm(url, w, h)
@@ -951,8 +816,8 @@ private inline fun warmBlockImages(
                 totalCount = items.size,
                 titledCount = items.count { it.title.isNotBlank() }
             )
-            val w = if (isCompact) 180 else 240
-            val h = if (isCompact) 270 else 360
+            val w = if (isCompact) 180 else 260
+            val h = if (isCompact) 270 else 390
             items.take(4).forEach { item ->
                 warm(item.coverUrl.ifBlank { item.backdropUrl }, w, h)
             }
@@ -971,76 +836,12 @@ private inline fun warmBlockImages(
                 totalCount = visibleItems.size,
                 titledCount = visibleItems.count { it.title.isNotBlank() }
             )
-            val w = if (isLand) (if (isCompact) 352 else 400) else (if (isCompact) 180 else 240)
-            val h = if (isLand) (if (isCompact) 198 else 225) else (if (isCompact) 270 else 360)
+            val w = if (isLand) (if (isCompact) 352 else 420) else (if (isCompact) 180 else 260)
+            val h = if (isLand) (if (isCompact) 198 else 236) else (if (isCompact) 270 else 390)
             visibleItems.take(4).forEach { item ->
                 warm(item.imageUrl, w, h)
             }
         }
-        else -> Unit
-    }
-}
-
-@Composable
-private fun TrendingGridHeader(
-    title: String,
-    onViewMoreClick: () -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.weight(1f, fill = false)
-        ) {
-            Box(
-                modifier = Modifier
-                    .width(3.5.dp)
-                    .height(18.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(MovieBoxRed)
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Icon(
-                imageVector = Icons.Default.LocalFireDepartment,
-                contentDescription = null,
-                tint = MovieBoxRed,
-                modifier = Modifier.size(18.dp)
-            )
-            Spacer(modifier = Modifier.width(5.dp))
-            Text(
-                text = title,
-                color = Color.White,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .clip(RoundedCornerShape(6.dp))
-                .clickable(onClick = onViewMoreClick)
-                .padding(horizontal = 6.dp, vertical = 4.dp)
-        ) {
-            Text(
-                text = "View More",
-                color = MovieBoxRed,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold
-            )
-            Icon(
-                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                contentDescription = "View More",
-                tint = MovieBoxRed,
-                modifier = Modifier.size(15.dp)
-            )
-        }
+        else -> {}
     }
 }

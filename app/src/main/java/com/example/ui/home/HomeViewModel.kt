@@ -8,11 +8,15 @@ import com.example.data.api.LookrApiClient
 import com.example.data.api.LookrCategory
 import com.example.data.api.LookrSubTag
 import com.example.data.download.DownloadItem
+import com.example.data.download.DownloadTaskMediaType
+import com.example.data.download.DownloadTaskUi
 import com.example.data.model.AppServer
 import com.example.data.model.CategorySection
+import com.example.data.model.DubLanguage
 import com.example.data.model.GenreTopPageResult
 import com.example.data.model.HeroBanner
 import com.example.data.model.HomeFeedData
+import com.example.data.model.MediaItem
 import com.example.data.model.MobileBffBlock
 import com.example.data.model.MobileBffOperatingPageResult
 import com.example.data.model.MobileBffTabFeedState
@@ -22,6 +26,7 @@ import com.example.data.model.MovieBoxDeepLinkRoute
 import com.example.data.model.MovieBoxSearchTab
 import com.example.data.model.MovieItem
 import com.example.data.model.RankingCategoryTab
+import com.example.data.model.SeasonInfo
 import com.example.data.model.StaffProfileInfo
 import com.example.data.model.toMovieItem
 import com.example.data.repository.MovieBoxRepository
@@ -54,12 +59,25 @@ sealed interface AppScreen {
         val isDownloaded: Boolean = false,
         val downloadedSeason: Int = 0,
         val downloadedEpisode: Int = 0,
+        val downloadedEpisodes: List<DownloadItem> = emptyList(),
         val initialSeekMs: Long = 0L
     ) : AppScreen
     data class Shorts(
         val movie: MovieItem,
         val playlist: List<MovieItem> = emptyList(),
-        val initialEpisode: Int = 1
+        val initialEpisode: Int = 1,
+        val downloadedEpisodes: List<DownloadItem> = emptyList()
+    ) : AppScreen
+    data class DownloadPicker(
+        val movie: MovieItem,
+        val seasons: List<SeasonInfo> = emptyList(),
+        val episodes: List<Int> = emptyList(),
+        val initialSeason: Int = 1,
+        val initialDub: DubLanguage? = null,
+        val isShorts: Boolean = false
+    ) : AppScreen
+    data class SaavnCollection(
+        val mediaItem: MediaItem
     ) : AppScreen
     data class MobileRanking(
         val tabId: String,
@@ -1710,7 +1728,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                     val localSuggestions = _uiState.value.freeReelsItems.map { it.title }
                         .filter { it.contains(trimmed, ignoreCase = true) }
                         .distinct()
-                    (remoteSuggestions + localSuggestions).distinct().take(10)
+                    (remoteSuggestions + localSuggestions).distinct()
                 }
                 AppServer.SERVER_4 -> {
                     val remoteSuggestions = try {
@@ -1720,7 +1738,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                     }
                     val localSuggestions = _uiState.value.storyTvItems.map { it.title }
                         .filter { it.contains(trimmed, ignoreCase = true) }
-                    (remoteSuggestions + localSuggestions).distinct().take(10)
+                    (remoteSuggestions + localSuggestions).distinct()
                 }
                 AppServer.SERVER_3 -> {
                     val remoteSuggestions = try {
@@ -1731,7 +1749,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                     val localSuggestions = _uiState.value.lookrItems.map { it.title }
                         .filter { it.contains(trimmed, ignoreCase = true) }
                         .distinct()
-                    (remoteSuggestions + localSuggestions).distinct().take(10)
+                    (remoteSuggestions + localSuggestions).distinct()
                 }
                 AppServer.SERVER_2 -> {
                     val remoteSuggestions = try {
@@ -1743,7 +1761,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                     val localSuggestions = localItems.map { it.title }
                         .filter { it.contains(trimmed, ignoreCase = true) }
                         .distinct()
-                    (remoteSuggestions + localSuggestions).distinct().take(10)
+                    (remoteSuggestions + localSuggestions).distinct()
                 }
                 else -> {
                     val remoteSuggestions = try {
@@ -1756,11 +1774,10 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                             .map { it.title }
                             .filter { it.contains(trimmed, ignoreCase = true) }
                             .distinct()
-                            .take(8)
                     } else {
                         emptyList()
                     }
-                    (remoteSuggestions + localSuggestions).distinct().take(8)
+                    (remoteSuggestions + localSuggestions).distinct()
                 }
             }
             _uiState.update {
@@ -2175,6 +2192,118 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun openDownloadPicker(
+        movie: MovieItem,
+        seasons: List<SeasonInfo> = emptyList(),
+        episodes: List<Int> = emptyList(),
+        initialSeason: Int = 1,
+        initialDub: DubLanguage? = null,
+        isShorts: Boolean = false
+    ) {
+        _uiState.update {
+            it.copy(
+                screenStack = it.screenStack + AppScreen.DownloadPicker(
+                    movie = movie,
+                    seasons = seasons,
+                    episodes = episodes,
+                    initialSeason = initialSeason,
+                    initialDub = initialDub,
+                    isShorts = isShorts
+                )
+            )
+        }
+    }
+
+    fun openSaavnCollection(mediaItem: MediaItem) {
+        _uiState.update {
+            it.copy(
+                screenStack = it.screenStack + AppScreen.SaavnCollection(mediaItem = mediaItem)
+            )
+        }
+    }
+
+    fun openSaavnViewMore(title: String, items: List<MovieItem>) {
+        val section = CategorySection(
+            id = "saavn_${title.lowercase()}",
+            title = title,
+            type = "MUSIC",
+            items = items
+        )
+        _uiState.update {
+            it.copy(
+                selectedSectionPage = section,
+                isGenrePageShorts = false,
+                isGenrePageLandscape = false,
+                genrePageMovies = items,
+                genrePageCurrentPage = 1,
+                genrePageHasMore = true,
+                isGenrePageLoading = false,
+                isGenrePageLoadingMore = false,
+                screenStack = it.screenStack + AppScreen.Genre(
+                    section = section,
+                    isShortsPage = false,
+                    isLandscape = false
+                )
+            )
+        }
+    }
+
+    fun openOfflineTask(task: DownloadTaskUi) {
+        val sortedEps = task.episodes.sortedWith(
+            compareBy<DownloadItem> { it.seasonNumber }.thenBy { it.episodeNumber }
+        )
+        val firstEp = sortedEps.firstOrNull() ?: return
+        val isShortTask = task.isShort ||
+            task.mediaType == DownloadTaskMediaType.SHORTS ||
+            task.subjectType == 7
+
+        val movie = MovieItem(
+            id = task.movieId,
+            title = task.title,
+            description = "Downloaded Offline Video (${task.quality})",
+            coverUrl = task.coverUrl,
+            backdropUrl = task.backdropUrl,
+            rating = "10",
+            genre = task.dubLabel.ifBlank { "Offline" },
+            corner = task.quality,
+            detailPath = task.detailPath,
+            directUrl = firstEp.localFilePath,
+            isShort = isShortTask,
+            subjectType = if (isShortTask) 7 else task.subjectType,
+            source = task.source,
+            isSeries = task.isSeries || sortedEps.size > 1,
+            dubs = if (task.dubLabel.isNotBlank()) listOf(DubLanguage(lanName = task.dubLabel)) else emptyList()
+        )
+
+        if (isShortTask) {
+            _uiState.update {
+                it.copy(
+                    selectedMovie = movie,
+                    screenStack = it.screenStack + AppScreen.Shorts(
+                        movie = movie,
+                        playlist = emptyList(),
+                        initialEpisode = firstEp.episodeNumber.coerceAtLeast(1),
+                        downloadedEpisodes = sortedEps
+                    )
+                )
+            }
+        } else {
+            _uiState.update {
+                it.copy(
+                    selectedMovie = movie,
+                    playingMovie = movie,
+                    screenStack = it.screenStack + AppScreen.MovieDetail(
+                        movie = movie,
+                        isDownloaded = true,
+                        downloadedSeason = firstEp.seasonNumber,
+                        downloadedEpisode = firstEp.episodeNumber,
+                        downloadedEpisodes = sortedEps
+                    )
+                )
+            }
+        }
+    }
+
     fun playOfflineMovie(downloadItem: DownloadItem) {
         val movie = MovieItem(
             id = downloadItem.movieId,
@@ -2188,10 +2317,13 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             releaseYear = "",
             country = "",
             corner = downloadItem.quality,
-            detailPath = "",
+            detailPath = downloadItem.detailPath,
             directUrl = downloadItem.localFilePath,
-            isShort = false,
-            dubs = if (downloadItem.dubLabel.isNotBlank()) listOf(com.example.data.model.DubLanguage(lanName = downloadItem.dubLabel)) else emptyList()
+            isShort = downloadItem.isShort,
+            subjectType = downloadItem.subjectType,
+            source = downloadItem.source,
+            isSeries = downloadItem.isSeries,
+            dubs = if (downloadItem.dubLabel.isNotBlank()) listOf(DubLanguage(lanName = downloadItem.dubLabel)) else emptyList()
         )
         _uiState.update {
             it.copy(
@@ -2201,7 +2333,8 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                     movie = movie,
                     isDownloaded = true,
                     downloadedSeason = downloadItem.seasonNumber,
-                    downloadedEpisode = downloadItem.episodeNumber
+                    downloadedEpisode = downloadItem.episodeNumber,
+                    downloadedEpisodes = listOf(downloadItem)
                 )
             )
         }
@@ -2335,17 +2468,25 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         val section = state.selectedSectionPage ?: return
         val isMobileTrending = section.type == "MOBILE_TRENDING" || section.type == "MOBILE_SHORTS_TRENDING"
         val isStoryTvSection = section.type == "STORYTV_SECTION"
+        val isMusicSection = section.type == "MUSIC"
         val isCustomCollection = section.type == "CUSTOM_COLLECTION"
 
         if (!state.genrePageHasMore || state.isGenrePageLoadingMore) return
-        if (!isMobileTrending && !isStoryTvSection && (isCustomCollection || section.genreTopId.isBlank())) return
+        if (!isMobileTrending && !isStoryTvSection && !isMusicSection && (isCustomCollection || section.genreTopId.isBlank())) return
 
         val nextPage = state.genrePageCurrentPage + 1
         _uiState.update { it.copy(isGenrePageLoadingMore = true) }
 
         viewModelScope.launch {
             val (newMovies, hasMore) = try {
-                if (isStoryTvSection) {
+                if (isMusicSection) {
+                    val fetched = com.example.data.api.JioSaavnApiClient.fetchSectionPage(
+                        sectionTitle = section.title,
+                        page = nextPage,
+                        limit = 20
+                    )
+                    Pair(fetched, fetched.isNotEmpty())
+                } else if (isStoryTvSection) {
                     val sid = section.genreTopId.ifBlank { section.opId }
                     repository.fetchStoryTvSectionShows(sid, page = nextPage, size = 20)
                 } else if (isMobileTrending) {

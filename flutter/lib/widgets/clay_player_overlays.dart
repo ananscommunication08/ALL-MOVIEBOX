@@ -710,7 +710,7 @@ class _ClayShortsSettingsSheetState extends State<ClayShortsSettingsSheet> {
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: _tabIndex == 0
-                    ? _buildOptionsPillRow(
+                    ? _ClayMultiRowEqualGrid(
                         labels: widget.streams.isNotEmpty
                             ? widget.streams.map((s) => s.displayLabel).toList()
                             : const ['720p'],
@@ -720,6 +720,9 @@ class _ClayShortsSettingsSheetState extends State<ClayShortsSettingsSheet> {
                                     (s) => s.url == widget.selectedStream?.url)
                                 .clamp(0, widget.streams.length - 1)
                             : 0,
+                        maxSingleRow: 4,
+                        itemHeight: 44,
+                        fontSize: 13.5,
                         onTapIndex: (idx) {
                           if (idx < widget.streams.length) {
                             widget.onSelectStream(widget.streams[idx]);
@@ -743,45 +746,6 @@ class _ClayShortsSettingsSheetState extends State<ClayShortsSettingsSheet> {
           ),
         ),
       ),
-    );
-  }
-
-  Widget _buildOptionsPillRow({
-    required List<String> labels,
-    required int selectedIndex,
-    required ValueChanged<int> onTapIndex,
-  }) {
-    final clay = context.clay;
-    return Row(
-      children: List.generate(labels.length, (i) {
-        final active = i == selectedIndex;
-        final textColor = active
-            ? ClayPalette.playerPlum
-            : (clay.isDark ? clay.textPrimary : ClayPalette.playerPlum);
-        return Expanded(
-          child: ClayTapScale(
-            onTap: () => onTapIndex(i),
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 160),
-              height: 44,
-              alignment: Alignment.center,
-              decoration: active
-                  ? ClayDecorations.coralOrb(radius: 6, depth: 0.75)
-                  : null,
-              child: Text(
-                labels[i],
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: textColor,
-                  fontSize: 13.5,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-            ),
-          ),
-        );
-      }),
     );
   }
 }
@@ -985,42 +949,17 @@ class _ClayLandscapeSettingsPanelState
               borderRadius: BorderRadius.circular(8),
             ),
             child: _tabIndex == 0
-                ? Row(
-                    children: List.generate(qualityLabels.length, (idx) {
-                      final active = idx == selectedQualityIdx;
-                      final textColor = active
-                          ? ClayPalette.playerPlum
-                          : (clay.isDark
-                              ? clay.textPrimary
-                              : ClayPalette.playerPlum);
-                      return Expanded(
-                        child: ClayTapScale(
-                          onTap: () {
-                            if (idx < qualityList.length) {
-                              widget.onSelectStream(qualityList[idx]);
-                            }
-                          },
-                          child: AnimatedContainer(
-                            duration: const Duration(milliseconds: 160),
-                            height: 42,
-                            alignment: Alignment.center,
-                            decoration: active
-                                ? ClayDecorations.coralOrb(radius: 6, depth: 0.75)
-                                : null,
-                            child: Text(
-                              qualityLabels[idx],
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: textColor,
-                                fontSize: 13.5,
-                                fontWeight: FontWeight.w800,
-                              ),
-                            ),
-                          ),
-                        ),
-                      );
-                    }),
+                ? _ClayMultiRowEqualGrid(
+                    labels: qualityLabels,
+                    selectedIndex: selectedQualityIdx,
+                    maxSingleRow: 6,
+                    itemHeight: 42,
+                    fontSize: 13.5,
+                    onTapIndex: (idx) {
+                      if (idx < qualityList.length) {
+                        widget.onSelectStream(qualityList[idx]);
+                      }
+                    },
                   )
                 : _ClayMultiRowEqualGrid(
                     labels: dubLabels,
@@ -1522,19 +1461,25 @@ class _ClayMultiRowEqualGrid extends StatelessWidget {
     required this.labels,
     required this.selectedIndex,
     required this.onTapIndex,
+    this.maxSingleRow = 4,
+    this.itemHeight = 40,
+    this.fontSize = 13,
   });
 
   final List<String> labels;
   final int selectedIndex;
   final ValueChanged<int> onTapIndex;
+  final int maxSingleRow;
+  final double itemHeight;
+  final double fontSize;
 
   @override
   Widget build(BuildContext context) {
     if (labels.isEmpty) return const SizedBox.shrink();
     final clay = context.clay;
-    final perRow = labels.length <= 4
+    final perRow = labels.length <= maxSingleRow
         ? labels.length
-        : (labels.length / 2).ceil().clamp(3, 5);
+        : (labels.length / 2).ceil().clamp(3, maxSingleRow);
     final rows = <List<int>>[];
     for (var i = 0; i < labels.length; i += perRow) {
       final end = (i + perRow).clamp(0, labels.length);
@@ -1557,7 +1502,7 @@ class _ClayMultiRowEqualGrid extends StatelessWidget {
                   onTap: () => onTapIndex(idx),
                   child: AnimatedContainer(
                     duration: const Duration(milliseconds: 160),
-                    height: 40,
+                    height: itemHeight,
                     alignment: Alignment.center,
                     decoration: active
                         ? ClayDecorations.coralOrb(radius: 6, depth: 0.75)
@@ -1568,7 +1513,7 @@ class _ClayMultiRowEqualGrid extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         color: fg,
-                        fontSize: 13,
+                        fontSize: fontSize,
                         fontWeight: FontWeight.w800,
                       ),
                     ),

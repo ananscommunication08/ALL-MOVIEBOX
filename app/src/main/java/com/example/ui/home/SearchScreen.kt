@@ -1,59 +1,45 @@
 package com.example.ui.home
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed as lazyItemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.runtime.snapshotFlow
-import androidx.compose.foundation.focusable
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material.icons.filled.Clear
-import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.ui.window.Dialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.SearchOff
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -61,12 +47,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalFocusManager
@@ -74,18 +60,26 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import com.example.data.model.MovieBoxSearchTab
 import com.example.data.model.MovieItem
 import com.example.ui.home.components.MovieCard
-import com.example.ui.theme.DarkBackground
-import com.example.ui.theme.DarkSurface
-import com.example.ui.theme.DarkSurfaceBorder
-import com.example.ui.theme.DarkSurfaceVariant
-import com.example.ui.theme.MovieBoxRed
+import com.example.ui.theme.ClayContainer
+import com.example.ui.theme.ClayGridLoadMoreFooter
+import com.example.ui.theme.ClayIconButton
+import com.example.ui.theme.ClayPalette
+import com.example.ui.theme.ClayPillChip
+import com.example.ui.theme.ClaySectionHeader
+import com.example.ui.theme.ClayShimmerBox
+import com.example.ui.theme.ClayTheme
+import com.example.ui.theme.clayCrimsonOrb
+import com.example.ui.theme.clayInset
+import com.example.ui.theme.statusBarPaddingIfNoMiniPlayer
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SearchScreen(
     searchQuery: String,
@@ -107,10 +101,12 @@ fun SearchScreen(
     isMovieBoxServer: Boolean = false,
     selectedMovieBoxSearchTab: MovieBoxSearchTab = MovieBoxSearchTab.ALL,
     onSelectMovieBoxSearchTab: (MovieBoxSearchTab) -> Unit = {},
+    serverTitle: String = "",
     modifier: Modifier = Modifier
 ) {
     BackHandler(onBack = onBackClick)
 
+    val clay = ClayTheme.colors
     val focusManager = LocalFocusManager.current
     val focusRequester = remember { FocusRequester() }
     val gridState = rememberLazyGridState()
@@ -133,340 +129,272 @@ fun SearchScreen(
 
     LaunchedEffect(Unit) {
         if (committedSearchQuery.isBlank() && searchQuery.isBlank()) {
-            focusRequester.requestFocus()
+            try {
+                focusRequester.requestFocus()
+            } catch (_: Exception) {}
         }
     }
 
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(DarkBackground)
-            .statusBarsPadding()
+            .background(clay.canvas)
+            .statusBarPaddingIfNoMiniPlayer()
+            .navigationBarsPadding()
             .testTag("search_page_screen")
     ) {
-        // Top Search Header with Back Button and Input Box
-        Surface(
-            color = DarkSurface.copy(alpha = 0.98f),
-            border = BorderStroke(0.5.dp, DarkSurfaceBorder),
-            modifier = Modifier.fillMaxWidth()
+        // Clay Search Header matching Flutter _buildSearchHeader
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 12.dp, top = 10.dp, end = 14.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(
+            ClayIconButton(
+                icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                contentDescription = "Back",
+                onClick = {
+                    focusManager.clearFocus()
+                    onBackClick()
+                },
+                modifier = Modifier.testTag("search_back_button")
+            )
+
+            Spacer(modifier = Modifier.width(6.dp))
+
+            // Inset Clay TextField Pill
+            Row(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                    .weight(1f)
+                    .height(48.dp)
+                    .clayInset(clay = clay, radius = 18.dp)
+                    .padding(horizontal = 14.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    // Back arrow button to return to previous page
-                    IconButton(
-                        onClick = {
-                            focusManager.clearFocus()
-                            onBackClick()
-                        },
-                        modifier = Modifier
-                            .size(38.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(DarkSurfaceVariant)
-                            .testTag("search_back_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back",
-                            tint = Color.White,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.width(10.dp))
-
-                    // Input Text Field
-                    Row(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(46.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(DarkSurfaceVariant)
-                            .border(1.dp, DarkSurfaceBorder, RoundedCornerShape(10.dp))
-                            .padding(horizontal = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Search,
-                            contentDescription = null,
-                            tint = Color(0xFFA1A1AA),
-                            modifier = Modifier.size(18.dp)
-                        )
-
-                        Spacer(modifier = Modifier.width(8.dp))
-
-                        BasicTextField(
-                            value = searchQuery,
-                            onValueChange = onQueryChanged,
-                            singleLine = true,
-                            textStyle = TextStyle(
-                                color = Color.White,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Normal
-                            ),
-                            cursorBrush = SolidColor(MovieBoxRed),
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                            keyboardActions = KeyboardActions(onSearch = {
-                                focusManager.clearFocus()
-                                onSubmitSearch(null)
-                            }),
-                            modifier = Modifier
-                                .weight(1f)
-                                .focusRequester(focusRequester)
-                                .testTag("search_input_field"),
-                            decorationBox = { innerTextField ->
-                                if (searchQuery.isEmpty()) {
-                                    Text(
-                                        text = "Search movies, series, anime...",
-                                        color = Color(0xFF71717A),
-                                        fontSize = 14.sp
-                                    )
-                                }
-                                innerTextField()
-                            }
-                        )
-
-                        if (isSearchingSuggestions) {
-                            CircularProgressIndicator(
-                                color = MovieBoxRed,
-                                strokeWidth = 2.dp,
-                                modifier = Modifier
-                                    .size(16.dp)
-                                    .padding(end = 4.dp)
+                BasicTextField(
+                    value = searchQuery,
+                    onValueChange = onQueryChanged,
+                    singleLine = true,
+                    textStyle = TextStyle(
+                        fontFamily = com.example.ui.theme.NunitoFontFamily,
+                        color = clay.textPrimary,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold
+                    ),
+                    cursorBrush = SolidColor(ClayPalette.MovieBoxRed),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = {
+                        focusManager.clearFocus()
+                        onSubmitSearch(null)
+                    }),
+                    modifier = Modifier
+                        .weight(1f)
+                        .focusRequester(focusRequester)
+                        .testTag("search_input_field"),
+                    decorationBox = { innerTextField ->
+                        if (searchQuery.isEmpty()) {
+                            Text(
+                                text = if (serverTitle.isNotBlank()) "Search $serverTitle..." else "Search movies, series, anime...",
+                                color = clay.textMuted,
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.Medium
                             )
                         }
-
-                        if (searchQuery.isNotEmpty()) {
-                            IconButton(
-                                onClick = {
-                                    onClearSearch()
-                                    try {
-                                        focusRequester.requestFocus()
-                                    } catch (_: Exception) {}
-                                },
-                                modifier = Modifier.size(28.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Clear,
-                                    contentDescription = "Clear",
-                                    tint = Color(0xFFA1A1AA),
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
-                        }
+                        innerTextField()
                     }
+                )
+
+                if (isSearchingSuggestions) {
+                    CircularProgressIndicator(
+                        color = ClayPalette.MovieBoxRed,
+                        strokeWidth = 2.dp,
+                        modifier = Modifier
+                            .size(16.dp)
+                            .padding(end = 4.dp)
+                    )
                 }
 
-                // Live Suggestions dropdown (shown while typing, including when editing after search results are shown)
-                if (searchSuggestions.isNotEmpty() && searchQuery.isNotBlank()) {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = DarkSurface,
-                        border = BorderStroke(1.dp, DarkSurfaceBorder),
-                        shadowElevation = 8.dp,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 8.dp)
+                if (searchQuery.isNotEmpty()) {
+                    IconButton(
+                        onClick = {
+                            onClearSearch()
+                            try {
+                                focusRequester.requestFocus()
+                            } catch (_: Exception) {}
+                        },
+                        modifier = Modifier.size(30.dp)
                     ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(max = 280.dp)
-                                .verticalScroll(rememberScrollState())
-                        ) {
-                            searchSuggestions.take(8).forEachIndexed { index, suggestion ->
-                                var isSuggestionFocused by remember { mutableStateOf(false) }
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .onFocusChanged { isSuggestionFocused = it.isFocused }
-                                        .focusable()
-                                        .background(if (isSuggestionFocused) Color.White.copy(alpha = 0.18f) else Color.Transparent)
-                                        .clickable {
-                                            focusManager.clearFocus()
-                                            onSubmitSearch(suggestion)
-                                        }
-                                        .padding(horizontal = 14.dp, vertical = 11.dp)
-                                        .testTag("suggestion_item_$index"),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                        modifier = Modifier.weight(1f)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Search,
-                                            contentDescription = null,
-                                            tint = Color(0xFFA1A1AA),
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                        Text(
-                                            text = suggestion,
-                                            color = Color.White,
-                                            fontSize = 14.sp,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                                        contentDescription = "Select",
-                                        tint = Color(0xFF71717A),
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                }
-                                if (index < searchSuggestions.take(8).size - 1) {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(0.5.dp)
-                                            .background(DarkSurfaceBorder)
-                                    )
-                                }
-                            }
-                        }
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Clear",
+                            tint = clay.textSecondary,
+                            modifier = Modifier.size(18.dp)
+                        )
                     }
                 }
             }
+
+            Spacer(modifier = Modifier.width(8.dp))
+
+            // Crimson Orb "Go" Button matching Flutter
+            Box(
+                modifier = Modifier
+                    .height(44.dp)
+                    .clayCrimsonOrb(radius = 15.dp)
+                    .clickable {
+                        focusManager.clearFocus()
+                        onSubmitSearch(null)
+                    }
+                    .padding(horizontal = 16.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "Go",
+                    color = Color.White,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.ExtraBold
+                )
+            }
         }
 
+        // MovieBox Search Filter Tabs
         if (isMovieBoxServer && committedSearchQuery.isNotBlank() && searchSuggestions.isEmpty()) {
-            Row(
+            LazyRow(
+                contentPadding = PaddingValues(start = 14.dp, end = 14.dp, bottom = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(DarkSurface.copy(alpha = 0.96f))
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 14.dp, vertical = 10.dp)
-                    .testTag("moviebox_search_tabs_row"),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
+                    .testTag("moviebox_search_tabs_row")
             ) {
-                MovieBoxSearchTab.entries.forEach { tab ->
-                    SearchFilterChip(
-                        text = tab.label,
-                        isSelected = selectedMovieBoxSearchTab == tab,
+                items(MovieBoxSearchTab.entries, key = { it.apiTabId }) { tab ->
+                    ClayPillChip(
+                        label = tab.label,
+                        selected = selectedMovieBoxSearchTab == tab,
+                        accentColor = ClayPalette.MovieBoxRed,
+                        borderRadius = 8.dp,
                         onClick = { onSelectMovieBoxSearchTab(tab) },
-                        modifier = Modifier.testTag("search_tab_${tab.apiTabId.lowercase()}")
+                        modifier = Modifier
+                            .focusable()
+                            .testTag("search_tab_${tab.apiTabId.lowercase()}")
                     )
                 }
             }
         }
 
-        // Main Content Area (Results Grid, Loading, Empty, or Quick Explorer)
+        // Main Content Body
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .weight(1f)
         ) {
-            if (isSearchingMovies) {
-                Box(
-                    modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        CircularProgressIndicator(
-                            color = MovieBoxRed,
-                            strokeWidth = 3.dp,
-                            modifier = Modifier.size(40.dp)
-                        )
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Text(
-                            text = "Searching for \"$committedSearchQuery\"...",
-                            color = Color(0xFFA1A1AA),
-                            fontSize = 14.sp
-                        )
-                    }
-                }
-            } else if (committedSearchQuery.isNotBlank()) {
-                if (searchResults.isEmpty()) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(32.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Icon(
-                                imageVector = Icons.Default.Search,
-                                contentDescription = null,
-                                tint = Color(0xFF52525B),
-                                modifier = Modifier.size(56.dp)
-                            )
-                            Spacer(modifier = Modifier.height(14.dp))
-                            Text(
-                                text = "No titles found matching \"$committedSearchQuery\"",
-                                color = Color(0xFFA1A1AA),
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.Medium
-                            )
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text(
-                                text = "Try checking for typos or searching a different keyword",
-                                color = Color(0xFF71717A),
-                                fontSize = 12.sp
-                            )
-                        }
-                    }
-                } else {
+            when {
+                // Live Suggestions Chip Wrap matching Flutter
+                searchSuggestions.isNotEmpty() && searchQuery.isNotBlank() && !isSearchingMovies -> {
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(horizontal = 14.dp)
+                            .verticalScroll(rememberScrollState())
+                            .padding(start = 16.dp, top = 10.dp, end = 16.dp, bottom = 24.dp)
                     ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 12.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Text(
-                                text = "Results for \"$committedSearchQuery\"",
-                                color = Color.White,
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.weight(1f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                if (isMovieBoxSearchAutoLoading) {
-                                    CircularProgressIndicator(
-                                        color = MovieBoxRed,
-                                        strokeWidth = 2.dp,
-                                        modifier = Modifier.size(12.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                }
-                                Text(
-                                    text = "${filteredResults.size} found",
-                                    color = Color(0xFFA1A1AA),
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Normal
+                            searchSuggestions.forEachIndexed { index, suggestion ->
+                                ClayPillChip(
+                                    label = suggestion,
+                                    selected = false,
+                                    borderRadius = 8.dp,
+                                    accentColor = ClayPalette.MovieBoxRed,
+                                    onClick = {
+                                        focusManager.clearFocus()
+                                        onSubmitSearch(suggestion)
+                                    },
+                                    modifier = Modifier.testTag("suggestion_item_$index")
                                 )
                             }
                         }
+                    }
+                }
 
-                        // Tall Portrait Cinema Posters (aspectRatio 2:3, NO dark shadows)
+                // Shimmer Grid Loading State matching Flutter
+                isSearchingMovies -> {
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(3),
+                        contentPadding = PaddingValues(16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        items(9) {
+                            ClayShimmerBox(
+                                radius = 8.dp,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .aspectRatio(0.56f)
+                            )
+                        }
+                    }
+                }
+
+                // Search Results
+                committedSearchQuery.isNotBlank() -> {
+                    if (filteredResults.isEmpty()) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(24.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            ClayContainer(
+                                radius = 14.dp,
+                                depth = 0.8f,
+                                color = clay.surfaceElevated,
+                                contentPadding = PaddingValues(24.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.SearchOff,
+                                        contentDescription = null,
+                                        tint = ClayPalette.MovieBoxRed,
+                                        modifier = Modifier.size(42.dp)
+                                    )
+                                    Spacer(modifier = Modifier.height(12.dp))
+                                    Text(
+                                        text = "No results found for \"$committedSearchQuery\"",
+                                        color = clay.textPrimary,
+                                        fontSize = 15.5.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        textAlign = TextAlign.Center
+                                    )
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Text(
+                                        text = "Try another tab, shorter keyword, or a different title.",
+                                        color = clay.textSecondary,
+                                        fontSize = 12.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        textAlign = TextAlign.Center
+                                    )
+                                }
+                            }
+                        }
+                    } else {
                         LazyVerticalGrid(
-                            columns = GridCells.Adaptive(minSize = 108.dp),
+                            columns = GridCells.Adaptive(minSize = 104.dp),
                             state = gridState,
-                            contentPadding = PaddingValues(bottom = 32.dp),
+                            contentPadding = PaddingValues(start = 14.dp, top = 4.dp, end = 14.dp, bottom = 32.dp),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(14.dp),
                             modifier = Modifier.fillMaxSize()
                         ) {
-                            itemsIndexed(filteredResults, key = { index, item ->
-                                if (item.id.isNotBlank()) "${item.id}_${item.source}_$index" else "${item.title}_$index"
-                            }) { _, movie ->
+                            itemsIndexed(
+                                filteredResults,
+                                key = { index, item ->
+                                    if (item.id.isNotBlank()) "${item.id}_${item.source}_$index" else "${item.title}_$index"
+                                }
+                            ) { _, movie ->
                                 MovieCard(
                                     movie = movie,
                                     onClick = { onMovieClick(movie) },
@@ -477,229 +405,129 @@ fun SearchScreen(
 
                             if (isMovieBoxSearchAutoLoading) {
                                 item(span = { GridItemSpan(maxLineSpan) }) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(vertical = 16.dp),
-                                        horizontalArrangement = Arrangement.Center,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        CircularProgressIndicator(
-                                            color = MovieBoxRed,
-                                            strokeWidth = 2.dp,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Text(
-                                            text = "Loading more results...",
-                                            color = Color(0xFFA1A1AA),
-                                            fontSize = 12.sp
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            } else {
-                if (recentSearches.isNotEmpty()) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(horizontal = 16.dp, vertical = 14.dp)
-                    ) {
-                        // Recent Searches Header (Screenshot 2)
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(bottom = 12.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "Recent",
-                                color = Color.White,
-                                fontSize = 20.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .clickable { showClearRecentDialog = true }
-                                    .padding(horizontal = 6.dp, vertical = 4.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.DeleteOutline,
-                                    contentDescription = "Clear",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(
-                                    text = "Clear",
-                                    color = Color.White,
-                                    fontSize = 14.5.sp,
-                                    fontWeight = FontWeight.Normal
-                                )
-                            }
-                        }
-
-                        // Recent Searches Chips (Screenshot 2)
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            recentSearches.forEach { query ->
-                                Surface(
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = Color(0xFF27272A),
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .clickable {
-                                            focusManager.clearFocus()
-                                            onSelectRecentSearch(query)
-                                        }
-                                ) {
-                                    Text(
-                                        text = query,
-                                        color = Color.White,
-                                        fontSize = 13.5.sp,
-                                        fontWeight = FontWeight.Normal,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                                    ClayGridLoadMoreFooter(
+                                        isLoadingMore = true,
+                                        hasMore = false,
+                                        onLoadMore = null,
+                                        accentColor = ClayPalette.MovieBoxRed
                                     )
                                 }
                             }
                         }
                     }
-                } else {
-                    // Clean initial empty state
-                    Box(
+                }
+
+                // Recent Searches View matching Flutter
+                else -> {
+                    Column(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(32.dp),
-                        contentAlignment = Alignment.Center
+                            .verticalScroll(rememberScrollState())
+                            .padding(start = 16.dp, top = 14.dp, end = 16.dp, bottom = 32.dp)
                     ) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Search,
-                                contentDescription = null,
-                                tint = Color(0xFF3F3F46),
-                                modifier = Modifier.size(52.dp)
-                            )
-                            Spacer(modifier = Modifier.height(14.dp))
+                        ClaySectionHeader(
+                            title = "Recent Searches",
+                            actionLabel = "Clear All",
+                            onViewMoreClick = if (recentSearches.isNotEmpty()) {
+                                { showClearRecentDialog = true }
+                            } else {
+                                null
+                            },
+                            padding = PaddingValues(bottom = 10.dp)
+                        )
+
+                        if (recentSearches.isEmpty()) {
                             Text(
-                                text = "Search for movies, series, or anime",
-                                color = Color(0xFF71717A),
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Medium
+                                text = "No recent searches yet.",
+                                color = clay.textSecondary,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold
                             )
+                        } else {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                recentSearches.forEach { query ->
+                                    ClayPillChip(
+                                        label = query,
+                                        selected = false,
+                                        borderRadius = 8.dp,
+                                        accentColor = ClayPalette.MovieBoxRed,
+                                        onClick = {
+                                            focusManager.clearFocus()
+                                            onSelectRecentSearch(query)
+                                        }
+                                    )
+                                }
+                            }
                         }
                     }
                 }
             }
         }
 
-        // Dialog: Clear all recent searches (Screenshot 3)
+        // Clay Clear Recent Dialog
         if (showClearRecentDialog) {
             Dialog(onDismissRequest = { showClearRecentDialog = false }) {
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = Color(0xFF27272A),
+                ClayContainer(
+                    radius = 16.dp,
+                    depth = 1.1f,
+                    color = clay.surfaceElevated,
+                    contentPadding = PaddingValues(22.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 20.dp)
+                        .padding(horizontal = 16.dp)
                 ) {
                     Column(
-                        modifier = Modifier.padding(24.dp),
+                        modifier = Modifier.fillMaxWidth(),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Text(
-                            text = "Clear all recent searches?",
-                            color = Color.White,
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Bold,
+                            text = "Clear Recent Searches",
+                            color = clay.textPrimary,
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.ExtraBold,
                             textAlign = TextAlign.Center
                         )
-
-                        Spacer(modifier = Modifier.height(12.dp))
-
+                        Spacer(modifier = Modifier.height(10.dp))
                         Text(
-                            text = "This can't be undone and you'll remove all your recent searches.",
-                            color = Color(0xFFA1A1AA),
-                            fontSize = 14.sp,
+                            text = "Do you want to clear all recent searches?",
+                            color = clay.textSecondary,
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.SemiBold,
                             textAlign = TextAlign.Center,
-                            lineHeight = 20.sp
+                            lineHeight = 19.sp
                         )
-
-                        Spacer(modifier = Modifier.height(24.dp))
-
+                        Spacer(modifier = Modifier.height(20.dp))
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Button(
+                            ClayPillChip(
+                                label = "No",
+                                selected = false,
+                                borderRadius = 10.dp,
+                                expand = true,
                                 onClick = { showClearRecentDialog = false },
-                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF3F3F46)),
-                                shape = RoundedCornerShape(8.dp),
                                 modifier = Modifier.weight(1f)
-                            ) {
-                                Text(text = "Cancel", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                            }
-
-                            Button(
+                            )
+                            ClayPillChip(
+                                label = "Yes",
+                                selected = true,
+                                accentColor = ClayPalette.MovieBoxRed,
+                                borderRadius = 10.dp,
+                                expand = true,
                                 onClick = {
                                     showClearRecentDialog = false
                                     onClearRecentSearches()
                                 },
-                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF3F3F46)),
-                                shape = RoundedCornerShape(8.dp),
                                 modifier = Modifier.weight(1f)
-                            ) {
-                                Text(text = "Clear", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                            }
+                            )
                         }
                     }
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun SearchFilterChip(
-    text: String,
-    isSelected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    var isFocused by remember { mutableStateOf(false) }
-    Surface(
-        shape = RoundedCornerShape(20.dp),
-        color = if (isSelected) MovieBoxRed else (if (isFocused) Color.White else DarkSurfaceVariant),
-        border = BorderStroke(
-            width = if (isFocused) 2.5.dp else 1.dp,
-            color = if (isFocused) Color.White else (if (isSelected) MovieBoxRed else DarkSurfaceBorder)
-        ),
-        modifier = modifier
-            .onFocusChanged { isFocused = it.isFocused }
-            .focusable()
-            .clickable(onClick = onClick)
-    ) {
-        Text(
-            text = text,
-            color = if (isFocused && !isSelected) Color.Black else Color.White,
-            fontSize = 12.5.sp,
-            fontWeight = if (isSelected || isFocused) FontWeight.Bold else FontWeight.Medium,
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
-        )
     }
 }

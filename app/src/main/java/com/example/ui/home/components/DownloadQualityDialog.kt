@@ -1,13 +1,12 @@
 package com.example.ui.home.components
 
 import android.content.res.Configuration
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -24,7 +23,6 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -33,10 +31,8 @@ import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.Widgets
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -45,6 +41,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
@@ -55,6 +52,11 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.data.download.MovieDownloadManager
 import com.example.data.model.MovieStream
+import com.example.ui.theme.ClayPalette
+import com.example.ui.theme.ClayTheme
+import com.example.ui.theme.clayCoralOrb
+import com.example.ui.theme.clayPlayerWhiteTile
+import com.example.ui.theme.clayPuffy
 
 data class DownloadQualityOption(
     val qualityLabel: String,
@@ -65,9 +67,7 @@ data class DownloadQualityOption(
 )
 
 /**
- * Quality & Episode Selection Dialog for downloading movies, TV series, or short reels.
- * For TV series and shorts player, allows toggling a batch Episode Grid mode (with Season tabs
- * S01, S02... and multi-episode selection with Select All).
+ * Claymorphism Quality & Episode Selection Dialog for downloading movies, TV series, or short reels.
  */
 @Composable
 fun DownloadQualityDialog(
@@ -88,7 +88,12 @@ fun DownloadQualityDialog(
 ) {
     if (!show) return
 
-    // Build quality options based on available streams of current dub
+    val clay = ClayTheme.colors
+    val sheetBg = if (clay.isDark) clay.surfaceElevated else ClayPalette.PlayerLavender
+    val wellBg = if (clay.isDark) clay.canvasDeep else ClayPalette.PlayerLavenderDeep
+    val fgColor = if (clay.isDark) clay.textPrimary else ClayPalette.PlayerPlum
+    val secondaryColor = if (clay.isDark) clay.textSecondary else Color(0xFF564B7A)
+
     val qualityOptions = remember(availableStreams) {
         val list = mutableListOf<DownloadQualityOption>()
         if (availableStreams.isNotEmpty()) {
@@ -110,7 +115,6 @@ fun DownloadQualityDialog(
                     "~$defaultEst"
                 }
 
-                // Avoid duplicates in label
                 if (list.none { it.qualityLabel == label }) {
                     list.add(
                         DownloadQualityOption(
@@ -125,7 +129,6 @@ fun DownloadQualityDialog(
             }
         }
 
-        // Fallback default options if no streams yet loaded
         if (list.isEmpty()) {
             list.add(DownloadQualityOption("2160p", "2160", "4K Ultra HD (Highest Quality)", "~1.8 GB", null))
             list.add(DownloadQualityOption("1080p", "1080", "Full HD (High Quality)", "~650 MB", null))
@@ -141,12 +144,10 @@ fun DownloadQualityDialog(
         mutableStateOf(qualityOptions.first())
     }
 
-    // Grid mode: active by default for TV Series and Shorts
     var isGridMode by remember(isSeriesOrShorts) {
         mutableStateOf(isSeriesOrShorts)
     }
 
-    // Normalized seasons list (e.g. [1, 2, 3...])
     val safeSeasons = remember(availableSeasons, seasonEpisodesMap, currentSeason) {
         val list = when {
             availableSeasons.isNotEmpty() -> availableSeasons.filter { it > 0 }
@@ -156,14 +157,12 @@ fun DownloadQualityDialog(
         if (list.isEmpty()) listOf(1) else list
     }
 
-    // Active season tab currently being viewed in the grid
     var currentTabSeason by remember(safeSeasons, currentSeason) {
         mutableIntStateOf(
             if (safeSeasons.contains(currentSeason)) currentSeason else safeSeasons.first()
         )
     }
 
-    // Episodes available for the current season tab
     val currentSeasonEpisodes = remember(currentTabSeason, seasonEpisodesMap) {
         val mapped = seasonEpisodesMap[currentTabSeason]
         if (!mapped.isNullOrEmpty()) {
@@ -173,8 +172,6 @@ fun DownloadQualityDialog(
         }
     }
 
-    // Set of selected episodes across seasons: Set of Pair(seasonNumber, episodeNumber)
-    // Default selected: current playing season & episode
     var selectedEpisodes by remember(currentSeason, currentEpisode) {
         val defaultEp = if (currentEpisode > 0) currentEpisode else 1
         val defaultSeason = if (currentSeason > 0) currentSeason else 1
@@ -192,16 +189,14 @@ fun DownloadQualityDialog(
         if (isGridMode) 440.dp else 380.dp
     }
 
-    val colorScheme = MaterialTheme.colorScheme
-
     Dialog(
         onDismissRequest = onDismissRequest,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         Surface(
-            shape = RoundedCornerShape(14.dp),
-            color = colorScheme.surface,
-            border = BorderStroke(1.dp, colorScheme.outline),
+            shape = RoundedCornerShape(16.dp),
+            color = sheetBg,
+            shadowElevation = 18.dp,
             modifier = modifier
                 .fillMaxWidth(if (isLandscape) 0.88f else 0.95f)
                 .widthIn(max = maxDialogWidth)
@@ -214,29 +209,28 @@ fun DownloadQualityDialog(
                     .fillMaxWidth()
                     .padding(
                         top = if (isLandscape) 10.dp else 16.dp,
-                        bottom = if (isLandscape) 6.dp else 8.dp,
-                        start = if (isLandscape) 14.dp else 18.dp,
-                        end = if (isLandscape) 14.dp else 18.dp
+                        bottom = if (isLandscape) 10.dp else 14.dp,
+                        start = if (isLandscape) 14.dp else 16.dp,
+                        end = if (isLandscape) 14.dp else 16.dp
                     )
             ) {
-                // Header: Download Icon + Title + Grid Mode Toggle (only for TV series & shorts)
+                // Header
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Surface(
-                        shape = CircleShape,
-                        color = colorScheme.primary.copy(alpha = 0.15f),
-                        modifier = Modifier.size(36.dp)
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clayCoralOrb(radius = 12.dp),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Default.FileDownload,
-                                contentDescription = null,
-                                tint = colorScheme.primary,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
+                        Icon(
+                            imageVector = Icons.Default.FileDownload,
+                            contentDescription = null,
+                            tint = ClayPalette.PlayerPlum,
+                            modifier = Modifier.size(20.dp)
+                        )
                     }
 
                     Spacer(modifier = Modifier.width(10.dp))
@@ -244,54 +238,47 @@ fun DownloadQualityDialog(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = if (isGridMode) "Download Episodes" else "Download Quality",
-                            color = colorScheme.onSurface,
+                            color = fgColor,
                             fontSize = 16.sp,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.ExtraBold
                         )
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             if (currentDubLabel.isNotBlank()) {
                                 Text(
                                     text = "Audio: $currentDubLabel",
-                                    color = colorScheme.primary,
+                                    color = ClayPalette.CoralPinkDark,
                                     fontSize = 12.sp,
-                                    fontWeight = FontWeight.Medium
+                                    fontWeight = FontWeight.Bold
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                             }
                             if (isSeriesOrShorts && isGridMode) {
                                 Text(
                                     text = "Batch Select",
-                                    color = colorScheme.secondary,
+                                    color = secondaryColor,
                                     fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold
+                                    fontWeight = FontWeight.Bold
                                 )
                             }
                         }
                     }
 
-                    // Grid Toggle Icon Button (only visible for TV series & shorts player, default active)
                     if (isSeriesOrShorts) {
                         IconButton(
                             onClick = { isGridMode = !isGridMode },
                             modifier = Modifier
-                                .size(36.dp)
-                                .background(
-                                    if (isGridMode) colorScheme.primary.copy(alpha = 0.2f) else colorScheme.surfaceVariant,
-                                    CircleShape
-                                )
-                                .border(
-                                    BorderStroke(
-                                        1.dp,
-                                        if (isGridMode) colorScheme.primary else colorScheme.outline
-                                    ),
-                                    CircleShape
+                                .size(38.dp)
+                                .then(
+                                    if (isGridMode) Modifier.clayCoralOrb(radius = 12.dp)
+                                    else if (clay.isDark) Modifier.clayPuffy(clay, clay.surface, radius = 12.dp, depth = 0.65f)
+                                    else Modifier.clayPlayerWhiteTile(radius = 12.dp)
                                 )
                                 .testTag("download_dialog_grid_toggle")
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Widgets,
                                 contentDescription = "Toggle batch episode grid",
-                                tint = if (isGridMode) colorScheme.primary else colorScheme.onSurfaceVariant,
+                                tint = if (isGridMode) ClayPalette.PlayerPlum else fgColor,
                                 modifier = Modifier.size(19.dp)
                             )
                         }
@@ -301,77 +288,62 @@ fun DownloadQualityDialog(
                 Spacer(modifier = Modifier.height(12.dp))
 
                 if (!isGridMode) {
-                    // Standard Single Episode Quality Radio List
+                    // Single-item quality selector inside inset well
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(1f, fill = false)
-                            .verticalScroll(rememberScrollState())
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(wellBg)
+                            .padding(8.dp)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         qualityOptions.forEach { option ->
                             val isSelected = (selectedOption.qualityLabel == option.qualityLabel)
+                            val tileModifier = if (isSelected) {
+                                Modifier.clayCoralOrb(radius = 8.dp)
+                            } else if (clay.isDark) {
+                                Modifier.clayPuffy(clay, clay.surface, radius = 8.dp, depth = 0.6f)
+                            } else {
+                                Modifier.clayPlayerWhiteTile(radius = 8.dp)
+                            }
 
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(vertical = 4.dp)
+                                    .then(tileModifier)
                                     .clickable { selectedOption = option }
-                                    .background(
-                                        if (isSelected) colorScheme.surfaceVariant else Color.Transparent,
-                                        RoundedCornerShape(8.dp)
-                                    )
                                     .padding(horizontal = 12.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(20.dp)
-                                        .border(
-                                            width = 2.dp,
-                                            color = if (isSelected) colorScheme.primary else colorScheme.onSurfaceVariant,
-                                            shape = CircleShape
-                                        ),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    if (isSelected) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(10.dp)
-                                                .background(colorScheme.primary, CircleShape)
-                                        )
-                                    }
-                                }
-
-                                Spacer(modifier = Modifier.width(12.dp))
-
                                 Column(modifier = Modifier.weight(1f)) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Text(
                                             text = option.qualityLabel,
-                                            color = if (isSelected) colorScheme.onSurface else colorScheme.onSurfaceVariant,
+                                            color = if (isSelected) ClayPalette.PlayerPlum else fgColor,
                                             fontSize = 15.sp,
-                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold
+                                            fontWeight = FontWeight.ExtraBold
                                         )
                                         Spacer(modifier = Modifier.width(8.dp))
                                         Text(
                                             text = option.estimatedSize,
-                                            color = if (isSelected) colorScheme.primary else colorScheme.onSurfaceVariant,
+                                            color = if (isSelected) ClayPalette.PlayerPlum.copy(alpha = 0.85f) else ClayPalette.CoralPinkDark,
                                             fontSize = 12.sp,
-                                            fontWeight = FontWeight.Medium
+                                            fontWeight = FontWeight.Bold
                                         )
                                     }
                                     Text(
                                         text = option.description,
-                                        color = colorScheme.onSurfaceVariant,
-                                        fontSize = 12.sp
+                                        color = if (isSelected) ClayPalette.PlayerPlum.copy(alpha = 0.78f) else secondaryColor,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Medium
                                     )
                                 }
                             }
                         }
                     }
                 } else {
-                    // BATCH EPISODE GRID MODE (Season tabs S01, S02... and number grid)
-
                     // 1. Quality Chips Selector
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -379,9 +351,9 @@ fun DownloadQualityDialog(
                     ) {
                         Text(
                             text = "Quality:",
-                            color = colorScheme.onSurfaceVariant,
+                            color = secondaryColor,
                             fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold
+                            fontWeight = FontWeight.Bold
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         LazyRow(
@@ -390,68 +362,65 @@ fun DownloadQualityDialog(
                         ) {
                             items(qualityOptions) { opt ->
                                 val isOptSelected = opt.qualityLabel == selectedOption.qualityLabel
-                                Surface(
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = if (isOptSelected) colorScheme.primary else colorScheme.surfaceVariant,
-                                    border = BorderStroke(
-                                        1.dp,
-                                        if (isOptSelected) colorScheme.primary else colorScheme.outline
-                                    ),
-                                    modifier = Modifier.clickable { selectedOption = opt }
+                                val chipMod = if (isOptSelected) {
+                                    Modifier.clayCoralOrb(radius = 8.dp)
+                                } else if (clay.isDark) {
+                                    Modifier.clayPuffy(clay, clay.surface, radius = 8.dp, depth = 0.6f)
+                                } else {
+                                    Modifier.clayPlayerWhiteTile(radius = 8.dp)
+                                }
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = chipMod
+                                        .clickable { selectedOption = opt }
+                                        .padding(horizontal = 10.dp, vertical = if (isLandscape) 4.dp else 6.dp)
                                 ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = if (isLandscape) 3.dp else 5.dp)
-                                    ) {
-                                        Text(
-                                            text = opt.qualityLabel,
-                                            color = if (isOptSelected) colorScheme.onPrimary else colorScheme.onSurface,
-                                            fontSize = 12.sp,
-                                            fontWeight = if (isOptSelected) FontWeight.Bold else FontWeight.Medium
-                                        )
-                                        Spacer(modifier = Modifier.width(4.dp))
-                                        Text(
-                                            text = opt.estimatedSize,
-                                            color = if (isOptSelected) colorScheme.onPrimary.copy(alpha = 0.85f) else colorScheme.onSurfaceVariant,
-                                            fontSize = 10.sp
-                                        )
-                                    }
+                                    Text(
+                                        text = opt.qualityLabel,
+                                        color = if (isOptSelected) ClayPalette.PlayerPlum else fgColor,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.ExtraBold
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        text = opt.estimatedSize,
+                                        color = if (isOptSelected) ClayPalette.PlayerPlum.copy(alpha = 0.8f) else secondaryColor,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
                                 }
                             }
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(if (isLandscape) 4.dp else 8.dp))
+                    Spacer(modifier = Modifier.height(if (isLandscape) 6.dp else 8.dp))
 
-                    // 2. Season Tabs Row (S01, S02, S03... with underline bar for selected season)
+                    // 2. Season Tabs Row (S01, S02...)
                     LazyRow(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(16.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         items(safeSeasons) { sNum ->
                             val sLabel = "S" + sNum.toString().padStart(2, '0')
                             val isTabSelected = currentTabSeason == sNum
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                modifier = Modifier
+                            val tabMod = if (isTabSelected) {
+                                Modifier.clayCoralOrb(radius = 6.dp)
+                            } else if (clay.isDark) {
+                                Modifier.clayPuffy(clay, clay.surface, radius = 6.dp, depth = 0.55f)
+                            } else {
+                                Modifier.clayPlayerWhiteTile(radius = 6.dp)
+                            }
+                            Box(
+                                modifier = tabMod
                                     .clickable { currentTabSeason = sNum }
-                                    .padding(horizontal = 2.dp, vertical = 2.dp)
+                                    .padding(horizontal = 12.dp, vertical = 5.dp),
+                                contentAlignment = Alignment.Center
                             ) {
                                 Text(
                                     text = sLabel,
-                                    fontSize = if (isLandscape) 14.sp else 16.sp,
-                                    fontWeight = if (isTabSelected) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (isTabSelected) colorScheme.onSurface else colorScheme.onSurfaceVariant
-                                )
-                                Spacer(modifier = Modifier.height(3.dp))
-                                Box(
-                                    modifier = Modifier
-                                        .height(3.dp)
-                                        .width(32.dp)
-                                        .background(
-                                            if (isTabSelected) colorScheme.primary else Color.Transparent,
-                                            shape = RoundedCornerShape(1.5.dp)
-                                        )
+                                    fontSize = if (isLandscape) 12.5.sp else 13.5.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = if (isTabSelected) ClayPalette.PlayerPlum else fgColor
                                 )
                             }
                         }
@@ -459,7 +428,7 @@ fun DownloadQualityDialog(
 
                     Spacer(modifier = Modifier.height(if (isLandscape) 4.dp else 8.dp))
 
-                    // 3. Sub-header Toolbar: Selection summary and Select All / All-in-One button
+                    // 3. Toolbar: Selection summary + Select All
                     val allCurrentSeasonSelected = currentSeasonEpisodes.isNotEmpty() && currentSeasonEpisodes.all { ep ->
                         selectedEpisodes.contains(currentTabSeason to ep)
                     }
@@ -473,16 +442,22 @@ fun DownloadQualityDialog(
                     ) {
                         Text(
                             text = "Selected: ${selectedEpisodes.size} ep",
-                            color = colorScheme.onSurfaceVariant,
+                            color = secondaryColor,
                             fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold
+                            fontWeight = FontWeight.Bold
                         )
 
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = if (allCurrentSeasonSelected) colorScheme.primary.copy(alpha = 0.2f) else colorScheme.surfaceVariant,
-                            border = BorderStroke(1.dp, if (allCurrentSeasonSelected) colorScheme.primary else colorScheme.outline),
-                            modifier = Modifier
+                        val selectAllMod = if (allCurrentSeasonSelected) {
+                            Modifier.clayCoralOrb(radius = 10.dp)
+                        } else if (clay.isDark) {
+                            Modifier.clayPuffy(clay, clay.surface, radius = 10.dp, depth = 0.55f)
+                        } else {
+                            Modifier.clayPlayerWhiteTile(radius = 10.dp)
+                        }
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = selectAllMod
                                 .clickable {
                                     val newSet = selectedEpisodes.toMutableSet()
                                     if (allCurrentSeasonSelected) {
@@ -492,50 +467,50 @@ fun DownloadQualityDialog(
                                     }
                                     selectedEpisodes = newSet
                                 }
+                                .padding(horizontal = 10.dp, vertical = 5.dp)
                                 .testTag("download_dialog_select_all")
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.DoneAll,
-                                    contentDescription = null,
-                                    tint = if (allCurrentSeasonSelected) colorScheme.primary else colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(
-                                    text = if (allCurrentSeasonSelected) "Deselect All" else "Select All",
-                                    color = if (allCurrentSeasonSelected) colorScheme.primary else colorScheme.onSurfaceVariant,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            }
+                            Icon(
+                                imageVector = Icons.Default.DoneAll,
+                                contentDescription = null,
+                                tint = if (allCurrentSeasonSelected) ClayPalette.PlayerPlum else fgColor,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = if (allCurrentSeasonSelected) "Deselect All" else "Select All",
+                                color = if (allCurrentSeasonSelected) ClayPalette.PlayerPlum else fgColor,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.ExtraBold
+                            )
                         }
                     }
 
-                    // 4. Episode Grid: Scrollable Number Boxes with weighted height so CANCEL/OK buttons are always visible
+                    // 4. Episode Grid inside Inset Well
                     LazyVerticalGrid(
                         columns = GridCells.Fixed(if (isLandscape) 8 else 6),
+                        contentPadding = PaddingValues(6.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(1f, fill = false)
-                            .padding(vertical = 4.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(wellBg)
                             .testTag("download_episode_grid")
                     ) {
                         items(currentSeasonEpisodes) { ep ->
                             val isEpSelected = selectedEpisodes.contains(currentTabSeason to ep)
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = if (isEpSelected) colorScheme.primaryContainer else colorScheme.surfaceVariant,
-                                border = BorderStroke(
-                                    1.5.dp,
-                                    if (isEpSelected) colorScheme.primary else colorScheme.outline
-                                ),
-                                modifier = Modifier
+                            val tileMod = if (isEpSelected) {
+                                Modifier.clayCoralOrb(radius = 8.dp)
+                            } else if (clay.isDark) {
+                                Modifier.clayPuffy(clay, clay.surface, radius = 8.dp, depth = 0.6f)
+                            } else {
+                                Modifier.clayPlayerWhiteTile(radius = 8.dp)
+                            }
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = tileMod
                                     .height(if (isLandscape) 38.dp else 44.dp)
                                     .clickable {
                                         val newSet = selectedEpisodes.toMutableSet()
@@ -549,68 +524,72 @@ fun DownloadQualityDialog(
                                     }
                                     .testTag("episode_grid_item_${currentTabSeason}_$ep")
                             ) {
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier.fillMaxSize()
-                                ) {
-                                    Text(
-                                        text = ep.toString(),
-                                        color = if (isEpSelected) colorScheme.onPrimaryContainer else colorScheme.onSurfaceVariant,
-                                        fontSize = if (isLandscape) 13.sp else 14.sp,
-                                        fontWeight = if (isEpSelected) FontWeight.Bold else FontWeight.Medium
-                                    )
-                                }
+                                Text(
+                                    text = ep.toString(),
+                                    color = if (isEpSelected) ClayPalette.PlayerPlum else fgColor,
+                                    fontSize = if (isLandscape) 13.sp else 14.sp,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
                             }
                         }
                     }
                 }
 
-                Spacer(modifier = Modifier.height(if (isLandscape) 6.dp else 10.dp))
+                Spacer(modifier = Modifier.height(if (isLandscape) 8.dp else 12.dp))
 
                 // Bottom Buttons: CANCEL & OK
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 4.dp),
-                    horizontalArrangement = Arrangement.End,
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    TextButton(
-                        onClick = onDismissRequest,
-                        modifier = Modifier.testTag("download_dialog_cancel")
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(42.dp)
+                            .then(
+                                if (clay.isDark) Modifier.clayPuffy(clay, clay.surface, radius = 8.dp, depth = 0.6f)
+                                else Modifier.clayPlayerWhiteTile(radius = 8.dp)
+                            )
+                            .clickable(onClick = onDismissRequest)
+                            .testTag("download_dialog_cancel"),
+                        contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = "CANCEL",
-                            color = colorScheme.onSurfaceVariant,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Bold
+                            color = fgColor,
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.ExtraBold
                         )
                     }
 
-                    Spacer(modifier = Modifier.width(8.dp))
-
-                    TextButton(
-                        onClick = {
-                            val streamUrl = selectedOption.stream?.url
-                                ?: availableStreams.firstOrNull()?.url
-                                ?: ""
-                            if (isGridMode) {
-                                val listToDownload = if (selectedEpisodes.isNotEmpty()) {
-                                    selectedEpisodes.sortedWith(compareBy({ it.first }, { it.second }))
-                                } else {
-                                    listOf(Pair(currentSeason, currentEpisode))
-                                }
-                                if (onBatchDownloadConfirmed != null) {
-                                    onBatchDownloadConfirmed(selectedOption.qualityLabel, streamUrl, listToDownload)
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(42.dp)
+                            .clayCoralOrb(radius = 8.dp)
+                            .clickable {
+                                val streamUrl = selectedOption.stream?.url
+                                    ?: availableStreams.firstOrNull()?.url
+                                    ?: ""
+                                if (isGridMode) {
+                                    val listToDownload = if (selectedEpisodes.isNotEmpty()) {
+                                        selectedEpisodes.sortedWith(compareBy({ it.first }, { it.second }))
+                                    } else {
+                                        listOf(Pair(currentSeason, currentEpisode))
+                                    }
+                                    if (onBatchDownloadConfirmed != null) {
+                                        onBatchDownloadConfirmed(selectedOption.qualityLabel, streamUrl, listToDownload)
+                                    } else {
+                                        onDownloadConfirmed(selectedOption.qualityLabel, streamUrl)
+                                    }
                                 } else {
                                     onDownloadConfirmed(selectedOption.qualityLabel, streamUrl)
                                 }
-                            } else {
-                                onDownloadConfirmed(selectedOption.qualityLabel, streamUrl)
+                                onDismissRequest()
                             }
-                            onDismissRequest()
-                        },
-                        modifier = Modifier.testTag("download_dialog_ok")
+                            .testTag("download_dialog_ok"),
+                        contentAlignment = Alignment.Center
                     ) {
                         val okText = when {
                             isGridMode && selectedEpisodes.size > 1 -> "OK (${selectedEpisodes.size})"
@@ -618,9 +597,9 @@ fun DownloadQualityDialog(
                         }
                         Text(
                             text = okText,
-                            color = colorScheme.primary,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Bold
+                            color = ClayPalette.PlayerPlum,
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.ExtraBold
                         )
                     }
                 }
@@ -628,4 +607,3 @@ fun DownloadQualityDialog(
         }
     }
 }
-

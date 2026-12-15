@@ -7,43 +7,52 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -53,188 +62,258 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.data.music.MusicPlayerManager
+import com.example.ui.theme.ClayContainer
+import com.example.ui.theme.ClayPalette
+import com.example.ui.theme.ClayTheme
+import com.example.ui.theme.clayCoralOrb
 
 @Composable
 fun MiniMusicPlayer(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val playerManager = MusicPlayerManager.getInstance(context)
+    val playerManager = remember { MusicPlayerManager.getInstance(context) }
+    val clay = ClayTheme.colors
 
     val currentSong by playerManager.currentSong.collectAsState()
+    val isPlayerOpen by playerManager.isPlayerOpen.collectAsState()
+    val isSuppressed by playerManager.suppressMiniPlayer.collectAsState()
     val isPlaying by playerManager.isPlaying.collectAsState()
+    val isBuffering by playerManager.isBuffering.collectAsState()
     val positionMs by playerManager.playbackPositionMs.collectAsState()
     val durationMs by playerManager.durationMs.collectAsState()
 
+    val isVisible = currentSong != null && !isPlayerOpen && !isSuppressed
+
     AnimatedVisibility(
-        visible = currentSong != null,
-        enter = slideInVertically(initialOffsetY = { it }),
-        exit = slideOutVertically(targetOffsetY = { it }),
+        visible = isVisible,
+        enter = expandVertically(expandFrom = Alignment.Top) + fadeIn(),
+        exit = shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut(),
         modifier = modifier
     ) {
         val song = currentSong ?: return@AnimatedVisibility
 
-        // Vinyl rotation animation when playing
-        val infiniteTransition = rememberInfiniteTransition(label = "vinyl")
+        val infiniteTransition = rememberInfiniteTransition(label = "mini_vinyl")
         val rotation by infiniteTransition.animateFloat(
             initialValue = 0f,
             targetValue = 360f,
             animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 8000, easing = LinearEasing),
+                animation = tween(durationMillis = 10000, easing = LinearEasing),
                 repeatMode = AnimRepeatMode.Restart
             ),
-            label = "rotation"
+            label = "mini_rotation"
         )
 
-        Surface(
-            shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
-            color = Color(0xFF16161E),
-            shadowElevation = 12.dp,
+        val cleanMiniTitle = song.title.replace(Regex("""\{.*?\}"""), "").replace("{", "").replace("}", "").trim().ifBlank { "Untitled" }
+        val rawMiniArtist = song.artist.ifBlank { song.subtitle.ifBlank { song.album } }
+            .replace(Regex("""\{.*?\}"""), "").replace("{", "").replace("}", "").trim()
+        val cleanMiniArtist = if (rawMiniArtist.isBlank() || rawMiniArtist == "{}") "JioSaavn" else rawMiniArtist
+
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable { playerManager.openPlayer() }
+                .background(clay.canvas)
+                .statusBarsPadding()
+                .padding(horizontal = 12.dp, vertical = 4.dp)
                 .testTag("mini_music_player")
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(
-                        Brush.horizontalGradient(
-                            listOf(
-                                Color(0xFF221828),
-                                Color(0xFF14141E)
-                            )
-                        )
-                    )
-                    .navigationBarsPadding()
+            ClayContainer(
+                radius = 8.dp,
+                depth = 0.78f,
+                color = clay.surfaceElevated,
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                modifier = Modifier.fillMaxWidth()
             ) {
-                // Top Progress indicator (Sleek 2.5dp)
-                val progress = if (durationMs > 0L) {
-                    (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
-                } else 0f
-
-                LinearProgressIndicator(
-                    progress = { progress },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(2.5.dp),
-                    color = Color(0xFF00D26A), // JioSaavn green accent
-                    trackColor = Color.White.copy(alpha = 0.12f)
-                )
-
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // Album Art (Circular Vinyl Disk)
+                    // Left: 48dp circular rotating artwork disc with CoralPink border (matching Flutter)
                     Box(
                         modifier = Modifier
-                            .size(46.dp)
+                            .size(48.dp)
                             .clip(CircleShape)
-                            .background(Color.Black.copy(alpha = 0.5f)),
+                            .border(1.5.dp, ClayPalette.CoralPink.copy(alpha = 0.68f), CircleShape)
+                            .padding(2.dp)
+                            .clickable { playerManager.openPlayer() },
                         contentAlignment = Alignment.Center
                     ) {
-                        AsyncImage(
-                            model = ImageRequest.Builder(LocalContext.current)
-                                .data(song.image)
-                                .crossfade(true)
-                                .build(),
-                            contentDescription = song.title,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .clip(CircleShape)
-                                .then(if (isPlaying) Modifier.rotate(rotation) else Modifier)
-                        )
-                        // Vinyl Center Spindle Dot
-                        Box(
-                            modifier = Modifier
-                                .size(10.dp)
-                                .clip(CircleShape)
-                                .background(Color.Black.copy(alpha = 0.85f))
-                        )
+                        if (song.image.isNotBlank()) {
+                            AsyncImage(
+                                model = ImageRequest.Builder(LocalContext.current)
+                                    .data(song.image)
+                                    .crossfade(false)
+                                    .build(),
+                                contentDescription = cleanMiniTitle,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .clip(CircleShape)
+                                    .then(if (isPlaying && !isBuffering) Modifier.rotate(rotation) else Modifier)
+                            )
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .clip(CircleShape)
+                                    .background(clay.canvasDeep),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.MusicNote,
+                                    contentDescription = cleanMiniTitle,
+                                    tint = clay.textMuted,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                        }
                     }
 
-                    Spacer(modifier = Modifier.width(12.dp))
+                    Spacer(modifier = Modifier.width(10.dp))
 
-                    val cleanMiniTitle = song.title.replace(Regex("""\{.*?\}"""), "").replace("{", "").replace("}", "").trim().ifBlank { "Untitled" }
-                    val rawMiniArtist = song.artist.ifBlank { song.subtitle.ifBlank { song.album } }.replace(Regex("""\{.*?\}"""), "").replace("{", "").replace("}", "").trim()
-                    val cleanMiniArtist = if (rawMiniArtist.isBlank() || rawMiniArtist == "{}") "JioSaavn Music" else rawMiniArtist
-
-                    // Title & Artist
+                    // Middle: Title, Artist & interactive thumb-free coral seekbar
                     Column(
                         modifier = Modifier.weight(1f)
                     ) {
-                        Text(
-                            text = cleanMiniTitle,
-                            color = Color.White,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = cleanMiniArtist,
-                            color = Color.White.copy(alpha = 0.65f),
-                            fontSize = 12.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { playerManager.openPlayer() }
+                        ) {
+                            Text(
+                                text = cleanMiniTitle,
+                                color = clay.textPrimary,
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                lineHeight = 16.sp
+                            )
+                            Spacer(modifier = Modifier.height(1.dp))
+                            Text(
+                                text = cleanMiniArtist,
+                                color = clay.textSecondary,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                lineHeight = 14.sp
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(4.dp))
+
+                        val effectiveDur = if (durationMs > 0L) durationMs else (song.durationSec * 1000L)
+                        val progress = if (effectiveDur > 0L) (positionMs.toFloat() / effectiveDur.toFloat()).coerceIn(0f, 1f) else 0f
+                        var barWidthPx by remember { mutableStateOf(1f) }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(10.dp)
+                                .onSizeChanged { barWidthPx = it.width.toFloat().coerceAtLeast(1f) }
+                                .pointerInput(effectiveDur) {
+                                    detectTapGestures { offset ->
+                                        if (effectiveDur > 0L) {
+                                            val pct = (offset.x / barWidthPx).coerceIn(0f, 1f)
+                                            playerManager.seekTo((effectiveDur * pct).toLong())
+                                        }
+                                    }
+                                }
+                                .pointerInput(effectiveDur) {
+                                    detectHorizontalDragGestures { change, _ ->
+                                        change.consume()
+                                        if (effectiveDur > 0L) {
+                                            val pct = (change.position.x / barWidthPx).coerceIn(0f, 1f)
+                                            playerManager.seekTo((effectiveDur * pct).toLong())
+                                        }
+                                    }
+                                },
+                            contentAlignment = Alignment.CenterStart
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(3.dp)
+                                    .clip(RoundedCornerShape(99.dp))
+                                    .background(clay.canvasDeep)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth(progress)
+                                        .height(3.dp)
+                                        .clip(RoundedCornerShape(99.dp))
+                                        .background(ClayPalette.CoralPinkDark)
+                                )
+                            }
+                        }
                     }
 
-                    // Play/Pause Button
-                    IconButton(
-                        onClick = { playerManager.togglePlayPause() },
-                        modifier = Modifier
-                            .size(40.dp)
-                            .testTag("mini_player_play_pause")
+                    Spacer(modifier = Modifier.width(8.dp))
+
+                    // Right: CoralOrb Play/Pause + Clay Next + Clay Close buttons matching Flutter
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Box(
                             modifier = Modifier
                                 .size(34.dp)
-                                .clip(CircleShape)
-                                .background(Color(0xFF00D26A)),
+                                .clayCoralOrb(radius = 999.dp)
+                                .clickable { playerManager.togglePlayPause() }
+                                .testTag("mini_player_play_pause"),
                             contentAlignment = Alignment.Center
                         ) {
+                            if (isBuffering) {
+                                CircularProgressIndicator(
+                                    strokeWidth = 2.dp,
+                                    color = ClayPalette.PlayerPlum,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                    contentDescription = if (isPlaying) "Pause" else "Play",
+                                    tint = ClayPalette.PlayerPlum,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+
+                        ClayContainer(
+                            radius = 999.dp,
+                            depth = 0.55f,
+                            color = clay.surface,
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(32.dp)
+                                .clickable { playerManager.playNext() }
+                                .testTag("mini_player_next")
+                        ) {
                             Icon(
-                                imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                                contentDescription = if (isPlaying) "Pause" else "Play",
-                                tint = Color.Black,
-                                modifier = Modifier.size(20.dp)
+                                imageVector = Icons.Rounded.SkipNext,
+                                contentDescription = "Next",
+                                tint = clay.textPrimary,
+                                modifier = Modifier.size(19.dp)
                             )
                         }
-                    }
 
-                    // Next Button
-                    IconButton(
-                        onClick = { playerManager.playNext() },
-                        modifier = Modifier
-                            .size(36.dp)
-                            .testTag("mini_player_next")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.SkipNext,
-                            contentDescription = "Next",
-                            tint = Color.White,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
-
-                    // Close Button
-                    IconButton(
-                        onClick = { playerManager.stop() },
-                        modifier = Modifier
-                            .size(32.dp)
-                            .testTag("mini_player_close")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Close,
-                            contentDescription = "Close",
-                            tint = Color.White.copy(alpha = 0.5f),
-                            modifier = Modifier.size(18.dp)
-                        )
+                        ClayContainer(
+                            radius = 999.dp,
+                            depth = 0.55f,
+                            color = clay.surface,
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(32.dp)
+                                .clickable { playerManager.stop() }
+                                .testTag("mini_player_close")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Close Mini Player",
+                                tint = clay.textSecondary,
+                                modifier = Modifier.size(17.dp)
+                            )
+                        }
                     }
                 }
             }

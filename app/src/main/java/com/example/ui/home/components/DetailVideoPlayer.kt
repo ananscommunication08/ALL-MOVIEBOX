@@ -39,19 +39,26 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.AspectRatio
@@ -59,23 +66,27 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.ui.composed
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Shadow
+import coil.compose.AsyncImage
+import com.example.ui.theme.ClayPalette
+import com.example.ui.theme.ClayTheme
+import com.example.ui.theme.NunitoFontFamily
+import com.example.ui.theme.clayPuffy
 import com.example.util.DeviceUtils
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -101,11 +112,12 @@ import androidx.compose.ui.input.key.type
 import android.view.KeyEvent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.compose.ui.window.Dialog
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
@@ -249,35 +261,9 @@ private fun Context.findActivity(): Activity? {
     return null
 }
 
-private fun hideSystemUI(activity: Activity) {
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-        activity.window.insetsController?.let { controller ->
-            controller.hide(WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars())
-            controller.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        }
-    } else {
-        @Suppress("DEPRECATION")
-        activity.window.decorView.systemUiVisibility = (
-            View.SYSTEM_UI_FLAG_FULLSCREEN or
-            View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
-            View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
-            View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
-            View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or
-            View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-        )
-    }
-}
+private fun hideSystemUI(activity: Activity) = com.example.ui.theme.hideSystemUI(activity)
 
-private fun showSystemUI(activity: Activity) {
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-        activity.window.insetsController?.show(
-            WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars()
-        )
-    } else {
-        @Suppress("DEPRECATION")
-        activity.window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_VISIBLE
-    }
-}
+private fun showSystemUI(activity: Activity) = com.example.ui.theme.showSystemUI(activity)
 
 private fun formatTime(millis: Long): String {
     if (millis <= 0L) return "00:00"
@@ -626,14 +612,15 @@ fun NormalPlayerSeekBar(
             },
         contentAlignment = Alignment.CenterStart
     ) {
-        val thumbRadius = if (isDragging || isFocused) 10.dp else 5.dp
-        val trackHeight = if (isFocused) 5.dp else 2.5.dp
+        val thumbRadius = if (isDragging || isFocused) 9.dp else 5.dp
+        val trackHeight = if (isFocused) 5.dp else 3.dp
+        val activeColor = if (isFocused) Color(0xFFE50914) else ClayPalette.CoralPink
 
         Canvas(modifier = Modifier.fillMaxSize()) {
             val centerY = size.height / 2f
             val progressX = (displayProgress * size.width).coerceIn(0f, size.width)
 
-            // Inactive track (thin translucent normal line)
+            // Inactive track (thin translucent line)
             drawLine(
                 color = Color.White.copy(alpha = 0.35f),
                 start = Offset(0f, centerY),
@@ -642,10 +629,10 @@ fun NormalPlayerSeekBar(
                 cap = StrokeCap.Round
             )
 
-            // Active track (thin solid white normal line)
+            // Active track (coral pink on mobile, crimson when TV-focused)
             if (progressX > 0f) {
                 drawLine(
-                    color = if (isFocused) Color(0xFFE50914) else Color.White,
+                    color = activeColor,
                     start = Offset(0f, centerY),
                     end = Offset(progressX, centerY),
                     strokeWidth = trackHeight.toPx(),
@@ -662,7 +649,7 @@ fun NormalPlayerSeekBar(
                 )
             }
             drawCircle(
-                color = if (isFocused) Color(0xFFE50914) else Color.White,
+                color = activeColor,
                 radius = thumbRadius.toPx(),
                 center = Offset(progressX, centerY)
             )
@@ -678,6 +665,8 @@ fun NormalPlayerSeekBar(
  * - Timeline: Current time (00:00) | Scrubber line | Total time (00:00)
  * - Settings Dialog: VIDEO and AUDIO tabs, None, Auto, Resolution radio list, CANCEL and OK buttons
  */
+private enum class LandscapePanel { NONE, SETTINGS, ASPECT, EPISODES }
+
 @OptIn(UnstableApi::class)
 @Composable
 fun DetailVideoPlayer(
@@ -700,11 +689,19 @@ fun DetailVideoPlayer(
     isDownloaded: Boolean = false,
     isLastEpisodeOfLastSeason: Boolean = false,
     onPlayNext: (() -> Unit)? = null,
+    hasPrevEpisode: Boolean = false,
+    onPlayPrev: (() -> Unit)? = null,
+    externalOpenDownloadTrigger: Int = 0,
+    externalOpenEpisodesClick: (() -> Unit)? = null,
+    onOpenDownloadPicker: ((MovieItem, List<SeasonInfo>, List<Int>, Int, DubLanguage?) -> Unit)? = null,
     onPlaybackEnded: (() -> Unit)? = null,
     availableSeasons: List<Int> = emptyList(),
     seasonsInfo: List<SeasonInfo> = emptyList(),
     onSubjectDetailUpdated: ((SubjectDetailResult) -> Unit)? = null,
     initialSeekMs: Long = 0L,
+    onProgressUpdate: ((Long, Long) -> Unit)? = null,
+    externalSeekTrigger: Pair<Int, Long>? = null,
+    onSeasonEpisodeSelected: ((Int, Int) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -865,12 +862,28 @@ fun DetailVideoPlayer(
     var dragInitialBrightness by remember { mutableFloatStateOf(0.5f) }
     var dragInitialVolumeIndex by remember { mutableIntStateOf(8) }
 
-    // Aspect ratio resize mode (Fit -> Fill -> Zoom)
-    var resizeMode by remember { mutableIntStateOf(AspectRatioFrameLayout.RESIZE_MODE_FIT) }
+    // Aspect ratio resize mode (Fit / Fill / Stretch / Zoom / 16:9 / 4:3)
+    var aspectMode by remember {
+        mutableStateOf(if (isTv) VideoAspectMode.FIT else VideoAspectMode.STRETCH)
+    }
+    val resizeMode = when (aspectMode) {
+        VideoAspectMode.FIT -> AspectRatioFrameLayout.RESIZE_MODE_FIT
+        VideoAspectMode.FILL, VideoAspectMode.ZOOM -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+        VideoAspectMode.STRETCH, VideoAspectMode.RATIO_16_9, VideoAspectMode.RATIO_4_3 ->
+            AspectRatioFrameLayout.RESIZE_MODE_FILL
+    }
+    var activePanel by remember { mutableStateOf(LandscapePanel.NONE) }
+    var isFastSpeed by remember { mutableStateOf(false) }
+    var playPauseHudLabel by remember { mutableStateOf<String?>(null) }
 
-    // Settings modal dialog state
+    // Settings modal dialog state (TV) & Download dialog state
     var showSettingsDialog by remember { mutableStateOf(false) }
     var showDownloadDialog by remember { mutableStateOf(false) }
+    LaunchedEffect(externalOpenDownloadTrigger) {
+        if (externalOpenDownloadTrigger > 0) {
+            showDownloadDialog = true
+        }
+    }
     var settingsActiveTab by remember { mutableStateOf("VIDEO") } // "VIDEO" or "AUDIO"
     var tempSelectedVideoQuality by remember { mutableStateOf("1920 × 1080") }
     var currentActiveVideoQuality by remember { mutableStateOf("1920 × 1080") }
@@ -1148,10 +1161,33 @@ fun DetailVideoPlayer(
         }
     }
 
-    // Auto-hide controls after 8 seconds on TV (4.5s on mobile)
-    LaunchedEffect(controlsVisible, isPlaying, isLocked, isBuffering, isFetchingStream) {
-        if (controlsVisible && isPlaying && !isLocked && !showSettingsDialog && !isBuffering && !isFetchingStream) {
-            delay(if (isTv) 8000L else 4500L)
+    // Sync progress to outer mini-player seam bar and handle external seam seek
+    LaunchedEffect(currentPositionMs, durationMs) {
+        onProgressUpdate?.invoke(currentPositionMs, durationMs)
+    }
+
+    LaunchedEffect(externalSeekTrigger?.first) {
+        val trigger = externalSeekTrigger ?: return@LaunchedEffect
+        val targetMs = trigger.second.coerceAtLeast(0L)
+        if (useYouTubeWebEmbed) {
+            ytWebSeekRequestMs = targetMs
+        } else {
+            exoPlayer.seekTo(targetMs)
+        }
+        currentPositionMs = targetMs
+    }
+
+    LaunchedEffect(playPauseHudLabel) {
+        if (playPauseHudLabel != null) {
+            delay(750L)
+            playPauseHudLabel = null
+        }
+    }
+
+    // Auto-hide controls after 8 seconds on TV (4s on mobile)
+    LaunchedEffect(controlsVisible, isPlaying, isLocked, showSettingsDialog, activePanel, isBuffering, isFetchingStream) {
+        if (controlsVisible && isPlaying && !isLocked && !showSettingsDialog && activePanel == LandscapePanel.NONE && !isBuffering && !isFetchingStream) {
+            delay(if (isTv) 8000L else 4000L)
             controlsVisible = false
         }
     }
@@ -1211,6 +1247,7 @@ fun DetailVideoPlayer(
     }
 
     fun exitFullscreen() {
+        activePanel = LandscapePanel.NONE
         activity?.runOnUiThread {
             isFullscreenActive = false
             onFullscreenChanged(false)
@@ -1224,6 +1261,7 @@ fun DetailVideoPlayer(
     }
 
     fun enterFullscreen() {
+        activePanel = LandscapePanel.NONE
         activity?.runOnUiThread {
             isFullscreenActive = true
             onFullscreenChanged(true)
@@ -1256,6 +1294,15 @@ fun DetailVideoPlayer(
         }
     }
 
+    // Ensure system bars are always restored if DetailVideoPlayer leaves composition while fullscreen
+    DisposableEffect(isTv, activity) {
+        onDispose {
+            if (!isTv && activity != null) {
+                showSystemUI(activity)
+            }
+        }
+    }
+
     // Sync fullscreen state
     LaunchedEffect(isFullscreen) {
         if (isFullscreen != isFullscreenActive) {
@@ -1284,10 +1331,11 @@ fun DetailVideoPlayer(
         }
     }
 
-    // Back button handling in player:
-    // Only intercept if screen is locked (to unlock) or in fullscreen (to exit fullscreen)
-    BackHandler(enabled = isLocked || isFullscreenActive) {
-        if (isLocked) {
+    // Back button handling in player
+    BackHandler(enabled = activePanel != LandscapePanel.NONE || isLocked || isFullscreenActive) {
+        if (activePanel != LandscapePanel.NONE) {
+            activePanel = LandscapePanel.NONE
+        } else if (isLocked) {
             isLocked = false
         } else if (isFullscreenActive) {
             exitFullscreen()
@@ -1299,7 +1347,7 @@ fun DetailVideoPlayer(
         val activeDub = availableAudioTracks.find { it.id == currentActiveAudioTrackId && it.isDub }
         val targetSubjectId = activeDub?.dubSubjectId?.takeIf { it.isNotBlank() } ?: movie.id
         val targetDetailPath = activeDub?.dubDetailPath ?: movie.detailPath
-        val currentKey = "${targetSubjectId}_${targetDetailPath}_${selectedSeason}_${selectedEpisode}"
+        val currentKey = "${targetSubjectId}_${targetDetailPath}_${selectedSeason}_${selectedEpisode}_${movie.directUrl}"
         if (currentKey == lastLoadedStreamKey && activeStreamUrl.isNotBlank()) {
             return@LaunchedEffect
         }
@@ -1734,14 +1782,35 @@ fun DetailVideoPlayer(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(Color.Black)
-            .pointerInput(isLocked) {
+            .background(if (isFullscreenActive || isTv) Color.Black else Color(0xFF194B5A))
+            .pointerInput(isLocked, activePanel) {
                 detectTapGestures(
                     onPress = {
                         activeSeekFeedbackAtPress = doubleTapFeedback
-                        tryAwaitRelease()
+                        try {
+                            tryAwaitRelease()
+                        } finally {
+                            if (isFastSpeed) {
+                                isFastSpeed = false
+                                if (!useYouTubeWebEmbed) {
+                                    exoPlayer.setPlaybackSpeed(1.0f)
+                                }
+                            }
+                        }
+                    },
+                    onLongPress = {
+                        if (!isLocked && activePanel == LandscapePanel.NONE && !isTv) {
+                            isFastSpeed = true
+                            if (!useYouTubeWebEmbed) {
+                                exoPlayer.setPlaybackSpeed(2.0f)
+                            }
+                        }
                     },
                     onTap = { offset ->
+                        if (activePanel != LandscapePanel.NONE) {
+                            activePanel = LandscapePanel.NONE
+                            return@detectTapGestures
+                        }
                         val active = doubleTapFeedback ?: activeSeekFeedbackAtPress
                         val isRight = offset.x >= size.width / 2f
                         if (!isLocked && active != null && active.isRight == isRight) {
@@ -1752,14 +1821,23 @@ fun DetailVideoPlayer(
                         }
                     },
                     onDoubleTap = { offset ->
-                        if (!isLocked) {
+                        if (!isLocked && activePanel == LandscapePanel.NONE) {
                             val xFrac = if (size.width > 0) offset.x / size.width.toFloat() else 0.5f
                             if (xFrac in 0.35f..0.65f) {
+                                val nextPlaying: Boolean
                                 if (useYouTubeWebEmbed) {
-                                    isPlaying = !isPlaying
+                                    nextPlaying = !isPlaying
+                                    isPlaying = nextPlaying
                                 } else {
-                                    if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
+                                    if (exoPlayer.isPlaying) {
+                                        exoPlayer.pause()
+                                        nextPlaying = false
+                                    } else {
+                                        exoPlayer.play()
+                                        nextPlaying = true
+                                    }
                                 }
+                                playPauseHudLabel = if (nextPlaying) "Playing" else "Paused"
                             } else {
                                 performProgressiveTapSeek(offset.x >= size.width / 2f)
                             }
@@ -1767,10 +1845,14 @@ fun DetailVideoPlayer(
                     }
                 )
             }
-            .pointerInput(isLocked) {
-                if (isLocked) return@pointerInput
+            .pointerInput(isLocked, isFullscreenActive, activePanel) {
+                if (isLocked || activePanel != LandscapePanel.NONE) return@pointerInput
                 detectDragGestures(
                     onDragStart = { offset ->
+                        if (isFastSpeed) {
+                            isFastSpeed = false
+                            if (!useYouTubeWebEmbed) exoPlayer.setPlaybackSpeed(1.0f)
+                        }
                         dragStartX = offset.x
                         dragAccumulatedDx = 0f
                         dragAccumulatedDy = 0f
@@ -1803,11 +1885,14 @@ fun DetailVideoPlayer(
                             if (abs(dragAccumulatedDx) > touchSlop || abs(dragAccumulatedDy) > touchSlop) {
                                 activeGesture = if (abs(dragAccumulatedDx) > abs(dragAccumulatedDy)) {
                                     PlayerGestureType.SWIPE_SEEK
+                                } else if (!isFullscreenActive && !isTv) {
+                                    PlayerGestureType.NONE
                                 } else {
-                                    if (dragStartX < size.width / 2f) {
-                                        PlayerGestureType.SWIPE_BRIGHTNESS
-                                    } else {
-                                        PlayerGestureType.SWIPE_VOLUME
+                                    val xFrac = if (size.width > 0) dragStartX / size.width.toFloat() else 0.5f
+                                    when {
+                                        xFrac < 0.36f -> PlayerGestureType.SWIPE_BRIGHTNESS
+                                        xFrac > 0.64f -> PlayerGestureType.SWIPE_VOLUME
+                                        else -> PlayerGestureType.NONE
                                     }
                                 }
                             }
@@ -1856,6 +1941,13 @@ fun DetailVideoPlayer(
                             seekGestureState?.let { state ->
                                 if (useYouTubeWebEmbed) ytWebSeekRequestMs = state.targetMs else exoPlayer.seekTo(state.targetMs)
                                 currentPositionMs = state.targetMs
+                            }
+                        } else if (!isTv && !isFullscreenActive && dragAccumulatedDy < -34.dp.toPx() && abs(dragAccumulatedDy) > abs(dragAccumulatedDx)) {
+                            enterFullscreen()
+                        } else if (!isTv && isFullscreenActive && activeGesture == PlayerGestureType.NONE) {
+                            val xFrac = if (size.width > 0) dragStartX / size.width.toFloat() else 0.5f
+                            if (xFrac in 0.36f..0.64f && dragAccumulatedDy > 44.dp.toPx()) {
+                                exitFullscreen()
                             }
                         }
                         activeGesture = PlayerGestureType.NONE
@@ -1999,44 +2091,77 @@ fun DetailVideoPlayer(
                 modifier = Modifier.fillMaxSize()
             )
         } else {
-            // Native ExoPlayer View with dynamic resizeMode
-            AndroidView(
-                factory = { ctx ->
-                    PlayerView(ctx).apply {
-                        player = exoPlayer
-                        useController = false
-                        keepScreenOn = true
-                        this.resizeMode = resizeMode
-                        layoutParams = FrameLayout.LayoutParams(
-                            ViewGroup.LayoutParams.MATCH_PARENT,
-                            ViewGroup.LayoutParams.MATCH_PARENT
-                        )
-                    }
-                },
-                update = { playerView ->
-                    if (playerView.player != exoPlayer) {
-                        playerView.player = exoPlayer
-                    }
-                    if (playerView.resizeMode != resizeMode) {
-                        playerView.resizeMode = resizeMode
-                    }
-                },
-                modifier = Modifier.fillMaxSize()
-            )
-        }
-
-        // Episode auto-play loading indicator
-        if (isFetchingStream && isSeries) {
+            val backdropImg = movie.backdropUrl.ifBlank { movie.coverUrl }
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.6f)),
+                    .clipToBounds(),
+                contentAlignment = Alignment.Center
+            ) {
+                if ((isBuffering || isFetchingStream) && backdropImg.isNotBlank() && !isDownloaded) {
+                    AsyncImage(
+                        model = backdropImg,
+                        contentDescription = null,
+                        contentScale = ContentScale.FillBounds,
+                        alpha = if (isFullscreenActive) 0.45f else 1.0f,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+
+                val surfaceModifier = when (aspectMode) {
+                    VideoAspectMode.RATIO_16_9 -> Modifier.aspectRatio(16f / 9f)
+                    VideoAspectMode.RATIO_4_3 -> Modifier.aspectRatio(4f / 3f)
+                    VideoAspectMode.ZOOM -> Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            scaleX = 1.24f
+                            scaleY = 1.24f
+                        }
+                    else -> Modifier.fillMaxSize()
+                }
+
+                AndroidView(
+                    factory = { ctx ->
+                        PlayerView(ctx).apply {
+                            player = exoPlayer
+                            useController = false
+                            keepScreenOn = true
+                            this.resizeMode = resizeMode
+                            layoutParams = FrameLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.MATCH_PARENT
+                            )
+                        }
+                    },
+                    update = { playerView ->
+                        if (playerView.player != exoPlayer) {
+                            playerView.player = exoPlayer
+                        }
+                        if (playerView.resizeMode != resizeMode) {
+                            playerView.resizeMode = resizeMode
+                        }
+                    },
+                    modifier = surfaceModifier
+                )
+            }
+        }
+
+        // Episode auto-play loading indicator
+        val clay = ClayTheme.colors
+        val clayCardBg = if (clay.isDark) clay.surfaceElevated else ClayPalette.PlayerLavender
+        val clayFg = if (clay.isDark) clay.textPrimary else ClayPalette.PlayerPlum
+
+        if (isFetchingStream && isSeries && (isTv || isFullscreenActive)) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.55f)),
                 contentAlignment = Alignment.Center
             ) {
                 Surface(
                     shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
-                    shadowElevation = 8.dp
+                    color = clayCardBg.copy(alpha = 0.96f),
+                    shadowElevation = 10.dp
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -2044,42 +2169,42 @@ fun DetailVideoPlayer(
                         modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp)
                     ) {
                         CircularProgressIndicator(
-                            color = MaterialTheme.colorScheme.primary,
+                            color = ClayPalette.CoralPinkDark,
                             strokeWidth = 3.dp,
-                            modifier = Modifier.size(24.dp)
+                            modifier = Modifier.size(22.dp)
                         )
                         Text(
                             text = "Loading Episode $selectedEpisode...",
-                            color = MaterialTheme.colorScheme.onSurface,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Medium
+                            color = clayFg,
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.Bold
                         )
                     }
                 }
             }
-        } else if ((isBuffering || isFetchingStream) && !controlsVisible) {
+        } else if ((isBuffering || isFetchingStream) && (!controlsVisible || !isTv)) {
             Box(
                 modifier = Modifier.fillMaxSize(),
                 contentAlignment = Alignment.Center
             ) {
                 CircularProgressIndicator(
-                    color = Color.White,
-                    strokeWidth = 3.dp,
+                    color = ClayPalette.CoralPink,
+                    strokeWidth = 3.2.dp,
                     modifier = Modifier.size(44.dp)
                 )
             }
         }
 
-
-
-        // Gesture feedback HUD (Double tap to seek, Swipe to seek, Swipe to change settings)
+        // Gesture feedback HUD (Double tap to seek, 2x speed, Swipe to seek/brightness/volume)
         PlayerGesturesOverlay(
             doubleTapFeedback = doubleTapFeedback,
             seekState = seekGestureState,
             isBrightnessHudVisible = isBrightnessHudVisible,
             brightnessFraction = brightnessFraction,
             isVolumeHudVisible = isVolumeHudVisible,
-            volumeFraction = volumeFraction
+            volumeFraction = volumeFraction,
+            isFastSpeed = isFastSpeed,
+            playPauseHudLabel = playPauseHudLabel
         )
 
         // Lock screen floating button (when screen is locked)
@@ -2090,21 +2215,19 @@ fun DetailVideoPlayer(
                 exit = fadeOut(),
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .padding(20.dp)
+                    .padding(16.dp)
             ) {
                 IconButton(
                     onClick = {
                         isLocked = false
                         controlsVisible = true
                     },
-                    modifier = Modifier
-                        .size(44.dp)
-                        .background(Color.Black.copy(alpha = 0.6f), CircleShape)
+                    modifier = Modifier.size(48.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Default.Lock,
+                        imageVector = Icons.Default.LockOpen,
                         contentDescription = "Unlock",
-                        tint = Color.White,
+                        tint = ClayPalette.CoralPink,
                         modifier = Modifier.size(24.dp)
                     )
                 }
@@ -2113,296 +2236,769 @@ fun DetailVideoPlayer(
 
         // Full Controls Overlay (When unlocked)
         if (!isLocked) {
-            AnimatedVisibility(
-                visible = controlsVisible,
-                enter = fadeIn(),
-                exit = fadeOut(),
-                modifier = Modifier.fillMaxSize()
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(Color.Transparent)
+            if (!isTv && !isFullscreenActive) {
+                // MOBILE PORTRAIT MINI-PLAYER OVERLAY (Matches Flutter _buildPortraitDetailScaffold)
+                // Clean center Prev / Play-Pause / Next only — NO top bar, NO bottom inner seekbar
+                AnimatedVisibility(
+                    visible = controlsVisible && !isFetchingStream,
+                    enter = fadeIn(),
+                    exit = fadeOut(),
+                    modifier = Modifier.fillMaxSize()
                 ) {
-                    // TOP BAR: Back Button + Title + Volume/Mute + Lock Screen
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .align(Alignment.TopCenter)
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
+                    Box(modifier = Modifier.fillMaxSize()) {
                         Row(
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.align(Alignment.Center),
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            // Back button: in fullscreen mode it exits fullscreen back to detail screen; in non-fullscreen it goes back to previous screen
+                            if (isSeries) {
+                                IconButton(
+                                    onClick = { if (hasPrevEpisode) onPlayPrev?.invoke() },
+                                    enabled = hasPrevEpisode,
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .testTag("mini_player_prev_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.SkipPrevious,
+                                        contentDescription = "Previous Episode",
+                                        tint = if (hasPrevEpisode) Color.White else Color.White.copy(alpha = 0.45f),
+                                        modifier = Modifier.size(34.dp)
+                                    )
+                                }
+                            }
                             IconButton(
                                 onClick = {
-                                    if (isFullscreenActive) {
-                                        exitFullscreen()
+                                    if (useYouTubeWebEmbed) {
+                                        isPlaying = !isPlaying
+                                    } else if (exoPlayer.isPlaying) {
+                                        exoPlayer.pause()
                                     } else {
-                                        onBackClick?.invoke()
+                                        exoPlayer.play()
                                     }
                                 },
                                 modifier = Modifier
-                                    .size(36.dp)
-                                    .tvControlFocusable()
-                                    .testTag("player_back_button")
+                                    .size(48.dp)
+                                    .testTag("mini_player_play_pause_button")
                             ) {
                                 Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                    contentDescription = "Back",
+                                    imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                    contentDescription = if (isPlaying) "Pause" else "Play",
                                     tint = Color.White,
-                                    modifier = Modifier.size(24.dp)
+                                    modifier = Modifier.size(34.dp)
                                 )
                             }
-                            Spacer(Modifier.width(8.dp))
-                            Column(modifier = Modifier.weight(1f, fill = false)) {
-                                Text(
-                                    text = movie.title,
-                                    color = Color.White,
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1
-                                )
-                                if (isSeries && isFullscreenActive) {
-                                    Text(
-                                        text = "Season $selectedSeason • Episode $selectedEpisode",
-                                        color = Color(0xFFA1A1AA),
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Normal,
-                                        maxLines = 1
-                                    )
-                                }
-                            }
-                        }
-
-                        // Right icons: Download (hidden for Story TV) + Play Next (Series full screen only) + Volume + Lock
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            val isStoryTv = movie.isStoryTvServer || movie.source.equals("storytv", ignoreCase = true)
-                            if (!isStoryTv) {
+                            if (isSeries) {
                                 IconButton(
-                                    onClick = {
-                                        showDownloadDialog = true
-                                    },
-                                    modifier = Modifier
-                                        .size(36.dp)
-                                        .tvControlFocusable()
-                                        .testTag("player_download_button")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Download,
-                                        contentDescription = "Download Video",
-                                        tint = Color.White,
-                                        modifier = Modifier.size(24.dp)
-                                    )
-                                }
-                            }
-                            if (isSeries && isFullscreenActive) {
-                                Spacer(Modifier.width(4.dp))
-                                IconButton(
-                                    onClick = { onPlayNext?.invoke() },
+                                    onClick = { if (!isLastEpisodeOfLastSeason) onPlayNext?.invoke() },
                                     enabled = !isLastEpisodeOfLastSeason,
                                     modifier = Modifier
-                                        .size(36.dp)
-                                        .tvControlFocusable()
-                                        .testTag("player_top_play_next_button")
+                                        .size(48.dp)
+                                        .testTag("mini_player_next_button")
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.SkipNext,
-                                        contentDescription = "Play Next Episode",
-                                        tint = if (!isLastEpisodeOfLastSeason) Color.White else Color.White.copy(alpha = 0.4f),
-                                        modifier = Modifier.size(26.dp)
+                                        contentDescription = "Next Episode",
+                                        tint = if (!isLastEpisodeOfLastSeason) Color.White else Color.White.copy(alpha = 0.45f),
+                                        modifier = Modifier.size(34.dp)
                                     )
                                 }
-                            }
-                            Spacer(Modifier.width(4.dp))
-                            IconButton(
-                                onClick = {
-                                    isMuted = !isMuted
-                                    exoPlayer.volume = if (isMuted) 0f else 1f
-                                },
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .tvControlFocusable()
-                            ) {
-                                Icon(
-                                    imageVector = if (isMuted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
-                                    contentDescription = if (isMuted) "Unmute" else "Mute",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(24.dp)
-                                )
-                            }
-                            Spacer(Modifier.width(4.dp))
-                            IconButton(
-                                onClick = {
-                                    isLocked = true
-                                },
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .tvControlFocusable()
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.LockOpen,
-                                    contentDescription = "Lock Controls",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(24.dp)
-                                )
                             }
                         }
                     }
+                }
+            } else {
+                AnimatedVisibility(
+                    visible = controlsVisible || activePanel != LandscapePanel.NONE,
+                    enter = fadeIn(),
+                    exit = fadeOut(),
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    if (!isTv) {
+                        // MOBILE FULLSCREEN OVERLAY (Matches Flutter _buildLandscapePlayerOverlay)
+                        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                            val isPortraitFs = isVideoPortrait || maxWidth < maxHeight
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .then(
+                                        if (isPortraitFs) Modifier.statusBarsPadding().navigationBarsPadding()
+                                        else Modifier
+                                    )
+                            ) {
+                                // Top Bar: Title + Subtitle on left; Episodes, Lock, Aspect, Settings, Exit Fullscreen on right
+                                // Strictly NO Back button and NO Download button (matching Flutter)
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .align(Alignment.TopCenter)
+                                        .padding(
+                                            start = 16.dp,
+                                            end = 8.dp,
+                                            top = if (isPortraitFs) 8.dp else 12.dp
+                                        ),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = movie.title,
+                                            color = Color.White,
+                                            fontSize = 16.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            style = TextStyle(
+                                                fontFamily = NunitoFontFamily,
+                                                shadow = Shadow(color = Color.Black.copy(alpha = 0.55f), blurRadius = 5f)
+                                            )
+                                        )
+                                        Text(
+                                            text = if (isSeries) {
+                                                if (isDownloaded) "S$selectedSeason • Ep $selectedEpisode • Offline"
+                                                else "S$selectedSeason • Ep $selectedEpisode"
+                                            } else {
+                                                if (isDownloaded) "Movie • Offline" else "Movie"
+                                            },
+                                            color = Color.White.copy(alpha = 0.85f),
+                                            fontSize = 12.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1
+                                        )
+                                    }
 
-                    // BOTTOM CONTROLS & TIMELINE (Matching Screenshot 1 & 2 exactly)
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .align(Alignment.BottomCenter)
-                            .padding(bottom = 10.dp)
-                    ) {
-                        // ROW 1: Aspect Ratio, Rewind, White Circle Play/Pause, Fast Forward, Settings, Fullscreen
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 6.dp),
-                            horizontalArrangement = Arrangement.SpaceEvenly,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            // 1. Aspect Ratio / Resize button (Fit / Fill / Zoom)
-                            TvPlayerControlButton(
-                                icon = Icons.Default.AspectRatio,
-                                contentDescription = "Aspect Ratio",
-                                onClick = {
-                                    resizeMode = when (resizeMode) {
-                                        AspectRatioFrameLayout.RESIZE_MODE_FIT -> AspectRatioFrameLayout.RESIZE_MODE_FILL
-                                        AspectRatioFrameLayout.RESIZE_MODE_FILL -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-                                        else -> AspectRatioFrameLayout.RESIZE_MODE_FIT
+                                    if (isSeries) {
+                                        IconButton(
+                                            onClick = {
+                                                activePanel = if (activePanel == LandscapePanel.EPISODES) {
+                                                    LandscapePanel.NONE
+                                                } else {
+                                                    LandscapePanel.EPISODES
+                                                }
+                                            },
+                                            modifier = Modifier
+                                                .size(48.dp)
+                                                .testTag("fs_episodes_button")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Filled.FormatListBulleted,
+                                                contentDescription = "Episodes",
+                                                tint = if (activePanel == LandscapePanel.EPISODES) ClayPalette.CoralPink else Color.White,
+                                                modifier = Modifier.size(24.dp)
+                                            )
+                                        }
+                                    }
+
+                                    IconButton(
+                                        onClick = {
+                                            activePanel = LandscapePanel.NONE
+                                            isLocked = true
+                                            controlsVisible = true
+                                        },
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .testTag("fs_lock_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.LockOpen,
+                                            contentDescription = "Lock Controls",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(22.dp)
+                                        )
+                                    }
+
+                                    IconButton(
+                                        onClick = {
+                                            activePanel = if (activePanel == LandscapePanel.ASPECT) {
+                                                LandscapePanel.NONE
+                                            } else {
+                                                LandscapePanel.ASPECT
+                                            }
+                                        },
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .testTag("fs_aspect_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.AspectRatio,
+                                            contentDescription = "Aspect Ratio",
+                                            tint = if (activePanel == LandscapePanel.ASPECT) ClayPalette.CoralPink else Color.White,
+                                            modifier = Modifier.size(22.dp)
+                                        )
+                                    }
+
+                                    if (!isDownloaded) {
+                                        IconButton(
+                                            onClick = {
+                                                activePanel = if (activePanel == LandscapePanel.SETTINGS) {
+                                                    LandscapePanel.NONE
+                                                } else {
+                                                    LandscapePanel.SETTINGS
+                                                }
+                                            },
+                                            modifier = Modifier
+                                                .size(48.dp)
+                                                .testTag("fs_settings_button")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Settings,
+                                                contentDescription = "Settings",
+                                                tint = if (activePanel == LandscapePanel.SETTINGS) ClayPalette.CoralPink else Color.White,
+                                                modifier = Modifier.size(22.dp)
+                                            )
+                                        }
+                                    }
+
+                                    IconButton(
+                                        onClick = { exitFullscreen() },
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .testTag("fs_exit_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.FullscreenExit,
+                                            contentDescription = "Exit Fullscreen",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(24.dp)
+                                        )
                                     }
                                 }
-                            )
 
-                            // 2. Picture-in-Picture (PiP) Button
-                            TvPlayerControlButton(
-                                icon = Icons.Default.PictureInPictureAlt,
-                                contentDescription = "Picture in Picture",
-                                onClick = {
-                                    enterPipMode(context)
-                                }
-                            )
-
-                            // 3. White Solid Circle Play / Pause Button with Circular Loading Indicator around it
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier.size(64.dp)
-                            ) {
-                                if (isBuffering || isFetchingStream) {
-                                    CircularProgressIndicator(
-                                        color = Color.White,
-                                        strokeWidth = 3.dp,
-                                        modifier = Modifier.size(62.dp)
-                                    )
-                                }
-                                TvPlayerControlButton(
-                                    icon = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                                    contentDescription = if (isPlaying) "Pause" else "Play",
-                                    isPrimary = true,
-                                    size = 54.dp,
-                                    iconSize = 32.dp,
-                                    focusRequester = playControlFocusRequester,
-                                    onClick = {
-                                        if (useYouTubeWebEmbed) {
-                                            isPlaying = !isPlaying
-                                        } else {
-                                            if (exoPlayer.isPlaying) {
-                                                exoPlayer.pause()
-                                            } else {
-                                                exoPlayer.play()
+                                // Center Uniform 36dp White Controls (hidden when a bottom panel is open)
+                                if (!isFetchingStream && activePanel == LandscapePanel.NONE) {
+                                    Row(
+                                        modifier = Modifier.align(Alignment.Center),
+                                        horizontalArrangement = Arrangement.spacedBy(24.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        if (isSeries) {
+                                            IconButton(
+                                                onClick = { if (hasPrevEpisode) onPlayPrev?.invoke() },
+                                                enabled = hasPrevEpisode,
+                                                modifier = Modifier.size(48.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.SkipPrevious,
+                                                    contentDescription = "Previous Episode",
+                                                    tint = if (hasPrevEpisode) Color.White else Color.White.copy(alpha = 0.45f),
+                                                    modifier = Modifier.size(36.dp)
+                                                )
+                                            }
+                                        }
+                                        IconButton(
+                                            onClick = {
+                                                if (useYouTubeWebEmbed) {
+                                                    isPlaying = !isPlaying
+                                                } else if (exoPlayer.isPlaying) {
+                                                    exoPlayer.pause()
+                                                } else {
+                                                    exoPlayer.play()
+                                                }
+                                            },
+                                            modifier = Modifier.size(52.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                                contentDescription = if (isPlaying) "Pause" else "Play",
+                                                tint = Color.White,
+                                                modifier = Modifier.size(36.dp)
+                                            )
+                                        }
+                                        if (isSeries) {
+                                            IconButton(
+                                                onClick = { if (!isLastEpisodeOfLastSeason) onPlayNext?.invoke() },
+                                                enabled = !isLastEpisodeOfLastSeason,
+                                                modifier = Modifier
+                                                    .size(48.dp)
+                                                    .testTag("player_top_play_next_button")
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.SkipNext,
+                                                    contentDescription = "Next Episode",
+                                                    tint = if (!isLastEpisodeOfLastSeason) Color.White else Color.White.copy(alpha = 0.45f),
+                                                    modifier = Modifier.size(36.dp)
+                                                )
                                             }
                                         }
                                     }
-                                )
-                            }
-
-                            // 6. Settings Gear Button (Opens Settings Modal Dialog)
-                            TvPlayerControlButton(
-                                icon = Icons.Default.Settings,
-                                contentDescription = "Settings",
-                                onClick = {
-                                    tempSelectedVideoQuality = currentActiveVideoQuality
-                                    tempSelectedAudioTrackId = currentActiveAudioTrackId
-                                    settingsActiveTab = "VIDEO"
-                                    showSettingsDialog = true
                                 }
-                            )
 
-                            // 7. Fullscreen Toggle Button (Not needed on TV since TV is always full screen)
-                            if (!isTv) {
-                                TvPlayerControlButton(
-                                    icon = if (isFullscreenActive) Icons.Default.FullscreenExit else Icons.Default.Fullscreen,
-                                    contentDescription = "Fullscreen",
-                                    onClick = {
-                                        if (isFullscreenActive) {
-                                            exitFullscreen()
-                                        } else {
-                                            enterFullscreen()
+                                // Bottom: Single-Row Progress Bar (when no panel is open)
+                                if (activePanel == LandscapePanel.NONE) {
+                                    var isUserSeeking by remember { mutableStateOf(false) }
+                                    var seekTargetMs by remember { mutableLongStateOf(0L) }
+                                    val displayPosMs = if (isUserSeeking) seekTargetMs else currentPositionMs
+
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .align(Alignment.BottomCenter)
+                                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = formatTime(displayPosMs),
+                                            color = Color.White,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            style = TextStyle(
+                                                fontFamily = NunitoFontFamily,
+                                                shadow = Shadow(color = Color.Black.copy(alpha = 0.55f), blurRadius = 4f)
+                                            )
+                                        )
+                                        ClayThinSeekBar(
+                                            positionMs = displayPosMs,
+                                            durationMs = durationMs,
+                                            onSeek = { targetMs ->
+                                                if (useYouTubeWebEmbed) {
+                                                    ytWebSeekRequestMs = targetMs
+                                                    currentPositionMs = targetMs
+                                                } else {
+                                                    exoPlayer.seekTo(targetMs)
+                                                }
+                                            },
+                                            onSeekingChange = { seeking, targetMs ->
+                                                isUserSeeking = seeking
+                                                if (seeking) seekTargetMs = targetMs
+                                            },
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .padding(horizontal = 10.dp)
+                                        )
+                                        Text(
+                                            text = formatTime(durationMs),
+                                            color = Color.White,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            style = TextStyle(
+                                                fontFamily = NunitoFontFamily,
+                                                shadow = Shadow(color = Color.Black.copy(alpha = 0.55f), blurRadius = 4f)
+                                            )
+                                        )
+                                    }
+                                }
+
+                                // Bottom Inline Clay Panels (Settings, Aspect Ratio, Episodes)
+                                if (activePanel != LandscapePanel.NONE) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .clickable(
+                                                interactionSource = remember { MutableInteractionSource() },
+                                                indication = null
+                                            ) {
+                                                activePanel = LandscapePanel.NONE
+                                            }
+                                    ) {
+                                        Box(modifier = Modifier.align(Alignment.BottomCenter)) {
+                                            when (activePanel) {
+                                                LandscapePanel.SETTINGS -> {
+                                                    val qualityStreams = remember(resolvedStreams) {
+                                                        resolvedStreams.filter { it.url.isNotBlank() }
+                                                    }
+                                                    val qualityLabels = remember(qualityStreams, videoResolutionOptions) {
+                                                        if (qualityStreams.isNotEmpty()) {
+                                                            qualityStreams.map { it.clayDisplayLabel() }
+                                                        } else {
+                                                            videoResolutionOptions.map {
+                                                                val h = extractResolutionHeight(it)
+                                                                if (h.isNotBlank()) "${h}p" else it
+                                                            }
+                                                        }
+                                                    }
+                                                    val activeDigits = extractResolutionHeight(currentActiveVideoQuality)
+                                                    val selQIdx = qualityStreams.indexOfFirst {
+                                                        extractResolutionHeight(it.resolution) == activeDigits
+                                                    }.takeIf { it >= 0 } ?: 0
+                                                    val dubLabels = remember(availableAudioTracks) {
+                                                        availableAudioTracks.map { it.label }
+                                                    }
+                                                    val selDubIdx = availableAudioTracks.indexOfFirst {
+                                                        it.id == currentActiveAudioTrackId
+                                                    }.coerceAtLeast(0)
+
+                                                    ClayLandscapeSettingsPanel(
+                                                        qualityLabels = qualityLabels,
+                                                        selectedQualityIndex = selQIdx,
+                                                        onSelectQualityIndex = { idx ->
+                                                            if (idx in qualityStreams.indices) {
+                                                                val chosen = qualityStreams[idx]
+                                                                val resDisplay = formatResolutionDisplay(
+                                                                    extractResolutionHeight(chosen.resolution).ifBlank { "720" }
+                                                                )
+                                                                applyQualityChange(resDisplay)
+                                                            }
+                                                            activePanel = LandscapePanel.NONE
+                                                        },
+                                                        dubLabels = dubLabels,
+                                                        selectedDubIndex = selDubIdx,
+                                                        onSelectDubIndex = { idx ->
+                                                            activePanel = LandscapePanel.NONE
+                                                            val selectedAudio = availableAudioTracks.getOrNull(idx)
+                                                            if (selectedAudio != null) {
+                                                                if (selectedAudio.isDub) {
+                                                                    switchDubPlayback(selectedAudio, preservePos = true)
+                                                                } else if (selectedAudio.groupIndex >= 0) {
+                                                                    try {
+                                                                        val trackGroup = exoPlayer.currentTracks.groups[selectedAudio.groupIndex]
+                                                                        exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
+                                                                            .buildUpon()
+                                                                            .setOverrideForType(
+                                                                                androidx.media3.common.TrackSelectionOverride(
+                                                                                    trackGroup.mediaTrackGroup,
+                                                                                    listOf(selectedAudio.trackIndex)
+                                                                                )
+                                                                            )
+                                                                            .build()
+                                                                        lastActiveDubTrackId = selectedAudio.id
+                                                                        currentActiveAudioTrackId = selectedAudio.id
+                                                                    } catch (_: Exception) {
+                                                                        Toast.makeText(context, "Cannot select track", Toast.LENGTH_SHORT).show()
+                                                                    }
+                                                                } else {
+                                                                    Toast.makeText(context, "No dub language available", Toast.LENGTH_SHORT).show()
+                                                                }
+                                                            }
+                                                        }
+                                                    )
+                                                }
+
+                                                LandscapePanel.ASPECT -> {
+                                                    ClayLandscapeAspectPanel(
+                                                        activeMode = aspectMode,
+                                                        onSelectMode = { mode ->
+                                                            aspectMode = mode
+                                                            activePanel = LandscapePanel.NONE
+                                                        }
+                                                    )
+                                                }
+
+                                                LandscapePanel.EPISODES -> {
+                                                    val panelBg = if (clay.isDark) clay.surfaceElevated else ClayPalette.PlayerLavender
+                                                    val seasonsList = remember(resolvedSeasons, seasonsInfo, internalDetailedInfo) {
+                                                        val sInfo = seasonsInfo.ifEmpty { internalDetailedInfo?.seasons.orEmpty() }
+                                                        resolvedSeasons.map { sNum ->
+                                                            sInfo.find { it.seasonNumber == sNum }
+                                                                ?: SeasonInfo(seasonNumber = sNum, maxEp = 12)
+                                                        }
+                                                    }
+                                                    val epNums = remember(resolvedSeasonEpisodesMap, selectedSeason) {
+                                                        resolvedSeasonEpisodesMap[selectedSeason] ?: (1..12).toList()
+                                                    }
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .padding(start = 12.dp, end = 12.dp, bottom = 10.dp)
+                                                            .clip(RoundedCornerShape(10.dp))
+                                                            .background(panelBg)
+                                                            .clickable(enabled = false) {}
+                                                            .padding(horizontal = 14.dp, vertical = 12.dp)
+                                                    ) {
+                                                        ClayEpisodesPickerContent(
+                                                            seasons = seasonsList,
+                                                            selectedSeason = selectedSeason,
+                                                            onSelectSeason = { se ->
+                                                                if (onSeasonEpisodeSelected != null) {
+                                                                    onSeasonEpisodeSelected(se, 1)
+                                                                }
+                                                            },
+                                                            episodeNumbers = epNums,
+                                                            selectedEpisode = selectedEpisode,
+                                                            onSelectEpisode = { ep ->
+                                                                activePanel = LandscapePanel.NONE
+                                                                onSeasonEpisodeSelected?.invoke(selectedSeason, ep)
+                                                            },
+                                                            crossAxisCount = if (isPortraitFs) 5 else 25,
+                                                            pageSize = if (isPortraitFs) 25 else 50
+                                                        )
+                                                    }
+                                                }
+
+                                                LandscapePanel.NONE -> {}
+                                            }
                                         }
                                     }
-                                )
+                                }
                             }
                         }
-
-                        // ROW 2: Current Time (00:00) | Normal Scrubber Line | Total Time (00:00)
-                        Row(
+                    } else {
+                        // ANDROID TV CONTROLS OVERLAY (Preserved intact for D-pad focus & navigation)
+                        Box(
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                                .fillMaxSize()
+                                .background(Color.Transparent)
                         ) {
-                            var isUserSeeking by remember { mutableStateOf(false) }
-                            var seekTargetMs by remember { mutableLongStateOf(0L) }
-
-                            val displayPosMs = if (isUserSeeking) seekTargetMs else currentPositionMs
-
-                            Text(
-                                text = formatTime(displayPosMs),
-                                color = Color.White,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Normal
-                            )
-
-                            NormalPlayerSeekBar(
-                                currentPositionMs = currentPositionMs,
-                                durationMs = durationMs,
-                                onSeekTo = { targetMs ->
-                                    if (useYouTubeWebEmbed) {
-                                        ytWebSeekRequestMs = targetMs
-                                        currentPositionMs = targetMs
-                                    } else {
-                                        exoPlayer.seekTo(targetMs)
-                                    }
-                                },
-                                onSeekingChange = { seeking, targetMs ->
-                                    isUserSeeking = seeking
-                                    if (seeking) seekTargetMs = targetMs
-                                },
+                            Row(
                                 modifier = Modifier
-                                    .weight(1f)
-                                    .padding(horizontal = 10.dp)
-                            )
+                                    .fillMaxWidth()
+                                    .align(Alignment.TopCenter)
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    modifier = Modifier.weight(1f),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    IconButton(
+                                        onClick = {
+                                            if (isFullscreenActive) {
+                                                exitFullscreen()
+                                            } else {
+                                                onBackClick?.invoke()
+                                            }
+                                        },
+                                        modifier = Modifier
+                                            .size(36.dp)
+                                            .tvControlFocusable()
+                                            .testTag("player_back_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                            contentDescription = "Back",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(24.dp)
+                                        )
+                                    }
+                                    Spacer(Modifier.width(8.dp))
+                                    Column(modifier = Modifier.weight(1f, fill = false)) {
+                                        Text(
+                                            text = movie.title,
+                                            color = Color.White,
+                                            fontSize = 15.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1
+                                        )
+                                        if (isSeries && isFullscreenActive) {
+                                            Text(
+                                                text = "Season $selectedSeason • Episode $selectedEpisode",
+                                                color = Color(0xFFA1A1AA),
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.Normal,
+                                                maxLines = 1
+                                            )
+                                        }
+                                    }
+                                }
 
-                            Text(
-                                text = formatTime(durationMs),
-                                color = Color.White,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Normal
-                            )
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    val isStoryTv = movie.isStoryTvServer || movie.source.equals("storytv", ignoreCase = true)
+                                    if (!isStoryTv && !isDownloaded) {
+                                        IconButton(
+                                            onClick = {
+                                                if (!isTv && onOpenDownloadPicker != null) {
+                                                    if (isFullscreenActive) {
+                                                        exitFullscreen()
+                                                    }
+                                                    activity?.let { showSystemUI(it) }
+                                                    val seasonsList = if (!isSeries) {
+                                                        emptyList()
+                                                    } else {
+                                                        resolvedSeasons.map { sNum ->
+                                                            seasonsInfo.find { it.seasonNumber == sNum }
+                                                                ?: internalDetailedInfo?.seasons?.find { it.seasonNumber == sNum }
+                                                                ?: SeasonInfo(
+                                                                    seasonNumber = sNum,
+                                                                    maxEp = resolvedSeasonEpisodesMap[sNum]?.size ?: 1
+                                                                )
+                                                        }
+                                                    }
+                                                    val epNums = resolvedSeasonEpisodesMap[selectedSeason].orEmpty()
+                                                    val activeDub = availableAudioTracks.firstOrNull { it.id == currentActiveAudioTrackId }?.dub ?: selectedDub
+                                                    onOpenDownloadPicker(
+                                                        movie,
+                                                        seasonsList,
+                                                        epNums,
+                                                        selectedSeason,
+                                                        activeDub
+                                                    )
+                                                } else {
+                                                    showDownloadDialog = true
+                                                }
+                                            },
+                                            modifier = Modifier
+                                                .size(36.dp)
+                                                .tvControlFocusable()
+                                                .testTag("player_download_button")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Download,
+                                                contentDescription = "Download Video",
+                                                tint = Color.White,
+                                                modifier = Modifier.size(24.dp)
+                                            )
+                                        }
+                                    }
+                                    if (isSeries && isFullscreenActive) {
+                                        Spacer(Modifier.width(4.dp))
+                                        IconButton(
+                                            onClick = { onPlayNext?.invoke() },
+                                            enabled = !isLastEpisodeOfLastSeason,
+                                            modifier = Modifier
+                                                .size(36.dp)
+                                                .tvControlFocusable()
+                                                .testTag("player_top_play_next_button")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.SkipNext,
+                                                contentDescription = "Play Next Episode",
+                                                tint = if (!isLastEpisodeOfLastSeason) Color.White else Color.White.copy(alpha = 0.4f),
+                                                modifier = Modifier.size(26.dp)
+                                            )
+                                        }
+                                    }
+                                    Spacer(Modifier.width(4.dp))
+                                    IconButton(
+                                        onClick = {
+                                            isMuted = !isMuted
+                                            exoPlayer.volume = if (isMuted) 0f else 1f
+                                        },
+                                        modifier = Modifier
+                                            .size(36.dp)
+                                            .tvControlFocusable()
+                                    ) {
+                                        Icon(
+                                            imageVector = if (isMuted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
+                                            contentDescription = if (isMuted) "Unmute" else "Mute",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(24.dp)
+                                        )
+                                    }
+                                    Spacer(Modifier.width(4.dp))
+                                    IconButton(
+                                        onClick = { isLocked = true },
+                                        modifier = Modifier
+                                            .size(36.dp)
+                                            .tvControlFocusable()
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.LockOpen,
+                                            contentDescription = "Lock Controls",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(24.dp)
+                                        )
+                                    }
+                                }
+                            }
+
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .align(Alignment.BottomCenter)
+                                    .padding(bottom = 10.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                                    horizontalArrangement = Arrangement.SpaceEvenly,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    TvPlayerControlButton(
+                                        icon = Icons.Default.AspectRatio,
+                                        contentDescription = "Aspect Ratio",
+                                        onClick = {
+                                            aspectMode = when (aspectMode) {
+                                                VideoAspectMode.FIT -> VideoAspectMode.STRETCH
+                                                VideoAspectMode.STRETCH -> VideoAspectMode.FILL
+                                                else -> VideoAspectMode.FIT
+                                            }
+                                        }
+                                    )
+                                    TvPlayerControlButton(
+                                        icon = Icons.Default.PictureInPictureAlt,
+                                        contentDescription = "Picture in Picture",
+                                        onClick = { enterPipMode(context) }
+                                    )
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier.size(64.dp)
+                                    ) {
+                                        if (isBuffering || isFetchingStream) {
+                                            CircularProgressIndicator(
+                                                color = Color.White,
+                                                strokeWidth = 3.dp,
+                                                modifier = Modifier.size(62.dp)
+                                            )
+                                        }
+                                        TvPlayerControlButton(
+                                            icon = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                            contentDescription = if (isPlaying) "Pause" else "Play",
+                                            isPrimary = true,
+                                            size = 54.dp,
+                                            iconSize = 32.dp,
+                                            focusRequester = playControlFocusRequester,
+                                            onClick = {
+                                                if (useYouTubeWebEmbed) {
+                                                    isPlaying = !isPlaying
+                                                } else if (exoPlayer.isPlaying) {
+                                                    exoPlayer.pause()
+                                                } else {
+                                                    exoPlayer.play()
+                                                }
+                                            }
+                                        )
+                                    }
+                                    TvPlayerControlButton(
+                                        icon = Icons.Default.Settings,
+                                        contentDescription = "Settings",
+                                        onClick = {
+                                            tempSelectedVideoQuality = currentActiveVideoQuality
+                                            tempSelectedAudioTrackId = currentActiveAudioTrackId
+                                            settingsActiveTab = "VIDEO"
+                                            showSettingsDialog = true
+                                        }
+                                    )
+                                }
+
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    var isUserSeeking by remember { mutableStateOf(false) }
+                                    var seekTargetMs by remember { mutableLongStateOf(0L) }
+                                    val displayPosMs = if (isUserSeeking) seekTargetMs else currentPositionMs
+
+                                    Text(
+                                        text = formatTime(displayPosMs),
+                                        color = Color.White,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Normal
+                                    )
+                                    NormalPlayerSeekBar(
+                                        currentPositionMs = currentPositionMs,
+                                        durationMs = durationMs,
+                                        onSeekTo = { targetMs ->
+                                            if (useYouTubeWebEmbed) {
+                                                ytWebSeekRequestMs = targetMs
+                                                currentPositionMs = targetMs
+                                            } else {
+                                                exoPlayer.seekTo(targetMs)
+                                            }
+                                        },
+                                        onSeekingChange = { seeking, targetMs ->
+                                            isUserSeeking = seeking
+                                            if (seeking) seekTargetMs = targetMs
+                                        },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .padding(horizontal = 10.dp)
+                                    )
+                                    Text(
+                                        text = formatTime(durationMs),
+                                        color = Color.White,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Normal
+                                    )
+                                }
+                            }
                         }
                     }
                 }
             }
 
-            // "No dub language available" Notification Banner
+            // "No dub language available" Notification Banner (Clay styled)
             AnimatedVisibility(
                 visible = noDubMessage != null,
                 enter = fadeIn() + slideInVertically { -it },
@@ -2413,8 +3009,8 @@ fun DetailVideoPlayer(
             ) {
                 Surface(
                     shape = RoundedCornerShape(24.dp),
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error),
+                    color = clayCardBg.copy(alpha = 0.96f),
+                    border = BorderStroke(1.dp, ClayPalette.CoralPinkDark),
                     shadowElevation = 8.dp
                 ) {
                     Row(
@@ -2424,23 +3020,23 @@ fun DetailVideoPlayer(
                         Icon(
                             imageVector = Icons.Default.Info,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.error,
+                            tint = ClayPalette.CoralPinkDark,
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(Modifier.width(8.dp))
                         Text(
                             text = noDubMessage ?: "",
-                            color = MaterialTheme.colorScheme.onSurface,
+                            color = clayFg,
                             fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold
+                            fontWeight = FontWeight.Bold
                         )
                     }
                 }
             }
         }
 
-        // SETTINGS MODAL DIALOG (Scrollable, accessible OK/Cancel in fullscreen!)
-        if (showSettingsDialog) {
+        // SETTINGS MODAL DIALOG (TV devices only; mobile uses inline ClayLandscapeSettingsPanel)
+        if (showSettingsDialog && isTv) {
             VideoAudioSettingsDialog(
                 show = showSettingsDialog,
                 onDismissRequest = { showSettingsDialog = false },

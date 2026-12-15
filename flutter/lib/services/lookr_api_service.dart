@@ -922,7 +922,7 @@ class LookrApiService {
           }
         }
 
-        return MovieStream.normalizeTopQualities(streams, maxCount: 3);
+        return MovieStream.normalizeTopQualities(streams);
       } catch (_) {
         return [];
       }

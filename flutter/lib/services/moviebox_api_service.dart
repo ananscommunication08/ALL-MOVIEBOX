@@ -652,6 +652,14 @@ class MovieBoxApiService {
           prefix: 'stream',
         );
         _collectStreams(
+          dataObj['downloads'],
+          streams,
+          defaultFormat: 'MP4',
+          defaultRes: '720',
+          defaultCodec: 'h264',
+          prefix: 'dl',
+        );
+        _collectStreams(
           dataObj['dash'],
           streams,
           defaultFormat: 'DASH',
@@ -688,8 +696,7 @@ class MovieBoxApiService {
           return aHevc.compareTo(bHevc);
         });
 
-        final normalizedStreams =
-            MovieStream.normalizeTopQualities(streams, maxCount: 3);
+        final normalizedStreams = MovieStream.normalizeTopQualities(streams);
         final hasRes =
             dataObj['hasResource'] == true || normalizedStreams.isNotEmpty;
         final res = StreamPlayResult(

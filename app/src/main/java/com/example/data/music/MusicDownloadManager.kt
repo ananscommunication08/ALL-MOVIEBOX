@@ -40,6 +40,9 @@ class MusicDownloadManager private constructor(private val context: Context) {
     private val _activeDownloads = MutableStateFlow<Map<String, Int>>(emptyMap())
     val activeDownloads: StateFlow<Map<String, Int>> = _activeDownloads.asStateFlow()
 
+    private val _activeSongMeta = MutableStateFlow<Map<String, SaavnSongItem>>(emptyMap())
+    val activeSongMeta: StateFlow<Map<String, SaavnSongItem>> = _activeSongMeta.asStateFlow()
+
     init {
         loadMetadata()
     }
@@ -126,9 +129,11 @@ class MusicDownloadManager private constructor(private val context: Context) {
         if (_activeDownloads.value.containsKey(song.id)) return
 
         scope.launch {
+            _activeSongMeta.value = _activeSongMeta.value + (song.id to song)
             _activeDownloads.value = _activeDownloads.value + (song.id to 0)
             val success = performDownload(song, preferredBitrate)
             _activeDownloads.value = _activeDownloads.value - song.id
+            _activeSongMeta.value = _activeSongMeta.value - song.id
             withContext(Dispatchers.Main) {
                 onComplete?.invoke(success)
             }
@@ -249,6 +254,8 @@ class MusicDownloadManager private constructor(private val context: Context) {
     }
 
     fun deleteDownloadedSong(songId: String) {
+        _activeDownloads.value = _activeDownloads.value - songId
+        _activeSongMeta.value = _activeSongMeta.value - songId
         val song = getDownloadedSong(songId)
         if (song != null) {
             try {

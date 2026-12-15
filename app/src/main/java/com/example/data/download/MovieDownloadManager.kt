@@ -9,10 +9,15 @@ import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import android.util.Log
+import com.example.data.api.FreeReelsApiClient
+import com.example.data.api.LookrApiClient
 import com.example.data.api.MovieBoxApiClient
 import com.example.data.api.StoryTvApiClient
 import com.example.data.api.VskitShortsApiClient
+import com.example.data.model.DownloadedSongItem
 import com.example.data.model.MovieItem
+import com.example.data.model.SaavnSongItem
+import com.example.data.music.MusicDownloadManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -21,19 +26,19 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
-import java.io.BufferedReader
 import java.io.File
 import java.io.FileOutputStream
-import java.io.IOException
-import java.io.InterruptedIOException
-import java.io.StringReader
 import java.net.URI
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
@@ -45,6 +50,50 @@ private const val REFERER_MOVIEBOX = "https://movieboxph.org/"
 private const val ORIGIN_MOVIEBOX = "https://movieboxph.org"
 private const val REFERER_VSKIT = "https://vskit.online/"
 private const val ORIGIN_VSKIT = "https://vskit.online"
+
+enum class DownloadTaskMediaType {
+    MOVIE,
+    EPISODES,
+    SHORTS,
+    MUSIC
+}
+
+data class EpisodeDownloadRequest(
+    val seasonNumber: Int,
+    val episodeNumber: Int,
+    val url: String = "",
+    val expectedBytes: Long = 0L
+)
+
+data class DownloadTaskUi(
+    val groupId: String,
+    val movieId: String,
+    val title: String,
+    val subtitle: String = "",
+    val coverUrl: String,
+    val backdropUrl: String,
+    val quality: String,
+    val mediaType: DownloadTaskMediaType,
+    val source: String = "",
+    val detailPath: String = "",
+    val subjectType: Int = 1,
+    val isShort: Boolean = false,
+    val isSeries: Boolean = false,
+    val dubLabel: String = "",
+    val status: DownloadStatus,
+    val progress: Float,
+    val downloadedBytes: Long,
+    val totalBytes: Long,
+    val speedFormatted: String,
+    val totalCount: Int,
+    val completedCount: Int,
+    val seasonNumber: Int = 0,
+    val firstEpisodeNumber: Int = 0,
+    val createdAt: Long = 0L,
+    val errorMessage: String? = null,
+    val musicSong: DownloadedSongItem? = null,
+    val episodes: List<DownloadItem> = emptyList()
+)
 
 class MovieDownloadManager private constructor(private val context: Context) {
 
@@ -59,11 +108,24 @@ class MovieDownloadManager private constructor(private val context: Context) {
         .followSslRedirects(true)
         .build()
 
+    private val musicManager by lazy { MusicDownloadManager.getInstance(context) }
+
     private val activeJobs = ConcurrentHashMap<String, Job>()
+    private val groupWorkerJobs = ConcurrentHashMap<String, Job>()
     private val pausedItemIds = ConcurrentHashMap.newKeySet<String>()
+    private val pausedGroupIds = ConcurrentHashMap.newKeySet<String>()
 
     private val _downloads = MutableStateFlow<List<DownloadItem>>(emptyList())
     val downloads: StateFlow<List<DownloadItem>> = _downloads.asStateFlow()
+
+    val groupedTasks: StateFlow<List<DownloadTaskUi>> = combine(
+        _downloads,
+        musicManager.downloadedSongs,
+        musicManager.activeDownloads,
+        musicManager.activeSongMeta
+    ) { items, songs, activeMusic, activeMusicMeta ->
+        buildGroupedTasks(items, songs, activeMusic, activeMusicMeta)
+    }.stateIn(scope, SharingStarted.Eagerly, emptyList())
 
     init {
         // Observe downloads from database
@@ -153,13 +215,599 @@ class MovieDownloadManager private constructor(private val context: Context) {
                 seasonNumber = seasonNumber,
                 episodeNumber = episodeNumber,
                 isSeries = isSeries,
-                createdAt = System.currentTimeMillis()
+                createdAt = System.currentTimeMillis(),
+                taskGroupId = downloadId,
+                source = movie.source,
+                detailPath = movie.detailPath,
+                subjectType = movie.subjectType,
+                isShort = movie.isShort || movie.isShortsContent,
+                groupTotalCount = 1,
+                displayTitle = if (isSeries && seasonNumber > 0 && episodeNumber > 0) {
+                    "${movie.title} • S$seasonNumber E$episodeNumber"
+                } else {
+                    movie.title
+                }
             )
 
             dao.insertOrUpdate(item)
             DownloadForegroundService.start(context)
             launchDownloadJob(item, tempFile, targetFile)
         }
+    }
+
+    /**
+     * Queue a grouped movie, shorts, or multi-episode series download (matches Flutter DownloadManager).
+     */
+    fun startBatchGroupedDownload(
+        movie: MovieItem,
+        quality: String,
+        dubLabel: String = "",
+        source: String = movie.source,
+        detailPath: String = movie.detailPath,
+        subjectType: Int = movie.subjectType,
+        isShort: Boolean = movie.isShort || movie.isShortsContent,
+        isSeries: Boolean = movie.isSeries,
+        displayTitle: String = movie.title,
+        groupId: String,
+        episodes: List<EpisodeDownloadRequest>
+    ) {
+        if (episodes.isEmpty()) return
+        val safeMovieId = movie.id.replace(Regex("[^a-zA-Z0-9_-]"), "_").ifBlank { "media_${System.currentTimeMillis()}" }
+        val safeQuality = quality.filter { it.isLetterOrDigit() }.ifBlank { "720p" }
+        val cleanGroupId = groupId.ifBlank { "${safeMovieId}_${safeQuality}_${System.currentTimeMillis()}" }
+        pausedGroupIds.remove(cleanGroupId)
+
+        scope.launch {
+            val moviesDir = context.getExternalFilesDir(Environment.DIRECTORY_MOVIES)
+                ?: File(context.filesDir, "movies")
+            if (!moviesDir.exists()) moviesDir.mkdirs()
+
+            val now = System.currentTimeMillis()
+            val totalCount = episodes.size
+            val sortedEpisodes = episodes.sortedWith(compareBy({ it.seasonNumber }, { it.episodeNumber }))
+
+            for ((idx, epReq) in sortedEpisodes.withIndex()) {
+                val downloadId = if (isSeries || sortedEpisodes.size > 1 || epReq.seasonNumber > 0 || epReq.episodeNumber > 0) {
+                    "${cleanGroupId}_s${epReq.seasonNumber}e${epReq.episodeNumber}"
+                } else {
+                    cleanGroupId
+                }
+                pausedItemIds.remove(downloadId)
+
+                val existing = dao.getDownloadById(downloadId)
+                if (existing != null && existing.status == DownloadStatus.COMPLETED && File(existing.localFilePath).let { it.exists() && it.length() > 0 }) {
+                    dao.update(
+                        existing.copy(
+                            taskGroupId = cleanGroupId,
+                            groupTotalCount = totalCount,
+                            displayTitle = displayTitle,
+                            source = source,
+                            detailPath = detailPath,
+                            subjectType = subjectType,
+                            isShort = isShort
+                        )
+                    )
+                    continue
+                }
+
+                val safeFileName = if (isSeries || sortedEpisodes.size > 1 || epReq.seasonNumber > 0 || epReq.episodeNumber > 0) {
+                    "${safeMovieId}_s${epReq.seasonNumber}e${epReq.episodeNumber}_${safeQuality}.mp4"
+                } else {
+                    "${safeMovieId}_${safeQuality}.mp4"
+                }
+                val targetFile = File(moviesDir, safeFileName)
+
+                val item = DownloadItem(
+                    id = downloadId,
+                    movieId = movie.id,
+                    title = movie.title,
+                    coverUrl = movie.coverUrl,
+                    backdropUrl = movie.backdropUrl,
+                    quality = quality,
+                    downloadUrl = epReq.url.trim(),
+                    localFilePath = targetFile.absolutePath,
+                    totalBytes = epReq.expectedBytes.coerceAtLeast(0L),
+                    downloadedBytes = 0L,
+                    progress = 0f,
+                    speedFormatted = "",
+                    status = DownloadStatus.PENDING,
+                    errorMessage = null,
+                    dubLabel = dubLabel,
+                    seasonNumber = epReq.seasonNumber,
+                    episodeNumber = epReq.episodeNumber,
+                    isSeries = isSeries || sortedEpisodes.size > 1,
+                    createdAt = now + idx,
+                    taskGroupId = cleanGroupId,
+                    source = source,
+                    detailPath = detailPath,
+                    subjectType = subjectType,
+                    isShort = isShort,
+                    groupTotalCount = totalCount,
+                    completedAt = 0L,
+                    displayTitle = displayTitle
+                )
+                dao.insertOrUpdate(item)
+            }
+
+            DownloadForegroundService.start(context)
+            launchGroupWorker(cleanGroupId)
+        }
+    }
+
+    fun pauseGroup(groupId: String) {
+        if (groupId.startsWith("music_")) return
+        pausedGroupIds.add(groupId)
+        groupWorkerJobs.remove(groupId)?.cancel()
+
+        scope.launch {
+            val groupItems = dao.getDownloadsByGroupId(groupId).ifEmpty {
+                listOfNotNull(dao.getDownloadById(groupId))
+            }
+            for (item in groupItems) {
+                pausedItemIds.add(item.id)
+                activeJobs.remove(item.id)?.cancel()
+                if (item.status != DownloadStatus.COMPLETED) {
+                    val tempFile = File("${item.localFilePath}.download")
+                    val currentBytes = if (tempFile.exists()) tempFile.length() else item.downloadedBytes
+                    val progress = if (item.totalBytes > 0) {
+                        (currentBytes.toFloat() / item.totalBytes).coerceIn(0f, 1f)
+                    } else {
+                        item.progress
+                    }
+                    dao.update(
+                        item.copy(
+                            status = DownloadStatus.PAUSED,
+                            speedFormatted = "",
+                            errorMessage = null,
+                            downloadedBytes = currentBytes,
+                            progress = progress
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    fun resumeGroup(groupId: String) {
+        if (groupId.startsWith("music_")) return
+        pausedGroupIds.remove(groupId)
+        scope.launch {
+            val groupItems = dao.getDownloadsByGroupId(groupId)
+            if (groupItems.isEmpty()) {
+                resumeDownload(groupId)
+                return@launch
+            }
+            if (groupItems.size == 1 && groupItems.first().id.contains("_all_in_one_")) {
+                resumeDownload(groupItems.first().id)
+                return@launch
+            }
+            for (item in groupItems) {
+                pausedItemIds.remove(item.id)
+                if (item.status == DownloadStatus.PAUSED || item.status == DownloadStatus.FAILED) {
+                    dao.update(
+                        item.copy(
+                            status = DownloadStatus.PENDING,
+                            speedFormatted = "",
+                            errorMessage = null
+                        )
+                    )
+                }
+            }
+            DownloadForegroundService.start(context)
+            launchGroupWorker(groupId)
+        }
+    }
+
+    fun deleteGroup(groupId: String) {
+        if (groupId.startsWith("music_active_")) {
+            musicManager.deleteDownloadedSong(groupId.removePrefix("music_active_"))
+            return
+        }
+        if (groupId.startsWith("music_")) {
+            musicManager.deleteDownloadedSong(groupId.removePrefix("music_"))
+            return
+        }
+        pausedGroupIds.add(groupId)
+        groupWorkerJobs.remove(groupId)?.cancel()
+        scope.launch {
+            val groupItems = dao.getDownloadsByGroupId(groupId).ifEmpty {
+                listOfNotNull(dao.getDownloadById(groupId))
+            }
+            for (item in groupItems) {
+                pausedItemIds.remove(item.id)
+                activeJobs.remove(item.id)?.cancel()
+                deleteItemFiles(item)
+            }
+            dao.deleteByGroupId(groupId)
+            dao.deleteById(groupId)
+        }
+    }
+
+    suspend fun getCompletedEpisodesForGroup(groupId: String, movieId: String): List<DownloadItem> = withContext(Dispatchers.IO) {
+        val byGroup = if (groupId.isNotBlank()) dao.getDownloadsByGroupId(groupId) else emptyList()
+        val list = byGroup.ifEmpty {
+            if (movieId.isNotBlank()) dao.getDownloadsForMovie(movieId) else emptyList()
+        }
+        list.filter {
+            it.status == DownloadStatus.COMPLETED &&
+                it.localFilePath.isNotBlank() &&
+                File(it.localFilePath).let { f -> f.exists() && f.length() > 0L }
+        }.sortedWith(compareBy({ it.seasonNumber }, { it.episodeNumber }))
+    }
+
+    suspend fun probeStreamByteSize(
+        url: String,
+        bandwidth: Long = 0L,
+        resolution: Int = 720,
+        headers: Map<String, String> = emptyMap()
+    ): Long = withContext(Dispatchers.IO) {
+        val trimmed = url.trim()
+        if (trimmed.isBlank()) return@withContext 0L
+        try {
+            if (isHlsUrl(trimmed)) {
+                val masterText = fetchTextWithFallback(trimmed, headers) ?: return@withContext 0L
+                var mediaUrl = trimmed
+                var mediaContent = masterText
+                var resolvedBw = bandwidth
+
+                if (masterText.contains("#EXT-X-STREAM-INF")) {
+                    val lines = masterText.lines()
+                    var chosenUri: String? = null
+                    var chosenBw = 0L
+                    var fallbackUri: String? = null
+                    var fallbackBw = 0L
+                    var idx = 0
+                    while (idx < lines.size) {
+                        val line = lines[idx].trim()
+                        if (line.startsWith("#EXT-X-STREAM-INF")) {
+                            val bw = Regex("BANDWIDTH=(\\d+)").find(line)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
+                            val res = Regex("RESOLUTION=\\d+x(\\d+)").find(line)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+                            var nextUri = ""
+                            var j = idx + 1
+                            while (j < lines.size) {
+                                val cand = lines[j].trim()
+                                if (cand.isNotBlank() && !cand.startsWith("#")) {
+                                    nextUri = cand
+                                    break
+                                }
+                                j++
+                            }
+                            if (nextUri.isNotBlank()) {
+                                if (bw >= fallbackBw) {
+                                    fallbackBw = bw
+                                    fallbackUri = nextUri
+                                }
+                                if (resolution > 0 && res == resolution) {
+                                    chosenUri = nextUri
+                                    chosenBw = bw
+                                }
+                            }
+                        }
+                        idx++
+                    }
+                    val targetRel = chosenUri ?: fallbackUri
+                    val targetBw = if (chosenBw > 0L) chosenBw else fallbackBw
+                    if (targetBw > 0L) resolvedBw = targetBw
+                    if (!targetRel.isNullOrBlank()) {
+                        mediaUrl = resolveUrl(trimmed, targetRel)
+                        mediaContent = fetchTextWithFallback(mediaUrl, headers) ?: mediaContent
+                    }
+                }
+
+                var totalDurationSec = 0.0
+                val segments = mutableListOf<String>()
+                mediaContent.lines().forEach { raw ->
+                    val line = raw.trim()
+                    if (line.startsWith("#EXTINF:")) {
+                        val durStr = line.removePrefix("#EXTINF:").substringBefore(",").trim()
+                        totalDurationSec += durStr.toDoubleOrNull() ?: 0.0
+                    } else if (line.isNotBlank() && !line.startsWith("#")) {
+                        segments.add(resolveUrl(mediaUrl, line))
+                    }
+                }
+
+                if (totalDurationSec > 0.0 && resolvedBw > 0L) {
+                    return@withContext ((totalDurationSec * resolvedBw) / 8.0).toLong()
+                }
+                if (segments.isNotEmpty()) {
+                    val segLen = probeDirectContentLength(segments.first(), headers)
+                    if (segLen > 0L) {
+                        return@withContext segLen * segments.size
+                    }
+                }
+                if (totalDurationSec > 0.0) {
+                    val estBitrate = when {
+                        resolution >= 1080 -> 2_000_000L
+                        resolution >= 720 -> 1_150_000L
+                        resolution >= 540 -> 750_000L
+                        else -> 500_000L
+                    }
+                    return@withContext ((totalDurationSec * estBitrate) / 8.0).toLong()
+                }
+                return@withContext 0L
+            }
+
+            return@withContext probeDirectContentLength(trimmed, headers)
+        } catch (_: Exception) {
+            return@withContext 0L
+        }
+    }
+
+    private fun fetchTextWithFallback(url: String, extraHeaders: Map<String, String>): String? {
+        val resp = executeWithHeaderFallback(url, 0L, extraHeaders)
+        return try {
+            if (resp.isSuccessful) resp.body?.string() else null
+        } finally {
+            resp.close()
+        }
+    }
+
+    private fun probeDirectContentLength(url: String, extraHeaders: Map<String, String>): Long {
+        val isMovieBox = url.contains("moviebox") || url.contains("box") || url.contains("freshext")
+        val isVskit = url.contains("vskit.online") || url.contains("msacdn")
+        val referer = extraHeaders["Referer"] ?: extraHeaders["referer"]
+            ?: when {
+                isVskit -> REFERER_VSKIT
+                isMovieBox -> REFERER_MOVIEBOX
+                else -> null
+            }
+        val origin = extraHeaders["Origin"] ?: extraHeaders["origin"]
+            ?: when {
+                isVskit -> ORIGIN_VSKIT
+                isMovieBox -> ORIGIN_MOVIEBOX
+                else -> null
+            }
+
+        try {
+            val headBuilder = Request.Builder()
+                .url(url)
+                .head()
+                .addHeader("User-Agent", DOWNLOAD_USER_AGENT)
+                .addHeader("Accept", "*/*")
+            extraHeaders.forEach { (k, v) -> headBuilder.header(k, v) }
+            if (referer != null) headBuilder.header("Referer", referer)
+            if (origin != null) headBuilder.header("Origin", origin)
+            okHttpClient.newCall(headBuilder.build()).execute().use { resp ->
+                if (resp.isSuccessful) {
+                    val len = resp.header("Content-Length")?.toLongOrNull() ?: 0L
+                    if (len > 0L) return len
+                }
+            }
+        } catch (_: Exception) {}
+
+        try {
+            val rangeBuilder = Request.Builder()
+                .url(url)
+                .get()
+                .addHeader("User-Agent", DOWNLOAD_USER_AGENT)
+                .addHeader("Accept", "*/*")
+                .addHeader("Range", "bytes=0-0")
+            extraHeaders.forEach { (k, v) -> rangeBuilder.header(k, v) }
+            if (referer != null) rangeBuilder.header("Referer", referer)
+            if (origin != null) rangeBuilder.header("Origin", origin)
+            okHttpClient.newCall(rangeBuilder.build()).execute().use { resp ->
+                if (resp.isSuccessful || resp.code == 206) {
+                    val contentRange = resp.header("Content-Range") ?: ""
+                    val total = Regex("bytes\\s+\\d+-\\d+/(\\d+)").find(contentRange)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
+                    if (total > 0L) return total
+                }
+            }
+        } catch (_: Exception) {}
+
+        return 0L
+    }
+
+    private fun launchGroupWorker(groupId: String) {
+        groupWorkerJobs[groupId]?.cancel()
+        val job = scope.launch {
+            try {
+                while (isActive && !pausedGroupIds.contains(groupId)) {
+                    val groupItems = dao.getDownloadsByGroupId(groupId)
+                        .sortedWith(compareBy({ it.seasonNumber }, { it.episodeNumber }))
+                    val nextItem = groupItems.firstOrNull {
+                        it.status == DownloadStatus.PENDING || it.status == DownloadStatus.DOWNLOADING
+                    } ?: break
+
+                    if (pausedGroupIds.contains(groupId) || pausedItemIds.contains(nextItem.id)) break
+
+                    val working = nextItem.copy(
+                        status = DownloadStatus.DOWNLOADING,
+                        speedFormatted = nextItem.speedFormatted.ifBlank { "Starting..." },
+                        errorMessage = null
+                    )
+                    dao.update(working)
+
+                    val targetFile = File(working.localFilePath)
+                    targetFile.parentFile?.mkdirs()
+                    val tempFile = File("${working.localFilePath}.download")
+
+                    executeDownloadForItem(working, tempFile, targetFile)
+
+                    if (pausedGroupIds.contains(groupId) || pausedItemIds.contains(nextItem.id)) break
+                    val refreshed = dao.getDownloadById(nextItem.id)
+                    if (refreshed?.status == DownloadStatus.FAILED || refreshed?.status == DownloadStatus.PAUSED) {
+                        if (refreshed.status == DownloadStatus.FAILED) {
+                            // Continue or stop based on whether remaining episodes can still resolve
+                            continue
+                        }
+                        break
+                    }
+                }
+            } finally {
+                groupWorkerJobs.remove(groupId)
+            }
+        }
+        groupWorkerJobs[groupId] = job
+    }
+
+    private fun deleteItemFiles(item: DownloadItem) {
+        try {
+            val file = File(item.localFilePath)
+            if (file.exists()) file.delete()
+            val temp = File("${item.localFilePath}.download")
+            if (temp.exists()) temp.delete()
+
+            val displayName = if (file.name.endsWith(".mp4", ignoreCase = true)) file.name else "${file.nameWithoutExtension}.mp4"
+            try {
+                context.contentResolver.delete(
+                    MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
+                    "${MediaStore.Video.Media.DISPLAY_NAME} = ?",
+                    arrayOf(displayName)
+                )
+            } catch (_: Exception) {}
+
+            try {
+                val publicFile = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES), "MovieBox/$displayName")
+                if (publicFile.exists()) {
+                    publicFile.delete()
+                    MediaScannerConnection.scanFile(context, arrayOf(publicFile.absolutePath), arrayOf("video/mp4"), null)
+                }
+            } catch (_: Exception) {}
+        } catch (_: Exception) {}
+    }
+
+    private fun buildGroupedTasks(
+        items: List<DownloadItem>,
+        songs: List<DownloadedSongItem>,
+        activeMusic: Map<String, Int>,
+        activeMusicMeta: Map<String, SaavnSongItem>
+    ): List<DownloadTaskUi> {
+        val tasks = mutableListOf<DownloadTaskUi>()
+
+        val videoGroups = items.groupBy { it.taskGroupId.ifBlank { it.id } }
+        for ((groupId, rawList) in videoGroups) {
+            val sorted = rawList.sortedWith(compareBy({ it.seasonNumber }, { it.episodeNumber }))
+            val first = sorted.first()
+            val totalCount = maxOf(first.groupTotalCount, sorted.size)
+            val completedCount = sorted.count { it.status == DownloadStatus.COMPLETED }
+            val activeItem = sorted.firstOrNull { it.status == DownloadStatus.DOWNLOADING }
+            val allDone = sorted.isNotEmpty() && completedCount == sorted.size && sorted.size >= totalCount &&
+                sorted.all { it.status == DownloadStatus.COMPLETED }
+
+            val groupStatus = when {
+                allDone -> DownloadStatus.COMPLETED
+                pausedGroupIds.contains(groupId) -> DownloadStatus.PAUSED
+                activeItem != null -> DownloadStatus.DOWNLOADING
+                sorted.any { it.status == DownloadStatus.PAUSED } -> DownloadStatus.PAUSED
+                sorted.any { it.status == DownloadStatus.PENDING } -> DownloadStatus.PENDING
+                else -> DownloadStatus.FAILED
+            }
+
+            var downloadedBytes = 0L
+            var totalBytes = 0L
+            for (ep in sorted) {
+                val epDownloaded = if (ep.status == DownloadStatus.COMPLETED && ep.downloadedBytes <= 0L) {
+                    File(ep.localFilePath).let { if (it.exists()) it.length() else 0L }
+                } else {
+                    ep.downloadedBytes
+                }
+                downloadedBytes += epDownloaded
+                totalBytes += maxOf(ep.totalBytes, epDownloaded)
+            }
+
+            val groupProgress = when {
+                allDone -> 1f
+                totalCount > 1 -> ((completedCount + (activeItem?.progress ?: 0f)) / totalCount.toFloat()).coerceIn(0f, 1f)
+                else -> (activeItem?.progress ?: first.progress).coerceIn(0f, 1f)
+            }
+
+            val mediaType = when {
+                first.isShort || first.subjectType == 7 -> DownloadTaskMediaType.SHORTS
+                totalCount > 1 || first.isSeries -> DownloadTaskMediaType.EPISODES
+                else -> DownloadTaskMediaType.MOVIE
+            }
+
+            val title = first.displayTitle.ifBlank {
+                if (totalCount == 1 && first.isSeries && first.seasonNumber > 0 && first.episodeNumber > 0) {
+                    "${first.title} • S${first.seasonNumber} E${first.episodeNumber}"
+                } else {
+                    first.title
+                }
+            }
+
+            tasks.add(
+                DownloadTaskUi(
+                    groupId = groupId,
+                    movieId = first.movieId,
+                    title = title,
+                    subtitle = first.dubLabel,
+                    coverUrl = first.coverUrl,
+                    backdropUrl = first.backdropUrl,
+                    quality = first.quality,
+                    mediaType = mediaType,
+                    source = first.source,
+                    detailPath = first.detailPath,
+                    subjectType = first.subjectType,
+                    isShort = first.isShort,
+                    isSeries = first.isSeries,
+                    dubLabel = first.dubLabel,
+                    status = groupStatus,
+                    progress = groupProgress,
+                    downloadedBytes = downloadedBytes,
+                    totalBytes = totalBytes,
+                    speedFormatted = activeItem?.speedFormatted.orEmpty(),
+                    totalCount = totalCount,
+                    completedCount = completedCount,
+                    seasonNumber = first.seasonNumber,
+                    firstEpisodeNumber = first.episodeNumber,
+                    createdAt = sorted.maxOfOrNull { it.createdAt } ?: first.createdAt,
+                    errorMessage = sorted.firstOrNull { !it.errorMessage.isNullOrBlank() }?.errorMessage,
+                    episodes = sorted
+                )
+            )
+        }
+
+        val completedSongIds = songs.map { it.id }.toSet()
+        for ((songId, pct) in activeMusic) {
+            if (completedSongIds.contains(songId)) continue
+            val meta = activeMusicMeta[songId]
+            tasks.add(
+                DownloadTaskUi(
+                    groupId = "music_active_$songId",
+                    movieId = songId,
+                    title = meta?.title?.ifBlank { "Downloading Song" } ?: "Downloading Song",
+                    subtitle = meta?.artist?.ifBlank { meta.subtitle }.orEmpty(),
+                    coverUrl = meta?.image.orEmpty(),
+                    backdropUrl = meta?.image.orEmpty(),
+                    quality = "320kbps",
+                    mediaType = DownloadTaskMediaType.MUSIC,
+                    status = DownloadStatus.DOWNLOADING,
+                    progress = (pct / 100f).coerceIn(0f, 1f),
+                    downloadedBytes = 0L,
+                    totalBytes = 0L,
+                    speedFormatted = "$pct%",
+                    totalCount = 1,
+                    completedCount = 0,
+                    createdAt = System.currentTimeMillis()
+                )
+            )
+        }
+
+        for (song in songs) {
+            tasks.add(
+                DownloadTaskUi(
+                    groupId = "music_${song.id}",
+                    movieId = song.id,
+                    title = song.title,
+                    subtitle = song.artist,
+                    coverUrl = song.coverUrl,
+                    backdropUrl = song.coverUrl,
+                    quality = "${song.bitrateKbps}kbps",
+                    mediaType = DownloadTaskMediaType.MUSIC,
+                    status = DownloadStatus.COMPLETED,
+                    progress = 1f,
+                    downloadedBytes = song.fileSizeBytes,
+                    totalBytes = song.fileSizeBytes,
+                    speedFormatted = "",
+                    totalCount = 1,
+                    completedCount = 1,
+                    createdAt = song.downloadedAt,
+                    musicSong = song
+                )
+            )
+        }
+
+        return tasks.sortedByDescending { it.createdAt }
     }
 
     /**
@@ -379,7 +1027,10 @@ class MovieDownloadManager private constructor(private val context: Context) {
             title = item.title,
             seasonNumber = item.seasonNumber,
             episodeNumber = item.episodeNumber,
-            quality = item.quality
+            quality = item.quality,
+            source = item.source,
+            detailPath = item.detailPath,
+            isShortFlag = item.isShort || item.subjectType == 7
         )
         if (!resolved.isNullOrBlank()) return resolved
         if (item.downloadUrl.isNotBlank()) return item.downloadUrl
@@ -391,16 +1042,48 @@ class MovieDownloadManager private constructor(private val context: Context) {
         title: String,
         seasonNumber: Int,
         episodeNumber: Int,
-        quality: String
+        quality: String,
+        source: String = "",
+        detailPath: String = "",
+        isShortFlag: Boolean = false
     ): String? {
         try {
-            // 1. Vskit shorts
-            if (movieId.startsWith("vskit_")) {
+            val targetDigits = quality.filter { it.isDigit() }
+
+            // 1. FreeReels shorts
+            if (movieId.startsWith("freereels_") || source.equals("freereels", ignoreCase = true)) {
+                val cleanId = movieId.removePrefix("freereels_")
+                val eps = FreeReelsApiClient.fetchEpisodes(cleanId)
+                val targetEp = eps.find { it.index == episodeNumber }
+                    ?: eps.getOrNull((episodeNumber - 1).coerceAtLeast(0))
+                    ?: eps.firstOrNull()
+                val res = targetEp?.playableUrl?.ifBlank { null }
+                if (!res.isNullOrBlank()) return res
+            }
+
+            // 2. Lookr movies/series
+            if (movieId.startsWith("lookr_") || source.equals("lookr", ignoreCase = true)) {
+                val cleanId = movieId.removePrefix("lookr_")
+                val streams = LookrApiClient.fetchStreams(
+                    subjectId = cleanId,
+                    detailPath = detailPath,
+                    se = seasonNumber,
+                    ep = episodeNumber
+                ).filter { it.url.isNotBlank() }
+                if (streams.isNotEmpty()) {
+                    val match = streams.firstOrNull { extractHeightDigits(it.resolution) == targetDigits }
+                        ?: streams.firstOrNull { it.format.equals("MP4", ignoreCase = true) }
+                        ?: streams.first()
+                    return match.url
+                }
+            }
+
+            // 3. Vskit shorts
+            if (movieId.startsWith("vskit_") || source.equals("vskit", ignoreCase = true)) {
                 val cleanId = movieId.removePrefix("vskit_")
                 val eps = VskitShortsApiClient.fetchShortsEpisodes(cleanId)
                 val targetEp = eps.find { it.ep == episodeNumber } ?: eps.firstOrNull()
                 if (targetEp != null) {
-                    val targetDigits = quality.filter { it.isDigit() }
                     val matching = targetEp.streams.find { it.resolution.contains(targetDigits) }
                         ?: targetEp.streams.firstOrNull()
                     val res = matching?.url?.ifBlank { null } ?: targetEp.videoUrl.ifBlank { null }
@@ -408,15 +1091,14 @@ class MovieDownloadManager private constructor(private val context: Context) {
                 }
             }
 
-            // 2. Story TV drama/short
-            val isStoryTv = movieId.startsWith("storytv_") || movieId.startsWith("story_")
+            // 4. Story TV drama/short
+            val isStoryTv = movieId.startsWith("storytv_") || movieId.startsWith("story_") || source.equals("storytv", ignoreCase = true)
             if (isStoryTv) {
                 val cleanId = movieId.removePrefix("storytv_").removePrefix("story_")
                 val streamUrl = StoryTvApiClient.fetchEpisodeStream(cleanId, episodeNumber)
                 if (!streamUrl.isNullOrBlank()) {
                     if (streamUrl.contains(".m3u8", ignoreCase = true)) {
                         val qualities = StoryTvApiClient.fetchHlsStreamQualities(streamUrl)
-                        val targetDigits = quality.filter { it.isDigit() }
                         val matched = qualities.find { extractHeightDigits(it.resolution) == targetDigits }
                             ?: qualities.firstOrNull()
                         return matched?.url?.ifBlank { null } ?: streamUrl
@@ -425,19 +1107,18 @@ class MovieDownloadManager private constructor(private val context: Context) {
                 }
             }
 
-            // 3. MovieBox movie, series episode, or short
-            val isShortItem = (!isStoryTv && !movieId.startsWith("vskit_")) && (seasonNumber > 0 || title.contains("Short", ignoreCase = true))
+            // 5. MovieBox movie, series episode, or short
+            val isShortItem = isShortFlag || ((!isStoryTv && !movieId.startsWith("vskit_")) && (seasonNumber > 0 || title.contains("Short", ignoreCase = true)))
             val result = MovieBoxApiClient.fetchPlayStreams(
                 context = context,
                 subjectId = movieId,
-                detailPath = "",
+                detailPath = detailPath,
                 isShort = isShortItem,
                 season = seasonNumber,
                 episode = episodeNumber
             )
             val validStreams = result.streams.filter { it.url.isNotBlank() }
             if (validStreams.isNotEmpty()) {
-                val targetDigits = quality.filter { it.isDigit() }
                 val match = validStreams.firstOrNull { extractHeightDigits(it.resolution) == targetDigits }
                     ?: validStreams.firstOrNull { it.format.equals("MP4", ignoreCase = true) }
                     ?: validStreams.first()
@@ -755,139 +1436,144 @@ class MovieDownloadManager private constructor(private val context: Context) {
         activeJobs[initialItem.id]?.cancel()
 
         val job = scope.launch {
-            var currentItem = initialItem
-            var currentUrl = currentItem.downloadUrl.trim()
-
-            // 1. Resolve stream URL if blank
-            if (currentUrl.isBlank()) {
-                val freshUrl = resolveFreshStreamUrl(currentItem)
-                if (freshUrl.isNullOrBlank()) {
-                    if (pausedItemIds.contains(currentItem.id) || !isActive) {
-                        ensurePausedState(currentItem.id, tempFile)
-                        return@launch
-                    }
-                    dao.update(
-                        currentItem.copy(
-                            status = DownloadStatus.FAILED,
-                            errorMessage = "Stream URL unavailable",
-                            speedFormatted = ""
-                        )
-                    )
-                    return@launch
-                }
-                currentUrl = freshUrl
-                currentItem = currentItem.copy(downloadUrl = currentUrl)
-                dao.update(currentItem)
-            }
-
-            if (pausedItemIds.contains(currentItem.id) || !isActive) {
-                ensurePausedState(currentItem.id, tempFile)
-                return@launch
-            }
-
-            // 2. Check if URL is HLS (.m3u8)
-            if (isHlsUrl(currentUrl)) {
-                try {
-                    downloadHlsStream(currentItem, currentUrl, tempFile, targetFile)
-                } catch (e: Throwable) {
-                    if (e is CancellationException || pausedItemIds.contains(currentItem.id) || !isActive) {
-                        Log.d(TAG, "HLS download paused cleanly for ${currentItem.id}")
-                        ensurePausedState(currentItem.id, tempFile)
-                        return@launch
-                    }
-                    val currentDb = dao.getDownloadById(currentItem.id)
-                    if (currentDb?.status == DownloadStatus.PAUSED || pausedItemIds.contains(currentItem.id)) {
-                        ensurePausedState(currentItem.id, tempFile)
-                        return@launch
-                    }
-                    Log.e(TAG, "HLS download error: ${e.message}", e)
-                    // If error may be due to expired URL, try refreshing once
-                    val freshUrl = resolveFreshStreamUrl(currentItem)
-                    if (!freshUrl.isNullOrBlank() && freshUrl != currentUrl) {
-                        try {
-                            if (pausedItemIds.contains(currentItem.id) || !isActive) {
-                                ensurePausedState(currentItem.id, tempFile)
-                                return@launch
-                            }
-                            currentItem = currentItem.copy(downloadUrl = freshUrl)
-                            dao.update(currentItem)
-                            downloadHlsStream(currentItem, freshUrl, tempFile, targetFile)
-                            return@launch
-                        } catch (e2: Throwable) {
-                            if (e2 is CancellationException || pausedItemIds.contains(currentItem.id) || !isActive) {
-                                ensurePausedState(currentItem.id, tempFile)
-                                return@launch
-                            }
-                            Log.e(TAG, "HLS retry error: ${e2.message}", e2)
-                        }
-                    }
-                    val latest = dao.getDownloadById(currentItem.id)
-                    if (latest != null && latest.status == DownloadStatus.DOWNLOADING && !pausedItemIds.contains(currentItem.id) && isActive) {
-                        dao.update(
-                            latest.copy(
-                                status = DownloadStatus.FAILED,
-                                errorMessage = e.localizedMessage ?: "HLS download error",
-                                speedFormatted = ""
-                            )
-                        )
-                    }
-                } finally {
-                    activeJobs.remove(initialItem.id)
-                }
-                return@launch
-            }
-
-            // 3. Direct download (MP4 / WebM / etc.)
             try {
-                downloadDirectStream(currentItem, currentUrl, tempFile, targetFile)
-            } catch (e: Throwable) {
-                if (e is CancellationException || pausedItemIds.contains(currentItem.id) || !isActive) {
-                    Log.d(TAG, "Direct download paused cleanly for ${currentItem.id}")
-                    ensurePausedState(currentItem.id, tempFile)
-                    return@launch
-                }
-                val currentDb = dao.getDownloadById(currentItem.id)
-                if (currentDb?.status == DownloadStatus.PAUSED || pausedItemIds.contains(currentItem.id)) {
-                    ensurePausedState(currentItem.id, tempFile)
-                    return@launch
-                }
-                Log.e(TAG, "Direct download error: ${e.message}", e)
-                // If failed, try resolving a fresh URL once (handles expired signatures)
-                val freshUrl = resolveFreshStreamUrl(currentItem)
-                if (!freshUrl.isNullOrBlank() && freshUrl != currentUrl) {
-                    try {
-                        if (pausedItemIds.contains(currentItem.id) || !isActive) {
-                            ensurePausedState(currentItem.id, tempFile)
-                            return@launch
-                        }
-                        currentItem = currentItem.copy(downloadUrl = freshUrl)
-                        dao.update(currentItem)
-                        downloadDirectStream(currentItem, freshUrl, tempFile, targetFile)
-                        return@launch
-                    } catch (e2: Throwable) {
-                        if (e2 is CancellationException || pausedItemIds.contains(currentItem.id) || !isActive) {
-                            ensurePausedState(currentItem.id, tempFile)
-                            return@launch
-                        }
-                        Log.e(TAG, "Direct retry error: ${e2.message}", e2)
-                    }
-                }
-                val latest = dao.getDownloadById(currentItem.id)
-                if (latest != null && latest.status == DownloadStatus.DOWNLOADING && !pausedItemIds.contains(currentItem.id) && isActive) {
-                    dao.update(
-                        latest.copy(
-                            status = DownloadStatus.FAILED,
-                            errorMessage = e.localizedMessage ?: "Download error",
-                            speedFormatted = ""
-                        )
-                    )
-                }
+                executeDownloadForItem(initialItem, tempFile, targetFile)
             } finally {
                 activeJobs.remove(initialItem.id)
             }
         }
-
         activeJobs[initialItem.id] = job
+    }
+
+    private suspend fun executeDownloadForItem(
+        initialItem: DownloadItem,
+        tempFile: File,
+        targetFile: File
+    ) {
+        var currentItem = initialItem
+        var currentUrl = currentItem.downloadUrl.trim()
+
+        // 1. Resolve stream URL if blank
+        if (currentUrl.isBlank()) {
+            val freshUrl = resolveFreshStreamUrl(currentItem)
+            if (freshUrl.isNullOrBlank()) {
+                if (pausedItemIds.contains(currentItem.id) || !currentCoroutineContext().isActive) {
+                    ensurePausedState(currentItem.id, tempFile)
+                    return
+                }
+                dao.update(
+                    currentItem.copy(
+                        status = DownloadStatus.FAILED,
+                        errorMessage = "Stream URL unavailable",
+                        speedFormatted = ""
+                    )
+                )
+                return
+            }
+            currentUrl = freshUrl
+            currentItem = currentItem.copy(downloadUrl = currentUrl)
+            dao.update(currentItem)
+        }
+
+        if (pausedItemIds.contains(currentItem.id) || !currentCoroutineContext().isActive) {
+            ensurePausedState(currentItem.id, tempFile)
+            return
+        }
+
+        // 2. Check if URL is HLS (.m3u8)
+        if (isHlsUrl(currentUrl)) {
+            try {
+                downloadHlsStream(currentItem, currentUrl, tempFile, targetFile)
+            } catch (e: Throwable) {
+                if (e is CancellationException || pausedItemIds.contains(currentItem.id) || !currentCoroutineContext().isActive) {
+                    Log.d(TAG, "HLS download paused cleanly for ${currentItem.id}")
+                    ensurePausedState(currentItem.id, tempFile)
+                    return
+                }
+                val currentDb = dao.getDownloadById(currentItem.id)
+                if (currentDb?.status == DownloadStatus.PAUSED || pausedItemIds.contains(currentItem.id)) {
+                    ensurePausedState(currentItem.id, tempFile)
+                    return
+                }
+                Log.e(TAG, "HLS download error: ${e.message}", e)
+                val freshUrl = resolveFreshStreamUrl(currentItem)
+                if (!freshUrl.isNullOrBlank() && freshUrl != currentUrl) {
+                    try {
+                        if (pausedItemIds.contains(currentItem.id) || !currentCoroutineContext().isActive) {
+                            ensurePausedState(currentItem.id, tempFile)
+                            return
+                        }
+                        currentItem = currentItem.copy(downloadUrl = freshUrl)
+                        dao.update(currentItem)
+                        downloadHlsStream(currentItem, freshUrl, tempFile, targetFile)
+                        return
+                    } catch (e2: Throwable) {
+                        if (e2 is CancellationException || pausedItemIds.contains(currentItem.id) || !currentCoroutineContext().isActive) {
+                            ensurePausedState(currentItem.id, tempFile)
+                            return
+                        }
+                        Log.e(TAG, "HLS retry error: ${e2.message}", e2)
+                    }
+                }
+                val latest = dao.getDownloadById(currentItem.id)
+                if (latest != null && latest.status == DownloadStatus.DOWNLOADING && !pausedItemIds.contains(currentItem.id) && currentCoroutineContext().isActive) {
+                    dao.update(
+                        latest.copy(
+                            status = DownloadStatus.FAILED,
+                            errorMessage = e.localizedMessage ?: "HLS download error",
+                            speedFormatted = ""
+                        )
+                    )
+                }
+            }
+            return
+        }
+
+        // 3. Direct download (MP4 / WebM / etc.)
+        try {
+            downloadDirectStream(currentItem, currentUrl, tempFile, targetFile)
+        } catch (e: Throwable) {
+            if (e is CancellationException || pausedItemIds.contains(currentItem.id) || !currentCoroutineContext().isActive) {
+                Log.d(TAG, "Direct download paused cleanly for ${currentItem.id}")
+                ensurePausedState(currentItem.id, tempFile)
+                return
+            }
+            val currentDb = dao.getDownloadById(currentItem.id)
+            if (currentDb?.status == DownloadStatus.PAUSED || pausedItemIds.contains(currentItem.id)) {
+                ensurePausedState(currentItem.id, tempFile)
+                return
+            }
+            Log.e(TAG, "Direct download error: ${e.message}", e)
+            val freshUrl = resolveFreshStreamUrl(currentItem)
+            if (!freshUrl.isNullOrBlank() && freshUrl != currentUrl) {
+                try {
+                    if (pausedItemIds.contains(currentItem.id) || !currentCoroutineContext().isActive) {
+                        ensurePausedState(currentItem.id, tempFile)
+                        return
+                    }
+                    currentItem = currentItem.copy(downloadUrl = freshUrl)
+                    dao.update(currentItem)
+                    downloadDirectStream(currentItem, freshUrl, tempFile, targetFile)
+                    return
+                } catch (e2: Throwable) {
+                    if (e2 is CancellationException || pausedItemIds.contains(currentItem.id) || !currentCoroutineContext().isActive) {
+                        ensurePausedState(currentItem.id, tempFile)
+                        return
+                    }
+                    Log.e(TAG, "Direct retry error: ${e2.message}", e2)
+                }
+            }
+            val latest = dao.getDownloadById(currentItem.id)
+            if (latest != null && latest.status == DownloadStatus.DOWNLOADING && !pausedItemIds.contains(currentItem.id) && currentCoroutineContext().isActive) {
+                dao.update(
+                    latest.copy(
+                        status = DownloadStatus.FAILED,
+                        errorMessage = e.localizedMessage ?: "Download error",
+                        speedFormatted = ""
+                    )
+                )
+            }
+        }
     }
 
     private fun isHlsUrl(url: String): Boolean {
@@ -903,7 +1589,8 @@ class MovieDownloadManager private constructor(private val context: Context) {
      */
     private fun executeWithHeaderFallback(
         url: String,
-        existingBytes: Long = 0L
+        existingBytes: Long = 0L,
+        extraHeaders: Map<String, String> = emptyMap()
     ): Response {
         val isVskitOnly = url.contains("vskit.online") || url.contains("msacdn")
         val isMovieBox = url.contains("moviebox") || url.contains("box") || url.contains("freshext")
@@ -914,8 +1601,9 @@ class MovieDownloadManager private constructor(private val context: Context) {
                 .url(url)
                 .addHeader("User-Agent", DOWNLOAD_USER_AGENT)
                 .addHeader("Accept", "*/*")
-            if (referer != null) b.addHeader("Referer", referer)
-            if (origin != null) b.addHeader("Origin", origin)
+            extraHeaders.forEach { (k, v) -> b.header(k, v) }
+            if (referer != null) b.header("Referer", referer)
+            if (origin != null) b.header("Origin", origin)
             if (includeRange && existingBytes > 0) {
                 b.addHeader("Range", "bytes=$existingBytes-")
             }
@@ -1139,6 +1827,7 @@ class MovieDownloadManager private constructor(private val context: Context) {
             speedFormatted = "",
             localFilePath = finalPath,
             status = DownloadStatus.COMPLETED,
+            completedAt = System.currentTimeMillis(),
             errorMessage = null
         )
         dao.update(completedItem)
@@ -1360,6 +2049,7 @@ class MovieDownloadManager private constructor(private val context: Context) {
             speedFormatted = "",
             localFilePath = finalPath,
             status = DownloadStatus.COMPLETED,
+            completedAt = System.currentTimeMillis(),
             errorMessage = null
         )
         dao.update(completedItem)

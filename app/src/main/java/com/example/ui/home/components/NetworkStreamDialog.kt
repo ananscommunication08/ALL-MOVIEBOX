@@ -1,7 +1,5 @@
 package com.example.ui.home.components
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -9,17 +7,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Stream
 import androidx.compose.material3.AlertDialog
@@ -27,10 +21,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -40,13 +32,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.MovieItem
+import com.example.ui.theme.ClayPalette
+import com.example.ui.theme.ClayTheme
+import com.example.ui.theme.clayCoralOrb
+import com.example.ui.theme.clayCrimsonOrb
+import com.example.ui.theme.clayPlayerWhiteTile
+import com.example.ui.theme.clayPuffy
 
 data class PresetStream(
     val title: String,
@@ -91,12 +88,12 @@ fun NetworkStreamDialog(
     var streamTitle by remember { mutableStateOf("ForBiggerBlazes.mp4") }
     var isError by remember { mutableStateOf(false) }
 
-    val colorScheme = MaterialTheme.colorScheme
+    val clay = ClayTheme.colors
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = colorScheme.surface,
-        shape = RoundedCornerShape(16.dp),
+        containerColor = clay.surfaceElevated,
+        shape = RoundedCornerShape(22.dp),
         title = {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -105,38 +102,37 @@ fun NetworkStreamDialog(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Surface(
-                        shape = CircleShape,
-                        color = colorScheme.primary,
-                        modifier = Modifier.size(32.dp)
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clayCrimsonOrb(radius = 12.dp),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Default.Stream,
-                                contentDescription = null,
-                                tint = colorScheme.onPrimary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
+                        Icon(
+                            imageVector = Icons.Default.Stream,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(18.dp)
+                        )
                     }
                     Text(
                         text = "Network Stream",
-                        color = colorScheme.onSurface,
+                        color = clay.textPrimary,
                         fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.ExtraBold
                     )
                 }
 
                 IconButton(
                     onClick = onDismiss,
-                    modifier = Modifier.size(32.dp)
+                    modifier = Modifier.size(36.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Default.Close,
                         contentDescription = "Close",
-                        tint = colorScheme.onSurfaceVariant
+                        tint = clay.textSecondary
                     )
                 }
             }
@@ -148,18 +144,16 @@ fun NetworkStreamDialog(
             ) {
                 Text(
                     text = "Plays any network stream or video link with universal codec support (HLS .m3u8, DASH .mpd, SmoothStreaming .ism, RTSP, MP4, MKV, WebM, TS, FLV).",
-                    color = colorScheme.onSurfaceVariant,
+                    color = clay.textSecondary,
                     fontSize = 12.sp,
                     lineHeight = 16.sp
                 )
 
-                // Stream URL Input
                 OutlinedTextField(
                     value = streamUrl,
                     onValueChange = {
                         streamUrl = it
                         isError = false
-                        // Auto derive title from filename
                         if (streamTitle == "Network Stream" || streamTitle == "ForBiggerBlazes.mp4" || streamTitle.isBlank()) {
                             val candidate = it.substringAfterLast("/").substringBefore("?")
                             if (candidate.isNotBlank() && candidate.length > 3) {
@@ -172,19 +166,19 @@ fun NetworkStreamDialog(
                     singleLine = true,
                     isError = isError,
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = colorScheme.onSurface,
-                        unfocusedTextColor = colorScheme.onSurface,
-                        focusedBorderColor = colorScheme.primary,
-                        unfocusedBorderColor = colorScheme.outline,
-                        focusedContainerColor = colorScheme.surfaceVariant,
-                        unfocusedContainerColor = colorScheme.surfaceVariant
+                        focusedTextColor = clay.textPrimary,
+                        unfocusedTextColor = clay.textPrimary,
+                        focusedBorderColor = ClayPalette.MovieBoxRed,
+                        unfocusedBorderColor = clay.insetBorder,
+                        focusedContainerColor = clay.canvasDeep,
+                        unfocusedContainerColor = clay.canvasDeep
                     ),
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("stream_url_input")
                 )
 
-                // Optional Title Input
                 OutlinedTextField(
                     value = streamTitle,
                     onValueChange = { streamTitle = it },
@@ -192,58 +186,57 @@ fun NetworkStreamDialog(
                     placeholder = { Text("ForBiggerBlazes.mp4") },
                     singleLine = true,
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = colorScheme.onSurface,
-                        unfocusedTextColor = colorScheme.onSurface,
-                        focusedBorderColor = colorScheme.primary,
-                        unfocusedBorderColor = colorScheme.outline,
-                        focusedContainerColor = colorScheme.surfaceVariant,
-                        unfocusedContainerColor = colorScheme.surfaceVariant
+                        focusedTextColor = clay.textPrimary,
+                        unfocusedTextColor = clay.textPrimary,
+                        focusedBorderColor = ClayPalette.MovieBoxRed,
+                        unfocusedBorderColor = clay.insetBorder,
+                        focusedContainerColor = clay.canvasDeep,
+                        unfocusedContainerColor = clay.canvasDeep
                     ),
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                // Presets Title
                 Text(
                     text = "Quick Presets & Samples:",
-                    color = colorScheme.onSurface,
+                    color = clay.textPrimary,
                     fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold
+                    fontWeight = FontWeight.ExtraBold
                 )
 
-                // Presets Horizontal list
                 LazyRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     items(PRESET_STREAMS) { preset ->
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = if (streamUrl == preset.url) colorScheme.primary.copy(alpha = 0.25f) else colorScheme.surfaceVariant,
-                            border = androidx.compose.foundation.BorderStroke(
-                                1.dp,
-                                if (streamUrl == preset.url) colorScheme.primary else colorScheme.outline
-                            ),
-                            modifier = Modifier.clickable {
-                                streamUrl = preset.url
-                                streamTitle = preset.title
-                            }
+                        val isSelected = streamUrl == preset.url
+                        val mod = if (isSelected) {
+                            Modifier.clayCoralOrb(radius = 10.dp)
+                        } else if (clay.isDark) {
+                            Modifier.clayPuffy(clay, clay.surface, radius = 10.dp, depth = 0.65f)
+                        } else {
+                            Modifier.clayPlayerWhiteTile(radius = 10.dp)
+                        }
+                        Column(
+                            modifier = mod
+                                .clickable {
+                                    streamUrl = preset.url
+                                    streamTitle = preset.title
+                                }
+                                .padding(horizontal = 10.dp, vertical = 7.dp)
                         ) {
-                            Column(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                            ) {
-                                Text(
-                                    text = preset.title,
-                                    color = colorScheme.onSurface,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Medium
-                                )
-                                Text(
-                                    text = preset.format,
-                                    color = colorScheme.primary,
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
+                            Text(
+                                text = preset.title,
+                                color = if (isSelected) ClayPalette.PlayerPlum else clay.textPrimary,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = preset.format,
+                                color = if (isSelected) ClayPalette.PlayerPlum.copy(alpha = 0.8f) else ClayPalette.MovieBoxRed,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.ExtraBold
+                            )
                         }
                     }
                 }
@@ -266,8 +259,8 @@ fun NetworkStreamDialog(
                     )
                     onPlayStream(streamMovie)
                 },
-                colors = ButtonDefaults.buttonColors(containerColor = colorScheme.primary),
-                shape = RoundedCornerShape(8.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = ClayPalette.MovieBoxRed),
+                shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.testTag("play_stream_button")
             ) {
                 Row(
@@ -277,16 +270,16 @@ fun NetworkStreamDialog(
                     Icon(
                         imageVector = Icons.Default.PlayArrow,
                         contentDescription = null,
-                        tint = colorScheme.onPrimary,
+                        tint = Color.White,
                         modifier = Modifier.size(18.dp)
                     )
-                    Text("Play Stream", color = colorScheme.onPrimary, fontWeight = FontWeight.Bold)
+                    Text("Play Stream", color = Color.White, fontWeight = FontWeight.ExtraBold)
                 }
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancel", color = colorScheme.onSurfaceVariant)
+                Text("Cancel", color = clay.textSecondary, fontWeight = FontWeight.Bold)
             }
         }
     )

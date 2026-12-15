@@ -377,18 +377,22 @@ void main() {
     expect(find.text('Tum Hi Ho'), findsOneWidget);
   });
 
-  test('MovieStream normalizes WxH dimensions and caps to top 3 highest qualities', () {
-    final normalized = MovieStream.normalizeTopQualities(
-      const [
-        MovieStream(id: '1', resolution: '1080x1920', url: 'https://v/1080.m3u8'),
-        MovieStream(id: '2', resolution: '720x1280', url: 'https://v/720.m3u8'),
-        MovieStream(id: '3', resolution: '540x960', url: 'https://v/540.m3u8'),
-        MovieStream(id: '4', resolution: '360x640', url: 'https://v/360.m3u8'),
-        MovieStream(id: '5', resolution: '720', url: 'https://v/720b.m3u8'),
-      ],
-      maxCount: 3,
+  test('MovieStream normalizes WxH dimensions and returns all unique qualities by default', () {
+    const sample = [
+      MovieStream(id: '1', resolution: '1080x1920', url: 'https://v/1080.m3u8'),
+      MovieStream(id: '2', resolution: '720x1280', url: 'https://v/720.m3u8'),
+      MovieStream(id: '3', resolution: '540x960', url: 'https://v/540.m3u8'),
+      MovieStream(id: '4', resolution: '480x854', url: 'https://v/480.m3u8'),
+      MovieStream(id: '5', resolution: '360x640', url: 'https://v/360.m3u8'),
+      MovieStream(id: '6', resolution: '720', url: 'https://v/720b.m3u8'),
+    ];
+    final allNormalized = MovieStream.normalizeTopQualities(sample);
+    expect(
+      allNormalized.map((e) => e.displayLabel).toList(),
+      ['1080p', '720p', '540p', '480p', '360p'],
     );
-    expect(normalized.map((e) => e.displayLabel).toList(), ['1080p', '720p', '540p']);
+    final capped = MovieStream.normalizeTopQualities(sample, maxCount: 3);
+    expect(capped.map((e) => e.displayLabel).toList(), ['1080p', '720p', '540p']);
   });
 
   test('JioSaavnApiService.decryptMediaUrl handles invalid inputs gracefully',
@@ -4121,6 +4125,56 @@ void main() {
       'Bearer raw.jwt',
     );
     expect(LookrApiService.normalizeBearerToken('   '), '');
+  });
+
+  testWidgets('Player settings and DownloadPickerScreen show all available qualities without a 3-item cap', (WidgetTester tester) async {
+    const streams = [
+      MovieStream(id: '1', resolution: '1080', url: 'https://v/1080.mp4', size: 1000000),
+      MovieStream(id: '2', resolution: '720', url: 'https://v/720.mp4', size: 700000),
+      MovieStream(id: '3', resolution: '540', url: 'https://v/540.mp4', size: 500000),
+      MovieStream(id: '4', resolution: '480', url: 'https://v/480.mp4', size: 400000),
+      MovieStream(id: '5', resolution: '360', url: 'https://v/360.mp4', size: 250000),
+      MovieStream(id: '6', resolution: '240', url: 'https://v/240.mp4', size: 150000),
+    ];
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildMovieBoxClayLightTheme(),
+        home: Scaffold(
+          body: ClayShortsSettingsSheet(
+            streams: streams,
+            selectedStream: streams.first,
+            onSelectStream: _noopStream,
+            dubs: const [],
+            selectedDubIndex: 0,
+            onSelectDub: _noopInt,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    for (final label in ['1080p', '720p', '540p', '480p', '360p', '240p']) {
+      expect(find.text(label), findsOneWidget);
+    }
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildMovieBoxClayLightTheme(),
+        home: const DownloadPickerScreen(
+          title: 'All Qualities Movie',
+          server: AppServer.server1,
+          subjectId: '',
+          detailPath: '',
+          initialStreams: streams,
+        ),
+      ),
+    );
+    await tester.pump();
+
+    for (final label in ['1080P', '720P', '540P', '480P', '360P', '240P']) {
+      expect(find.text(label), findsOneWidget);
+    }
   });
 }
 

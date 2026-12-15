@@ -1,15 +1,13 @@
 package com.example.ui.components
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,32 +19,27 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.runtime.remember
 import com.example.data.updater.AppUpdateInfo
-import com.example.data.updater.DownloadState
-import com.example.ui.theme.MovieBoxRed
+import com.example.ui.theme.ClayContainer
+import com.example.ui.theme.ClayPalette
+import com.example.ui.theme.ClayTheme
+import com.example.ui.theme.clayCrimsonOrb
+import com.example.ui.theme.clayPastelPill
 
 @Composable
 fun MandatoryUpdateDialog(
@@ -54,21 +47,19 @@ fun MandatoryUpdateDialog(
     onOpenUpdateLink: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    // Compulsory/Mandatory Update: block back press so old version is strictly restricted
-    BackHandler(enabled = true) {
-        // Deliberately consumed to keep app blocked until updated
-    }
+    BackHandler(enabled = true) { }
 
+    val clay = ClayTheme.colors
     val blockInteractionSource = remember { MutableInteractionSource() }
 
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.92f))
+            .background(Color.Black.copy(alpha = if (clay.isDark) 0.85f else 0.65f))
             .clickable(
                 interactionSource = blockInteractionSource,
                 indication = null,
-                onClick = { /* Consumed: strictly block all touches outside */ }
+                onClick = { }
             )
             .pointerInput(Unit) {
                 awaitPointerEventScope {
@@ -81,52 +72,48 @@ fun MandatoryUpdateDialog(
             .testTag("mandatory_update_overlay"),
         contentAlignment = Alignment.Center
     ) {
-        Surface(
+        ClayContainer(
             modifier = Modifier
                 .padding(horizontal = 24.dp)
                 .fillMaxWidth(0.92f)
                 .testTag("mandatory_update_card"),
-            shape = RoundedCornerShape(20.dp),
-            color = Color(0xFF161622),
-            border = BorderStroke(1.2.dp, Color(0xFF2E2E40)),
-            shadowElevation = 24.dp
+            radius = 24.dp,
+            depth = 1.2f,
+            color = clay.surfaceElevated,
+            contentPadding = PaddingValues(24.dp),
+            contentAlignment = Alignment.Center
         ) {
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(24.dp),
+                modifier = Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                // Top Icon: Update / Download Icon
                 Box(
                     modifier = Modifier
                         .size(64.dp)
                         .clip(CircleShape)
-                        .background(MovieBoxRed.copy(alpha = 0.16f)),
+                        .clayPastelPill(clay = clay, pastelColor = ClayPalette.MovieBoxRed.copy(alpha = 0.16f), radius = 999.dp, depth = 0.5f),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = Icons.Default.Refresh,
+                        imageVector = Icons.Rounded.Refresh,
                         contentDescription = "App Update Required",
-                        tint = MovieBoxRed,
+                        tint = ClayPalette.MovieBoxRed,
                         modifier = Modifier.size(34.dp)
                     )
                 }
 
                 Spacer(modifier = Modifier.height(16.dp))
 
-                // Title
                 Text(
                     text = "Update Required!",
                     fontSize = 20.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = clay.textPrimary,
                     textAlign = TextAlign.Center
                 )
 
                 Spacer(modifier = Modifier.height(6.dp))
 
-                // Version comparison badge
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.Center
@@ -134,59 +121,57 @@ fun MandatoryUpdateDialog(
                     Text(
                         text = "Current: v${updateInfo.currentVersion}",
                         fontSize = 12.sp,
-                        color = Color(0xFFA0A0B0),
-                        fontWeight = FontWeight.Medium
+                        color = clay.textSecondary,
+                        fontWeight = FontWeight.SemiBold
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = "➔",
                         fontSize = 12.sp,
-                        color = MovieBoxRed,
+                        color = ClayPalette.MovieBoxRed,
                         fontWeight = FontWeight.Bold
                     )
                     Spacer(modifier = Modifier.width(8.dp))
-                    Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = MovieBoxRed.copy(alpha = 0.2f),
-                        border = BorderStroke(0.8.dp, MovieBoxRed.copy(alpha = 0.6f))
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(ClayPalette.MovieBoxRed.copy(alpha = 0.14f))
+                            .padding(horizontal = 8.dp, vertical = 3.dp)
                     ) {
                         Text(
                             text = "New: v${updateInfo.latestVersion}",
                             fontSize = 12.sp,
-                            color = MovieBoxRed,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                            color = ClayPalette.MovieBoxRed,
+                            fontWeight = FontWeight.ExtraBold
                         )
                     }
                 }
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                // Mandatory notice text
                 Text(
                     text = "A new version of MovieBox is available. To continue watching movies and series without interruptions, please update the app now.",
                     fontSize = 13.sp,
-                    color = Color(0xFFC0C0D0),
+                    color = clay.textSecondary,
                     textAlign = TextAlign.Center,
                     lineHeight = 18.sp
                 )
 
                 Spacer(modifier = Modifier.height(24.dp))
 
-                // Update Now Button: Opens GitHub release link directly in browser
-                Button(
-                    onClick = onOpenUpdateLink,
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(48.dp)
+                        .clayCrimsonOrb(radius = 16.dp)
+                        .clickable(onClick = onOpenUpdateLink)
                         .testTag("update_now_button"),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = MovieBoxRed)
+                    contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = "Update Now",
                         fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.ExtraBold,
                         color = Color.White
                     )
                 }

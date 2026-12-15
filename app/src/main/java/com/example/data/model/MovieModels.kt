@@ -5,14 +5,69 @@ enum class AppServer(
     val title: String,
     val badge: String,
     val description: String,
-    val logoUrl: String = ""
+    val logoUrl: String = "",
+    val clayLogoUrl: String = "",
+    val clayAccentHex: Long = 0xFFE50914L
 ) {
-    SERVER_1("server_1", "MovieBox", "MovieBox", "MovieBox Movies & TV Series", ""),
-    SERVER_2("server_2", "VSKit", "VSKit", "VSKit Short Dramas", "https://vskit.online/logo.svg"),
-    SERVER_3("server_3", "Lookr", "Lookr", "Lookr Movies & Series", "https://videodownloader.site/assets/brand/omnisave-icon-hd.png?x-oss-process=image/resize%2Cw_600"),
-    SERVER_4("server_4", "Story TV", "Story TV", "Story TV Short Dramas", "https://cdn.storytv.asia/wa/prod/splash_logo.svg"),
-    SERVER_5("server_5", "FreeReels", "FreeReels", "FreeReels Short Dramas", "https://play-lh.googleusercontent.com/4UD1HiZkmoTR3nzr5Z8qPvKzi7K1JptSmHPZtJ7MN7hi5WE8fNxHumvhRFHZS0r1SQ"),
-    SERVER_6("server_6", "JioSaavn", "Music", "JioSaavn Music & Podcasts", "https://play-lh.googleusercontent.com/kl-7LqnjbT0onFUgWNrcz06oRXovfvO_GVYZoLW1jNwl8NlpFx8NCwKgXuvp1hbWdZI")
+    SERVER_1(
+        id = "server_1",
+        title = "MovieBox",
+        badge = "MovieBox",
+        description = "Movies, Series & Anime",
+        logoUrl = "",
+        clayLogoUrl = "https://h5-static.aoneroom.com/ssrStatic/mbOfficial/public/_nuxt/qr-logo.C4FQ4H7K.png",
+        clayAccentHex = 0xFFE50914L
+    ),
+    SERVER_2(
+        id = "server_2",
+        title = "VSKit",
+        badge = "VSKit",
+        description = "VSKit Short Dramas",
+        logoUrl = "https://vskit.online/logo.svg",
+        clayLogoUrl = "https://vskit.online/logo.svg",
+        clayAccentHex = 0xFFFF4757L
+    ),
+    SERVER_3(
+        id = "server_3",
+        title = "Lookr",
+        badge = "Lookr",
+        description = "Lookr Movies & Series",
+        logoUrl = "https://videodownloader.site/assets/brand/omnisave-icon-hd.png?x-oss-process=image/resize%2Cw_600",
+        clayLogoUrl = "https://videodownloader.site/assets/brand/omnisave-icon-hd.png?x-oss-process=image/resize%2Cw_600",
+        clayAccentHex = 0xFF06B6D4L
+    ),
+    SERVER_4(
+        id = "server_4",
+        title = "Story TV",
+        badge = "Shorts",
+        description = "Story TV Short Dramas",
+        logoUrl = "https://cdn.storytv.asia/wa/prod/splash_logo.svg",
+        clayLogoUrl = "https://th.bing.com/th/id/OIP.377J0ugZWaO9W5fXv5A7pAHaHa?w=108&h=108&c=1&bgcl=bde66a&r=0&o=7&dpr=2&pid=ImgRC&rm=3",
+        clayAccentHex = 0xFFFF4757L
+    ),
+    SERVER_5(
+        id = "server_5",
+        title = "FreeReels",
+        badge = "Shorts",
+        description = "FreeReels Short Dramas",
+        logoUrl = "https://play-lh.googleusercontent.com/4UD1HiZkmoTR3nzr5Z8qPvKzi7K1JptSmHPZtJ7MN7hi5WE8fNxHumvhRFHZS0r1SQ",
+        clayLogoUrl = "https://play-lh.googleusercontent.com/4UD1HiZkmoTR3nzr5Z8qPvKzi7K1JptSmHPZtJ7MN7hi5WE8fNxHumvhRFHZS0r1SQ",
+        clayAccentHex = 0xFF7C3AEDL
+    ),
+    SERVER_6(
+        id = "server_6",
+        title = "JioSaavn",
+        badge = "Music",
+        description = "JioSaavn Music & Charts",
+        logoUrl = "https://play-lh.googleusercontent.com/kl-7LqnjbT0onFUgWNrcz06oRXovfvO_GVYZoLW1jNwl8NlpFx8NCwKgXuvp1hbWdZI",
+        clayLogoUrl = "https://play-lh.googleusercontent.com/kl-7LqnjbT0onFUgWNrcz06oRXovfvO_GVYZoLW1jNwl8NlpFx8NCwKgXuvp1hbWdZI",
+        clayAccentHex = 0xFF10B981L
+    );
+
+    companion object {
+        val clayServers: List<AppServer>
+            get() = listOf(SERVER_1, SERVER_3, SERVER_4, SERVER_5, SERVER_6)
+    }
 }
 
 data class FreeReelsEpisodeItem(
@@ -78,7 +133,8 @@ data class MovieItem(
     val subjectType: Int = 1,
     val deepLink: String = "",
     val appointmentDate: String = "",
-    val isLive: Boolean = false
+    val isLive: Boolean = false,
+    val language: String = ""
 ) {
     val subjectTypeInfo: SubjectTypeInfo
         get() = SubjectTypeInfo.from(
@@ -96,6 +152,256 @@ data class MovieItem(
                 isFreeReelsServer ||
                 isVskitServer ||
                 subjectType == 7
+
+    val isMovieContent: Boolean
+        get() = !isStoryTvServer &&
+                !isFreeReelsServer &&
+                !isVskitServer &&
+                !isSeries &&
+                !isShortsContent &&
+                subjectType == 1
+
+    val movieLanguageBadge: String?
+        get() {
+            if (isStoryTvServer ||
+                isFreeReelsServer ||
+                isVskitServer ||
+                source.equals("jiosaavn", ignoreCase = true) ||
+                subjectType == 6
+            ) {
+                return null
+            }
+
+            if (language.isNotBlank()) {
+                val norm = normalizeLanguage(language) ?: languageFromCode(language)
+                if (norm != null) return norm
+            }
+
+            if (dubs.isNotEmpty()) {
+                val hasHindi = dubs.any {
+                    it.lanName.contains("hindi", ignoreCase = true) ||
+                        it.lanCode.equals("hi", ignoreCase = true) ||
+                        it.lanCode.equals("hin", ignoreCase = true)
+                }
+                if (hasHindi) return "Hindi"
+                for (d in dubs) {
+                    val norm = normalizeLanguage(d.lanName) ?: languageFromCode(d.lanCode)
+                    if (norm != null) return norm
+                }
+            }
+
+            if (corner.isNotBlank()) {
+                val fromCorner = extractLanguageFromText(corner)
+                    ?: normalizeLanguage(corner)
+                    ?: languageFromCode(corner)
+                if (fromCorner != null) return fromCorner
+            }
+
+            val fromText = extractLanguageFromText("$title $genre")
+            if (fromText != null) return fromText
+
+            if (isMovieContent) {
+                return languageFromCountry(country)
+            }
+            return null
+        }
+
+    val resolvedHintLanguage: String?
+        get() {
+            val badge = movieLanguageBadge
+            if (!badge.isNullOrBlank()) return badge
+
+            if (language.isNotBlank()) {
+                val norm = normalizeLanguage(language) ?: languageFromCode(language)
+                if (norm != null) return norm
+            }
+
+            if (dubs.isNotEmpty()) {
+                for (d in dubs) {
+                    if (!d.original) {
+                        val norm = normalizeLanguage(d.lanName) ?: languageFromCode(d.lanCode)
+                        if (norm != null) return norm
+                    }
+                }
+            }
+
+            val fromText = extractLanguageFromText("$corner $title $genre")
+            if (fromText != null) return fromText
+
+            return languageFromCountry(country)
+        }
+
+    companion object {
+        private val GENERIC_CORNER_WORDS = Regex(
+            """\b(ep|eps|episode|episodes|season|sub|only|full|best|hd|fhd|uhd|sd|cam|ts|new|hot|top|vip|free|dub|dubbed|series|movie|movies|short|shorts|drama|anime|trailer|lookr)\b"""
+        )
+
+        private val LANGUAGE_CANDIDATES = listOf(
+            "dual audio" to "Dual Audio",
+            "hindi" to "Hindi",
+            "english" to "English",
+            "tamil" to "Tamil",
+            "telugu" to "Telugu",
+            "malayalam" to "Malayalam",
+            "kannada" to "Kannada",
+            "punjabi" to "Punjabi",
+            "bengali" to "Bengali",
+            "bangla" to "Bengali",
+            "marathi" to "Marathi",
+            "bhojpuri" to "Bhojpuri",
+            "gujarati" to "Gujarati",
+            "nepali" to "Nepali",
+            "korean" to "Korean",
+            "japanese" to "Japanese",
+            "chinese" to "Chinese",
+            "mandarin" to "Chinese",
+            "spanish" to "Spanish",
+            "french" to "French",
+            "german" to "German",
+            "italian" to "Italian",
+            "portuguese" to "Portuguese",
+            "russian" to "Russian",
+            "turkish" to "Turkish",
+            "thai" to "Thai",
+            "indonesian" to "Indonesian",
+            "urdu" to "Urdu",
+            "arabic" to "Arabic"
+        )
+
+        fun languageFromCode(code: String): String? = when (code.trim().lowercase()) {
+            "hi", "hin" -> "Hindi"
+            "en", "eng" -> "English"
+            "ta", "tam" -> "Tamil"
+            "te", "tel" -> "Telugu"
+            "ml", "mal" -> "Malayalam"
+            "kn", "kan" -> "Kannada"
+            "pa", "pan" -> "Punjabi"
+            "bn", "ben" -> "Bengali"
+            "mr", "mar" -> "Marathi"
+            "gu", "guj" -> "Gujarati"
+            "ne", "nep" -> "Nepali"
+            "ko", "kor" -> "Korean"
+            "ja", "jpn" -> "Japanese"
+            "zh", "chi", "zho" -> "Chinese"
+            "es", "spa" -> "Spanish"
+            "fr", "fre", "fra" -> "French"
+            "de", "ger", "deu" -> "German"
+            "it", "ita" -> "Italian"
+            "pt", "por" -> "Portuguese"
+            "ru", "rus" -> "Russian"
+            "tr", "tur" -> "Turkish"
+            "th", "tha" -> "Thai"
+            "id", "ind" -> "Indonesian"
+            "ur", "urd" -> "Urdu"
+            "ar", "ara" -> "Arabic"
+            else -> null
+        }
+
+        fun normalizeLanguage(raw: String): String? {
+            val trimmed = raw.trim()
+            val lower = trimmed.lowercase()
+            if (lower.isEmpty() ||
+                lower == "null" ||
+                lower == "original" ||
+                lower == "hd" ||
+                lower == "fhd" ||
+                lower == "uhd" ||
+                lower == "sd" ||
+                lower == "new" ||
+                lower == "hot" ||
+                lower == "top" ||
+                lower == "vip" ||
+                lower == "free" ||
+                lower == "4k" ||
+                lower == "cam" ||
+                lower == "ts" ||
+                lower == "series" ||
+                lower == "movie" ||
+                lower == "movies" ||
+                lower == "short" ||
+                lower == "shorts" ||
+                lower == "short tv" ||
+                lower == "drama" ||
+                lower == "anime" ||
+                lower == "trailer" ||
+                lower == "dubbed" ||
+                lower == "lookr" ||
+                lower.contains("coming soon")
+            ) {
+                return null
+            }
+            return when {
+                lower.contains("dual") -> "Dual Audio"
+                lower.contains("hindi") -> "Hindi"
+                lower.contains("english") -> "English"
+                lower.contains("tamil") -> "Tamil"
+                lower.contains("telugu") -> "Telugu"
+                lower.contains("malayalam") -> "Malayalam"
+                lower.contains("kannada") -> "Kannada"
+                lower.contains("punjabi") -> "Punjabi"
+                lower.contains("bengali") || lower.contains("bangla") -> "Bengali"
+                lower.contains("marathi") -> "Marathi"
+                lower.contains("bhojpuri") -> "Bhojpuri"
+                lower.contains("gujarati") -> "Gujarati"
+                lower.contains("nepali") -> "Nepali"
+                lower.contains("korean") -> "Korean"
+                lower.contains("japanese") -> "Japanese"
+                lower.contains("chinese") || lower.contains("mandarin") -> "Chinese"
+                lower.contains("spanish") -> "Spanish"
+                lower.contains("french") -> "French"
+                lower.contains("german") -> "German"
+                lower.contains("italian") -> "Italian"
+                lower.contains("portuguese") -> "Portuguese"
+                lower.contains("russian") -> "Russian"
+                lower.contains("turkish") -> "Turkish"
+                lower.contains("thai") -> "Thai"
+                lower.contains("indonesian") || lower.contains("bahasa") -> "Indonesian"
+                lower.contains("urdu") -> "Urdu"
+                lower.contains("arabic") -> "Arabic"
+                trimmed.length in 3..14 &&
+                    !trimmed.any { it.isDigit() } &&
+                    !GENERIC_CORNER_WORDS.containsMatchIn(lower) -> trimmed
+                else -> null
+            }
+        }
+
+        fun extractLanguageFromText(text: String): String? {
+            val lower = text.lowercase()
+            for ((key, value) in LANGUAGE_CANDIDATES) {
+                if (Regex("""\b$key\b""").containsMatchIn(lower)) {
+                    return value
+                }
+            }
+            return null
+        }
+
+        fun languageFromCountry(rawCountry: String): String? {
+            val c = rawCountry.trim().lowercase()
+            if (c.isEmpty()) return null
+            return when {
+                c.contains("india") -> "Hindi"
+                c.contains("united states") || c == "usa" || c == "us" ||
+                    c.contains("united kingdom") || c == "uk" ||
+                    c.contains("canada") || c.contains("australia") ||
+                    c.contains("new zealand") || c.contains("ireland") ||
+                    c.contains("nigeria") -> "English"
+                c.contains("korea") -> "Korean"
+                c.contains("japan") -> "Japanese"
+                c.contains("china") || c.contains("hong kong") || c.contains("taiwan") -> "Chinese"
+                c.contains("spain") || c.contains("mexico") || c.contains("argentina") || c.contains("colombia") -> "Spanish"
+                c.contains("france") -> "French"
+                c.contains("germany") -> "German"
+                c.contains("italy") -> "Italian"
+                c.contains("turkey") -> "Turkish"
+                c.contains("thailand") -> "Thai"
+                c.contains("indonesia") -> "Indonesian"
+                c.contains("russia") -> "Russian"
+                c.contains("brazil") || c.contains("portugal") -> "Portuguese"
+                c.contains("pakistan") -> "Urdu"
+                else -> null
+            }
+        }
+    }
 }
 
 data class HeroBanner(

@@ -1,5 +1,7 @@
 package com.example
 
+import android.content.pm.ActivityInfo
+import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -14,12 +16,16 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
 import coil.Coil
 import coil.ImageLoader
 import coil.disk.DiskCache
@@ -27,7 +33,8 @@ import coil.memory.MemoryCache
 import com.example.ui.home.HomeScreen
 import com.example.ui.home.HomeViewModel
 import com.example.ui.splash.SplashScreen
-import com.example.ui.theme.DarkBackground
+import com.example.ui.theme.ClayTheme
+import com.example.ui.theme.ClayThemePrefs
 import com.example.ui.theme.MyApplicationTheme
 import kotlinx.coroutines.delay
 import okhttp3.ConnectionPool
@@ -40,12 +47,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // Keep screen always on while the app is active
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         enableEdgeToEdge()
 
-        // Request POST_NOTIFICATIONS permission for Android 13+ background download alerts
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
                 requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 101)
             }
@@ -58,7 +63,6 @@ class MainActivity : ComponentActivity() {
         com.example.data.repository.WatchHistoryManager.init(applicationContext)
         com.example.data.repository.RecentSearchesManager.init(applicationContext)
 
-        // Configure ultra-high-performance Coil ImageLoader without duplicate disk cache contention
         val imageDispatcher = okhttp3.Dispatcher().apply {
             maxRequests = 48
             maxRequestsPerHost = 12
@@ -75,11 +79,11 @@ class MainActivity : ComponentActivity() {
         val isTv = com.example.util.DeviceUtils.isAndroidTv(applicationContext)
         if (isTv) {
             try {
-                requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
             } catch (_: Exception) {}
         } else {
             try {
-                requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
             } catch (_: Exception) {}
         }
         val imageLoader = ImageLoader.Builder(applicationContext)
@@ -110,19 +114,30 @@ class MainActivity : ComponentActivity() {
         Coil.setImageLoader(imageLoader)
 
         setContent {
-            MyApplicationTheme {
+            val context = LocalContext.current
+            var isDarkTheme by remember {
+                mutableStateOf(if (isTv) true else ClayThemePrefs.isDarkTheme(context))
+            }
+
+            val view = LocalView.current
+            if (!view.isInEditMode) {
+                SideEffect {
+                    val controller = WindowCompat.getInsetsController(window, view)
+                    controller.isAppearanceLightStatusBars = !isDarkTheme
+                    controller.isAppearanceLightNavigationBars = !isDarkTheme
+                }
+            }
+
+            MyApplicationTheme(darkTheme = isDarkTheme) {
+                val clay = ClayTheme.colors
                 Surface(
                     modifier = Modifier.fillMaxSize(),
-                    color = DarkBackground
+                    color = clay.canvas
                 ) {
                     val uiState by homeViewModel.uiState.collectAsState()
                     var isSplashVisible by remember { mutableStateOf(true) }
                     var updateInfo by remember { mutableStateOf<com.example.data.updater.AppUpdateInfo?>(null) }
-                    val downloadState by com.example.data.updater.AppUpdateManager.downloadState.collectAsState()
-                    val coroutineScope = androidx.compose.runtime.rememberCoroutineScope()
-                    val context = androidx.compose.ui.platform.LocalContext.current
 
-                    // Check for updates on startup
                     LaunchedEffect(Unit) {
                         try {
                             val info = com.example.data.updater.AppUpdateManager.checkForUpdates()
@@ -132,7 +147,6 @@ class MainActivity : ComponentActivity() {
                         } catch (_: Exception) {}
                     }
 
-                    // Handle splash duration without stalling initial home render
                     LaunchedEffect(uiState.isLoading, updateInfo) {
                         if (updateInfo?.hasUpdate == true) {
                             isSplashVisible = false
@@ -146,10 +160,16 @@ class MainActivity : ComponentActivity() {
                     }
 
                     Box(modifier = Modifier.fillMaxSize()) {
-                        // Main home screen loads in background
-                        HomeScreen(viewModel = homeViewModel)
+                        HomeScreen(
+                            viewModel = homeViewModel,
+                            isDarkTheme = isDarkTheme,
+                            onToggleTheme = {
+                                val next = !isDarkTheme
+                                isDarkTheme = next
+                                ClayThemePrefs.setDarkTheme(context, next)
+                            }
+                        )
 
-                        // Splash screen overlay with elegant fade out
                         AnimatedVisibility(
                             visible = isSplashVisible,
                             enter = fadeIn(),
@@ -158,7 +178,6 @@ class MainActivity : ComponentActivity() {
                             SplashScreen()
                         }
 
-                        // Mandatory Update Dialog - Blocks old version if update is available
                         updateInfo?.let { info ->
                             if (info.hasUpdate) {
                                 com.example.ui.components.MandatoryUpdateDialog(

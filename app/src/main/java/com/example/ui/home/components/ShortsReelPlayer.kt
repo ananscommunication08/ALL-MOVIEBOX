@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -34,31 +35,24 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
 import androidx.compose.material.icons.filled.AspectRatio
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.VolumeMute
-import androidx.compose.material.icons.filled.VolumeUp
-import androidx.compose.material.icons.filled.Widgets
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.itemsIndexed
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.foundation.focusable
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.testTag
 import android.view.KeyEvent
 import androidx.compose.ui.layout.ContentScale
 import coil.compose.AsyncImage
@@ -117,11 +111,17 @@ import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.mp4.Mp4Extractor
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.text.TextStyle
 import com.example.data.api.MovieBoxApiClient
+import com.example.data.download.MovieDownloadManager
 import com.example.data.model.MovieItem
 import com.example.data.model.MovieStream
 import com.example.data.model.SubjectDetailResult
-import com.example.ui.theme.MovieBoxRed
+import com.example.ui.theme.ClayPalette
+import com.example.ui.theme.ClayTheme
+import com.example.ui.theme.NunitoFontFamily
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -137,35 +137,9 @@ private fun Context.findActivity(): Activity? {
     return null
 }
 
-private fun hideSystemUI(activity: Activity) {
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-        activity.window.insetsController?.let { controller ->
-            controller.hide(WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars())
-            controller.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        }
-    } else {
-        @Suppress("DEPRECATION")
-        activity.window.decorView.systemUiVisibility = (
-            View.SYSTEM_UI_FLAG_FULLSCREEN or
-            View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
-            View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
-            View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
-            View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or
-            View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-        )
-    }
-}
+private fun hideSystemUI(activity: Activity) = com.example.ui.theme.hideSystemUI(activity)
 
-private fun showSystemUI(activity: Activity) {
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-        activity.window.insetsController?.show(
-            WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars()
-        )
-    } else {
-        @Suppress("DEPRECATION")
-        activity.window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_VISIBLE
-    }
-}
+private fun showSystemUI(activity: Activity) = com.example.ui.theme.showSystemUI(activity)
 
 private fun formatShortTime(millis: Long): String {
     if (millis <= 0L) return "00:00"
@@ -322,8 +296,8 @@ private fun extractResolutionHeight(resText: String): String {
     val clean = resText.trim().replace("x", "×").replace("X", "×")
     if (clean.contains("×")) {
         val parts = clean.split("×").mapNotNull { it.trim().filter { c -> c.isDigit() }.toIntOrNull() }
-        val maxDim = parts.maxOrNull() ?: 0
-        return maxDim.toString()
+        val shortSide = parts.minOrNull() ?: 0
+        return shortSide.toString()
     }
     return clean.filter { it.isDigit() }
 }
@@ -385,6 +359,8 @@ fun ShortsReelPlayer(
     selectedSeason: Int = 1,
     playlist: List<MovieItem> = emptyList(),
     initialIndex: Int = -1,
+    downloadedEpisodes: List<com.example.data.download.DownloadItem> = emptyList(),
+    onOpenDownloadPicker: ((MovieItem, List<com.example.data.model.SeasonInfo>, List<Int>, Int, com.example.data.model.DubLanguage?) -> Unit)? = null,
     onClose: () -> Unit,
     onEpisodeChanged: (String) -> Unit = {},
     onMovieChanged: (MovieItem) -> Unit = {},
@@ -539,8 +515,14 @@ fun ShortsReelPlayer(
         if (fromStr > 0) fromStr else if (initialIndex >= 0) initialIndex + 1 else 1
     }
 
-    val resolvedEpisodes = remember(episodes, detailedInfo, vskitEpisodes, storyTvEpisodes, freeReelsEpisodes, movie.corner, movie.totalEpisodes, targetEpNumber) {
-        if (freeReelsEpisodes.isNotEmpty()) {
+    val resolvedEpisodes = remember(episodes, detailedInfo, vskitEpisodes, storyTvEpisodes, freeReelsEpisodes, movie.corner, movie.totalEpisodes, targetEpNumber, downloadedEpisodes) {
+        if (downloadedEpisodes.isNotEmpty()) {
+            downloadedEpisodes
+                .map { it.episodeNumber.coerceAtLeast(1) }
+                .distinct()
+                .sorted()
+                .map { String.format("%02d", it) }
+        } else if (freeReelsEpisodes.isNotEmpty()) {
             freeReelsEpisodes.map { String.format("%02d", it.index) }
         } else if (storyTvEpisodes.isNotEmpty()) {
             storyTvEpisodes.map { String.format("%02d", it.index) }
@@ -739,13 +721,19 @@ fun ShortsReelPlayer(
     var isMuted by remember { mutableStateOf(false) }
     var isLocked by remember { mutableStateOf(false) }
     var showChooseEpisodeModal by remember { mutableStateOf(false) }
+    var showAspectSheet by remember { mutableStateOf(false) }
+    var showDownloadDialog by remember { mutableStateOf(false) }
     val streamCache = remember { mutableMapOf<String, CachedShortStream>() }
     var userManualQualityOverride by remember { mutableStateOf<String?>(null) }
-    var resizeMode by remember {
-        mutableStateOf(
-            if (isTvDevice) AspectRatioFrameLayout.RESIZE_MODE_FIT
-            else AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-        )
+    var aspectMode by remember { mutableStateOf(VideoAspectMode.FIT) }
+    val resizeMode = if (isTvDevice) {
+        AspectRatioFrameLayout.RESIZE_MODE_FIT
+    } else {
+        when (aspectMode) {
+            VideoAspectMode.FIT -> AspectRatioFrameLayout.RESIZE_MODE_FIT
+            VideoAspectMode.FILL, VideoAspectMode.ZOOM -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+            VideoAspectMode.STRETCH, VideoAspectMode.RATIO_16_9, VideoAspectMode.RATIO_4_3 -> AspectRatioFrameLayout.RESIZE_MODE_FILL
+        }
     }
     var currentPositionMs by remember { mutableLongStateOf(0L) }
     var durationMs by remember { mutableLongStateOf(0L) }
@@ -773,23 +761,24 @@ fun ShortsReelPlayer(
         onClose()
     }
 
-    // Intercept back button
-    BackHandler {
-        if (showChooseEpisodeModal) {
-            showChooseEpisodeModal = false
-        } else if (isLocked) {
-            isLocked = false
-        } else {
-            handleClose()
-        }
-    }
-
     // Settings Modal State (Quality & Audio selection)
     var showSettingsDialog by remember { mutableStateOf(false) }
     var selectedQuality by remember { mutableStateOf("") }
     var availableVideoQualities by remember { mutableStateOf<List<String>>(emptyList()) }
     var currentEpisodeStreams by remember { mutableStateOf<List<MovieStream>>(emptyList()) }
     val internalAudioTracks = remember { mutableStateListOf<PlayerAudioTrack>() }
+
+    // Intercept back button
+    BackHandler {
+        when {
+            showChooseEpisodeModal -> showChooseEpisodeModal = false
+            showAspectSheet -> showAspectSheet = false
+            showDownloadDialog -> showDownloadDialog = false
+            showSettingsDialog -> showSettingsDialog = false
+            isLocked -> isLocked = false
+            else -> handleClose()
+        }
+    }
 
     val availableAudioTracks = remember(currentDubs, internalAudioTracks) {
         val list = mutableListOf<PlayerAudioTrack>()
@@ -863,8 +852,24 @@ fun ShortsReelPlayer(
     }
 
     // Auto-hide controls after 3.5 seconds during playback (mobile only)
-    LaunchedEffect(areControlsVisible, isPlaying, isSeeking, showSettingsDialog) {
-        if (!isTv && areControlsVisible && isPlaying && !isSeeking && !showSettingsDialog) {
+    LaunchedEffect(
+        areControlsVisible,
+        isPlaying,
+        isSeeking,
+        showSettingsDialog,
+        showAspectSheet,
+        showChooseEpisodeModal,
+        showDownloadDialog
+    ) {
+        if (!isTv &&
+            areControlsVisible &&
+            isPlaying &&
+            !isSeeking &&
+            !showSettingsDialog &&
+            !showAspectSheet &&
+            !showChooseEpisodeModal &&
+            !showDownloadDialog
+        ) {
             delay(3500)
             areControlsVisible = false
         }
@@ -1234,7 +1239,25 @@ fun ShortsReelPlayer(
         val streamUrl: String
         val format: String
 
-        if (!isStoryTvCurrent && cached != null && cached.streamUrl.isNotBlank()) {
+        val offlineShortMatch = if (downloadedEpisodes.isEmpty()) {
+            null
+        } else {
+            downloadedEpisodes.firstOrNull {
+                it.episodeNumber.coerceAtLeast(1) == currentItem.episode && it.localFilePath.isNotBlank()
+            } ?: downloadedEpisodes.firstOrNull { it.localFilePath.isNotBlank() }
+        }
+
+        if (offlineShortMatch != null) {
+            val localPath = offlineShortMatch.localFilePath
+            val localStream = MovieStream("offline_${offlineShortMatch.episodeNumber}", "1080", "MP4", localPath)
+            currentEpisodeStreams = listOf(localStream)
+            availableVideoQualities = listOf("1080 × 1920")
+            selectedQuality = "1080 × 1920"
+            streamUrl = localPath
+            format = "MP4"
+            activePlayingStreamUrl = localPath
+            isFetchingStream = false
+        } else if (!isStoryTvCurrent && cached != null && cached.streamUrl.isNotBlank()) {
             currentEpisodeStreams = cached.streams
             availableVideoQualities = cached.qualities
             if (userManualQualityOverride != null && cached.qualities.contains(userManualQualityOverride)) {
@@ -1756,71 +1779,85 @@ fun ShortsReelPlayer(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null
                     ) {
-                        if (!isLocked) {
+                        if (!isTv) {
+                            areControlsVisible = !areControlsVisible
+                        } else if (!isLocked) {
                             togglePlayPause()
-                        } else {
-                            if (!isTv) areControlsVisible = !areControlsVisible
                         }
                     }
             ) {
                 // Video Surface (Only attached to active page)
                 if (page == pagerState.currentPage) {
-                    if (useYouTubeWebEmbed && shortItem.movie.source.equals("youtube", ignoreCase = true)) {
-                        YouTubeWebPlayerSurface(
-                            videoId = shortItem.movie.id.ifBlank { shortItem.movie.detailPath },
-                            isPlaying = isPlaying,
-                            isMuted = isMuted,
-                            seekRequestMs = ytShortSeekRequestMs,
-                            onReady = { durMs ->
-                                isBuffering = false
-                                isFetchingStream = false
-                                if (durMs > 0L) durationMs = durMs
-                            },
-                            onProgress = { curMs, durMs ->
-                                if (!isSeeking) {
-                                    currentPositionMs = curMs
+                    val videoSurfaceModifier = when {
+                        isTvDevice -> Modifier.fillMaxSize()
+                        aspectMode == VideoAspectMode.RATIO_16_9 -> Modifier.fillMaxWidth().aspectRatio(16f / 9f)
+                        aspectMode == VideoAspectMode.RATIO_4_3 -> Modifier.fillMaxWidth().aspectRatio(4f / 3f)
+                        aspectMode == VideoAspectMode.ZOOM -> Modifier.fillMaxSize().graphicsLayer(scaleX = 1.24f, scaleY = 1.24f)
+                        else -> Modifier.fillMaxSize()
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clipToBounds(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (useYouTubeWebEmbed && shortItem.movie.source.equals("youtube", ignoreCase = true)) {
+                            YouTubeWebPlayerSurface(
+                                videoId = shortItem.movie.id.ifBlank { shortItem.movie.detailPath },
+                                isPlaying = isPlaying,
+                                isMuted = isMuted,
+                                seekRequestMs = ytShortSeekRequestMs,
+                                onReady = { durMs ->
+                                    isBuffering = false
+                                    isFetchingStream = false
                                     if (durMs > 0L) durationMs = durMs
-                                }
-                            },
-                            onBufferingChanged = { buf ->
-                                isBuffering = buf
-                            },
-                            onStatePlayingChanged = { playing ->
-                                isPlaying = playing
-                            },
-                            onEnded = {
-                                scope.launch {
-                                    val nextIndex = pagerState.currentPage + 1
-                                    if (nextIndex < safeList.size) {
-                                        pagerState.animateScrollToPage(nextIndex)
-                                    } else {
-                                        isPlaying = false
-                                        areControlsVisible = true
+                                },
+                                onProgress = { curMs, durMs ->
+                                    if (!isSeeking) {
+                                        currentPositionMs = curMs
+                                        if (durMs > 0L) durationMs = durMs
                                     }
-                                }
-                            },
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    } else {
-                        AndroidView(
-                            factory = { ctx ->
-                                PlayerView(ctx).apply {
-                                    player = exoPlayer
-                                    useController = false
-                                    this.resizeMode = resizeMode
-                                    keepScreenOn = true
-                                }
-                            },
-                            update = { pv ->
-                                pv.player = exoPlayer
-                                pv.resizeMode = resizeMode
-                            },
-                            modifier = Modifier.fillMaxSize()
-                        )
+                                },
+                                onBufferingChanged = { buf ->
+                                    isBuffering = buf
+                                },
+                                onStatePlayingChanged = { playing ->
+                                    isPlaying = playing
+                                },
+                                onEnded = {
+                                    scope.launch {
+                                        val nextIndex = pagerState.currentPage + 1
+                                        if (nextIndex < safeList.size) {
+                                            pagerState.animateScrollToPage(nextIndex)
+                                        } else {
+                                            isPlaying = false
+                                            areControlsVisible = true
+                                        }
+                                    }
+                                },
+                                modifier = videoSurfaceModifier
+                            )
+                        } else {
+                            AndroidView(
+                                factory = { ctx ->
+                                    PlayerView(ctx).apply {
+                                        player = exoPlayer
+                                        useController = false
+                                        this.resizeMode = resizeMode
+                                        keepScreenOn = true
+                                    }
+                                },
+                                update = { pv ->
+                                    pv.player = exoPlayer
+                                    pv.resizeMode = resizeMode
+                                },
+                                modifier = videoSurfaceModifier
+                            )
+                        }
                     }
                 }
 
-                // Centered Buffering Spinner (Requirement: Center loader in player)
+                // Centered Buffering Spinner
                 if (page == pagerState.currentPage && (isBuffering || isFetchingStream)) {
                     Box(
                         modifier = Modifier.fillMaxSize(),
@@ -1828,159 +1865,157 @@ fun ShortsReelPlayer(
                     ) {
                         CircularProgressIndicator(
                             modifier = Modifier.size(48.dp),
-                            color = MovieBoxRed,
-                            strokeWidth = 3.dp
+                            color = ClayPalette.CoralPink,
+                            strokeWidth = 3.4.dp
                         )
                     }
                 }
 
-                // Play / Pause Indicator Flash or Paused State (Tapping in center or paused)
+                // Crisp Center Play / Pause Icon matching Flutter Shorts overlay
                 AnimatedVisibility(
-                    visible = (showPlayPauseIndicator || !isPlaying) && page == pagerState.currentPage,
+                    visible = page == pagerState.currentPage && !isFetchingStream && (
+                        if (!isTv) areControlsVisible && !isLocked
+                        else (showPlayPauseIndicator || !isPlaying)
+                    ),
                     enter = scaleIn() + fadeIn(),
                     exit = scaleOut() + fadeOut(),
                     modifier = Modifier.align(Alignment.Center)
                 ) {
-                    Surface(
-                        shape = CircleShape,
-                        color = Color.Black.copy(alpha = 0.65f),
+                    Box(
                         modifier = Modifier
-                            .size(72.dp)
+                            .size(68.dp)
+                            .clip(RoundedCornerShape(999.dp))
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null
                             ) {
                                 togglePlayPause()
+                                if (!isTv) areControlsVisible = true
                             }
+                            .testTag("shorts_center_play_pause"),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                                contentDescription = if (isPlaying) "Pause" else "Play",
-                                tint = Color.White,
-                                modifier = Modifier.size(44.dp)
-                            )
-                        }
+                        Icon(
+                            imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                            contentDescription = if (isPlaying) "Pause" else "Play",
+                            tint = Color.White,
+                            modifier = Modifier.size(56.dp)
+                        )
                     }
                 }
 
-                // Top Controls Bar (Auto-hides with controls visibility, hidden when locked, blocked on TV)
-                AnimatedVisibility(
-                    visible = !isTv && areControlsVisible && !isLocked,
-                    enter = fadeIn(),
-                    exit = fadeOut(),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .statusBarsPadding()
-                        .padding(horizontal = 12.dp, vertical = 8.dp)
-                        .align(Alignment.TopStart)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Spacer(modifier = Modifier.weight(1f))
-
-                        // SETTINGS BUTTON (Gear Icon in Top Bar - Quality & Audio modal)
-                        IconButton(
-                            onClick = { showSettingsDialog = true },
-                            modifier = Modifier
-                                .size(40.dp)
-                                .background(Color.Black.copy(alpha = 0.45f), CircleShape)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Settings,
-                                contentDescription = "Playback Settings",
-                                tint = Color.White,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-                    }
-                }
-
-                // Right Side Vertical Action Bar (Auto-hides with controls visibility, hidden when locked, blocked on TV)
+                // Vertically Centered Right Action Rail (Flutter parity: Settings, Download, Aspect, Episodes)
                 AnimatedVisibility(
                     visible = !isTv && areControlsVisible && !isLocked,
                     enter = fadeIn(),
                     exit = fadeOut(),
                     modifier = Modifier
                         .align(Alignment.CenterEnd)
-                        .padding(end = 12.dp)
+                        .padding(end = 10.dp)
                 ) {
+                    val labelStyle = TextStyle(
+                        fontFamily = NunitoFontFamily,
+                        color = Color.White,
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        shadow = Shadow(color = Color.Black.copy(alpha = 0.55f), blurRadius = 4f)
+                    )
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        // Lock Screen Button
-                        IconButton(
-                            onClick = {
-                                isLocked = true
-                                areControlsVisible = false
-                            },
+                        // Settings
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
                             modifier = Modifier
-                                .size(42.dp)
-                                .background(Color.Black.copy(alpha = 0.45f), CircleShape)
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { showSettingsDialog = true }
+                                .padding(horizontal = 6.dp, vertical = 4.dp)
+                                .testTag("shorts_action_settings")
                         ) {
                             Icon(
-                                imageVector = Icons.Default.LockOpen,
-                                contentDescription = "Lock Screen",
+                                imageVector = Icons.Outlined.Settings,
+                                contentDescription = "Settings",
                                 tint = Color.White,
-                                modifier = Modifier.size(22.dp)
+                                modifier = Modifier.size(27.dp)
                             )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(text = "Settings", style = labelStyle)
                         }
 
-                        // Aspect Ratio Toggle (Zoom / Fit)
-                        IconButton(
-                            onClick = {
-                                resizeMode = if (resizeMode == AspectRatioFrameLayout.RESIZE_MODE_ZOOM) {
-                                    AspectRatioFrameLayout.RESIZE_MODE_FIT
-                                } else {
-                                    AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-                                }
-                            },
+                        // Download
+                        if (downloadedEpisodes.isEmpty()) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable {
+                                        val currentItem = safeList.getOrNull(pagerState.currentPage)
+                                        val activeItemMovie = currentItem?.movie ?: movie
+                                        if (!isTv && onOpenDownloadPicker != null) {
+                                            activity?.let { showSystemUI(it) }
+                                            val epSeason = (currentItem?.season ?: selectedSeason).coerceAtLeast(1)
+                                            val epNums = safeList.map { it.episode }.distinct().ifEmpty { listOf(currentItem?.episode ?: 1) }
+                                            val activeDub = availableAudioTracks.firstOrNull { it.id == currentAudioTrackId }?.dub
+                                            val seasonsArg = listOf(
+                                                com.example.data.model.SeasonInfo(seasonNumber = epSeason, maxEp = epNums.size)
+                                            )
+                                            onOpenDownloadPicker(activeItemMovie, seasonsArg, epNums, epSeason, activeDub)
+                                        } else {
+                                            showDownloadDialog = true
+                                        }
+                                    }
+                                    .padding(horizontal = 6.dp, vertical = 4.dp)
+                                    .testTag("shorts_action_download")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Download,
+                                    contentDescription = "Download",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(27.dp)
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(text = "Download", style = labelStyle)
+                            }
+                        }
+
+                        // Aspect
+                        val aspectActive = aspectMode != VideoAspectMode.FIT
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
                             modifier = Modifier
-                                .size(42.dp)
-                                .background(Color.Black.copy(alpha = 0.45f), CircleShape)
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { showAspectSheet = true }
+                                .padding(horizontal = 6.dp, vertical = 4.dp)
+                                .testTag("shorts_action_aspect")
                         ) {
                             Icon(
                                 imageVector = Icons.Default.AspectRatio,
-                                contentDescription = "Toggle Fit/Fill",
-                                tint = Color.White
+                                contentDescription = "Aspect",
+                                tint = if (aspectActive) ClayPalette.CoralPink else Color.White,
+                                modifier = Modifier.size(27.dp)
                             )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(text = "Aspect", style = labelStyle)
                         }
 
-                        // Mute / Unmute Toggle
-                        IconButton(
-                            onClick = {
-                                isMuted = !isMuted
-                                exoPlayer.volume = if (isMuted) 0f else 1f
-                            },
+                        // Episodes
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
                             modifier = Modifier
-                                .size(42.dp)
-                                .background(Color.Black.copy(alpha = 0.45f), CircleShape)
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { showChooseEpisodeModal = true }
+                                .padding(horizontal = 6.dp, vertical = 4.dp)
+                                .testTag("shorts_action_episodes")
                         ) {
                             Icon(
-                                imageVector = if (isMuted) Icons.Default.VolumeMute else Icons.Default.VolumeUp,
-                                contentDescription = if (isMuted) "Unmute" else "Mute",
-                                tint = Color.White
-                            )
-                        }
-
-                        // Choose Episode Button (Bottom option in action bar - opens grid sheet)
-                        IconButton(
-                            onClick = {
-                                showChooseEpisodeModal = true
-                            },
-                            modifier = Modifier
-                                .size(42.dp)
-                                .background(Color.Black.copy(alpha = 0.45f), CircleShape)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Widgets,
-                                contentDescription = "Choose Episode",
+                                imageVector = Icons.AutoMirrored.Filled.FormatListBulleted,
+                                contentDescription = "Episodes",
                                 tint = Color.White,
-                                modifier = Modifier.size(22.dp)
+                                modifier = Modifier.size(27.dp)
                             )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(text = "Episodes", style = labelStyle)
                         }
                     }
                 }
@@ -1993,28 +2028,25 @@ fun ShortsReelPlayer(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .statusBarsPadding()
-                        .padding(16.dp)
+                        .padding(14.dp)
                 ) {
                     IconButton(
                         onClick = {
                             isLocked = false
                             areControlsVisible = true
                         },
-                        modifier = Modifier
-                            .size(46.dp)
-                            .background(Color.Black.copy(alpha = 0.65f), CircleShape)
+                        modifier = Modifier.size(48.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Default.Lock,
+                            imageVector = Icons.Default.LockOpen,
                             contentDescription = "Unlock Screen",
-                            tint = MovieBoxRed,
+                            tint = ClayPalette.CoralPink,
                             modifier = Modifier.size(24.dp)
                         )
                     }
                 }
 
-                // Bottom Dark Gradient Scrim & Content Details (Title, EP, Detail, Seekbar) (blocked on TV)
-                // Auto-shows and auto-hides with playback controls, exactly as shown in the screenshot
+                // Bottom Overlay: Info + ClayThinSeekBar + Time Labels (NO dark gradient scrim, matching Flutter)
                 AnimatedVisibility(
                     visible = !isTv && areControlsVisible && !isLocked,
                     enter = fadeIn(),
@@ -2023,109 +2055,116 @@ fun ShortsReelPlayer(
                         .fillMaxWidth()
                         .align(Alignment.BottomCenter)
                 ) {
-                    Box(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(
-                                Brush.verticalGradient(
-                                    colors = listOf(
-                                        Color.Transparent,
-                                        Color.Black.copy(alpha = 0.55f),
-                                        Color.Black.copy(alpha = 0.92f)
-                                    )
-                                )
-                            )
                             .navigationBarsPadding()
-                            .padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 8.dp)
+                            .padding(start = 16.dp, end = 16.dp, bottom = 20.dp)
                     ) {
                         Column(
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(end = 68.dp, bottom = 4.dp)
                         ) {
-                            // Title
                             Text(
                                 text = shortItem.title,
+                                fontFamily = NunitoFontFamily,
                                 color = Color.White,
                                 fontSize = 17.sp,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                fontWeight = FontWeight.ExtraBold,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                style = TextStyle(
+                                    shadow = Shadow(color = Color.Black.copy(alpha = 0.54f), blurRadius = 6f)
+                                )
                             )
 
-                            Spacer(modifier = Modifier.height(6.dp))
+                            Spacer(modifier = Modifier.height(3.dp))
 
-                            // Subtitle: EP X/Total • Description (Matches original layout with full details)
-                            val epNumber = shortItem.episodeFormatted.toIntOrNull() ?: shortItem.episodeFormatted
+                            val epNumber = shortItem.episode
                             val totalEpCount = safeList.size
+                            val epSubtitle = if (totalEpCount > 1) {
+                                "Episode $epNumber of $totalEpCount"
+                            } else {
+                                "Episode $epNumber"
+                            }
+                            Text(
+                                text = epSubtitle,
+                                fontFamily = NunitoFontFamily,
+                                color = Color.White.copy(alpha = 0.9f),
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                style = TextStyle(
+                                    shadow = Shadow(color = Color.Black.copy(alpha = 0.54f), blurRadius = 4f)
+                                )
+                            )
+
                             val detailSynopsis = (detailedInfo?.description?.ifBlank { null }
                                 ?: shortItem.description.ifBlank { null }
                                 ?: shortItem.movie.description.ifBlank { null }
-                                ?: shortItem.subtitle).trim()
-
-                            val subtitleText = buildString {
-                                append("EP $epNumber")
-                                if (totalEpCount > 1) {
-                                    append("/$totalEpCount")
-                                }
-                                if (detailSynopsis.isNotBlank()) {
-                                    append(" • ")
-                                    append(detailSynopsis)
-                                }
-                            }
-
-                            Text(
-                                text = subtitleText,
-                                color = Color.White.copy(alpha = 0.85f),
-                                fontSize = 13.5.sp,
-                                fontWeight = FontWeight.Normal,
-                                lineHeight = 18.sp,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-
-                            Spacer(modifier = Modifier.height(12.dp))
-
-                            // Timestamps Row: Left current time, Right total duration (Clamped to prevent duration mismatch)
-                            val safeTotalDuration = if (durationMs > 0) durationMs.coerceAtLeast(currentPositionMs) else currentPositionMs
-                            val safePlayPosition = currentPositionMs.coerceAtMost(if (safeTotalDuration > 0) safeTotalDuration else Long.MAX_VALUE)
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
+                                ?: "").trim()
+                            if (detailSynopsis.isNotEmpty()) {
+                                Spacer(modifier = Modifier.height(4.dp))
                                 Text(
-                                    text = formatShortTime(safePlayPosition),
-                                    color = Color.White.copy(alpha = 0.95f),
+                                    text = detailSynopsis,
+                                    fontFamily = NunitoFontFamily,
+                                    color = Color.White.copy(alpha = 0.88f),
                                     fontSize = 12.sp,
-                                    fontWeight = FontWeight.Normal
-                                )
-                                Text(
-                                    text = formatShortTime(safeTotalDuration),
-                                    color = Color.White.copy(alpha = 0.95f),
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Normal
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    style = TextStyle(
+                                        shadow = Shadow(color = Color.Black.copy(alpha = 0.54f), blurRadius = 4f)
+                                    )
                                 )
                             }
+                        }
 
-                            // Normal Sleek Seekbar
-                            NormalPlayerSeekBar(
-                                currentPositionMs = safePlayPosition,
-                                durationMs = safeTotalDuration,
-                                onSeekTo = { targetMs ->
-                                    if (useYouTubeWebEmbed) {
-                                        ytShortSeekRequestMs = targetMs
-                                    } else {
-                                        exoPlayer.seekTo(targetMs)
-                                    }
+                        val safeTotalDuration = if (durationMs > 0) durationMs.coerceAtLeast(currentPositionMs) else currentPositionMs
+                        val safePlayPosition = currentPositionMs.coerceAtMost(if (safeTotalDuration > 0) safeTotalDuration else Long.MAX_VALUE)
+
+                        ClayThinSeekBar(
+                            positionMs = safePlayPosition,
+                            durationMs = safeTotalDuration,
+                            compact = false,
+                            onSeek = { targetMs ->
+                                if (useYouTubeWebEmbed) {
+                                    ytShortSeekRequestMs = targetMs
+                                } else {
+                                    exoPlayer.seekTo(targetMs)
+                                }
+                                currentPositionMs = targetMs
+                            },
+                            onSeekingChange = { seeking, targetMs ->
+                                isSeeking = seeking
+                                if (seeking) {
                                     currentPositionMs = targetMs
-                                },
-                                onSeekingChange = { seeking, targetMs ->
-                                    isSeeking = seeking
-                                    if (seeking) {
-                                        currentPositionMs = targetMs
-                                    }
-                                },
-                                modifier = Modifier.fillMaxWidth()
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 6.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            val timeStyle = TextStyle(
+                                fontFamily = NunitoFontFamily,
+                                color = Color.White,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                shadow = Shadow(color = Color.Black.copy(alpha = 0.54f), blurRadius = 4f)
+                            )
+                            Text(
+                                text = formatShortTime(safePlayPosition),
+                                style = timeStyle
+                            )
+                            Text(
+                                text = formatShortTime(safeTotalDuration),
+                                style = timeStyle
                             )
                         }
                     }
@@ -2133,306 +2172,379 @@ fun ShortsReelPlayer(
             }
         }
 
-        // SETTINGS MODAL DIALOG (Quality & Audio tracks selection - Scrollable & fits fullscreen!)
-        if (showSettingsDialog) {
+        // Shared helpers for Quality & Audio selection across TV Dialog and Mobile Clay Sheet
+        val applyVideoQualitySelection: (String) -> Unit = { newQuality ->
+            selectedQuality = newQuality
+            userManualQualityOverride = newQuality
+            saveQualityPreference(context, newQuality)
+            val digits = extractResolutionHeight(newQuality)
+            val currentItem = safeList.getOrNull(pagerState.currentPage)
+            val matchedStream = if (digits.isNotBlank()) {
+                currentEpisodeStreams.firstOrNull { s ->
+                    val clean = extractResolutionHeight(s.resolution)
+                    clean == digits || clean.contains(digits) || digits.contains(clean)
+                }
+            } else null
+            val targetStream = matchedStream ?: currentEpisodeStreams.firstOrNull()
+            if (targetStream != null && targetStream.url.isNotBlank()) {
+                val currentPos = exoPlayer.currentPosition
+                if (currentItem != null) {
+                    val activeDub = availableAudioTracks.find { it.id == currentAudioTrackId && it.isDub }
+                    val targetSubjId = activeDub?.dubSubjectId?.takeIf { it.isNotBlank() } ?: currentItem.movie.id
+                    val cKey = "${targetSubjId}_${currentItem.season}_${currentItem.episode}"
+                    streamCache[cKey] = CachedShortStream(targetStream.url, targetStream.format, currentEpisodeStreams, availableVideoQualities, newQuality)
+                }
+                val shortHeaders = when {
+                    currentItem?.movie?.source.equals("youtube", ignoreCase = true) -> {
+                        com.example.data.api.YouTubeApiClient.YOUTUBE_VIDEO_HEADERS
+                    }
+                    currentItem?.movie?.source.equals("lookr", ignoreCase = true) -> {
+                        com.example.data.api.LookrApiClient.LOOKR_VIDEO_HEADERS
+                    }
+                    else -> {
+                        currentItem?.movie?.customHeaders ?: emptyMap()
+                    }
+                }
+                val mediaSource = buildShortMediaSource(context, targetStream.url, targetStream.format, shortHeaders)
+                exoPlayer.setMediaSource(mediaSource)
+                exoPlayer.prepare()
+                if (currentPos > 0) exoPlayer.seekTo(currentPos)
+                exoPlayer.play()
+            }
+            val dim = digits.toIntOrNull() ?: 1080
+            val longSide = when (dim) {
+                2160 -> 3840
+                1920, 1080 -> 1920
+                1440 -> 2560
+                1280, 720 -> 1280
+                854, 480 -> 854
+                640, 360 -> 640
+                else -> 1280
+            }
+            try {
+                exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
+                    .buildUpon()
+                    .setMaxVideoSize(longSide, longSide)
+                    .build()
+            } catch (_: Exception) {}
+        }
+
+        val applyAudioTrackSelection: (PlayerAudioTrack) -> Unit = { selectedAudio ->
+            currentAudioTrackId = selectedAudio.id
+            if (selectedAudio.isDub) {
+                val effectiveSubjId = selectedAudio.dubSubjectId.ifBlank {
+                    if (selectedAudio.label.contains("Original", ignoreCase = true)) movie.id else ""
+                }
+                if (effectiveSubjId.isNotBlank() || selectedAudio.dubDetailPath.isNotBlank()) {
+                    scope.launch(Dispatchers.IO) {
+                        try {
+                            val currentItem = safeList.getOrNull(pagerState.currentPage)
+                            val currentSeason = currentItem?.season ?: 1
+                            val currentEp = currentItem?.episode ?: 1
+                            val currentPos = exoPlayer.currentPosition
+
+                            val dubResult = if (currentItem?.movie?.source.equals("lookr", ignoreCase = true)) {
+                                val lookrStreams = com.example.data.api.LookrApiClient.fetchStreams(
+                                    subjectId = effectiveSubjId,
+                                    detailPath = selectedAudio.dubDetailPath,
+                                    se = currentSeason,
+                                    ep = currentEp
+                                )
+                                com.example.data.model.StreamPlayResult(
+                                    streams = lookrStreams,
+                                    hasResource = lookrStreams.isNotEmpty(),
+                                    defaultStream = lookrStreams.firstOrNull { it.resolution.contains("720") } ?: lookrStreams.firstOrNull()
+                                )
+                            } else {
+                                MovieBoxApiClient.fetchPlayStreams(
+                                    context = context,
+                                    subjectId = effectiveSubjId,
+                                    detailPath = selectedAudio.dubDetailPath,
+                                    isShort = true,
+                                    season = currentSeason,
+                                    episode = currentEp
+                                )
+                            }
+                            val validStreams = dubResult.streams.filter { it.url.isNotBlank() }
+                            val digits = extractResolutionHeight(selectedQuality)
+                            val matched = validStreams.firstOrNull { s ->
+                                val clean = s.resolution.split(",").firstOrNull()?.filter { it.isDigit() } ?: ""
+                                digits.isNotBlank() && (clean.contains(digits) || digits.contains(clean))
+                            } ?: dubResult.defaultStream?.takeIf { it.url.isNotBlank() } ?: validStreams.firstOrNull()
+
+                            if (matched != null && matched.url.isNotBlank()) {
+                                currentEpisodeStreams = validStreams
+                                val cacheKey = "${effectiveSubjId}_${currentSeason}_${currentEp}"
+                                val dubQualities = validStreams.map { formatResolutionDisplay(it.resolution) }.distinct().sortedByDescending { extractResolutionHeight(it).toIntOrNull() ?: 0 }
+                                val matchedQuality = formatResolutionDisplay(matched.resolution)
+                                streamCache[cacheKey] = CachedShortStream(matched.url, matched.format, validStreams, dubQualities, matchedQuality)
+                                val dubHeaders = if (currentItem?.movie?.source.equals("lookr", ignoreCase = true)) {
+                                    com.example.data.api.LookrApiClient.LOOKR_VIDEO_HEADERS
+                                } else {
+                                    currentItem?.movie?.customHeaders ?: emptyMap()
+                                }
+                                withContext(Dispatchers.Main) {
+                                    val mediaSource = buildShortMediaSource(context, matched.url, matched.format, dubHeaders)
+                                    exoPlayer.setMediaSource(mediaSource)
+                                    exoPlayer.prepare()
+                                    if (currentPos > 0) exoPlayer.seekTo(currentPos)
+                                    exoPlayer.play()
+                                }
+                            } else {
+                                withContext(Dispatchers.Main) {
+                                    Toast.makeText(context, "Dub stream not available for this episode", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        } catch (e: Exception) {
+                            Log.e("ShortsReelPlayer", "Error loading dub stream", e)
+                        }
+                    }
+                }
+            } else if (selectedAudio.groupIndex >= 0) {
+                try {
+                    val trackGroup = exoPlayer.currentTracks.groups[selectedAudio.groupIndex]
+                    exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
+                        .buildUpon()
+                        .setOverrideForType(
+                            TrackSelectionOverride(
+                                trackGroup.mediaTrackGroup,
+                                listOf(selectedAudio.trackIndex)
+                            )
+                        )
+                        .build()
+                } catch (_: Exception) {}
+            }
+        }
+
+        // TV SETTINGS MODAL DIALOG (Preserved for Android TV D-Pad UX)
+        if (isTv && showSettingsDialog) {
             VideoAudioSettingsDialog(
                 show = showSettingsDialog,
                 onDismissRequest = { showSettingsDialog = false },
                 videoResolutionOptions = availableVideoQualities,
                 currentVideoQuality = selectedQuality,
-                onVideoQualitySelected = { newQuality ->
-                    selectedQuality = newQuality
-                    userManualQualityOverride = newQuality
-                    saveQualityPreference(context, newQuality)
-                    val digits = extractResolutionHeight(newQuality)
-                    val currentItem = safeList.getOrNull(pagerState.currentPage)
-                    val matchedStream = if (digits.isNotBlank()) {
-                        currentEpisodeStreams.firstOrNull { s ->
-                            val clean = extractResolutionHeight(s.resolution)
-                            clean == digits || clean.contains(digits) || digits.contains(clean)
-                        }
-                    } else null
-                    val targetStream = matchedStream ?: currentEpisodeStreams.firstOrNull()
-                    if (targetStream != null && targetStream.url.isNotBlank()) {
-                        val currentPos = exoPlayer.currentPosition
-                        if (currentItem != null) {
-                            val activeDub = availableAudioTracks.find { it.id == currentAudioTrackId && it.isDub }
-                            val targetSubjId = activeDub?.dubSubjectId?.takeIf { it.isNotBlank() } ?: currentItem.movie.id
-                            val cKey = "${targetSubjId}_${currentItem.season}_${currentItem.episode}"
-                            streamCache[cKey] = CachedShortStream(targetStream.url, targetStream.format, currentEpisodeStreams, availableVideoQualities, newQuality)
-                        }
-                        val shortHeaders = when {
-                            currentItem?.movie?.source.equals("youtube", ignoreCase = true) -> {
-                                com.example.data.api.YouTubeApiClient.YOUTUBE_VIDEO_HEADERS
-                            }
-                            currentItem?.movie?.source.equals("lookr", ignoreCase = true) -> {
-                                com.example.data.api.LookrApiClient.LOOKR_VIDEO_HEADERS
-                            }
-                            else -> {
-                                currentItem?.movie?.customHeaders ?: emptyMap()
-                            }
-                        }
-                        val mediaSource = buildShortMediaSource(context, targetStream.url, targetStream.format, shortHeaders)
-                        exoPlayer.setMediaSource(mediaSource)
-                        exoPlayer.prepare()
-                        if (currentPos > 0) exoPlayer.seekTo(currentPos)
-                        exoPlayer.play()
-                    }
-                    val dim = digits.toIntOrNull() ?: 1080
-                    val longSide = when (dim) {
-                        2160 -> 3840
-                        1920, 1080 -> 1920
-                        1440 -> 2560
-                        1280, 720 -> 1280
-                        854, 480 -> 854
-                        640, 360 -> 640
-                        else -> 1280
-                    }
-                    try {
-                        exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
-                            .buildUpon()
-                            .setMaxVideoSize(longSide, longSide)
-                            .build()
-                    } catch (_: Exception) {}
-                },
+                onVideoQualitySelected = applyVideoQualitySelection,
                 availableAudioTracks = availableAudioTracks,
                 currentAudioTrackId = currentAudioTrackId,
-                onAudioTrackSelected = { selectedAudio ->
-                    currentAudioTrackId = selectedAudio.id
-                    if (selectedAudio.isDub) {
-                        val effectiveSubjId = selectedAudio.dubSubjectId.ifBlank {
-                            if (selectedAudio.label.contains("Original", ignoreCase = true)) movie.id else ""
-                        }
-                        if (effectiveSubjId.isNotBlank() || selectedAudio.dubDetailPath.isNotBlank()) {
-                            scope.launch(Dispatchers.IO) {
-                                try {
-                                    val currentItem = safeList.getOrNull(pagerState.currentPage)
-                                    val currentSeason = currentItem?.season ?: 1
-                                    val currentEp = currentItem?.episode ?: 1
-                                    val currentPos = exoPlayer.currentPosition
-
-                                    val dubResult = if (currentItem?.movie?.source.equals("lookr", ignoreCase = true)) {
-                                        val lookrStreams = com.example.data.api.LookrApiClient.fetchStreams(
-                                            subjectId = effectiveSubjId,
-                                            detailPath = selectedAudio.dubDetailPath,
-                                            se = currentSeason,
-                                            ep = currentEp
-                                        )
-                                        com.example.data.model.StreamPlayResult(
-                                            streams = lookrStreams,
-                                            hasResource = lookrStreams.isNotEmpty(),
-                                            defaultStream = lookrStreams.firstOrNull { it.resolution.contains("720") } ?: lookrStreams.firstOrNull()
-                                        )
-                                    } else {
-                                        MovieBoxApiClient.fetchPlayStreams(
-                                            context = context,
-                                            subjectId = effectiveSubjId,
-                                            detailPath = selectedAudio.dubDetailPath,
-                                            isShort = true,
-                                            season = currentSeason,
-                                            episode = currentEp
-                                        )
-                                    }
-                                    val validStreams = dubResult.streams.filter { it.url.isNotBlank() }
-                                    val digits = extractResolutionHeight(selectedQuality)
-                                    val matched = validStreams.firstOrNull { s ->
-                                        val clean = s.resolution.split(",").firstOrNull()?.filter { it.isDigit() } ?: ""
-                                        digits.isNotBlank() && (clean.contains(digits) || digits.contains(clean))
-                                    } ?: dubResult.defaultStream?.takeIf { it.url.isNotBlank() } ?: validStreams.firstOrNull()
-
-                                    if (matched != null && matched.url.isNotBlank()) {
-                                        currentEpisodeStreams = validStreams
-                                        val cacheKey = "${effectiveSubjId}_${currentSeason}_${currentEp}"
-                                        val dubQualities = validStreams.map { formatResolutionDisplay(it.resolution) }.distinct().sortedByDescending { extractResolutionHeight(it).toIntOrNull() ?: 0 }
-                                        val matchedQuality = formatResolutionDisplay(matched.resolution)
-                                        streamCache[cacheKey] = CachedShortStream(matched.url, matched.format, validStreams, dubQualities, matchedQuality)
-                                        val dubHeaders = if (currentItem?.movie?.source.equals("lookr", ignoreCase = true)) {
-                                            com.example.data.api.LookrApiClient.LOOKR_VIDEO_HEADERS
-                                        } else {
-                                            currentItem?.movie?.customHeaders ?: emptyMap()
-                                        }
-                                        withContext(Dispatchers.Main) {
-                                            val mediaSource = buildShortMediaSource(context, matched.url, matched.format, dubHeaders)
-                                            exoPlayer.setMediaSource(mediaSource)
-                                            exoPlayer.prepare()
-                                            if (currentPos > 0) exoPlayer.seekTo(currentPos)
-                                            exoPlayer.play()
-                                        }
-                                    } else {
-                                        withContext(Dispatchers.Main) {
-                                            Toast.makeText(context, "Dub stream not available for this episode", Toast.LENGTH_SHORT).show()
-                                        }
-                                    }
-                                } catch (e: Exception) {
-                                    Log.e("ShortsReelPlayer", "Error loading dub stream", e)
-                                }
-                            }
-                        }
-                    } else if (selectedAudio.groupIndex >= 0) {
-                        try {
-                            val trackGroup = exoPlayer.currentTracks.groups[selectedAudio.groupIndex]
-                            exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
-                                .buildUpon()
-                                .setOverrideForType(
-                                    TrackSelectionOverride(
-                                        trackGroup.mediaTrackGroup,
-                                        listOf(selectedAudio.trackIndex)
-                                    )
-                                )
-                                .build()
-                        } catch (_: Exception) {}
-                    }
-                }
+                onAudioTrackSelected = applyAudioTrackSelection
             )
         }
 
-        // CHOOSE EPISODE BOTTOM SHEET MODAL (Grid type)
-        if (showChooseEpisodeModal) {
+        // MOBILE FLOATING CLAY SETTINGS SHEET
+        if (!isTv && showSettingsDialog) {
+            val streamOptions = remember(currentEpisodeStreams) {
+                currentEpisodeStreams.filter { it.url.isNotBlank() }.distinctBy { it.clayDisplayLabel() }
+            }
+            val qualityLabels = remember(streamOptions, availableVideoQualities) {
+                if (streamOptions.isNotEmpty()) {
+                    streamOptions.map { it.clayDisplayLabel() }
+                } else {
+                    availableVideoQualities.map { q ->
+                        val h = extractResolutionHeight(q).toIntOrNull()
+                        if (h != null && h > 0) "${h}p" else q
+                    }.ifEmpty { listOf("720p") }
+                }
+            }
+            val activeQualityDigits = extractResolutionHeight(selectedQuality)
+            val selectedQualityIdx = remember(qualityLabels, activeQualityDigits, selectedQuality) {
+                qualityLabels.indexOfFirst { lbl ->
+                    val d = lbl.filter { it.isDigit() }
+                    (activeQualityDigits.isNotBlank() && d == activeQualityDigits) || lbl.equals(selectedQuality, ignoreCase = true)
+                }.coerceAtLeast(0)
+            }
+            val dubLabels = remember(availableAudioTracks) {
+                availableAudioTracks.map { it.label }.ifEmpty { listOf("Original Audio") }
+            }
+            val selectedDubIdx = remember(availableAudioTracks, currentAudioTrackId) {
+                availableAudioTracks.indexOfFirst { it.id == currentAudioTrackId }.coerceAtLeast(0)
+            }
+
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.6f))
+                    .background(Color.Black.copy(alpha = 0.48f))
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null
-                    ) {
-                        showChooseEpisodeModal = false
-                    },
+                    ) { showSettingsDialog = false },
                 contentAlignment = Alignment.BottomCenter
             ) {
-                val colorScheme = MaterialTheme.colorScheme
+                ClayShortsSettingsSheet(
+                    qualityLabels = qualityLabels,
+                    selectedQualityIndex = selectedQualityIdx,
+                    onSelectQualityIndex = { idx ->
+                        val chosenLabel = qualityLabels.getOrNull(idx)
+                        val mappedDisplay = if (chosenLabel != null) {
+                            availableVideoQualities.firstOrNull {
+                                extractResolutionHeight(it) == chosenLabel.filter { ch -> ch.isDigit() }
+                            } ?: chosenLabel
+                        } else selectedQuality
+                        applyVideoQualitySelection(mappedDisplay)
+                    },
+                    dubLabels = dubLabels,
+                    selectedDubIndex = selectedDubIdx,
+                    onSelectDubIndex = { idx ->
+                        availableAudioTracks.getOrNull(idx)?.let { applyAudioTrackSelection(it) }
+                    },
+                    onDismiss = { showSettingsDialog = false }
+                )
+            }
+        }
+
+        // MOBILE FLOATING CLAY ASPECT RATIO SHEET
+        if (!isTv && showAspectSheet) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.48f))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) { showAspectSheet = false },
+                contentAlignment = Alignment.BottomCenter
+            ) {
+                ClayShortsAspectSheet(
+                    activeMode = aspectMode,
+                    onSelectMode = { mode ->
+                        aspectMode = mode
+                        showAspectSheet = false
+                    },
+                    onDismiss = { showAspectSheet = false }
+                )
+            }
+        }
+
+        // CHOOSE EPISODE FLOATING CLAY SHEET (Flutter parity: Lavender floating card, 44x5 handle, ClayEpisodesPickerContent)
+        if (showChooseEpisodeModal) {
+            val clay = ClayTheme.colors
+            val sheetBg = if (clay.isDark) clay.surfaceElevated else ClayPalette.PlayerLavender
+            val handleColor = if (clay.isDark) clay.textMuted.copy(alpha = 0.45f) else Color(0xFFB7AEDF)
+            val episodeNums = remember(safeList) { safeList.map { it.episode } }
+            val currentEpNum = safeList.getOrNull(pagerState.currentPage)?.episode ?: 1
+
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.48f))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) { showChooseEpisodeModal = false },
+                contentAlignment = Alignment.BottomCenter
+            ) {
                 Surface(
-                    shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
-                    color = colorScheme.surface,
+                    shape = RoundedCornerShape(10.dp),
+                    color = sheetBg,
+                    shadowElevation = 20.dp,
                     modifier = Modifier
                         .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .padding(start = 12.dp, end = 12.dp, bottom = 16.dp)
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null
-                        ) { /* prevent dismiss when clicking modal sheet */ }
+                        ) {}
+                        .testTag("shorts_episodes_sheet")
                 ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .navigationBarsPadding()
-                            .padding(horizontal = 16.dp, vertical = 14.dp)
+                            .padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 14.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        // Header
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Column {
-                                Text(
-                                    text = "All Episodes",
-                                    color = colorScheme.onSurface,
-                                    fontSize = 17.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Text(
-                                    text = "${safeList.size} Episodes available",
-                                    color = colorScheme.onSurfaceVariant,
-                                    fontSize = 12.sp
-                                )
-                            }
-                            IconButton(
-                                onClick = { showChooseEpisodeModal = false },
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .background(colorScheme.surfaceVariant, CircleShape)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Close,
-                                    contentDescription = "Close",
-                                    tint = colorScheme.onSurface,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(12.dp))
-
-                        // Range Selector (for series with more than 25 episodes)
-                        val totalPages = (safeList.size + 24) / 25
-                        var selectedRangeIndex by remember {
-                            mutableStateOf((pagerState.currentPage / 25).coerceIn(0, (totalPages - 1).coerceAtLeast(0)))
-                        }
-
-                        if (totalPages > 1) {
-                            LazyRow(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(bottom = 12.dp),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                items(totalPages) { rIdx ->
-                                    val startEp = rIdx * 25 + 1
-                                    val endEp = minOf((rIdx + 1) * 25, safeList.size)
-                                    val isSelected = selectedRangeIndex == rIdx
-                                    Surface(
-                                        shape = RoundedCornerShape(16.dp),
-                                        color = if (isSelected) colorScheme.primary else colorScheme.surfaceVariant,
-                                        modifier = Modifier.clickable { selectedRangeIndex = rIdx }
-                                    ) {
-                                        Text(
-                                            text = "$startEp-$endEp",
-                                            color = if (isSelected) colorScheme.onPrimary else colorScheme.onSurfaceVariant,
-                                            fontSize = 12.sp,
-                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        // 5-Column Grid of Episodes
-                        val startEpisodeIndex = if (totalPages > 1) selectedRangeIndex * 25 else 0
-                        val endEpisodeIndex = if (totalPages > 1) minOf((selectedRangeIndex + 1) * 25, safeList.size) else safeList.size
-                        val episodeSublist = safeList.subList(startEpisodeIndex, endEpisodeIndex)
-
-                        LazyVerticalGrid(
-                            columns = GridCells.Fixed(5),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        Box(
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(max = 300.dp)
-                        ) {
-                            itemsIndexed(episodeSublist) { localIdx, epItem ->
-                                val globalIdx = startEpisodeIndex + localIdx
-                                val isCurrentPlaying = globalIdx == pagerState.currentPage
-
-                                Surface(
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = if (isCurrentPlaying) colorScheme.primary else colorScheme.surfaceVariant,
-                                    modifier = Modifier
-                                        .height(46.dp)
-                                        .clickable {
-                                            scope.launch {
-                                                pagerState.scrollToPage(globalIdx)
-                                            }
-                                            showChooseEpisodeModal = false
-                                        }
-                                ) {
-                                    Box(
-                                        contentAlignment = Alignment.Center,
-                                        modifier = Modifier.fillMaxSize()
-                                    ) {
-                                        Text(
-                                            text = epItem.episodeFormatted.toIntOrNull()?.toString() ?: epItem.episodeFormatted,
-                                            color = if (isCurrentPlaying) colorScheme.onPrimary else colorScheme.onSurface,
-                                            fontSize = 14.sp,
-                                            fontWeight = if (isCurrentPlaying) FontWeight.Bold else FontWeight.Medium
-                                        )
-                                    }
+                                .width(44.dp)
+                                .height(5.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(handleColor)
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        ClayEpisodesPickerContent(
+                            seasons = emptyList(),
+                            selectedSeason = 1,
+                            onSelectSeason = {},
+                            episodeNumbers = episodeNums,
+                            selectedEpisode = currentEpNum,
+                            crossAxisCount = 5,
+                            pageSize = 25,
+                            onSelectEpisode = { epNum ->
+                                val targetIdx = safeList.indexOfFirst { it.episode == epNum }
+                                if (targetIdx >= 0) {
+                                    scope.launch { pagerState.scrollToPage(targetIdx) }
                                 }
+                                showChooseEpisodeModal = false
                             }
-                        }
+                        )
                     }
                 }
             }
+        }
+
+        // DOWNLOAD QUALITY & EPISODE DIALOG
+        if (showDownloadDialog) {
+            val currentItem = safeList.getOrNull(pagerState.currentPage)
+            val activeDub = availableAudioTracks.find { it.id == currentAudioTrackId }
+            val activeItemMovie = currentItem?.movie ?: movie
+            val epSeason = (currentItem?.season ?: selectedSeason).coerceAtLeast(1)
+            val epNumber = currentItem?.episode ?: 1
+            DownloadQualityDialog(
+                show = true,
+                movieTitle = activeItemMovie.title.ifBlank { movie.title },
+                currentDubLabel = activeDub?.label ?: "",
+                availableStreams = currentEpisodeStreams,
+                isSeriesOrShorts = true,
+                availableSeasons = listOf(epSeason),
+                seasonEpisodesMap = mapOf(epSeason to safeList.map { it.episode }),
+                currentSeason = epSeason,
+                currentEpisode = epNumber,
+                isShortsPlayer = true,
+                onDismissRequest = { showDownloadDialog = false },
+                onDownloadConfirmed = { quality, downloadUrl ->
+                    val finalUrl = downloadUrl.ifBlank {
+                        activePlayingStreamUrl.ifBlank { currentItem?.directStreamUrl ?: "" }
+                    }
+                    MovieDownloadManager.getInstance(context).startDownload(
+                        movie = activeItemMovie,
+                        quality = quality,
+                        downloadUrl = finalUrl,
+                        dubLabel = activeDub?.label ?: "",
+                        seasonNumber = epSeason,
+                        episodeNumber = epNumber,
+                        isSeries = true
+                    )
+                    Toast.makeText(
+                        context,
+                        "Download started: ${activeItemMovie.title} Ep $epNumber ($quality)",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                },
+                onBatchDownloadConfirmed = { quality, downloadUrl, selectedEps ->
+                    val dm = MovieDownloadManager.getInstance(context)
+                    selectedEps.forEach { (sNum, epNum) ->
+                        val finalUrl = if (sNum == epSeason && epNum == epNumber) {
+                            downloadUrl.ifBlank {
+                                activePlayingStreamUrl.ifBlank { currentItem?.directStreamUrl ?: "" }
+                            }
+                        } else ""
+                        dm.startDownload(
+                            movie = activeItemMovie,
+                            quality = quality,
+                            downloadUrl = finalUrl,
+                            dubLabel = activeDub?.label ?: "",
+                            seasonNumber = sNum,
+                            episodeNumber = epNum,
+                            isSeries = true
+                        )
+                    }
+                    val msg = if (selectedEps.size > 1) {
+                        "Downloading ${selectedEps.size} episodes ($quality)"
+                    } else {
+                        "Download started: ${activeItemMovie.title} Ep ${selectedEps.firstOrNull()?.second ?: epNumber} ($quality)"
+                    }
+                    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                }
+            )
         }
     }
 }

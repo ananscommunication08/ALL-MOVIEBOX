@@ -29,4 +29,10 @@ interface DownloadDao {
 
     @Query("SELECT * FROM movie_downloads WHERE status = 'COMPLETED'")
     suspend fun getCompletedDownloads(): List<DownloadItem>
+
+    @Query("DELETE FROM movie_downloads WHERE taskGroupId = :groupId")
+    suspend fun deleteByGroupId(groupId: String)
+
+    @Query("SELECT * FROM movie_downloads WHERE taskGroupId = :groupId")
+    suspend fun getDownloadsByGroupId(groupId: String): List<DownloadItem>
 }

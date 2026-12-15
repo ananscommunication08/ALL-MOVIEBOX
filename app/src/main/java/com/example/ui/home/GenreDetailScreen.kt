@@ -4,13 +4,16 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -20,33 +23,35 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Surface
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.MovieFilter
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.CategorySection
 import com.example.data.model.MovieItem
-import com.example.ui.home.components.MovieCard
-import com.example.ui.home.components.MovieLandscapeCard
-import com.example.ui.theme.DarkBackground
-import com.example.ui.theme.DarkSurface
-import com.example.ui.theme.DarkSurfaceBorder
-import com.example.ui.theme.MovieBoxRed
+import com.example.ui.theme.ClayContainer
+import com.example.ui.theme.ClayGridLoadMoreFooter
+import com.example.ui.theme.ClayIconButton
+import com.example.ui.theme.ClayLandscapeMovieCard
+import com.example.ui.theme.ClayPalette
+import com.example.ui.theme.ClayPortraitMovieCard
+import com.example.ui.theme.ClayShimmerBox
+import com.example.ui.theme.ClayTheme
+import com.example.ui.theme.clayCrimsonOrb
 
 @Composable
 fun GenreDetailScreen(
@@ -62,12 +67,11 @@ fun GenreDetailScreen(
     onLoadMore: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    // Android hardware / gesture navigation handles back navigation
     BackHandler(onBack = onBackClick)
 
+    val clay = ClayTheme.colors
     val gridState = rememberLazyGridState()
 
-    // Continuously detect when user scrolls near the end to fetch more data
     val shouldLoadMore by remember(hasMore, isLoadingMore, isLoading) {
         derivedStateOf {
             if (!hasMore || isLoadingMore || isLoading) return@derivedStateOf false
@@ -75,7 +79,6 @@ fun GenreDetailScreen(
             val totalItems = layoutInfo.totalItemsCount
             if (totalItems == 0) return@derivedStateOf false
             val lastVisibleIndex = layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-            // Trigger fetch when within last 8 items or scrolled to the end
             lastVisibleIndex >= totalItems - 8
         }
     }
@@ -89,94 +92,131 @@ fun GenreDetailScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(DarkBackground)
+            .background(clay.canvas)
             .statusBarsPadding()
+            .navigationBarsPadding()
             .testTag("genre_detail_screen_${section.id}")
     ) {
-        // Top Header Bar: Clean header with ONLY the title (back icon, count, and extra text removed)
-        Surface(
-            color = DarkSurface.copy(alpha = 0.95f),
-            modifier = Modifier.fillMaxWidth()
+        // Clay Top Bar matching ViewMoreScreen
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 12.dp, top = 10.dp, end = 16.dp, bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically
+            ClayIconButton(
+                icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                contentDescription = "Back",
+                onClick = onBackClick
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            ClayContainer(
+                modifier = Modifier.weight(1f),
+                radius = 18.dp,
+                depth = 0.78f,
+                color = clay.surfaceElevated,
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
             ) {
-                // Accent indicator bar
-                Box(
-                    modifier = Modifier
-                        .width(3.5.dp)
-                        .height(18.dp)
-                        .clip(RoundedCornerShape(2.dp))
-                        .background(MovieBoxRed)
-                )
-
-                Spacer(modifier = Modifier.width(8.dp))
-
-                // Title only
-                Text(
-                    text = section.title,
-                    color = Color.White,
-                    fontSize = 19.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.testTag("genre_detail_title")
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .width(5.dp)
+                            .height(18.dp)
+                            .clayCrimsonOrb(radius = 99.dp)
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text(
+                        text = section.title,
+                        color = clay.textPrimary,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = (-0.2).sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag("genre_detail_title")
+                    )
+                }
             }
         }
 
         val effectiveIsShorts = isShortsPage || section.isShortsSection
         val effectiveIsLandscape = isLandscape || section.isLandscapeDetected
 
-        // Body Content: Movies Grid
-        Box(modifier = Modifier.fillMaxSize()) {
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val portraitColumns = when {
+                maxWidth >= 820.dp -> 5
+                maxWidth >= 560.dp -> 4
+                else -> 3
+            }
+
             if (isLoading && movies.isEmpty()) {
-                // Initial Loading State
-                Column(
-                    modifier = Modifier.fillMaxSize(),
-                    verticalArrangement = Arrangement.Center,
-                    horizontalAlignment = Alignment.CenterHorizontally
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(portraitColumns),
+                    userScrollEnabled = false,
+                    contentPadding = PaddingValues(16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                    modifier = Modifier.fillMaxSize()
                 ) {
-                    CircularProgressIndicator(
-                        color = MovieBoxRed,
-                        modifier = Modifier.size(36.dp),
-                        strokeWidth = 3.dp
-                    )
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Text(
-                        text = "Loading titles...",
-                        color = Color(0xFFA1A1AA),
-                        fontSize = 13.sp
-                    )
+                    items(12) {
+                        ClayShimmerBox(
+                            radius = 18.dp,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .aspectRatio(0.62f)
+                        )
+                    }
                 }
             } else if (movies.isEmpty()) {
-                // Empty state
-                Column(
-                    modifier = Modifier.fillMaxSize(),
-                    verticalArrangement = Arrangement.Center,
-                    horizontalAlignment = Alignment.CenterHorizontally
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(24.dp),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        text = "No movies found in this category",
-                        color = Color(0xFFA1A1AA),
-                        fontSize = 14.sp
-                    )
+                    ClayContainer(
+                        radius = 26.dp,
+                        depth = 0.85f,
+                        color = clay.surfaceElevated,
+                        contentPadding = PaddingValues(24.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Icon(
+                                imageVector = Icons.Rounded.MovieFilter,
+                                contentDescription = null,
+                                tint = ClayPalette.MovieBoxRed,
+                                modifier = Modifier.size(40.dp)
+                            )
+                            Spacer(modifier = Modifier.height(12.dp))
+                            Text(
+                                text = "No titles available yet",
+                                color = clay.textPrimary,
+                                fontSize = 15.5.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                textAlign = TextAlign.Center
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = "Try opening another category or check back shortly.",
+                                color = clay.textSecondary,
+                                fontSize = 12.5.sp,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                    }
                 }
             } else {
-                // Movie Grid with Infinite Scroll pagination
                 val gridColumns = if (effectiveIsLandscape) {
-                    GridCells.Adaptive(minSize = 150.dp)
+                    GridCells.Adaptive(minSize = 156.dp)
                 } else {
-                    GridCells.Adaptive(minSize = 108.dp)
+                    GridCells.Fixed(portraitColumns)
                 }
 
                 LazyVerticalGrid(
                     columns = gridColumns,
                     state = gridState,
-                    contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 14.dp, bottom = 36.dp),
+                    contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 36.dp),
                     horizontalArrangement = Arrangement.spacedBy(if (effectiveIsLandscape) 12.dp else 10.dp),
                     verticalArrangement = Arrangement.spacedBy(if (effectiveIsLandscape) 14.dp else 12.dp),
                     modifier = Modifier.fillMaxSize()
@@ -184,7 +224,6 @@ fun GenreDetailScreen(
                     itemsIndexed(movies, key = { index, item ->
                         if (item.id.isNotBlank()) "${item.id}_$index" else "${item.title}_$index"
                     }) { index, movie ->
-                        // Fallback check on individual item composition near the end
                         if (index >= movies.size - 4 && hasMore && !isLoadingMore && !isLoading) {
                             LaunchedEffect(index) {
                                 onLoadMore()
@@ -192,49 +231,29 @@ fun GenreDetailScreen(
                         }
 
                         if (effectiveIsLandscape) {
-                            MovieLandscapeCard(
+                            ClayLandscapeMovieCard(
                                 movie = movie,
                                 onClick = { onMovieClick(movie, movies, effectiveIsShorts) },
                                 modifier = Modifier.fillMaxWidth(),
-                                useFixedDimension = false,
-                                forceShortsTag = effectiveIsShorts
+                                useFixedDimension = false
                             )
                         } else {
-                            MovieCard(
+                            ClayPortraitMovieCard(
                                 movie = movie,
                                 onClick = { onMovieClick(movie, movies, effectiveIsShorts) },
                                 modifier = Modifier.fillMaxWidth(),
-                                useFixedDimension = false,
-                                forceShortsTag = effectiveIsShorts
+                                useFixedDimension = false
                             )
                         }
                     }
 
-                    // Loading more footer indicator while data is being fetched
-                    if (isLoadingMore) {
+                    if (isLoadingMore || hasMore) {
                         item(span = { GridItemSpan(maxLineSpan) }) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 16.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    CircularProgressIndicator(
-                                        color = MovieBoxRed,
-                                        modifier = Modifier.size(20.dp),
-                                        strokeWidth = 2.dp
-                                    )
-                                    Text(
-                                        text = "Loading more movies...",
-                                        color = Color(0xFFA1A1AA),
-                                        fontSize = 12.sp
-                                    )
-                                }
-                            }
+                            ClayGridLoadMoreFooter(
+                                isLoadingMore = isLoadingMore,
+                                hasMore = hasMore,
+                                onLoadMore = onLoadMore
+                            )
                         }
                     }
                 }

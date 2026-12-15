@@ -8,6 +8,7 @@ import com.example.data.model.SaavnAlbumItem
 import com.example.data.model.SaavnHomeData
 import com.example.data.model.SaavnPlaylistItem
 import com.example.data.model.SaavnSongItem
+import com.example.data.model.toSaavnMovieItem
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.withContext
@@ -76,6 +77,11 @@ object JioSaavnApiClient {
 
     @Volatile
     private var cachedHomeData: SaavnHomeData? = null
+
+    @Volatile
+    private var cachedHomeAtMs: Long = 0L
+
+    private const val HOME_CACHE_TTL_MS = 5L * 60L * 1000L
 
     private const val USER_AGENT =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36"
@@ -362,72 +368,110 @@ object JioSaavnApiClient {
     /**
      * Parse MediaItem from JioSaavn JSON object (Mixed content: Song, Album, Playlist, Artist)
      */
-     fun parseMediaItem(obj: JSONObject): MediaItem {
-         val rawType = obj.optString("type", "").lowercase().trim()
-         val moreInfo = obj.optJSONObject("more_info")
-         val moreType = moreInfo?.optString("type", "")?.lowercase()?.trim() ?: ""
-         val subType = obj.optString("subtype", "").lowercase().trim()
+    fun parseMediaItem(obj: JSONObject, defaultType: MediaType? = null): MediaItem {
+        val rawType = obj.optString("type", "").lowercase().trim()
+        val moreInfo = obj.optJSONObject("more_info")
 
-         val encryptedMediaUrl = moreInfo?.optString("encrypted_media_url")
-             ?: obj.optString("encrypted_media_url", "")
-         val hasEncryptedMedia = encryptedMediaUrl.isNotBlank()
+        val encryptedMediaUrl = (moreInfo?.optString("encrypted_media_url")
+            ?: obj.optString("encrypted_media_url", "")).trim()
+        val permaUrl = (obj.optString("perma_url")
+            .ifBlank { moreInfo?.optString("perma_url").orEmpty() }).trim()
+        val stationQuery = cleanText(
+            moreInfo?.optString("query")
+                ?.ifBlank { moreInfo.optString("featured_station_type") }
+                ?.ifBlank { obj.optString("station_display_text") }
+                ?: obj.optString("station_display_text")
+        )
 
-         // Accurate item type detection:
-         // 1. If encrypted_media_url is present, or type is "song"/"track", it is definitely a single song/music track!
-         // 2. If type is "album", it is an Album!
-         // 3. If type is "playlist"/"chart"/"channel", it is a Playlist!
-         // 4. If type is "artist", it is an Artist!
-         val type = when {
-             hasEncryptedMedia || rawType == "song" || rawType == "track" || moreType == "song" || moreType == "track" || subType == "song" -> MediaType.SONG
-             rawType == "album" || moreType == "album" || subType == "album" -> MediaType.ALBUM
-             rawType == "playlist" || moreType == "playlist" || subType == "playlist" ||
-                 rawType == "chart" || rawType == "channel" || rawType == "radio" -> MediaType.PLAYLIST
-             rawType == "artist" || moreType == "artist" -> MediaType.ARTIST
-             moreInfo?.has("song_count") == true -> MediaType.ALBUM
-             else -> MediaType.SONG
-         }
+        val type = when {
+            encryptedMediaUrl.isNotEmpty() || rawType == "song" || rawType == "track" -> MediaType.SONG
+            rawType == "album" -> MediaType.ALBUM
+            rawType == "playlist" ||
+                rawType == "chart" ||
+                rawType == "channel" ||
+                rawType == "mix" ||
+                rawType.contains("radio") ||
+                rawType == "featured" ||
+                rawType == "station" -> MediaType.PLAYLIST
+            rawType == "artist" -> MediaType.ARTIST
+            else -> defaultType ?: MediaType.SONG
+        }
 
-         val id = obj.optString("id", obj.optString("listid", obj.optString("songid", obj.optString("albumid", "")))).ifBlank { obj.optString("perma_url") }
-         val title = cleanText(obj.optString("title").ifBlank { obj.optString("name") })
+        val id = obj.optString(
+            "id",
+            obj.optString(
+                "listid",
+                obj.optString(
+                    "songid",
+                    obj.optString(
+                        "albumid",
+                        obj.optString(
+                            "artistid",
+                            obj.optString(
+                                "artistId",
+                                moreInfo?.optString("listid").orEmpty()
+                            )
+                        )
+                    )
+                )
+            )
+        ).ifBlank { permaUrl }.trim()
 
-         val subtitle = cleanText(
-             obj.optString("subtitle").ifBlank {
-                 moreInfo?.optString("subtitle")?.ifBlank {
-                     moreInfo?.optString("music")?.ifBlank {
-                         moreInfo?.optString("singers")?.ifBlank {
-                             moreInfo?.optString("artistMap")?.ifBlank {
-                                 moreInfo?.optString("firstname")?.ifBlank {
-                                     obj.optString("header_desc")
-                                 } ?: ""
-                             } ?: ""
-                         } ?: ""
-                     } ?: ""
-                 } ?: obj.optString("header_desc")
-             }
-         )
+        val title = cleanText(obj.optString("title").ifBlank { obj.optString("name") })
 
-         var image = obj.optString("image")
-         if (image.isBlank() && moreInfo != null) {
-             image = moreInfo.optString("image")
-         }
-         val hdImage = getHighQualityImage(image)
+        val subtitle = cleanText(
+            obj.optString("subtitle").ifBlank {
+                moreInfo?.optString("subtitle")?.ifBlank {
+                    moreInfo.optString("music").ifBlank {
+                        moreInfo.optString("singers").ifBlank {
+                            obj.optString("header_desc")
+                        }
+                    }
+                } ?: obj.optString("header_desc")
+            }
+        )
 
-         val language = cleanText(obj.optString("language", "hindi"))
-         val followerCount = (moreInfo?.optString("follower_count") ?: "0").toLongOrNull() ?: 0L
-         val songCount = (moreInfo?.optString("song_count") ?: "0").toIntOrNull() ?: 0
+        var image = obj.optString("image")
+        if (image.isBlank() && moreInfo != null) {
+            image = moreInfo.optString("image")
+        }
+        val hdImage = getHighQualityImage(image)
 
-         return MediaItem(
-             id = id,
-             title = title,
-             subtitle = subtitle,
-             imageUrl = hdImage,
-             type = type,
-             language = language,
-             followerCount = followerCount,
-             songCount = songCount,
-             encryptedMediaUrl = encryptedMediaUrl
-         )
-     }
+        val language = cleanText(
+            moreInfo?.optString("language")?.ifBlank { obj.optString("language", "hindi") }
+                ?: obj.optString("language", "hindi")
+        ).ifBlank { "hindi" }
+        val followerCount = (moreInfo?.optString("follower_count") ?: "0").toLongOrNull() ?: 0L
+        val songCount = (moreInfo?.optString("song_count") ?: "0").toIntOrNull() ?: 0
+        val durationSec = (moreInfo?.optString("duration") ?: obj.optString("duration", "0")).toIntOrNull() ?: 0
+
+        return MediaItem(
+            id = id,
+            title = title,
+            subtitle = subtitle,
+            imageUrl = hdImage,
+            type = type,
+            language = language,
+            followerCount = followerCount,
+            songCount = songCount,
+            encryptedMediaUrl = encryptedMediaUrl,
+            durationSec = durationSec,
+            permaUrl = permaUrl,
+            rawType = rawType,
+            stationQuery = stationQuery
+        )
+    }
+
+    private fun isJunkMediaTitle(rawTitle: String): Boolean {
+        val lower = rawTitle.trim().lowercase()
+        return lower.isEmpty() ||
+            lower == "this is a sample track" ||
+            lower.startsWith("this is a sample tr") ||
+            lower == "sample track" ||
+            lower == "test track"
+    }
+
+    private fun isJunkSampleTrack(song: SaavnSongItem): Boolean = isJunkMediaTitle(song.title)
 
     /**
      * Helper to format artist follower counts like 38245100 -> "38.2M Fans"
@@ -443,172 +487,317 @@ object JioSaavnApiClient {
         }
     }
 
+    private fun MediaItem.toSaavnArtistItem(): com.example.data.model.SaavnArtistItem =
+        com.example.data.model.SaavnArtistItem(
+            id = id,
+            name = title,
+            image = getHighQualityImage(),
+            role = subtitle.ifBlank { "Artist" },
+            followerCount = if (followerCount > 0L) formatFollowers(followerCount.toString()) else extraInfo,
+            isVerified = true
+        )
+
+    private fun SaavnSongItem.toHomeMediaItem(): MediaItem =
+        MediaItem(
+            id = id,
+            title = title,
+            subtitle = artist.ifBlank { subtitle },
+            imageUrl = image,
+            type = MediaType.SONG,
+            language = language,
+            encryptedMediaUrl = encryptedMediaUrl,
+            durationSec = durationSec
+        )
+
+    private fun SaavnAlbumItem.toHomeMediaItem(): MediaItem =
+        MediaItem(
+            id = id,
+            title = title,
+            subtitle = artist.ifBlank { subtitle },
+            imageUrl = image,
+            type = MediaType.ALBUM,
+            language = language,
+            songCount = songCount
+        )
+
+    private fun SaavnPlaylistItem.toHomeMediaItem(): MediaItem =
+        MediaItem(
+            id = id,
+            title = title,
+            subtitle = subtitle,
+            imageUrl = image,
+            type = MediaType.PLAYLIST,
+            songCount = songCount,
+            followerCount = followerCount
+        )
+
+    private fun com.example.data.model.SaavnArtistItem.toHomeMediaItem(): MediaItem =
+        MediaItem(
+            id = id,
+            title = name,
+            subtitle = role.ifBlank { "Artist" },
+            imageUrl = image,
+            type = MediaType.ARTIST,
+            extraInfo = followerCount
+        )
+
     /**
-     * Fetch JioSaavn Home / Editorial Feed with automatic mirror rotation and fallback caching.
+     * Fetch JioSaavn Home Feed matching Flutter JioSaavnApiService.fetchHomeFeed() 100%.
      */
-    suspend fun fetchHomeFeed(): SaavnHomeData = withContext(Dispatchers.IO) {
+    suspend fun fetchHomeFeed(forceRefresh: Boolean = false): SaavnHomeData = withContext(Dispatchers.IO) {
+        val now = System.currentTimeMillis()
+        val existingCache = cachedHomeData
+        if (!forceRefresh &&
+            existingCache != null &&
+            !existingCache.isHomeEmpty() &&
+            (now - cachedHomeAtMs) < HOME_CACHE_TTL_MS
+        ) {
+            return@withContext existingCache
+        }
+
         try {
-            // Master Launch Data API - official JioSaavn single master endpoint
-            val launchDataDeferred = async {
+            val launchDeferred = async {
                 fetchJsonObject("__call=webapi.getLaunchData&api_version=4&_format=json&_marker=0&ctx=web6dot0")
             }
-            // API 2: Pop Hits Curated Playlist & Pop Hindi Albums (Dedicated Clean Data)
-            val popHitsPlaylistDeferred = async {
-                fetchJsonObject("__call=playlist.getDetails&_format=json&cc=in&_marker=0&listid=1302009985")
-            }
-            val popHindiAlbumsDeferred = async {
-                searchAlbums("Pop Hindi", page = 1, limit = 15)
-            }
-            // PART 3: Top Artists Carousel API
-            val topArtistsDeferred = async {
-                getTopArtists(page = 1, limit = 50)
-            }
-            // Additional fallback endpoints
             val chartsDeferred = async {
                 fetchJsonArray("__call=content.getCharts&_format=json&_marker=0&ctx=web6dot0&api_version=4")
             }
-
-            val launchDataObj = launchDataDeferred.await()
-            val popHitsPlaylist = popHitsPlaylistDeferred.await()
-            val popHindiAlbums = popHindiAlbumsDeferred.await()
-            val topArtists = topArtistsDeferred.await()
-            val chartsArray = chartsDeferred.await()
+            val albumsDeferred = async {
+                fetchJsonArray("__call=content.getAlbums&_format=json&_marker=0&ctx=web6dot0&api_version=4&n=20&p=1")
+            }
+            val artistsDeferred = async {
+                fetchJsonArray("__call=social.getTopArtists&_format=json&_marker=0&ctx=web6dot0&api_version=4")
+            }
 
             val trendingNow = mutableListOf<MediaItem>()
             val editorialPicks = mutableListOf<MediaItem>()
+            val newReleasesPopHindi = mutableListOf<MediaItem>()
             val newTrendingAlbums = mutableListOf<MediaItem>()
+            val popHindiAlbums = mutableListOf<MediaItem>()
             val topCharts = mutableListOf<MediaItem>()
             val genresAndMoods = mutableListOf<MediaItem>()
+            val topArtistItems = mutableListOf<MediaItem>()
             val freeHits = mutableListOf<MediaItem>()
-            val devotional = mutableListOf<MediaItem>()
             val bestOf90s = mutableListOf<MediaItem>()
-            val popHindiItems = mutableListOf<MediaItem>()
 
             fun addMediaItems(
                 arr: JSONArray?,
                 targetList: MutableList<MediaItem>,
-                defaultType: MediaType? = null,
-                badge: String = ""
+                defaultType: MediaType? = null
             ) {
                 if (arr == null) return
                 for (i in 0 until arr.length()) {
                     val obj = arr.optJSONObject(i) ?: continue
-                    val rawItem = parseMediaItem(obj)
-                    val hasExplicitTypeOrMedia = obj.has("type") ||
-                        obj.optJSONObject("more_info")?.has("type") == true ||
-                        !rawItem.encryptedMediaUrl.isNullOrBlank()
-
-                    var item = if (!hasExplicitTypeOrMedia && defaultType != null) {
-                        rawItem.copy(type = defaultType)
-                    } else {
-                        rawItem
-                    }
-                    if (badge.isNotBlank()) {
-                        item = item.copy(badge = badge)
-                    }
-                    if (item.title.isNotBlank() && targetList.none { it.id == item.id || it.title.equals(item.title, ignoreCase = true) }) {
-                        targetList.add(item)
+                    val parsed = parseMediaItem(obj, defaultType = defaultType)
+                    if (!isJunkMediaTitle(parsed.title) &&
+                        targetList.none { e ->
+                            (parsed.id.isNotBlank() && e.id == parsed.id) ||
+                                e.title.equals(parsed.title, ignoreCase = true)
+                        }
+                    ) {
+                        targetList.add(parsed)
                     }
                 }
             }
 
-            // 1. Process Master Launch Data (Section mapping per guide)
+            val launchDataObj = launchDeferred.await()
             if (launchDataObj != null) {
-                // Section 1: Trending Now - json["new_trending"]
                 addMediaItems(extractArrayFromField(launchDataObj, "new_trending"), trendingNow)
-                // Section 2: Editorial Picks - json["top_playlists"]
                 addMediaItems(extractArrayFromField(launchDataObj, "top_playlists"), editorialPicks, defaultType = MediaType.PLAYLIST)
-                // Section 3: New Trending Albums - json["new_albums"]
-                addMediaItems(extractArrayFromField(launchDataObj, "new_albums"), newTrendingAlbums, defaultType = MediaType.ALBUM, badge = "ALBUM")
-                // Section 4: Top Charts - json["charts"]
+                addMediaItems(extractArrayFromField(launchDataObj, "new_albums"), newTrendingAlbums, defaultType = MediaType.ALBUM)
                 addMediaItems(extractArrayFromField(launchDataObj, "charts"), topCharts, defaultType = MediaType.PLAYLIST)
-                // Section 5: Top Genres & Moods - json["browse_discover"]
-                addMediaItems(extractArrayFromField(launchDataObj, "browse_discover"), genresAndMoods, defaultType = MediaType.PLAYLIST, badge = "GENRE")
-                // Section 6: Free Hits - json["promo:vx:data:68"]
-                addMediaItems(extractArrayFromField(launchDataObj, "promo:vx:data:68"), freeHits, defaultType = MediaType.PLAYLIST, badge = "FREE HITS")
-                // Section 7: Jai Ganesh & Devotional - json["promo:vx:data:112"] or 107
-                addMediaItems(extractArrayFromField(launchDataObj, "promo:vx:data:112") ?: extractArrayFromField(launchDataObj, "promo:vx:data:107"), devotional, defaultType = MediaType.PLAYLIST, badge = "BHAKTI")
-                // Section 8: Best of 90s - json["promo:vx:data:185"] or 211
-                addMediaItems(extractArrayFromField(launchDataObj, "promo:vx:data:185") ?: extractArrayFromField(launchDataObj, "promo:vx:data:211"), bestOf90s, defaultType = MediaType.PLAYLIST, badge = "90s RETRO")
-            }
+                addMediaItems(extractArrayFromField(launchDataObj, "browse_discover"), genresAndMoods, defaultType = MediaType.PLAYLIST)
+                addMediaItems(
+                    extractArrayFromField(launchDataObj, "artist_recos")
+                        ?: extractArrayFromField(launchDataObj, "top_artists"),
+                    topArtistItems,
+                    defaultType = MediaType.ARTIST
+                )
+                addMediaItems(extractArrayFromField(launchDataObj, "tag_mixes"), genresAndMoods, defaultType = MediaType.PLAYLIST)
+                addMediaItems(
+                    extractArrayFromField(launchDataObj, "radio")
+                        ?: extractArrayFromField(launchDataObj, "featured_stations"),
+                    genresAndMoods,
+                    defaultType = MediaType.PLAYLIST
+                )
 
-            // Fallback for promotional sections if promo keys rotated
-            if (freeHits.isEmpty()) {
-                val searchRes = searchPlaylists("Free Hits", limit = 10)
-                for (p in searchRes) {
-                    freeHits.add(MediaItem(id = p.id, title = p.title, subtitle = p.subtitle.ifBlank { "Free Hits" }, imageUrl = p.image, type = MediaType.PLAYLIST, badge = "FREE HITS"))
-                }
-            }
-            if (devotional.isEmpty()) {
-                val searchRes = searchPlaylists("Bhakti", limit = 10)
-                for (p in searchRes) {
-                    devotional.add(MediaItem(id = p.id, title = p.title, subtitle = p.subtitle.ifBlank { "Devotional" }, imageUrl = p.image, type = MediaType.PLAYLIST, badge = "BHAKTI"))
-                }
-            }
-            if (bestOf90s.isEmpty()) {
-                val searchRes = searchPlaylists("90s Bollywood", limit = 10)
-                for (p in searchRes) {
-                    bestOf90s.add(MediaItem(id = p.id, title = p.title, subtitle = p.subtitle.ifBlank { "90s Retro" }, imageUrl = p.image, type = MediaType.PLAYLIST, badge = "90s RETRO"))
-                }
-            }
+                val staticRootKeys = setOf(
+                    "new_trending",
+                    "top_playlists",
+                    "new_albums",
+                    "charts",
+                    "browse_discover",
+                    "artist_recos",
+                    "top_artists",
+                    "tag_mixes",
+                    "radio",
+                    "featured_stations",
+                    "modules",
+                    "global_config"
+                )
+                val scannedKeys = mutableSetOf<String>()
+                val modulesObj = launchDataObj.optJSONObject("modules")
 
-            // Ensure Top Charts has rich list
-            addMediaItems(chartsArray, topCharts, defaultType = MediaType.PLAYLIST)
+                fun scanPromoList(container: JSONObject?) {
+                    if (container == null) return
+                    val keys = container.keys()
+                    while (keys.hasNext()) {
+                        val key = keys.next()
+                        val keyLower = key.lowercase()
+                        if (staticRootKeys.contains(keyLower) || !scannedKeys.add(keyLower)) {
+                            continue
+                        }
+                        val rawVal = container.opt(key)
+                        val modTitle = (rawVal as? JSONObject)?.optString("title", "")?.lowercase().orEmpty()
+                        val listData: JSONArray? = when (rawVal) {
+                            is JSONArray -> rawVal
+                            is JSONObject -> rawVal.optJSONArray("data")
+                                ?: rawVal.optJSONArray("list")
+                                ?: rawVal.optJSONArray("items")
+                            else -> null
+                        }
+                        if (listData == null || listData.length() == 0) continue
 
-            // API 2: Pop Hindi Curated Playlist + Albums
-            if (popHitsPlaylist != null) {
-                val pItem = parseMediaItem(popHitsPlaylist).copy(type = MediaType.PLAYLIST, badge = "POP HIT")
-                if (pItem.title.isNotBlank()) {
-                    popHindiItems.add(pItem)
-                }
-                val playlistSongs = popHitsPlaylist.optJSONArray("songs") ?: popHitsPlaylist.optJSONArray("list")
-                if (playlistSongs != null) {
-                    for (i in 0 until playlistSongs.length()) {
-                        val sObj = playlistSongs.optJSONObject(i) ?: continue
-                        val sItem = parseMediaItem(sObj).copy(type = MediaType.SONG, badge = "POP HIT")
-                        if (sItem.title.isNotBlank() && popHindiItems.none { it.id == sItem.id }) {
-                            popHindiItems.add(sItem)
+                        val combined = "$keyLower $modTitle"
+                        when {
+                            combined.contains("90s") || combined.contains("retro") ->
+                                addMediaItems(listData, bestOf90s, defaultType = MediaType.PLAYLIST)
+                            combined.contains("free") || combined.contains("hits") ->
+                                addMediaItems(listData, freeHits, defaultType = MediaType.PLAYLIST)
+                            combined.contains("pop") && combined.contains("album") ->
+                                addMediaItems(listData, popHindiAlbums, defaultType = MediaType.ALBUM)
+                            combined.contains("pop") || combined.contains("new release") ->
+                                addMediaItems(listData, newReleasesPopHindi, defaultType = MediaType.SONG)
+                            combined.contains("artist") ->
+                                addMediaItems(listData, topArtistItems, defaultType = MediaType.ARTIST)
+                            combined.contains("genre") || combined.contains("mood") || combined.contains("discover") ->
+                                addMediaItems(listData, genresAndMoods, defaultType = MediaType.PLAYLIST)
+                            combined.contains("editorial") || combined.contains("pick") || combined.contains("playlist") ->
+                                addMediaItems(listData, editorialPicks, defaultType = MediaType.PLAYLIST)
+                            combined.contains("chart") ->
+                                addMediaItems(listData, topCharts, defaultType = MediaType.PLAYLIST)
+                            combined.contains("album") ->
+                                addMediaItems(listData, newTrendingAlbums, defaultType = MediaType.ALBUM)
                         }
                     }
                 }
+
+                scanPromoList(modulesObj)
+                scanPromoList(launchDataObj)
             }
-            for (popAlbum in popHindiAlbums) {
-                if (popHindiItems.none { it.id == popAlbum.id || it.title.equals(popAlbum.title, ignoreCase = true) }) {
-                    popHindiItems.add(
-                        MediaItem(
-                            id = popAlbum.id,
-                            title = popAlbum.title,
-                            subtitle = popAlbum.artist.ifBlank { "Pop Hindi" },
-                            imageUrl = popAlbum.image,
-                            type = MediaType.ALBUM,
-                            songCount = popAlbum.songCount,
-                            badge = "POP ALBUM"
-                        )
-                    )
+
+            val chartsArray = chartsDeferred.await()
+            val albumsArray = albumsDeferred.await()
+            val artistsArray = artistsDeferred.await()
+
+            addMediaItems(chartsArray, topCharts, defaultType = MediaType.PLAYLIST)
+            addMediaItems(albumsArray, newTrendingAlbums, defaultType = MediaType.ALBUM)
+            addMediaItems(artistsArray, topArtistItems, defaultType = MediaType.ARTIST)
+
+            // Parallel topic fill for missing sections — exact parity with Flutter
+            val missingJobs = buildList {
+                if (trendingNow.isEmpty()) {
+                    add(async {
+                        searchSongs("Trending Hindi", limit = 15)
+                            .map { it.toHomeMediaItem() }
+                            .forEach { trendingNow.add(it) }
+                    })
+                }
+                if (editorialPicks.isEmpty()) {
+                    add(async {
+                        searchPlaylists("Bollywood Hits", limit = 15)
+                            .map { it.toHomeMediaItem() }
+                            .forEach { editorialPicks.add(it) }
+                    })
+                }
+                if (newReleasesPopHindi.isEmpty()) {
+                    add(async {
+                        searchSongs("Pop Hindi", limit = 15)
+                            .map { it.toHomeMediaItem() }
+                            .forEach { newReleasesPopHindi.add(it) }
+                    })
+                }
+                if (newTrendingAlbums.isEmpty()) {
+                    add(async {
+                        searchAlbums("Hindi", limit = 15)
+                            .map { it.toHomeMediaItem() }
+                            .forEach { newTrendingAlbums.add(it) }
+                    })
+                }
+                if (popHindiAlbums.isEmpty()) {
+                    add(async {
+                        searchAlbums("Pop Hindi", limit = 15)
+                            .map { it.toHomeMediaItem() }
+                            .forEach { popHindiAlbums.add(it) }
+                    })
+                }
+                if (topCharts.isEmpty()) {
+                    add(async {
+                        searchPlaylists("Top Charts", limit = 15)
+                            .map { it.toHomeMediaItem() }
+                            .forEach { topCharts.add(it) }
+                    })
+                }
+                if (topArtistItems.isEmpty()) {
+                    add(async {
+                        searchArtists("Hindi", limit = 15)
+                            .map { it.toHomeMediaItem() }
+                            .forEach { topArtistItems.add(it) }
+                    })
+                }
+                if (freeHits.isEmpty()) {
+                    add(async {
+                        searchPlaylists("Hindi Hits", limit = 15)
+                            .map { it.toHomeMediaItem() }
+                            .forEach { freeHits.add(it) }
+                    })
+                }
+                if (bestOf90s.isEmpty()) {
+                    add(async {
+                        searchPlaylists("90s Hindi", limit = 15)
+                            .map { it.toHomeMediaItem() }
+                            .forEach { bestOf90s.add(it) }
+                    })
+                }
+                if (genresAndMoods.size < 4) {
+                    add(async {
+                        searchPlaylists("Hindi Mood", limit = 15).forEach { p ->
+                            val m = p.toHomeMediaItem()
+                            if (genresAndMoods.none { e ->
+                                    (m.id.isNotBlank() && e.id == m.id) ||
+                                        e.title.equals(m.title, ignoreCase = true)
+                                }
+                            ) {
+                                genresAndMoods.add(m)
+                            }
+                        }
+                    })
                 }
             }
+            missingJobs.forEach { it.await() }
 
             val result = SaavnHomeData(
                 trendingNow = trendingNow,
                 editorialPicks = editorialPicks,
-                popHindiItems = popHindiItems,
-                topArtists = topArtists,
+                newReleasesPopHindi = newReleasesPopHindi,
                 newTrendingAlbums = newTrendingAlbums,
-                freeHits = freeHits,
+                popHindiAlbums = popHindiAlbums,
                 topCharts = topCharts,
-                devotional = devotional,
-                bestOf90s = bestOf90s,
                 genresAndMoods = genresAndMoods,
-
-                // Backward compatibility
+                topArtistItems = topArtistItems,
+                freeHits = freeHits,
+                bestOf90s = bestOf90s,
+                // Backward-compatible mirrors
+                popHindiItems = newReleasesPopHindi,
+                topArtists = topArtistItems.map { it.toSaavnArtistItem() },
                 trendingItems = trendingNow,
-                topPlaylists = emptyList(),
                 featuredPlaylists = editorialPicks,
                 newReleases = newTrendingAlbums
             )
 
-            if (trendingNow.isNotEmpty() || topCharts.isNotEmpty() || newTrendingAlbums.isNotEmpty()) {
+            if (!result.isHomeEmpty()) {
                 cachedHomeData = result
+                cachedHomeAtMs = System.currentTimeMillis()
             }
 
             result.ifEmptyFallback(cachedHomeData)
@@ -618,8 +807,20 @@ object JioSaavnApiClient {
         }
     }
 
+    private fun SaavnHomeData.isHomeEmpty(): Boolean =
+        trendingNow.isEmpty() &&
+            editorialPicks.isEmpty() &&
+            newReleasesPopHindi.isEmpty() &&
+            newTrendingAlbums.isEmpty() &&
+            popHindiAlbums.isEmpty() &&
+            topCharts.isEmpty() &&
+            genresAndMoods.isEmpty() &&
+            topArtistItems.isEmpty() &&
+            freeHits.isEmpty() &&
+            bestOf90s.isEmpty()
+
     private fun SaavnHomeData.ifEmptyFallback(fallback: SaavnHomeData?): SaavnHomeData {
-        if (trendingNow.isEmpty() && trendingItems.isEmpty() && newTrendingAlbums.isEmpty() && fallback != null) {
+        if (isHomeEmpty() && fallback != null) {
             return fallback
         }
         return this
@@ -680,6 +881,8 @@ object JioSaavnApiClient {
                     ?: root.optJSONArray("albums")
                     ?: root.optJSONArray("new_trending")
                     ?: root.optJSONArray("top_playlists")
+                    ?: root.optJSONArray("top_artists")
+                    ?: root.optJSONArray("artists")
                     ?: root.optJSONArray("charts")
             } else {
                 null
@@ -705,7 +908,7 @@ object JioSaavnApiClient {
             for (i in 0 until results.length()) {
                 val obj = results.optJSONObject(i) ?: continue
                 val song = parseSongObject(obj)
-                if (song.title.isNotBlank()) {
+                if (!isJunkSampleTrack(song) && song.encryptedMediaUrl.isNotBlank()) {
                     songs.add(song)
                 }
             }
@@ -777,47 +980,378 @@ object JioSaavnApiClient {
      * Get Album Details & Tracklist
      */
     suspend fun getAlbumDetails(albumId: String): List<SaavnSongItem> = withContext(Dispatchers.IO) {
-        val callQuery = "__call=content.getAlbumDetails&albumid=$albumId"
-        try {
-            val body = executeWithFailover(callQuery) ?: return@withContext emptyList()
-            val root = JSONObject(body)
-            val songsArray = root.optJSONArray("songs") ?: root.optJSONArray("list") ?: return@withContext emptyList()
-            val songs = mutableListOf<SaavnSongItem>()
-            for (i in 0 until songsArray.length()) {
-                val obj = songsArray.optJSONObject(i) ?: continue
-                val song = parseSongObject(obj)
-                if (song.title.isNotBlank()) {
-                    songs.add(song)
-                }
-            }
-            songs
-        } catch (e: Exception) {
-            Log.e(TAG, "Error fetching album details $albumId", e)
-            emptyList()
-        }
+        val cleanId = albumId.trim()
+        if (cleanId.isEmpty()) return@withContext emptyList()
+        val callQuery = "__call=content.getAlbumDetails&albumid=${URLEncoder.encode(cleanId, "UTF-8")}"
+        parseTracklistBody(executeWithFailover(callQuery))
     }
 
     /**
      * Get Playlist Details & Tracklist
      */
-    suspend fun getPlaylistDetails(listId: String): List<SaavnSongItem> = withContext(Dispatchers.IO) {
-        val callQuery = "__call=playlist.getDetails&listid=$listId"
-        try {
-            val body = executeWithFailover(callQuery) ?: return@withContext emptyList()
+    suspend fun getPlaylistDetails(listId: String, page: Int = 1, limit: Int = 50): List<SaavnSongItem> = withContext(Dispatchers.IO) {
+        val cleanId = listId.trim()
+        if (cleanId.isEmpty()) return@withContext emptyList()
+        val callQuery = "__call=playlist.getDetails&listid=${URLEncoder.encode(cleanId, "UTF-8")}&p=$page&n=$limit"
+        parseTracklistBody(executeWithFailover(callQuery))
+    }
+
+    private fun parseTracklistBody(body: String?): List<SaavnSongItem> {
+        if (body.isNullOrBlank()) return emptyList()
+        return try {
             val root = JSONObject(body)
-            val songsArray = root.optJSONArray("songs") ?: root.optJSONArray("list") ?: return@withContext emptyList()
+            val songsArray = root.optJSONArray("songs") ?: root.optJSONArray("list") ?: return emptyList()
             val songs = mutableListOf<SaavnSongItem>()
             for (i in 0 until songsArray.length()) {
                 val obj = songsArray.optJSONObject(i) ?: continue
                 val song = parseSongObject(obj)
-                if (song.title.isNotBlank()) {
+                if (!isJunkSampleTrack(song) &&
+                    (song.directStreamUrl.isNotBlank() || song.encryptedMediaUrl.isNotBlank())
+                ) {
                     songs.add(song)
                 }
             }
             songs
-        } catch (e: Exception) {
-            Log.e(TAG, "Error fetching playlist details $listId", e)
+        } catch (_: Exception) {
             emptyList()
+        }
+    }
+
+    private fun parseWebRadioSongsBody(body: String?): List<SaavnSongItem> {
+        if (body.isNullOrBlank()) return emptyList()
+        return try {
+            val trimmed = body.trim()
+            val out = mutableListOf<SaavnSongItem>()
+
+            fun tryAddRaw(raw: Any?) {
+                if (raw !is JSONObject) return
+                val nested = raw.optJSONObject("song") ?: raw
+                val song = parseSongObject(nested)
+                if (!isJunkSampleTrack(song) &&
+                    (song.directStreamUrl.isNotBlank() || song.encryptedMediaUrl.isNotBlank())
+                ) {
+                    out.add(song)
+                }
+            }
+
+            if (trimmed.startsWith("[")) {
+                val arr = JSONArray(trimmed)
+                for (i in 0 until arr.length()) tryAddRaw(arr.opt(i))
+                return out
+            }
+            if (trimmed.startsWith("{")) {
+                val root = JSONObject(trimmed)
+                val directList = root.optJSONArray("songs") ?: root.optJSONArray("list")
+                if (directList != null) {
+                    for (i in 0 until directList.length()) tryAddRaw(directList.opt(i))
+                    if (out.isNotEmpty()) return out
+                }
+                val keys = root.keys()
+                while (keys.hasNext()) {
+                    val key = keys.next()
+                    if (key == "stationid" || key == "error") continue
+                    tryAddRaw(root.opt(key))
+                }
+            }
+            out
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun parseRadioOrNestedTracks(root: JSONObject): List<SaavnSongItem> {
+        for (key in listOf("songs", "topSongs", "top_songs", "list")) {
+            val rawVal = root.opt(key)
+            val arr: JSONArray? = when (rawVal) {
+                is JSONArray -> rawVal
+                is JSONObject -> rawVal.optJSONArray("songs") ?: rawVal.optJSONArray("list")
+                else -> null
+            }
+            if (arr != null) {
+                val out = mutableListOf<SaavnSongItem>()
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val song = parseSongObject(obj)
+                    if (!isJunkSampleTrack(song) &&
+                        (song.directStreamUrl.isNotBlank() || song.encryptedMediaUrl.isNotBlank())
+                    ) {
+                        out.add(song)
+                    }
+                }
+                if (out.isNotEmpty()) return out
+            }
+        }
+        return emptyList()
+    }
+
+    suspend fun getRadioStationTracks(item: MediaItem, k: Int = 25): List<SaavnSongItem> = withContext(Dispatchers.IO) {
+        val lang = item.language.trim().ifBlank { "hindi" }.lowercase()
+        val nameCandidates = listOfNotNull(
+            item.stationQuery.trim().takeIf { it.isNotEmpty() },
+            item.title.trim().takeIf { it.isNotEmpty() }
+        )
+        var stationId = ""
+        for (name in nameCandidates) {
+            val qName = URLEncoder.encode(name, "UTF-8")
+            val qLang = URLEncoder.encode(lang, "UTF-8")
+            val createBody = executeWithFailover(
+                "__call=webradio.createFeaturedStation&language=$qLang&name=$qName&pid=&query=$qName&mode=&artistid="
+            )
+            if (!createBody.isNullOrBlank()) {
+                try {
+                    val sid = JSONObject(createBody).optString("stationid", "").trim()
+                    if (sid.isNotEmpty()) {
+                        stationId = sid
+                        break
+                    }
+                } catch (_: Exception) {}
+            }
+        }
+        if (stationId.isEmpty() && item.id.trim().isNotEmpty() && !item.id.startsWith("http")) {
+            val entityBody = executeWithFailover(
+                "__call=webradio.createEntityStation&entity_id=${URLEncoder.encode(item.id.trim(), "UTF-8")}&entity_type=queue&language=${URLEncoder.encode(lang, "UTF-8")}"
+            )
+            if (!entityBody.isNullOrBlank()) {
+                try {
+                    val sid = JSONObject(entityBody).optString("stationid", "").trim()
+                    if (sid.isNotEmpty()) stationId = sid
+                } catch (_: Exception) {}
+            }
+        }
+        if (stationId.isEmpty()) return@withContext emptyList()
+        val songsBody = executeWithFailover(
+            "__call=webradio.getSong&stationid=${URLEncoder.encode(stationId, "UTF-8")}&k=$k&next=1"
+        )
+        parseWebRadioSongsBody(songsBody)
+    }
+
+    suspend fun getDetailsFromPermaUrl(permaUrl: String): List<SaavnSongItem> = withContext(Dispatchers.IO) {
+        val raw = permaUrl.trim()
+        if (raw.isEmpty() || !raw.contains("http")) return@withContext emptyList()
+        val uri = try { android.net.Uri.parse(raw) } catch (_: Exception) { null } ?: return@withContext emptyList()
+        val segments = uri.pathSegments?.filter { it.isNotBlank() }.orEmpty()
+        if (segments.isEmpty()) return@withContext emptyList()
+        val token = segments.last().trim()
+        if (token.isEmpty()) return@withContext emptyList()
+
+        val lowerPath = (uri.path ?: "").lowercase()
+        val candidateTypes = buildList {
+            if (lowerPath.contains("/album/")) add("album")
+            if (lowerPath.contains("/playlist/") || lowerPath.contains("/featured/")) add("playlist")
+            if (lowerPath.contains("/mix/")) add("mix")
+            if (lowerPath.contains("/channel/")) add("channel")
+            if (lowerPath.contains("/artist/")) add("artist")
+            if (lowerPath.contains("/song/")) add("song")
+        }.ifEmpty { listOf("playlist", "album", "mix", "channel") }
+
+        for (t in candidateTypes) {
+            val body = executeWithFailover(
+                "__call=webapi.get&token=${URLEncoder.encode(token, "UTF-8")}&type=$t&includeMetaTags=0&n=40&p=1"
+            )
+            if (body.isNullOrBlank()) continue
+            val directTracks = parseTracklistBody(body)
+            if (directTracks.isNotEmpty()) return@withContext directTracks
+
+            try {
+                val root = JSONObject(body)
+                val nested = parseRadioOrNestedTracks(root)
+                if (nested.isNotEmpty()) return@withContext nested
+
+                val nestedId = root.optString("listid").ifBlank {
+                    root.optString("albumid").ifBlank { root.optString("id") }
+                }.trim()
+                if (nestedId.isNotEmpty() && !nestedId.startsWith("http")) {
+                    val sub = if (t == "album") getAlbumDetails(nestedId) else getPlaylistDetails(nestedId)
+                    if (sub.isNotEmpty()) return@withContext sub
+                }
+
+                val rawList = root.optJSONArray("list")
+                    ?: root.optJSONArray("data")
+                    ?: root.optJSONArray("playlists")
+                if (rawList != null) {
+                    for (i in 0 until rawList.length()) {
+                        val entry = rawList.optJSONObject(i) ?: continue
+                        val subId = entry.optString("id").ifBlank { entry.optString("listid") }.trim()
+                        if (subId.isNotEmpty() && !subId.startsWith("http")) {
+                            val subTracks = getPlaylistDetails(subId, limit = 25)
+                            if (subTracks.isNotEmpty()) return@withContext subTracks
+                        }
+                    }
+                }
+            } catch (_: Exception) {}
+        }
+        emptyList()
+    }
+
+    suspend fun getChannelDetails(channelId: String): List<SaavnSongItem> = withContext(Dispatchers.IO) {
+        val cleanId = channelId.trim()
+        if (cleanId.isEmpty() || cleanId.startsWith("http")) return@withContext emptyList()
+        val body = executeWithFailover(
+            "__call=channel.getDetails&channel_id=${URLEncoder.encode(cleanId, "UTF-8")}"
+        )
+        if (body.isNullOrBlank()) return@withContext emptyList()
+        val direct = parseTracklistBody(body)
+        if (direct.isNotEmpty()) return@withContext direct
+        try {
+            val root = JSONObject(body)
+            val nested = parseRadioOrNestedTracks(root)
+            if (nested.isNotEmpty()) return@withContext nested
+            val pls = root.optJSONArray("playlists")
+                ?: root.optJSONArray("data")
+                ?: root.optJSONArray("top_playlists")
+            if (pls != null) {
+                for (i in 0 until pls.length()) {
+                    val entry = pls.optJSONObject(i) ?: continue
+                    val pid = entry.optString("id").ifBlank { entry.optString("listid") }.trim()
+                    if (pid.isNotEmpty()) {
+                        val sub = getPlaylistDetails(pid, limit = 25)
+                        if (sub.isNotEmpty()) return@withContext sub
+                    }
+                }
+            }
+        } catch (_: Exception) {}
+        emptyList()
+    }
+
+    suspend fun resolveTracksForMediaItem(item: MediaItem): List<SaavnSongItem> = withContext(Dispatchers.IO) {
+        if (item.encryptedMediaUrl.isNotBlank()) {
+            val direct = item.toSaavnSongItem()
+            if (!isJunkSampleTrack(direct)) return@withContext listOf(direct)
+        }
+
+        if (item.isRadioOrStation) {
+            val radioTracks = getRadioStationTracks(item)
+            if (radioTracks.isNotEmpty()) return@withContext radioTracks
+            if (item.permaUrl.isNotBlank()) {
+                val viaPerma = getDetailsFromPermaUrl(item.permaUrl)
+                if (viaPerma.isNotEmpty()) return@withContext viaPerma
+            }
+        }
+
+        if (item.rawType == "channel") {
+            val chTracks = getChannelDetails(item.id)
+            if (chTracks.isNotEmpty()) return@withContext chTracks
+        }
+
+        when (item.type) {
+            MediaType.ALBUM -> {
+                val tracks = getAlbumDetails(item.id)
+                if (tracks.isNotEmpty()) return@withContext tracks
+            }
+            MediaType.PLAYLIST -> {
+                val tracks = getPlaylistDetails(item.id)
+                if (tracks.isNotEmpty()) return@withContext tracks
+            }
+            MediaType.ARTIST -> {
+                val tracks = getArtistPageDetails(item.id)?.topSongs.orEmpty()
+                if (tracks.isNotEmpty()) return@withContext tracks
+            }
+            MediaType.SONG -> Unit
+        }
+
+        if (item.permaUrl.isNotBlank()) {
+            val viaPerma = getDetailsFromPermaUrl(item.permaUrl)
+            if (viaPerma.isNotEmpty()) return@withContext viaPerma
+        }
+
+        if (item.type == MediaType.SONG) {
+            val single = getSongDetails(item.id)
+            if (single != null && !isJunkSampleTrack(single)) return@withContext listOf(single)
+        }
+
+        val fallbackAlbum = getAlbumDetails(item.id)
+        if (fallbackAlbum.isNotEmpty()) return@withContext fallbackAlbum
+        val fallbackPlaylist = getPlaylistDetails(item.id)
+        if (fallbackPlaylist.isNotEmpty()) return@withContext fallbackPlaylist
+        val fallbackArtist = getArtistPageDetails(item.id)?.topSongs.orEmpty()
+        if (fallbackArtist.isNotEmpty()) return@withContext fallbackArtist
+
+        if (item.type != MediaType.SONG) {
+            val matchedPlaylists = searchPlaylists(item.title, limit = 4)
+            for (pl in matchedPlaylists) {
+                val plTracks = getPlaylistDetails(pl.id, limit = 25)
+                if (plTracks.isNotEmpty()) return@withContext plTracks
+            }
+            if (item.type == MediaType.ALBUM) {
+                val matchedAlbums = searchAlbums(item.title, limit = 3)
+                for (alb in matchedAlbums) {
+                    val albTracks = getAlbumDetails(alb.id)
+                    if (albTracks.isNotEmpty()) return@withContext albTracks
+                }
+            }
+        }
+
+        val directSongs = searchSongs(item.title, limit = 20)
+        if (directSongs.isNotEmpty()) return@withContext directSongs
+
+        if (item.language.trim().isNotEmpty()) {
+            val langSongs = searchSongs("${item.title} ${item.language.trim()}", limit = 20)
+            if (langSongs.isNotEmpty()) return@withContext langSongs
+        }
+
+        val words = item.title.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+        if (words.size > 1) {
+            return@withContext searchSongs(words.take(2).joinToString(" "), limit = 20)
+        }
+        emptyList()
+    }
+
+    suspend fun fetchSectionPage(
+        sectionTitle: String,
+        page: Int,
+        limit: Int = 20
+    ): List<com.example.data.model.MovieItem> = withContext(Dispatchers.IO) {
+        val lower = sectionTitle.lowercase()
+        when {
+            lower.contains("new & trending albums") || lower == "new & trending albums" -> {
+                val arr = fetchJsonArray(
+                    "__call=content.getAlbums&_format=json&_marker=0&ctx=web6dot0&api_version=4&n=$limit&p=$page"
+                )
+                val out = mutableListOf<MediaItem>()
+                if (arr != null) {
+                    for (i in 0 until arr.length()) {
+                        val obj = arr.optJSONObject(i) ?: continue
+                        val parsed = parseMediaItem(obj, defaultType = MediaType.ALBUM)
+                        if (!isJunkMediaTitle(parsed.title)) out.add(parsed)
+                    }
+                }
+                if (out.isNotEmpty()) {
+                    out.map { it.toSaavnMovieItem() }
+                } else {
+                    searchAlbums("Trending Hindi", page = page, limit = limit)
+                        .map { it.toHomeMediaItem().toSaavnMovieItem() }
+                }
+            }
+            lower.contains("pop hindi albums") ->
+                searchAlbums("Pop Hindi", page = page, limit = limit)
+                    .map { it.toHomeMediaItem().toSaavnMovieItem() }
+            lower.contains("new releases") ->
+                searchSongs("Pop Hindi", page = page, limit = limit)
+                    .map { it.toSaavnMovieItem() }
+            lower.contains("trending now") ->
+                searchSongs("Trending Hindi", page = page, limit = limit)
+                    .map { it.toSaavnMovieItem() }
+            lower.contains("editorial") ->
+                searchPlaylists("Bollywood", page = page, limit = limit)
+                    .map { it.toHomeMediaItem().toSaavnMovieItem() }
+            lower.contains("top charts") ->
+                searchPlaylists("Top Charts", page = page, limit = limit)
+                    .map { it.toHomeMediaItem().toSaavnMovieItem() }
+            lower.contains("genre") || lower.contains("mood") ->
+                searchPlaylists("Mood", page = page, limit = limit)
+                    .map { it.toHomeMediaItem().toSaavnMovieItem() }
+            lower.contains("artist") ->
+                searchArtists("Hindi", page = page, limit = limit)
+                    .map { it.toHomeMediaItem().toSaavnMovieItem() }
+            lower.contains("free hits") ->
+                searchPlaylists("Hindi Hits", page = page, limit = limit)
+                    .map { it.toHomeMediaItem().toSaavnMovieItem() }
+            lower.contains("90s") ->
+                searchPlaylists("90s Hindi", page = page, limit = limit)
+                    .map { it.toHomeMediaItem().toSaavnMovieItem() }
+            else ->
+                searchSongs(sectionTitle, page = page, limit = limit)
+                    .map { it.toSaavnMovieItem() }
         }
     }
 
@@ -825,14 +1359,17 @@ object JioSaavnApiClient {
      * Get Song Details by ID (if needed)
      */
     suspend fun getSongDetails(songId: String): SaavnSongItem? = withContext(Dispatchers.IO) {
-        val callQuery = "__call=song.getDetails&pids=$songId&cc=in"
+        val cleanId = songId.trim()
+        if (cleanId.isEmpty()) return@withContext null
+        val callQuery = "__call=song.getDetails&pids=${URLEncoder.encode(cleanId, "UTF-8")}&cc=in"
         try {
             val body = executeWithFailover(callQuery) ?: return@withContext null
             val root = JSONObject(body)
-            val songObj = root.optJSONObject(songId) ?: return@withContext null
-            parseSongObject(songObj)
+            val songObj = root.optJSONObject(cleanId) ?: root.optJSONArray("songs")?.optJSONObject(0) ?: return@withContext null
+            val song = parseSongObject(songObj)
+            if (isJunkSampleTrack(song)) null else song
         } catch (e: Exception) {
-            Log.e(TAG, "Error fetching song details $songId", e)
+            Log.e(TAG, "Error fetching song details $cleanId", e)
             null
         }
     }

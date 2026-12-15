@@ -308,7 +308,7 @@ class MovieStream {
 
   static List<MovieStream> normalizeTopQualities(
     List<MovieStream> raw, {
-    int maxCount = 3,
+    int? maxCount,
   }) {
     if (raw.isEmpty) return const [];
     final normalized = raw
@@ -359,7 +359,7 @@ class MovieStream {
         if (!seenRes.add(res)) continue;
       }
       unique.add(s);
-      if (unique.length >= maxCount) break;
+      if (maxCount != null && maxCount > 0 && unique.length >= maxCount) break;
     }
     return unique;
   }

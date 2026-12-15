@@ -298,7 +298,7 @@ class FreeReelsApiService {
 
   static bool _isHlsUrl(String url) => url.toLowerCase().contains('m3u8');
 
-  /// Expands FreeReels `.m3u8` master playlists into normalized top-3 quality options (1080p, 720p, 540p...).
+  /// Expands FreeReels `.m3u8` master playlists into all available normalized quality options.
   static Future<List<MovieStream>> expandEpisodeQualities(
     DramaEpisodeItem ep, {
     bool useLocalAudioProxy = true,
@@ -368,7 +368,7 @@ class FreeReelsApiService {
     }
 
     final targetList = expanded.isNotEmpty ? expanded : seed;
-    return MovieStream.normalizeTopQualities(targetList, maxCount: 3);
+    return MovieStream.normalizeTopQualities(targetList);
   }
 
   static Future<List<String>> fetchSearchKeywords(String keyword) async {

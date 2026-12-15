@@ -18,8 +18,25 @@ data class MediaItem(
     val followerCount: Long = 0,
     val songCount: Int = 0,
     val encryptedMediaUrl: String = "",
-    val badge: String = ""
+    val badge: String = "",
+    val durationSec: Int = 0,
+    val permaUrl: String = "",
+    val rawType: String = "",
+    val stationQuery: String = ""
 ) : Serializable {
+    val isRadioOrStation: Boolean
+        get() {
+            val rt = rawType.lowercase()
+            val sub = subtitle.lowercase()
+            val url = permaUrl.lowercase()
+            return rt.contains("radio") ||
+                rt == "featured" ||
+                rt == "station" ||
+                sub.contains("radio") ||
+                url.contains("/featured/") ||
+                url.contains("/radio/")
+        }
+
     fun getHighQualityImage(): String {
         return imageUrl
             .replace("150x150.jpg", "500x500.jpg")
@@ -39,6 +56,7 @@ data class MediaItem(
             title = title,
             subtitle = subtitle,
             artist = subtitle,
+            durationSec = durationSec,
             image = getHighQualityImage(),
             encryptedMediaUrl = encryptedMediaUrl,
             language = language
@@ -125,16 +143,19 @@ data class ArtistDiscography(
 data class SaavnHomeData(
     val trendingNow: List<MediaItem> = emptyList(),
     val editorialPicks: List<MediaItem> = emptyList(),
+    val newReleasesPopHindi: List<MediaItem> = emptyList(),
+    val newTrendingAlbums: List<MediaItem> = emptyList(),
+    val popHindiAlbums: List<MediaItem> = emptyList(),
+    val topCharts: List<MediaItem> = emptyList(),
+    val genresAndMoods: List<MediaItem> = emptyList(),
+    val topArtistItems: List<MediaItem> = emptyList(),
+    val freeHits: List<MediaItem> = emptyList(),
+    val bestOf90s: List<MediaItem> = emptyList(),
+
+    // Backward-compatible fields
     val popHindiItems: List<MediaItem> = emptyList(),
     val topArtists: List<SaavnArtistItem> = emptyList(),
-    val newTrendingAlbums: List<MediaItem> = emptyList(),
-    val freeHits: List<MediaItem> = emptyList(),
-    val topCharts: List<MediaItem> = emptyList(),
     val devotional: List<MediaItem> = emptyList(),
-    val bestOf90s: List<MediaItem> = emptyList(),
-    val genresAndMoods: List<MediaItem> = emptyList(),
-
-    // Legacy fields for backward compatibility
     val trendingItems: List<MediaItem> = emptyList(),
     val featuredPlaylists: List<MediaItem> = emptyList(),
     val newReleases: List<MediaItem> = emptyList(),
@@ -157,3 +178,112 @@ data class DownloadedSongItem(
     val fileSizeBytes: Long,
     val downloadedAt: Long = System.currentTimeMillis()
 ) : Serializable
+
+fun MediaItem.toSaavnMovieItem(): MovieItem {
+    val img = getHighQualityImage()
+    fun safeField(v: String) = v.replace("|", "%7C")
+    return MovieItem(
+        id = id,
+        title = title,
+        description = encryptedMediaUrl,
+        coverUrl = img,
+        backdropUrl = img,
+        genre = subtitle,
+        duration = durationSec.toString(),
+        corner = badge,
+        detailPath = listOf(
+            type.name,
+            safeField(language),
+            songCount.toString(),
+            followerCount.toString(),
+            safeField(extraInfo),
+            safeField(permaUrl),
+            safeField(rawType),
+            safeField(stationQuery)
+        ).joinToString("|"),
+        directUrl = encryptedMediaUrl,
+        source = "saavn_${type.name.lowercase()}",
+        subjectType = 6,
+        language = language
+    )
+}
+
+fun SaavnSongItem.toSaavnMovieItem(): MovieItem {
+    val highRes = image
+        .replace("150x150", "500x500")
+        .replace("50x50", "500x500")
+        .replace("http://", "https://")
+    return MovieItem(
+        id = id,
+        title = title,
+        description = encryptedMediaUrl,
+        coverUrl = highRes,
+        backdropUrl = highRes,
+        genre = artist.ifBlank { subtitle },
+        duration = durationSec.toString(),
+        detailPath = listOf(albumId, album, artist, language, hasLyrics.toString()).joinToString("|"),
+        directUrl = directStreamUrl.ifBlank { encryptedMediaUrl },
+        source = "saavn_song",
+        subjectType = 6,
+        language = language
+    )
+}
+
+fun MovieItem.toMediaItemOrNull(): MediaItem? {
+    if (!source.startsWith("saavn_", ignoreCase = true) && subjectType != 6) return null
+    val parts = detailPath.split("|")
+    fun decodeField(idx: Int) = parts.getOrNull(idx).orEmpty().replace("%7C", "|")
+    val parsedType = parts.getOrNull(0)?.let { raw ->
+        MediaType.entries.firstOrNull { it.name.equals(raw, ignoreCase = true) }
+    } ?: when {
+        source.equals("saavn_album", ignoreCase = true) -> MediaType.ALBUM
+        source.equals("saavn_playlist", ignoreCase = true) -> MediaType.PLAYLIST
+        source.equals("saavn_artist", ignoreCase = true) -> MediaType.ARTIST
+        else -> MediaType.SONG
+    }
+    return MediaItem(
+        id = id,
+        title = title,
+        subtitle = genre,
+        imageUrl = coverUrl.ifBlank { backdropUrl },
+        type = parsedType,
+        extraInfo = decodeField(4),
+        language = decodeField(1).ifBlank { language },
+        songCount = parts.getOrNull(2)?.toIntOrNull() ?: 0,
+        followerCount = parts.getOrNull(3)?.toLongOrNull() ?: 0L,
+        encryptedMediaUrl = description.ifBlank { directUrl },
+        badge = corner,
+        durationSec = duration.toIntOrNull() ?: 0,
+        permaUrl = decodeField(5),
+        rawType = decodeField(6),
+        stationQuery = decodeField(7)
+    )
+}
+
+fun MovieItem.toSaavnSongOrNull(): SaavnSongItem? {
+    if (!source.equals("saavn_song", ignoreCase = true) &&
+        !(source.startsWith("saavn_", ignoreCase = true) && toMediaItemOrNull()?.type == MediaType.SONG)
+    ) {
+        return null
+    }
+    if (source.equals("saavn_song", ignoreCase = true)) {
+        val parts = detailPath.split("|")
+        val resolvedArtist = parts.getOrNull(2)?.ifBlank { genre } ?: genre
+        val isHttp = directUrl.startsWith("http", ignoreCase = true)
+        return SaavnSongItem(
+            id = id,
+            title = title,
+            subtitle = genre,
+            artist = resolvedArtist,
+            album = parts.getOrNull(1).orEmpty(),
+            albumId = parts.getOrNull(0).orEmpty(),
+            durationSec = duration.toIntOrNull() ?: 0,
+            image = coverUrl.ifBlank { backdropUrl },
+            encryptedMediaUrl = description.ifBlank { if (!isHttp) directUrl else "" },
+            hasLyrics = parts.getOrNull(4)?.toBooleanStrictOrNull() ?: false,
+            language = parts.getOrNull(3)?.ifBlank { language } ?: language,
+            directStreamUrl = if (isHttp) directUrl else ""
+        )
+    }
+    return toMediaItemOrNull()?.toSaavnSongItem()
+}

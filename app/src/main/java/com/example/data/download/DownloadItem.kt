@@ -31,5 +31,13 @@ data class DownloadItem(
     val seasonNumber: Int = 0,
     val episodeNumber: Int = 0,
     val isSeries: Boolean = false,
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    val taskGroupId: String = "",
+    val source: String = "",
+    val detailPath: String = "",
+    val subjectType: Int = 1,
+    val isShort: Boolean = false,
+    val groupTotalCount: Int = 1,
+    val completedAt: Long = 0L,
+    val displayTitle: String = ""
 )

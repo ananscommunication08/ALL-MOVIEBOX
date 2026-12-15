@@ -974,14 +974,22 @@ class StoryTvApiService {
           final bwM = RegExp(r'BANDWIDTH=(\d+)').firstMatch(line);
           currentBw = int.tryParse(bwM?.group(1) ?? '') ?? 0;
           if (currentRes.isEmpty && currentBw > 0) {
-            if (currentBw >= 2800000) {
+            if (currentBw >= 8000000) {
+              currentRes = '2160';
+            } else if (currentBw >= 5000000) {
+              currentRes = '1440';
+            } else if (currentBw >= 2500000) {
               currentRes = '1080';
-            } else if (currentBw >= 1400000) {
+            } else if (currentBw >= 1200000) {
               currentRes = '720';
-            } else if (currentBw >= 700000) {
+            } else if (currentBw >= 750000) {
               currentRes = '540';
-            } else {
+            } else if (currentBw >= 450000) {
               currentRes = '480';
+            } else if (currentBw >= 220000) {
+              currentRes = '360';
+            } else {
+              currentRes = '240';
             }
           }
         } else if (line.isNotEmpty && !line.startsWith('#')) {
@@ -1032,7 +1040,7 @@ class StoryTvApiService {
       if (streams.isEmpty) {
         return [masterFallback];
       }
-      return MovieStream.normalizeTopQualities(streams, maxCount: 3);
+      return MovieStream.normalizeTopQualities(streams);
     } catch (_) {
       return [masterFallback];
     }

@@ -813,9 +813,6 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
 
     final result = byKey.values.toList()
       ..sort((a, b) => b.numericResolution.compareTo(a.numericResolution));
-    if (result.length > 3) {
-      return result.sublist(0, 3);
-    }
     return result;
   }
 

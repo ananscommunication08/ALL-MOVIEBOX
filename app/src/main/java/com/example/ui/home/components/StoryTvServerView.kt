@@ -1,59 +1,34 @@
 package com.example.ui.home.components
 
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Translate
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
+import androidx.compose.material.icons.rounded.LiveTv
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.painter.ColorPainter
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import coil.Coil
-import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import coil.size.Precision
 import coil.size.Scale
@@ -61,23 +36,22 @@ import com.example.data.api.StoryTvLanguage
 import com.example.data.api.StoryTvMixedEntry
 import com.example.data.model.CategorySection
 import com.example.data.model.MovieItem
-import com.example.ui.theme.DarkBackground
-import com.example.ui.theme.DarkSurface
-import com.example.ui.theme.MovieBoxRed
-import kotlinx.coroutines.delay
+import com.example.ui.theme.ClayGridLoadMoreFooter
+import com.example.ui.theme.ClayGridSkeleton
+import com.example.ui.theme.ClayPalette
+import com.example.ui.theme.ClayPillChip
+import com.example.ui.theme.ClayPortraitMovieCard
+import com.example.ui.theme.ClaySectionHeader
+import com.example.ui.theme.ClayServerEmptyRetryCard
+import com.example.ui.theme.ClayTheme
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlin.math.absoluteValue
 
 private sealed class StoryTvGridRowItem {
     data class GridRow(val movies: List<MovieItem>) : StoryTvGridRowItem()
     data class InlineRow(val section: CategorySection) : StoryTvGridRowItem()
 }
 
-/**
- * Server 4: Story TV Server Screen (MovieBox-style Hero + Horizontal Rows + Mixed Grid)
- * Primary API: https://storytv.ixadrama.in (struct -> F1 hero, rows with View More, AD2 mixed grid)
- * Fallback API: https://elitemods-tv.onrender.com (explore shows grid)
- */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun StoryTvServerView(
     languages: List<StoryTvLanguage>,
@@ -93,8 +67,10 @@ fun StoryTvServerView(
     onMovieClick: (MovieItem, List<MovieItem>, Boolean) -> Unit,
     onViewMoreClick: (CategorySection) -> Unit,
     onLoadMore: () -> Unit,
+    onRefresh: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val clay = ClayTheme.colors
     val listState = rememberLazyListState()
     val context = LocalContext.current
 
@@ -115,7 +91,6 @@ fun StoryTvServerView(
         }
     }
 
-    // Coil RAM image prewarming for Hero + top rows + initial grid
     LaunchedEffect(heroItems.size, sections.size, trendingEntries.size) {
         val loader = Coil.imageLoader(context)
         fun warm(url: String, w: Int, h: Int) {
@@ -131,7 +106,7 @@ fun StoryTvServerView(
                     .build()
             )
         }
-        heroItems.take(5).forEach { warm(it.coverUrl, 400, 480) }
+        heroItems.take(5).forEach { warm(it.coverUrl, 380, 520) }
         sections.take(4).forEach { sec ->
             sec.items.take(8).forEach { warm(it.coverUrl, 260, 390) }
         }
@@ -143,12 +118,10 @@ fun StoryTvServerView(
         }
     }
 
-    // Reset scroll when language changes
     LaunchedEffect(selectedLanguage?.langId) {
         listState.scrollToItem(0)
     }
 
-    // Infinite auto-pagination for Trending / All Dramas grid
     LaunchedEffect(listState, hasMore, isLoading, isLoadingMore) {
         snapshotFlow {
             val layoutInfo = listState.layoutInfo
@@ -167,9 +140,13 @@ fun StoryTvServerView(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .background(DarkBackground)
+            .background(clay.canvas)
     ) {
-        val gridColumns = if (maxWidth >= 600.dp) 5 else 3
+        val gridColumns = when {
+            maxWidth >= 820.dp -> 5
+            maxWidth >= 560.dp -> 4
+            else -> 3
+        }
 
         val gridRows = remember(trendingEntries, items, gridColumns) {
             val entries = if (trendingEntries.isNotEmpty()) {
@@ -216,106 +193,69 @@ fun StoryTvServerView(
             out
         }
 
-        Column(modifier = Modifier.fillMaxSize()) {
-            // 1. Language Selector Bar (crisp MovieBox-style low radius tabs)
-            if (languages.isNotEmpty()) {
-                LazyRow(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(DarkBackground)
-                        .padding(top = 4.dp, bottom = 8.dp),
-                    contentPadding = PaddingValues(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    item(key = "storytv_lang_icon") {
-                        Icon(
-                            imageVector = Icons.Default.Translate,
-                            contentDescription = "Languages",
-                            tint = Color(0xFFA1A1AA),
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                    items(languages, key = { it.langId }) { lang ->
-                        val isSelected = selectedLanguage?.langId == lang.langId
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = if (isSelected) MovieBoxRed else Color(0xFF1A1C23),
-                            border = if (isSelected) null else BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)),
+        val resolvedHero = heroItems.ifEmpty { fullPlaylist.take(7) }
+        val hasAnyContent = resolvedHero.isNotEmpty() || sections.isNotEmpty() || gridRows.isNotEmpty()
+
+        PullToRefreshBox(
+            isRefreshing = false,
+            onRefresh = onRefresh,
+            modifier = Modifier.fillMaxSize()
+        ) {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize()
+            ) {
+                item(key = "storytv_top_spacer") {
+                    Spacer(modifier = Modifier.height(8.dp))
+                }
+
+                if (languages.isNotEmpty()) {
+                    item(key = "storytv_language_bar") {
+                        LazyRow(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .clickable { onSelectLanguage(lang) }
-                                .testTag("storytv_lang_${lang.langId}")
+                                .fillMaxWidth()
+                                .height(48.dp),
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                text = lang.title,
-                                color = if (isSelected) Color.White else Color(0xFFB4B6C2),
-                                fontSize = 12.5.sp,
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                modifier = Modifier.padding(horizontal = 13.dp, vertical = 7.dp)
-                            )
-                        }
-                    }
-                }
-            }
-
-            // 2. Main Story TV Feed
-            when {
-                isLoading && heroItems.isEmpty() && sections.isEmpty() && gridRows.isEmpty() -> {
-                    Box(
-                        modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            CircularProgressIndicator(
-                                color = MovieBoxRed,
-                                strokeWidth = 3.dp,
-                                modifier = Modifier.size(42.dp)
-                            )
-                            Spacer(modifier = Modifier.height(14.dp))
-                            Text(
-                                text = "Loading Story TV...",
-                                color = Color(0xFFA1A1AA),
-                                fontSize = 14.sp
-                            )
+                            items(languages, key = { it.langId }) { lang ->
+                                val isSelected = selectedLanguage?.langId == lang.langId
+                                ClayPillChip(
+                                    label = lang.title,
+                                    selected = isSelected,
+                                    accentColor = ClayPalette.Rose,
+                                    borderRadius = 6.dp,
+                                    onClick = { onSelectLanguage(lang) },
+                                    modifier = Modifier.testTag("storytv_lang_${lang.langId}")
+                                )
+                            }
                         }
                     }
                 }
 
-                heroItems.isEmpty() && sections.isEmpty() && gridRows.isEmpty() -> {
-                    Box(
-                        modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "No dramas found",
-                            color = Color(0xFFA1A1AA),
-                            fontSize = 14.sp
-                        )
+                when {
+                    isLoading && !hasAnyContent -> {
+                        item(key = "storytv_skeleton") {
+                            ClayGridSkeleton()
+                        }
                     }
-                }
 
-                else -> {
-                    LazyColumn(
-                        state = listState,
-                        modifier = Modifier.fillMaxSize()
-                    ) {
-                        // A. Hero Slide Carousel (F1)
-                        val resolvedHero = heroItems.ifEmpty { fullPlaylist.take(7) }
+                    else -> {
                         if (resolvedHero.isNotEmpty()) {
                             item(key = "storytv_hero", contentType = "hero") {
-                                StoryTvHeroCarousel(
+                                ClayShortsHeroCarousel(
                                     items = resolvedHero,
                                     onItemClick = { clicked ->
                                         onMovieClick(clicked, fullPlaylist, true)
-                                    }
+                                    },
+                                    modifier = Modifier.padding(top = 6.dp, bottom = 8.dp)
                                 )
                             }
                         }
 
-                        // B. Horizontal Category Rows from homepage/struct
                         itemsIndexed(
-                            items = sections,
+                            items = sections.filter { it.items.isNotEmpty() },
                             key = { idx, sec -> "${sec.id}_$idx" },
                             contentType = { _, _ -> "storytv_section_row" }
                         ) { _, section ->
@@ -334,248 +274,88 @@ fun StoryTvServerView(
                             )
                         }
 
-                        // C. All Dramas / Trending Mixed Grid Header + Rows
-                        if (gridRows.isNotEmpty()) {
-                            item(key = "storytv_all_dramas_header", contentType = "header") {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .width(4.dp)
-                                            .height(18.dp)
-                                            .clip(RoundedCornerShape(2.dp))
-                                            .background(MovieBoxRed)
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
-                                        text = "All Dramas",
-                                        color = Color.White,
-                                        fontSize = 16.5.sp,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
+                        if (!hasAnyContent) {
+                            item(key = "storytv_empty_retry") {
+                                ClayServerEmptyRetryCard(
+                                    icon = Icons.Rounded.LiveTv,
+                                    accentColor = ClayPalette.Rose,
+                                    title = "Story TV dramas are taking a moment to wake up.",
+                                    onRetry = onRefresh,
+                                    modifier = Modifier.padding(top = 36.dp)
+                                )
                             }
-
-                            itemsIndexed(
-                                items = gridRows,
-                                key = { idx, row ->
-                                    when (row) {
-                                        is StoryTvGridRowItem.GridRow -> "stv_grid_row_${idx}_${row.movies.firstOrNull()?.id.orEmpty()}"
-                                        is StoryTvGridRowItem.InlineRow -> "stv_inline_${idx}_${row.section.id}"
-                                    }
-                                },
-                                contentType = { _, row ->
-                                    when (row) {
-                                        is StoryTvGridRowItem.GridRow -> "storytv_grid_row"
-                                        is StoryTvGridRowItem.InlineRow -> "storytv_inline_row"
-                                    }
+                        } else {
+                            if (gridRows.isNotEmpty()) {
+                                item(key = "storytv_all_dramas_header", contentType = "header") {
+                                    ClaySectionHeader(title = "All Dramas")
                                 }
-                            ) { _, row ->
-                                when (row) {
-                                    is StoryTvGridRowItem.InlineRow -> {
-                                        MovieRow(
-                                            section = row.section,
-                                            isLandscape = false,
-                                            compactCards = false,
-                                            onMovieClick = { movie ->
-                                                onMovieClick(movie, row.section.items, true)
-                                            },
-                                            onViewMoreClick = null
-                                        )
-                                    }
 
-                                    is StoryTvGridRowItem.GridRow -> {
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(horizontal = 14.dp, vertical = 6.dp),
-                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                        ) {
-                                            row.movies.forEach { movie ->
-                                                Box(modifier = Modifier.weight(1f)) {
-                                                    MovieCard(
+                                itemsIndexed(
+                                    items = gridRows,
+                                    key = { idx, row ->
+                                        when (row) {
+                                            is StoryTvGridRowItem.GridRow -> "stv_grid_row_${idx}_${row.movies.firstOrNull()?.id.orEmpty()}"
+                                            is StoryTvGridRowItem.InlineRow -> "stv_inline_${idx}_${row.section.id}"
+                                        }
+                                    },
+                                    contentType = { _, row ->
+                                        when (row) {
+                                            is StoryTvGridRowItem.GridRow -> "storytv_grid_row"
+                                            is StoryTvGridRowItem.InlineRow -> "storytv_inline_row"
+                                        }
+                                    }
+                                ) { _, row ->
+                                    when (row) {
+                                        is StoryTvGridRowItem.InlineRow -> {
+                                            MovieRow(
+                                                section = row.section,
+                                                isLandscape = false,
+                                                compactCards = false,
+                                                onMovieClick = { movie ->
+                                                    onMovieClick(movie, row.section.items, true)
+                                                },
+                                                onViewMoreClick = null
+                                            )
+                                        }
+
+                                        is StoryTvGridRowItem.GridRow -> {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 14.dp, vertical = 5.dp),
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                row.movies.forEach { movie ->
+                                                    ClayPortraitMovieCard(
                                                         movie = movie,
                                                         onClick = { onMovieClick(movie, fullPlaylist, true) },
-                                                        useFixedDimension = false,
-                                                        forceShortsTag = false
+                                                        modifier = Modifier.weight(1f),
+                                                        useFixedDimension = false
                                                     )
                                                 }
-                                            }
-                                            repeat((gridColumns - row.movies.size).coerceAtLeast(0)) {
-                                                Spacer(modifier = Modifier.weight(1f))
+                                                repeat((gridColumns - row.movies.size).coerceAtLeast(0)) {
+                                                    Spacer(modifier = Modifier.weight(1f))
+                                                }
                                             }
                                         }
                                     }
                                 }
                             }
-                        }
 
-                        if (isLoadingMore) {
-                            item(key = "storytv_loading_more") {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(vertical = 20.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    CircularProgressIndicator(
-                                        color = MovieBoxRed,
-                                        modifier = Modifier.size(28.dp),
-                                        strokeWidth = 2.5.dp
-                                    )
-                                }
+                            item(key = "storytv_load_more") {
+                                ClayGridLoadMoreFooter(
+                                    isLoadingMore = isLoadingMore,
+                                    hasMore = hasMore,
+                                    accentColor = ClayPalette.Rose,
+                                    onLoadMore = onLoadMore
+                                )
                             }
-                        }
-
-                        item(key = "storytv_bottom_spacer") {
-                            Spacer(modifier = Modifier.height(92.dp))
                         }
                     }
                 }
-            }
-        }
-    }
-}
 
-@Composable
-fun StoryTvHeroCarousel(
-    items: List<MovieItem>,
-    onItemClick: (MovieItem) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    if (items.isEmpty()) return
-
-    val virtualCount = if (items.size > 1) items.size * 200 else 1
-    val startPage = if (items.size > 1) items.size * 100 else 0
-    val pagerState = rememberPagerState(initialPage = startPage, pageCount = { virtualCount })
-
-    LaunchedEffect(items.size) {
-        if (items.size <= 1) return@LaunchedEffect
-        while (true) {
-            delay(5000L)
-            while (pagerState.isScrollInProgress) {
-                delay(600L)
-            }
-            try {
-                pagerState.animateScrollToPage(
-                    page = pagerState.currentPage + 1,
-                    animationSpec = tween(durationMillis = 520)
-                )
-            } catch (_: Exception) {}
-        }
-    }
-
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(top = 6.dp, bottom = 10.dp)
-            .testTag("storytv_hero_carousel"),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        HorizontalPager(
-            state = pagerState,
-            contentPadding = PaddingValues(horizontal = 82.dp),
-            pageSpacing = 12.dp,
-            modifier = Modifier.fillMaxWidth()
-        ) { page ->
-            val idx = page % items.size
-            val movie = items[idx]
-            val pageOffset = ((pagerState.currentPage - page) + pagerState.currentPageOffsetFraction).absoluteValue
-            val scale = (1f - (pageOffset.coerceIn(0f, 1f) * 0.10f))
-            val alpha = (1f - (pageOffset.coerceIn(0f, 1f) * 0.22f))
-
-            val context = LocalContext.current
-            val imageUrl = movie.coverUrl.ifBlank { movie.backdropUrl }
-            val imageRequest = remember(imageUrl, context) {
-                ImageRequest.Builder(context)
-                    .data(imageUrl)
-                    .size(400, 480)
-                    .scale(Scale.FILL)
-                    .precision(Precision.INEXACT)
-                    .allowRgb565(true)
-                    .allowHardware(true)
-                    .crossfade(false)
-                    .build()
-            }
-            val placeholderPainter = remember { ColorPainter(DarkSurface) }
-
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(5f / 6f)
-                    .graphicsLayer {
-                        scaleX = scale
-                        scaleY = scale
-                        this.alpha = alpha
-                    }
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(DarkSurface)
-                    .clickable { onItemClick(movie) }
-            ) {
-                AsyncImage(
-                    model = imageRequest,
-                    contentDescription = movie.title,
-                    contentScale = ContentScale.FillBounds,
-                    placeholder = placeholderPainter,
-                    error = placeholderPainter,
-                    modifier = Modifier.fillMaxSize()
-                )
-
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .align(Alignment.BottomCenter)
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(Color.Transparent, Color.Black.copy(alpha = 0.85f))
-                            )
-                        )
-                        .padding(horizontal = 12.dp, vertical = 10.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            if (movie.title.isNotBlank()) {
-                                Text(
-                                    text = movie.title,
-                                    color = Color.White,
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            if (movie.genre.isNotBlank()) {
-                                Text(
-                                    text = movie.genre,
-                                    color = Color(0xFFD4D4D8),
-                                    fontSize = 11.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Surface(
-                            shape = CircleShape,
-                            color = MovieBoxRed,
-                            modifier = Modifier.size(32.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Default.PlayArrow,
-                                    contentDescription = "Watch Now",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                        }
-                    }
+                item(key = "storytv_bottom_spacer") {
+                    Spacer(modifier = Modifier.height(92.dp))
                 }
             }
         }
