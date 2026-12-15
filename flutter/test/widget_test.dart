@@ -4368,7 +4368,14 @@ void main() {
       ),
     );
     await tester.pump();
-    for (final label in const ['4320p', '2160p', '1440p', '1080p', '720p', '480p']) {
+    for (final label in const [
+      '4320P',
+      '2160P',
+      '1440P',
+      '1080P',
+      '720P',
+      '480P',
+    ]) {
       expect(find.text(label), findsOneWidget);
     }
   });
