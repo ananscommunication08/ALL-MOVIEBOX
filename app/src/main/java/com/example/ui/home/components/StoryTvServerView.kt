@@ -21,7 +21,9 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -72,7 +74,7 @@ fun StoryTvServerView(
 ) {
     val clay = ClayTheme.colors
     val listState = rememberLazyListState()
-    val context = LocalContext.current
+    val appContext = LocalContext.current.applicationContext
 
     val fullPlaylist = remember(items, heroItems, sections, trendingEntries) {
         if (items.isNotEmpty()) {
@@ -92,11 +94,11 @@ fun StoryTvServerView(
     }
 
     LaunchedEffect(heroItems.size, sections.size, trendingEntries.size) {
-        val loader = Coil.imageLoader(context)
+        val loader = Coil.imageLoader(appContext)
         fun warm(url: String, w: Int, h: Int) {
             if (url.isBlank()) return
             loader.enqueue(
-                ImageRequest.Builder(context)
+                ImageRequest.Builder(appContext)
                     .data(url)
                     .size(w, h)
                     .scale(Scale.FILL)
@@ -106,16 +108,8 @@ fun StoryTvServerView(
                     .build()
             )
         }
-        heroItems.take(5).forEach { warm(it.coverUrl, 380, 520) }
-        sections.take(4).forEach { sec ->
-            sec.items.take(8).forEach { warm(it.coverUrl, 260, 390) }
-        }
-        trendingEntries.take(12).forEach { entry ->
-            when (entry) {
-                is StoryTvMixedEntry.SingleShow -> warm(entry.movie.coverUrl, 260, 390)
-                is StoryTvMixedEntry.CollectionRow -> entry.items.take(8).forEach { warm(it.coverUrl, 260, 390) }
-            }
-        }
+        heroItems.take(2).forEach { warm(it.coverUrl, 380, 520) }
+        sections.firstOrNull()?.items?.take(3)?.forEach { warm(it.coverUrl, 260, 390) }
     }
 
     LaunchedEffect(selectedLanguage?.langId) {
@@ -193,8 +187,12 @@ fun StoryTvServerView(
             out
         }
 
-        val resolvedHero = heroItems.ifEmpty { fullPlaylist.take(7) }
-        val hasAnyContent = resolvedHero.isNotEmpty() || sections.isNotEmpty() || gridRows.isNotEmpty()
+        val resolvedHero = remember(heroItems, fullPlaylist) { heroItems.ifEmpty { fullPlaylist.take(7) } }
+        val nonEmptySections = remember(sections) { sections.filter { it.items.isNotEmpty() } }
+        val latestFullPlaylist by rememberUpdatedState(fullPlaylist)
+        val latestOnMovieClick by rememberUpdatedState(onMovieClick)
+        val latestOnViewMoreClick by rememberUpdatedState(onViewMoreClick)
+        val hasAnyContent = resolvedHero.isNotEmpty() || nonEmptySections.isNotEmpty() || gridRows.isNotEmpty()
 
         PullToRefreshBox(
             isRefreshing = false,
@@ -255,7 +253,7 @@ fun StoryTvServerView(
                         }
 
                         itemsIndexed(
-                            items = sections.filter { it.items.isNotEmpty() },
+                            items = nonEmptySections,
                             key = { idx, sec -> "${sec.id}_$idx" },
                             contentType = { _, _ -> "storytv_section_row" }
                         ) { _, section ->
@@ -263,11 +261,11 @@ fun StoryTvServerView(
                                 section = section,
                                 isLandscape = false,
                                 compactCards = false,
-                                onMovieClick = { movie ->
-                                    onMovieClick(movie, section.items, true)
+                                onMovieClick = remember(section.items) {
+                                    { movie -> latestOnMovieClick(movie, section.items, true) }
                                 },
                                 onViewMoreClick = if (section.hasViewMoreDestination) {
-                                    { clickedSection -> onViewMoreClick(clickedSection) }
+                                    remember { { clickedSection -> latestOnViewMoreClick(clickedSection) } }
                                 } else {
                                     null
                                 }
@@ -326,9 +324,12 @@ fun StoryTvServerView(
                                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                                             ) {
                                                 row.movies.forEach { movie ->
+                                                    val cardClick = remember(movie) {
+                                                        { latestOnMovieClick(movie, latestFullPlaylist, true) }
+                                                    }
                                                     ClayPortraitMovieCard(
                                                         movie = movie,
-                                                        onClick = { onMovieClick(movie, fullPlaylist, true) },
+                                                        onClick = cardClick,
                                                         modifier = Modifier.weight(1f),
                                                         useFixedDimension = false
                                                     )

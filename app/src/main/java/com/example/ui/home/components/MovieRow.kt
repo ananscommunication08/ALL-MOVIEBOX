@@ -8,7 +8,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
@@ -33,6 +35,19 @@ fun MovieRow(
     }
     if (visibleItems.isEmpty()) return
 
+    val latestOnMovieClick by rememberUpdatedState(onMovieClick)
+    val latestOnViewMoreClick by rememberUpdatedState(onViewMoreClick)
+    val viewMoreClickCallback: (() -> Unit)? = remember(onViewMoreClick != null, section) {
+        if (onViewMoreClick != null) {
+            {
+                latestOnViewMoreClick?.invoke(section)
+                Unit
+            }
+        } else {
+            null
+        }
+    }
+
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -43,11 +58,7 @@ fun MovieRow(
             ClaySectionHeader(
                 title = section.title,
                 padding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-                onViewMoreClick = if (onViewMoreClick != null) {
-                    { onViewMoreClick(section) }
-                } else {
-                    null
-                }
+                onViewMoreClick = viewMoreClickCallback
             )
         }
 
@@ -66,10 +77,11 @@ fun MovieRow(
                 key = { index, movie -> "${section.id}_${movie.id.ifBlank { movie.title }}_$index" },
                 contentType = { _, _ -> if (isLandscape) "landscape_card" else "portrait_card" }
             ) { _, movie ->
+                val itemClick = remember(movie) { { latestOnMovieClick(movie) } }
                 if (isLandscape) {
                     ClayLandscapeMovieCard(
                         movie = movie,
-                        onClick = { onMovieClick(movie) },
+                        onClick = itemClick,
                         useFixedDimension = true,
                         cardWidth = landscapeWidth,
                         cardHeight = landscapeHeight
@@ -77,7 +89,7 @@ fun MovieRow(
                 } else {
                     ClayPortraitMovieCard(
                         movie = movie,
-                        onClick = { onMovieClick(movie) },
+                        onClick = itemClick,
                         useFixedDimension = true,
                         cardWidth = portraitWidth,
                         cardHeight = portraitHeight

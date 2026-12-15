@@ -1394,11 +1394,11 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
 
     final sorted = List<MovieStream>.of(candidates)
       ..sort((a, b) {
+        final resCmp = b.numericResolution.compareTo(a.numericResolution);
+        if (resCmp != 0) return resCmp;
         final aDash = a.format.toUpperCase() == 'DASH' ? 1 : 0;
         final bDash = b.format.toUpperCase() == 'DASH' ? 1 : 0;
         if (aDash != bDash) return aDash.compareTo(bDash);
-        final resCmp = b.numericResolution.compareTo(a.numericResolution);
-        if (resCmp != 0) return resCmp;
         final aMp4 = a.format.toUpperCase() == 'MP4' ? 0 : 1;
         final bMp4 = b.format.toUpperCase() == 'MP4' ? 0 : 1;
         if (aMp4 != bMp4) return aMp4.compareTo(bMp4);
@@ -1413,13 +1413,24 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
         return aHevc.compareTo(bHevc);
       });
 
-    MovieStream chosen = sorted.first;
+    MovieStream chosen =
+        sorted.where((s) => s.format.toUpperCase() != 'DASH').firstOrNull ??
+            sorted.first;
     if (_selectedStream != null) {
+      final prevRes = _selectedStream!.numericResolution;
       final sameRes = sorted
-          .where((s) => s.resolution == _selectedStream!.resolution)
+          .where((s) => prevRes > 0
+              ? s.numericResolution == prevRes
+              : s.resolution == _selectedStream!.resolution)
           .firstOrNull;
       if (sameRes != null) chosen = sameRes;
     }
+
+    final fallbackQueue = <MovieStream>[
+      chosen,
+      ...sorted.where((s) => s.url != chosen.url && s.format.toUpperCase() != 'DASH'),
+      ...sorted.where((s) => s.url != chosen.url && s.format.toUpperCase() == 'DASH'),
+    ];
 
     setState(() {
       _streams = sorted;
@@ -1430,7 +1441,7 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
     await _startStreamUrl(
       chosen.url,
       seekTo: seekTo,
-      fallbackQueue: sorted,
+      fallbackQueue: fallbackQueue,
       generation: activeGen,
     );
   }

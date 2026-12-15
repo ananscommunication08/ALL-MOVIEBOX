@@ -1,5 +1,6 @@
 package com.example.data.model
 
+import androidx.compose.runtime.Immutable
 import java.net.URLDecoder
 import java.util.UUID
 
@@ -226,6 +227,7 @@ object MovieBoxDeepLinkParser {
     }
 }
 
+@Immutable
 data class MobileFilterChip(
     val id: String,
     val title: String,
@@ -234,6 +236,7 @@ data class MobileFilterChip(
     val imageUrl: String = ""
 )
 
+@Immutable
 data class MultiTabRankingSubTab(
     val categoryId: String,
     val title: String,
@@ -241,6 +244,7 @@ data class MultiTabRankingSubTab(
     val isLoading: Boolean = false
 )
 
+@Immutable
 data class MultiTabRankingBlock(
     val id: String,
     val title: String,
@@ -253,6 +257,7 @@ data class MultiTabRankingBlock(
         get() = deepLink.isNotBlank() || rankingListId.isNotBlank()
 }
 
+@Immutable
 data class CustomCollectionItem(
     val id: String,
     val title: String,
@@ -264,6 +269,7 @@ data class CustomCollectionItem(
     val imageHeight: Int = 0
 )
 
+@Immutable
 data class SingleImageBannerBlock(
     val id: String,
     val title: String,
@@ -272,24 +278,29 @@ data class SingleImageBannerBlock(
     val subject: MovieItem? = null
 )
 
+@Immutable
 sealed interface MobileBffBlock {
     val blockId: String
 
+    @Immutable
     data class FilterBarBlock(
         override val blockId: String,
         val filters: List<MobileFilterChip>
     ) : MobileBffBlock
 
+    @Immutable
     data class MultiTabRankingUiBlock(
         override val blockId: String,
         val ranking: MultiTabRankingBlock
     ) : MobileBffBlock
 
+    @Immutable
     data class CarouselSectionBlock(
         override val blockId: String,
         val section: CategorySection
     ) : MobileBffBlock
 
+    @Immutable
     data class CustomGridBlock(
         override val blockId: String,
         val title: String,
@@ -301,6 +312,7 @@ sealed interface MobileBffBlock {
             get() = deepLink.isNotBlank()
     }
 
+    @Immutable
     data class PromoBannerBlock(
         override val blockId: String,
         val banner: SingleImageBannerBlock
@@ -315,6 +327,7 @@ data class MobileBffOperatingPageResult(
     val isSuccess: Boolean = false
 )
 
+@Immutable
 data class MobileBffTabFeedState(
     val tab: MovieBoxBffTab,
     val banners: List<HeroBanner> = emptyList(),

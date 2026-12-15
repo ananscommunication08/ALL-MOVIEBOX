@@ -8,6 +8,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -53,6 +54,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -60,7 +62,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.graphics.painter.ColorPainter
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -76,12 +77,16 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import coil.compose.AsyncImagePainter
+import coil.compose.rememberAsyncImagePainter
 import coil.decode.SvgDecoder
 import coil.request.ImageRequest
 import coil.size.Precision
 import coil.size.Scale
 import com.example.data.model.AppServer
 import com.example.data.model.MovieItem
+
+private val CardPosterShape = RoundedCornerShape(6.dp)
 
 val AppServer.clayAccentColor: Color
     get() = Color(clayAccentHex)
@@ -90,7 +95,8 @@ fun Modifier.clayPuffy(
     clay: ClayColors,
     color: Color = clay.surface,
     radius: Dp = 20.dp,
-    depth: Float = 1.0f
+    depth: Float = 1.0f,
+    useShadow: Boolean = true
 ): Modifier {
     val topLeftTint = lerp(color, Color.White, if (clay.isDark) 0.10f else 0.52f)
     val bottomRightTint = lerp(
@@ -103,7 +109,7 @@ fun Modifier.clayPuffy(
     val shadowColor = if (clay.isDark) Color.Black.copy(alpha = 0.28f) else Color(0x307B6BA3)
     return this
         .then(
-            if (depth > 0.05f) {
+            if (useShadow && depth > 0.05f) {
                 Modifier.shadow(
                     elevation = elevation,
                     shape = shape,
@@ -129,7 +135,8 @@ fun Modifier.clayPastelPill(
     clay: ClayColors,
     pastelColor: Color,
     radius: Dp = 999.dp,
-    depth: Float = 0.85f
+    depth: Float = 0.85f,
+    useShadow: Boolean = true
 ): Modifier {
     val base = if (clay.isDark) lerp(pastelColor, Color(0xFF211E38), 0.34f) else pastelColor
     val topLeftTint = lerp(base, Color.White, if (clay.isDark) 0.18f else 0.46f)
@@ -143,7 +150,7 @@ fun Modifier.clayPastelPill(
     val shadowColor = if (clay.isDark) Color.Black.copy(alpha = 0.28f) else Color(0x2E7B6BA3)
     return this
         .then(
-            if (depth > 0.05f) {
+            if (useShadow && depth > 0.05f) {
                 Modifier.shadow(
                     elevation = elevation,
                     shape = shape,
@@ -344,15 +351,32 @@ fun ClayPillChip(
         label = "pill_chip_bg"
     )
     val contentModifier = if (selected) {
-        modifier.clayPastelPill(clay = clay, pastelColor = bgColor, radius = borderRadius, depth = 0.9f)
+        modifier.clayPastelPill(
+            clay = clay,
+            pastelColor = bgColor,
+            radius = borderRadius,
+            depth = 0.9f,
+            useShadow = false
+        )
     } else {
-        modifier.clayPuffy(clay = clay, color = bgColor, radius = borderRadius, depth = 0.8f)
+        modifier.clayPuffy(
+            clay = clay,
+            color = bgColor,
+            radius = borderRadius,
+            depth = 0.8f,
+            useShadow = false
+        )
     }
 
     Row(
         modifier = contentModifier
             .then(if (expand) Modifier.fillMaxWidth() else Modifier)
-            .clickable(role = Role.Button, onClick = onClick)
+            .clickable(
+                interactionSource = null,
+                indication = null,
+                role = Role.Button,
+                onClick = onClick
+            )
             .padding(contentPadding),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center
@@ -551,11 +575,14 @@ fun ClayShimmerBox(
         ),
         label = "clay_shimmer_progress"
     )
-    val bg = lerp(clay.surface, clay.surfaceBright, progress)
+    val surface = clay.surface
+    val surfaceBright = clay.surfaceBright
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(radius))
-            .background(bg)
+            .drawBehind {
+                drawRect(lerp(surface, surfaceBright, progress))
+            }
     )
 }
 
@@ -567,7 +594,7 @@ fun ClayLanguageTag(
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(5.dp))
-            .background(Color.White.copy(alpha = 0.10f))
+            .background(Color.Black.copy(alpha = 0.42f))
             .padding(horizontal = 7.dp, vertical = 3.dp)
     ) {
         Text(
@@ -576,8 +603,7 @@ fun ClayLanguageTag(
                 fontFamily = NunitoFontFamily,
                 color = ClayPalette.MovieBoxRed,
                 fontSize = 9.5.sp,
-                fontWeight = FontWeight.ExtraBold,
-                shadow = Shadow(color = Color.Black.copy(alpha = 0.54f), blurRadius = 3f)
+                fontWeight = FontWeight.ExtraBold
             ),
             maxLines = 1
         )
@@ -595,34 +621,61 @@ fun ClayPortraitMovieCard(
     isCollectionTile: Boolean = false
 ) {
     val clay = ClayTheme.colors
-    val context = LocalContext.current
+    val appContext = LocalContext.current.applicationContext
     val isCompact = useFixedDimension && cardWidth <= 105.dp
     val isStaff = movie.source.equals("staff", ignoreCase = true)
     val imageUrl = movie.coverUrl.ifBlank { movie.backdropUrl }.trim()
     if (imageUrl.isBlank() && !isStaff) return
 
-    val languageBadge = if (isCollectionTile || isStaff) null else movie.movieLanguageBadge
+    val languageBadge = remember(
+        isCollectionTile,
+        isStaff,
+        movie.id,
+        movie.language,
+        movie.corner,
+        movie.title,
+        movie.genre,
+        movie.country,
+        movie.dubs
+    ) {
+        if (isCollectionTile || isStaff) null else movie.movieLanguageBadge
+    }
     val decodeW = if (isCompact) 180 else 260
     val decodeH = if (isCompact) 270 else 390
-    val imageRequest = remember(imageUrl, context, decodeW, decodeH) {
-        ImageRequest.Builder(context)
-            .data(imageUrl)
-            .size(decodeW, decodeH)
-            .scale(Scale.FILL)
-            .precision(Precision.INEXACT)
-            .allowRgb565(true)
-            .allowHardware(true)
-            .crossfade(false)
-            .build()
+    val imageRequest = remember(imageUrl, appContext, decodeW, decodeH) {
+        if (imageUrl.isBlank()) {
+            null
+        } else {
+            ImageRequest.Builder(appContext)
+                .data(imageUrl)
+                .size(decodeW, decodeH)
+                .scale(Scale.FILL)
+                .precision(Precision.INEXACT)
+                .allowRgb565(true)
+                .allowHardware(true)
+                .crossfade(false)
+                .build()
+        }
     }
-    val placeholderPainter = remember(clay.canvasDeep) { ColorPainter(clay.canvasDeep) }
 
-    var isLoaded by remember(imageUrl) { mutableStateOf(false) }
-    var hasError by remember(imageUrl) { mutableStateOf(false) }
+    val painter = if (imageRequest != null) {
+        rememberAsyncImagePainter(
+            model = imageRequest,
+            contentScale = ContentScale.FillBounds
+        )
+    } else {
+        null
+    }
+    val placeholderBg = clay.surfaceElevated
 
     Column(
         modifier = (if (useFixedDimension) modifier.width(cardWidth) else modifier.fillMaxWidth())
-            .clickable(onClick = onClick)
+            .clickable(
+                interactionSource = null,
+                indication = null,
+                role = Role.Button,
+                onClick = onClick
+            )
             .testTag("movie_card_${movie.id}"),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
@@ -636,24 +689,19 @@ fun ClayPortraitMovieCard(
                     .fillMaxWidth()
                     .aspectRatio(2f / 3f)
             })
-                .clip(RoundedCornerShape(6.dp))
-                .then(
-                    if (!isLoaded || imageUrl.isBlank() || hasError) {
-                        Modifier.background(clay.surfaceElevated)
-                    } else {
-                        Modifier
+                .clip(CardPosterShape)
+                .drawBehind {
+                    if (painter == null || painter.state !is AsyncImagePainter.State.Success) {
+                        drawRect(placeholderBg)
                     }
-                ),
+                },
             contentAlignment = Alignment.Center
         ) {
-            if (imageUrl.isNotBlank() && !hasError) {
-                AsyncImage(
-                    model = imageRequest,
+            if (painter != null) {
+                Image(
+                    painter = painter,
                     contentDescription = movie.title,
                     contentScale = ContentScale.FillBounds,
-                    placeholder = if (!isLoaded) placeholderPainter else null,
-                    onSuccess = { isLoaded = true },
-                    onError = { hasError = true },
                     modifier = Modifier.fillMaxSize()
                 )
             } else {
@@ -702,16 +750,27 @@ fun ClayLandscapeMovieCard(
     isCollectionTile: Boolean = false
 ) {
     val clay = ClayTheme.colors
-    val context = LocalContext.current
+    val appContext = LocalContext.current.applicationContext
     val isCompact = useFixedDimension && cardWidth <= 190.dp
     val imageUrl = movie.backdropUrl.ifBlank { movie.coverUrl }.trim()
     if (imageUrl.isBlank()) return
 
-    val languageBadge = if (isCollectionTile) null else movie.movieLanguageBadge
+    val languageBadge = remember(
+        isCollectionTile,
+        movie.id,
+        movie.language,
+        movie.corner,
+        movie.title,
+        movie.genre,
+        movie.country,
+        movie.dubs
+    ) {
+        if (isCollectionTile) null else movie.movieLanguageBadge
+    }
     val decodeW = if (isCompact) 350 else 420
     val decodeH = if (isCompact) 198 else 236
-    val imageRequest = remember(imageUrl, context, decodeW, decodeH) {
-        ImageRequest.Builder(context)
+    val imageRequest = remember(imageUrl, appContext, decodeW, decodeH) {
+        ImageRequest.Builder(appContext)
             .data(imageUrl)
             .size(decodeW, decodeH)
             .scale(Scale.FILL)
@@ -721,13 +780,20 @@ fun ClayLandscapeMovieCard(
             .crossfade(false)
             .build()
     }
-    val placeholderPainter = remember(clay.canvasDeep) { ColorPainter(clay.canvasDeep) }
-    var isLoaded by remember(imageUrl) { mutableStateOf(false) }
-    var hasError by remember(imageUrl) { mutableStateOf(false) }
+    val painter = rememberAsyncImagePainter(
+        model = imageRequest,
+        contentScale = ContentScale.FillBounds
+    )
+    val placeholderBg = clay.surfaceElevated
 
     Column(
         modifier = (if (useFixedDimension) modifier.width(cardWidth) else modifier.fillMaxWidth())
-            .clickable(onClick = onClick)
+            .clickable(
+                interactionSource = null,
+                indication = null,
+                role = Role.Button,
+                onClick = onClick
+            )
             .testTag("movie_landscape_card_${movie.id}"),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
@@ -741,30 +807,20 @@ fun ClayLandscapeMovieCard(
                     .fillMaxWidth()
                     .aspectRatio(16f / 9f)
             })
-                .clip(RoundedCornerShape(6.dp))
-                .then(
-                    if (!isLoaded || hasError) Modifier.background(clay.surfaceElevated) else Modifier
-                ),
+                .clip(CardPosterShape)
+                .drawBehind {
+                    if (painter.state !is AsyncImagePainter.State.Success) {
+                        drawRect(placeholderBg)
+                    }
+                },
             contentAlignment = Alignment.Center
         ) {
-            if (!hasError) {
-                AsyncImage(
-                    model = imageRequest,
-                    contentDescription = movie.title,
-                    contentScale = ContentScale.FillBounds,
-                    placeholder = if (!isLoaded) placeholderPainter else null,
-                    onSuccess = { isLoaded = true },
-                    onError = { hasError = true },
-                    modifier = Modifier.fillMaxSize()
-                )
-            } else {
-                Icon(
-                    imageVector = Icons.Rounded.MovieCreation,
-                    contentDescription = movie.title,
-                    tint = clay.textMuted,
-                    modifier = Modifier.size(34.dp)
-                )
-            }
+            Image(
+                painter = painter,
+                contentDescription = movie.title,
+                contentScale = ContentScale.FillBounds,
+                modifier = Modifier.fillMaxSize()
+            )
 
             if (!languageBadge.isNullOrBlank()) {
                 ClayLanguageTag(

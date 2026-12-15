@@ -1,5 +1,8 @@
 package com.example.data.model
 
+import androidx.compose.runtime.Immutable
+
+@Immutable
 enum class AppServer(
     val id: String,
     val title: String,
@@ -91,6 +94,7 @@ data class FreeReelsEpisodeItem(
         }
 }
 
+@Immutable
 data class VskitEpisodeItem(
     val ep: Int,
     val miniId: String,
@@ -102,6 +106,7 @@ data class VskitEpisodeItem(
     val streams: List<MovieStream> = emptyList()
 )
 
+@Immutable
 data class MovieItem(
     val id: String,
     val title: String,
@@ -404,6 +409,7 @@ data class MovieItem(
     }
 }
 
+@Immutable
 data class HeroBanner(
     val id: String,
     val title: String,
@@ -448,6 +454,7 @@ fun HeroBanner.toMovieItem(): MovieItem {
     )
 }
 
+@Immutable
 data class MovieStream(
     val id: String,
     val resolution: String,
@@ -468,11 +475,13 @@ data class StreamPlayResult(
     val errorMessage: String = ""
 )
 
+@Immutable
 data class PlatformItem(
     val name: String,
     val uploadBy: String = ""
 )
 
+@Immutable
 data class CategorySection(
     val id: String,
     val title: String,
@@ -509,18 +518,21 @@ data class CategorySection(
         get() = deepLink.isNotBlank() || genreTopId.isNotBlank() || rankingListId.isNotBlank()
 }
 
+@Immutable
 data class HomeFeedData(
     val heroBanners: List<HeroBanner> = emptyList(),
     val platforms: List<PlatformItem> = emptyList(),
     val sections: List<CategorySection> = emptyList()
 )
 
+@Immutable
 data class SeasonInfo(
     val seasonNumber: Int,
     val maxEp: Int,
     val resolutions: List<Int> = emptyList()
 )
 
+@Immutable
 data class CastActor(
     val staffId: String = "",
     val name: String = "",
@@ -528,6 +540,7 @@ data class CastActor(
     val avatarUrl: String = ""
 )
 
+@Immutable
 data class DubLanguage(
     val subjectId: String = "",
     val lanName: String = "",

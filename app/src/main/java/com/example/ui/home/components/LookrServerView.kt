@@ -22,6 +22,9 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -91,6 +94,9 @@ fun LookrServerView(
             maxWidth >= 560.dp -> 4
             else -> 3
         }
+        val gridRows = remember(items, gridColumns) { items.chunked(gridColumns) }
+        val latestItems by rememberUpdatedState(items)
+        val latestOnMovieClick by rememberUpdatedState(onMovieClick)
 
         PullToRefreshBox(
             isRefreshing = false,
@@ -177,14 +183,14 @@ fun LookrServerView(
                     }
 
                     else -> {
-                        item(key = "lookr_section_header") {
+                        item(key = "lookr_section_header", contentType = "header") {
                             ClaySectionHeader(title = sectionTitle)
                         }
 
-                        val gridRows = items.chunked(gridColumns)
                         itemsIndexed(
                             items = gridRows,
-                            key = { rowIndex, rowItems -> "lookr_row_${rowIndex}_${rowItems.firstOrNull()?.id ?: rowIndex}" }
+                            key = { rowIndex, rowItems -> "lookr_row_${rowIndex}_${rowItems.firstOrNull()?.id ?: rowIndex}" },
+                            contentType = { _, _ -> "grid_row" }
                         ) { _, rowItems ->
                             Row(
                                 modifier = Modifier
@@ -193,9 +199,12 @@ fun LookrServerView(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 rowItems.forEach { item ->
+                                    val cardClick = remember(item) {
+                                        { latestOnMovieClick(item, latestItems, item.subjectType == 7) }
+                                    }
                                     ClayPortraitMovieCard(
                                         movie = item,
-                                        onClick = { onMovieClick(item, items, item.subjectType == 7) },
+                                        onClick = cardClick,
                                         modifier = Modifier.weight(1f),
                                         useFixedDimension = false
                                     )

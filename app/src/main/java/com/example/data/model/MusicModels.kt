@@ -1,11 +1,13 @@
 package com.example.data.model
 
+import androidx.compose.runtime.Immutable
 import java.io.Serializable
 
 enum class MediaType {
     SONG, ALBUM, PLAYLIST, ARTIST
 }
 
+@Immutable
 data class MediaItem(
     val id: String,
     val title: String,
@@ -70,6 +72,7 @@ enum class RepeatMode {
     ALL
 }
 
+@Immutable
 data class SaavnSongItem(
     val id: String,
     val title: String,
@@ -100,6 +103,7 @@ data class SaavnSongItem(
         }
 }
 
+@Immutable
 data class SaavnAlbumItem(
     val id: String,
     val title: String,
@@ -111,6 +115,7 @@ data class SaavnAlbumItem(
     val songCount: Int = 0
 ) : Serializable
 
+@Immutable
 data class SaavnPlaylistItem(
     val id: String,
     val title: String,
@@ -120,6 +125,7 @@ data class SaavnPlaylistItem(
     val followerCount: Long = 0
 ) : Serializable
 
+@Immutable
 data class SaavnArtistItem(
     val id: String,
     val name: String,
@@ -129,6 +135,7 @@ data class SaavnArtistItem(
     val isVerified: Boolean = true
 ) : Serializable
 
+@Immutable
 data class ArtistDiscography(
     val artistId: String = "",
     val artistName: String = "",
@@ -140,6 +147,7 @@ data class ArtistDiscography(
     val topAlbums: List<SaavnAlbumItem> = emptyList()
 ) : Serializable
 
+@Immutable
 data class SaavnHomeData(
     val trendingNow: List<MediaItem> = emptyList(),
     val editorialPicks: List<MediaItem> = emptyList(),

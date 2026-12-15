@@ -2,6 +2,7 @@ package com.example.ui.home
 
 import android.app.Application
 import android.util.Log
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.api.LookrApiClient
@@ -96,6 +97,7 @@ sealed interface AppScreen {
     ) : AppScreen
 }
 
+@Immutable
 data class HomeUiState(
     val feedData: HomeFeedData = HomeFeedData(),
     val isLoading: Boolean = false,

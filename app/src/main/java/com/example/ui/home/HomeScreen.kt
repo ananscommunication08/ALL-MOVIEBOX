@@ -618,12 +618,8 @@ private fun HomeMainFeedView(
     }
 
     val scrollState = rememberLazyListState()
-    val context = LocalContext.current
-    val downloadManager = remember { MovieDownloadManager.getInstance(context) }
-    val downloads by downloadManager.downloads.collectAsState()
-    val activeDownloadsCount = remember(downloads) {
-        downloads.count { it.status == DownloadStatus.DOWNLOADING }
-    }
+    val latestOnMovieClick by androidx.compose.runtime.rememberUpdatedState(onMovieClick)
+    val latestOnViewMoreClick by androidx.compose.runtime.rememberUpdatedState(onViewMoreClick)
 
     LaunchedEffect(scrollState, uiState.activeServer, uiState.vskitFilterHasMore, uiState.isVskitFilterLoadingMore) {
         if (uiState.activeServer == AppServer.SERVER_2) {
@@ -725,6 +721,11 @@ private fun HomeMainFeedView(
                             maxWidth >= 560.dp -> 4
                             else -> 3
                         }
+                        val gridItems = remember(uiState.vskitFilterShortsList, uiState.shortsTvRecommendList) {
+                            uiState.vskitFilterShortsList.ifEmpty { uiState.shortsTvRecommendList }
+                        }
+                        val vskitChunks = remember(gridItems, gridColumns) { gridItems.chunked(gridColumns) }
+                        val latestVskitGridItems by androidx.compose.runtime.rememberUpdatedState(gridItems)
                         if (uiState.isShortsTvLoading) {
                             ClayHomeSkeleton()
                         } else {
@@ -743,24 +744,31 @@ private fun HomeMainFeedView(
                                 }
                                 itemsIndexed(
                                     uiState.shortsTvFeedData.sections,
-                                    key = { index, section -> "shorts_sec_${section.id}_$index" }
+                                    key = { index, section -> "shorts_sec_${section.id}_$index" },
+                                    contentType = { _, _ -> "movie_row" }
                                 ) { _, section ->
                                     MovieRow(
                                         section = section,
                                         isLandscape = false,
-                                        onMovieClick = { movie -> onMovieClick(movie, section.items, true) },
-                                        onViewMoreClick = { clickedSection ->
-                                            onViewMoreClick(clickedSection, true, false)
+                                        onMovieClick = remember(section.items) {
+                                            { movie -> latestOnMovieClick(movie, section.items, true) }
+                                        },
+                                        onViewMoreClick = remember {
+                                            { clickedSection ->
+                                                latestOnViewMoreClick(clickedSection, true, false)
+                                            }
                                         }
                                     )
                                 }
-                                val gridItems = uiState.vskitFilterShortsList.ifEmpty { uiState.shortsTvRecommendList }
                                 if (gridItems.isNotEmpty()) {
-                                    item(key = "vskit_grid_header") {
+                                    item(key = "vskit_grid_header", contentType = "header") {
                                         ClaySectionHeader(title = "All Quick Shorts")
                                     }
-                                    val chunks = gridItems.chunked(gridColumns)
-                                    itemsIndexed(chunks, key = { index, _ -> "vskit_chunk_$index" }) { _, rowItems ->
+                                    itemsIndexed(
+                                        vskitChunks,
+                                        key = { index, rowItems -> "vskit_chunk_${index}_${rowItems.firstOrNull()?.id ?: index}" },
+                                        contentType = { _, _ -> "grid_row" }
+                                    ) { _, rowItems ->
                                         Row(
                                             modifier = Modifier
                                                 .fillMaxWidth()
@@ -768,9 +776,12 @@ private fun HomeMainFeedView(
                                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
                                             rowItems.forEach { movie ->
+                                                val cardClick = remember(movie) {
+                                                    { latestOnMovieClick(movie, latestVskitGridItems, true) }
+                                                }
                                                 ClayPortraitMovieCard(
                                                     movie = movie,
-                                                    onClick = { onMovieClick(movie, gridItems, true) },
+                                                    onClick = cardClick,
                                                     modifier = Modifier.weight(1f),
                                                     useFixedDimension = false
                                                 )
@@ -857,6 +868,22 @@ private fun HomeMainFeedView(
                             }
 
                             else -> {
+                                val watchlistSection = remember(uiState.feedData.sections, uiState.watchlistIds) {
+                                    if (uiState.watchlistIds.isEmpty()) {
+                                        null
+                                    } else {
+                                        val items = uiState.feedData.sections.flatMap { it.items }
+                                            .filter { uiState.watchlistIds.contains(it.id) }
+                                            .distinctBy { it.id }
+                                        if (items.isEmpty()) null
+                                        else CategorySection(
+                                            id = "my_watchlist",
+                                            title = "⭐ My Watchlist",
+                                            type = "WATCHLIST",
+                                            items = items
+                                        )
+                                    }
+                                }
                                 PullToRefreshBox(
                                     isRefreshing = false,
                                     onRefresh = onRefreshMobileTab,
@@ -880,47 +907,45 @@ private fun HomeMainFeedView(
                                             }
                                         }
 
-                                        if (uiState.watchlistIds.isNotEmpty()) {
-                                            val watchlistItems = uiState.feedData.sections.flatMap { it.items }
-                                                .filter { uiState.watchlistIds.contains(it.id) }
-                                                .distinctBy { it.id }
-
-                                            if (watchlistItems.isNotEmpty()) {
-                                                item(key = "user_watchlist") {
-                                                    MovieRow(
-                                                        section = CategorySection(
-                                                            id = "my_watchlist",
-                                                            title = "⭐ My Watchlist",
-                                                            type = "WATCHLIST",
-                                                            items = watchlistItems
-                                                        ),
-                                                        compactCards = false,
-                                                        onMovieClick = { movie ->
-                                                            onMovieClick(movie, watchlistItems, false)
-                                                        },
-                                                        onViewMoreClick = { clickedSection ->
-                                                            onViewMoreClick(clickedSection, false, false)
+                                        if (watchlistSection != null) {
+                                            item(key = "user_watchlist") {
+                                                MovieRow(
+                                                    section = watchlistSection,
+                                                    compactCards = false,
+                                                    onMovieClick = remember(watchlistSection.items) {
+                                                        { movie ->
+                                                            latestOnMovieClick(movie, watchlistSection.items, false)
                                                         }
-                                                    )
-                                                }
+                                                    },
+                                                    onViewMoreClick = remember {
+                                                        { clickedSection ->
+                                                            latestOnViewMoreClick(clickedSection, false, false)
+                                                        }
+                                                    }
+                                                )
                                             }
                                         }
 
                                         itemsIndexed(
                                             uiState.filteredSections,
-                                            key = { index, section -> "${section.id}_${section.title}_$index" }
+                                            key = { index, section -> "${section.id}_${section.title}_$index" },
+                                            contentType = { _, section -> if (section.isLandscapeDetected) "landscape_row" else "portrait_row" }
                                         ) { _, section ->
-                                            val isLandscape = section.isLandscapeDetected
-                                            val isShortsRow = section.isShortsSection
+                                            val isLandscape = remember(section) { section.isLandscapeDetected }
+                                            val isShortsRow = remember(section) { section.isShortsSection }
                                             MovieRow(
                                                 section = section,
                                                 isLandscape = isLandscape,
                                                 compactCards = false,
-                                                onMovieClick = { movie ->
-                                                    onMovieClick(movie, section.items, isShortsRow)
+                                                onMovieClick = remember(section.items, isShortsRow) {
+                                                    { movie ->
+                                                        latestOnMovieClick(movie, section.items, isShortsRow)
+                                                    }
                                                 },
-                                                onViewMoreClick = { clickedSection ->
-                                                    onViewMoreClick(clickedSection, isShortsRow, isLandscape)
+                                                onViewMoreClick = remember(isShortsRow, isLandscape) {
+                                                    { clickedSection ->
+                                                        latestOnViewMoreClick(clickedSection, isShortsRow, isLandscape)
+                                                    }
                                                 }
                                             )
                                         }
@@ -940,7 +965,6 @@ private fun HomeMainFeedView(
         // Floating Clay Pill Dock matching Flutter _buildClayFloatingBottomNav
         ClayFloatingBottomNav(
             activeServer = uiState.activeServer,
-            activeDownloadsCount = activeDownloadsCount,
             isDarkTheme = isDarkTheme,
             onOpenSearch = onOpenSearch,
             onOpenWatchHistory = onOpenWatchHistory,
@@ -965,7 +989,6 @@ private fun HomeMainFeedView(
 @Composable
 private fun ClayFloatingBottomNav(
     activeServer: AppServer,
-    activeDownloadsCount: Int,
     isDarkTheme: Boolean,
     onOpenSearch: () -> Unit,
     onOpenWatchHistory: () -> Unit,
@@ -1006,7 +1029,11 @@ private fun ClayFloatingBottomNav(
                 modifier = Modifier
                     .size(48.dp)
                     .clip(CircleShape)
-                    .clickable(onClick = onOpenServerSheet)
+                    .clickable(
+                        interactionSource = null,
+                        indication = null,
+                        onClick = onOpenServerSheet
+                    )
                     .testTag("server_switcher_button"),
                 contentAlignment = Alignment.Center
             ) {
@@ -1017,14 +1044,7 @@ private fun ClayFloatingBottomNav(
                 )
             }
             Spacer(modifier = Modifier.width(2.dp))
-            ClayIconButton(
-                icon = Icons.Rounded.Download,
-                contentDescription = "Downloads",
-                size = 38.dp,
-                badgeCount = activeDownloadsCount,
-                onClick = onOpenDownloads,
-                modifier = Modifier.testTag("home_downloads_button")
-            )
+            HomeDownloadsBadgeButton(onOpenDownloads = onOpenDownloads)
             ClayIconButton(
                 icon = if (isDarkTheme) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
                 contentDescription = "Toggle Theme",
@@ -1035,4 +1055,24 @@ private fun ClayFloatingBottomNav(
             )
         }
     }
+}
+
+@Composable
+private fun HomeDownloadsBadgeButton(
+    onOpenDownloads: () -> Unit
+) {
+    val appContext = LocalContext.current.applicationContext
+    val downloadManager = remember(appContext) { MovieDownloadManager.getInstance(appContext) }
+    val downloads by downloadManager.downloads.collectAsState()
+    val activeDownloadsCount = remember(downloads) {
+        downloads.count { it.status == DownloadStatus.DOWNLOADING }
+    }
+    ClayIconButton(
+        icon = Icons.Rounded.Download,
+        contentDescription = "Downloads",
+        size = 38.dp,
+        badgeCount = activeDownloadsCount,
+        onClick = onOpenDownloads,
+        modifier = Modifier.testTag("home_downloads_button")
+    )
 }

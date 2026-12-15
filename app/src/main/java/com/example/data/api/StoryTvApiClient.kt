@@ -1,6 +1,7 @@
 package com.example.data.api
 
 import android.util.Log
+import androidx.compose.runtime.Immutable
 import com.example.data.model.CategorySection
 import com.example.data.model.MovieItem
 import com.example.data.model.MovieStream
@@ -21,6 +22,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
 
+@Immutable
 data class StoryTvLanguage(
     val langId: Int,
     val title: String,
@@ -28,6 +30,7 @@ data class StoryTvLanguage(
     val isPreSelected: Boolean = false
 )
 
+@Immutable
 data class StoryTvEpisodeItem(
     val index: Int,
     val contentId: String = "",
@@ -37,6 +40,7 @@ data class StoryTvEpisodeItem(
     val subTxt: String = ""
 )
 
+@Immutable
 data class StoryTvStructSection(
     val id: String,
     val lyt: String,
@@ -45,8 +49,11 @@ data class StoryTvStructSection(
     val btnOver: String = ""
 )
 
+@Immutable
 sealed class StoryTvMixedEntry {
+    @Immutable
     data class SingleShow(val movie: MovieItem) : StoryTvMixedEntry()
+    @Immutable
     data class CollectionRow(
         val id: String,
         val title: String,
@@ -54,6 +61,7 @@ sealed class StoryTvMixedEntry {
     ) : StoryTvMixedEntry()
 }
 
+@Immutable
 data class StoryTvHomeFeed(
     val heroItems: List<MovieItem> = emptyList(),
     val sections: List<CategorySection> = emptyList(),

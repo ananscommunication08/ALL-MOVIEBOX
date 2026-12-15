@@ -969,12 +969,20 @@ class StoryTvApiService {
               '${resM.group(1)}x${resM.group(2)}',
             );
           } else {
-            currentRes = '';
+            final nameM =
+                RegExp(r'NAME="([^"]+)"', caseSensitive: false).firstMatch(line);
+            final nameNorm = nameM != null
+                ? MovieStream.normalizeResolutionDigits(nameM.group(1) ?? '')
+                : '';
+            currentRes =
+                (int.tryParse(nameNorm) ?? 0) > 0 ? nameNorm : '';
           }
           final bwM = RegExp(r'BANDWIDTH=(\d+)').firstMatch(line);
           currentBw = int.tryParse(bwM?.group(1) ?? '') ?? 0;
           if (currentRes.isEmpty && currentBw > 0) {
-            if (currentBw >= 8000000) {
+            if (currentBw >= 18000000) {
+              currentRes = '4320';
+            } else if (currentBw >= 8000000) {
               currentRes = '2160';
             } else if (currentBw >= 5000000) {
               currentRes = '1440';

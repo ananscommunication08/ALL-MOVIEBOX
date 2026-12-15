@@ -268,6 +268,7 @@ class MovieStream {
   static String normalizeResolutionDigits(String raw) {
     final clean = raw.trim();
     if (clean.isEmpty) return '';
+
     final dimMatch =
         RegExp(r'(\d+)\s*[xX×]\s*(\d+)').firstMatch(clean);
     if (dimMatch != null) {
@@ -277,7 +278,49 @@ class MovieStream {
         return (w < h ? w : h).toString();
       }
     }
-    final single = RegExp(r'\d+').firstMatch(clean)?.group(0);
+
+    final withoutCodec = clean.replaceAll(
+      RegExp(
+        r'\b(?:x264|x265|h\.?264|h\.?265|hevc|av1|vp9)\b',
+        caseSensitive: false,
+      ),
+      ' ',
+    );
+
+    final pMatch = RegExp(r'(\d{3,4})\s*p\b', caseSensitive: false)
+        .firstMatch(withoutCodec);
+    if (pMatch != null) {
+      return pMatch.group(1) ?? clean;
+    }
+
+    for (final m in RegExp(r'\d{3,4}').allMatches(withoutCodec)) {
+      final val = int.tryParse(m.group(0) ?? '') ?? 0;
+      if (val >= 144 && val <= 8640) {
+        return val.toString();
+      }
+    }
+
+    if (RegExp(r'\b(?:8\s*k|fuhd)\b', caseSensitive: false)
+        .hasMatch(withoutCodec)) {
+      return '4320';
+    }
+    if (RegExp(r'\b(?:4\s*k|uhd|ultra\s*hd)\b', caseSensitive: false)
+        .hasMatch(withoutCodec)) {
+      return '2160';
+    }
+    if (RegExp(r'\b(?:2\s*k|w?qhd)\b', caseSensitive: false)
+        .hasMatch(withoutCodec)) {
+      return '1440';
+    }
+    if (RegExp(r'\b(?:fhd|full\s*hd)\b', caseSensitive: false)
+        .hasMatch(withoutCodec)) {
+      return '1080';
+    }
+    if (RegExp(r'\bhd\b', caseSensitive: false).hasMatch(withoutCodec)) {
+      return '720';
+    }
+
+    final single = RegExp(r'\d+').firstMatch(withoutCodec)?.group(0);
     return single ?? clean;
   }
 
@@ -290,13 +333,9 @@ class MovieStream {
   }
 
   int get numericResolution {
-    final dimMatch =
-        RegExp(r'(\d+)\s*[xX×]\s*(\d+)').firstMatch(resolution);
-    if (dimMatch != null) {
-      final w = int.tryParse(dimMatch.group(1) ?? '') ?? 0;
-      final h = int.tryParse(dimMatch.group(2) ?? '') ?? 0;
-      if (w > 0 && h > 0) return w < h ? w : h;
-    }
+    final normalized = normalizeResolutionDigits(resolution);
+    final parsed = int.tryParse(normalized);
+    if (parsed != null && parsed > 0) return parsed;
     final matches = RegExp(r'\d+').allMatches(resolution);
     var best = 0;
     for (final m in matches) {

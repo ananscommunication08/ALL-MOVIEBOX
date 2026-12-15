@@ -2,6 +2,7 @@ package com.example.ui.home.components
 
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -36,13 +37,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.painter.ColorPainter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -53,7 +53,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
-import coil.compose.AsyncImage
+import coil.compose.AsyncImagePainter
+import coil.compose.rememberAsyncImagePainter
 import coil.request.ImageRequest
 import coil.size.Precision
 import coil.size.Scale
@@ -63,6 +64,10 @@ import com.example.ui.theme.ClayTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
+
+private val HeroTitleBarShape = RoundedCornerShape(10.dp)
+private val HeroPosterShape = RoundedCornerShape(5.dp)
+private val ShortsHeroCardShape = RoundedCornerShape(17.dp)
 
 @Suppress("UNUSED_PARAMETER")
 @Composable
@@ -113,25 +118,25 @@ fun HeroBannerCarousel(
                 .fillMaxWidth()
                 .aspectRatio(16f / 11.2f)
                 .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
+                    interactionSource = null,
                     indication = null
                 ) {
                     onBannerClick(currentBanner)
                 }
                 .testTag("hero_banner_carousel")
         ) {
-            val heroPlaceholderPainter = remember(clay.canvasDeep) { ColorPainter(clay.canvasDeep) }
+            val heroBgFallback = clay.canvasDeep
             Crossfade(
                 targetState = currentBanner,
                 animationSpec = tween(durationMillis = 260),
                 modifier = Modifier.fillMaxSize(),
                 label = "HeroBackdropCrossfade"
             ) { banner ->
-                val context = LocalContext.current
+                val appContext = LocalContext.current.applicationContext
                 val backdropUrl = banner.backdropUrl.ifBlank { banner.posterUrl }.trim()
                 if (backdropUrl.isNotBlank()) {
-                    val backdropRequest = remember(backdropUrl, context) {
-                        ImageRequest.Builder(context)
+                    val backdropRequest = remember(backdropUrl, appContext) {
+                        ImageRequest.Builder(appContext)
                             .data(backdropUrl)
                             .size(720, 504)
                             .scale(Scale.FILL)
@@ -141,15 +146,21 @@ fun HeroBannerCarousel(
                             .crossfade(false)
                             .build()
                     }
-                    var isBackdropLoaded by remember(backdropUrl) { mutableStateOf(false) }
-                    AsyncImage(
+                    val backdropPainter = rememberAsyncImagePainter(
                         model = backdropRequest,
+                        contentScale = ContentScale.FillBounds
+                    )
+                    Image(
+                        painter = backdropPainter,
                         contentDescription = banner.title,
                         contentScale = ContentScale.FillBounds,
-                        placeholder = if (!isBackdropLoaded) heroPlaceholderPainter else null,
-                        error = heroPlaceholderPainter,
-                        onSuccess = { isBackdropLoaded = true },
-                        modifier = Modifier.fillMaxSize()
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .drawBehind {
+                                if (backdropPainter.state !is AsyncImagePainter.State.Success) {
+                                    drawRect(heroBgFallback)
+                                }
+                            }
                     )
                 } else {
                     Box(
@@ -190,7 +201,7 @@ fun HeroBannerCarousel(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .clickable(
-                                    interactionSource = remember { MutableInteractionSource() },
+                                    interactionSource = null,
                                     indication = null
                                 ) {
                                     onBannerClick(banner)
@@ -202,8 +213,8 @@ fun HeroBannerCarousel(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(32.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(Color.White.copy(alpha = 0.10f))
+                                    .clip(HeroTitleBarShape)
+                                    .background(Color.Black.copy(alpha = 0.34f))
                                     .padding(start = 60.dp, end = 12.dp),
                                 contentAlignment = Alignment.CenterStart
                             ) {
@@ -215,9 +226,9 @@ fun HeroBannerCarousel(
                                         fontSize = 12.5.sp,
                                         fontWeight = FontWeight.ExtraBold,
                                         shadow = Shadow(
-                                            color = Color.Black.copy(alpha = 0.54f),
+                                            color = Color.Black.copy(alpha = 0.6f),
                                             offset = Offset(0f, 1f),
-                                            blurRadius = 4f
+                                            blurRadius = 0f
                                         )
                                     ),
                                     maxLines = 1,
@@ -227,7 +238,7 @@ fun HeroBannerCarousel(
 
                             val leftPoster = banner.posterUrl.ifBlank { banner.backdropUrl }.trim()
                             if (leftPoster.isNotBlank()) {
-                                val posterContext = LocalContext.current
+                                val posterContext = LocalContext.current.applicationContext
                                 val posterRequest = remember(leftPoster, posterContext) {
                                     ImageRequest.Builder(posterContext)
                                         .data(leftPoster)
@@ -239,19 +250,24 @@ fun HeroBannerCarousel(
                                         .crossfade(false)
                                         .build()
                                 }
-                                var isPosterLoaded by remember(leftPoster) { mutableStateOf(false) }
-                                AsyncImage(
+                                val posterPainter = rememberAsyncImagePainter(
                                     model = posterRequest,
+                                    contentScale = ContentScale.FillBounds
+                                )
+                                Image(
+                                    painter = posterPainter,
                                     contentDescription = banner.title,
                                     contentScale = ContentScale.FillBounds,
-                                    placeholder = if (!isPosterLoaded) heroPlaceholderPainter else null,
-                                    error = heroPlaceholderPainter,
-                                    onSuccess = { isPosterLoaded = true },
                                     modifier = Modifier
                                         .padding(start = 8.dp, bottom = 6.dp)
                                         .width(44.dp)
                                         .height(66.dp)
-                                        .clip(RoundedCornerShape(5.dp))
+                                        .clip(HeroPosterShape)
+                                        .drawBehind {
+                                            if (posterPainter.state !is AsyncImagePainter.State.Success) {
+                                                drawRect(heroBgFallback)
+                                            }
+                                        }
                                 )
                             }
                         }
@@ -307,15 +323,17 @@ fun ClayShortsHeroCarousel(
             val maxW = if (maxWidth.value > 0f) maxWidth else 390.dp
             val cardWidth = maxW * 0.54f
             val carouselHeight = (maxW.value * 0.72f).coerceIn(245f, 330f).dp
-            val cardWidthPx = with(LocalDensity.current) { cardWidth.toPx() }
+            val density = LocalDensity.current
+            val cardWidthPx = with(density) { cardWidth.toPx() }
+            val shadowElevationPx = with(density) { 8.dp.toPx() }
             val sideInset = ((maxW - cardWidth) / 2f).coerceAtLeast(0.dp)
-            val placeholderPainter = remember(clay.canvasDeep) { ColorPainter(clay.canvasDeep) }
+            val placeholderBg = clay.surfaceElevated
 
             HorizontalPager(
                 state = pagerState,
                 pageSize = PageSize.Fixed(cardWidth),
                 contentPadding = PaddingValues(horizontal = sideInset),
-                beyondViewportPageCount = 2,
+                beyondViewportPageCount = 1,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(carouselHeight)
@@ -334,22 +352,32 @@ fun ClayShortsHeroCarousel(
                 val tuckX = diff * cardWidthPx * 0.66f
                 val tiltZ = -diff * 8.0f
                 val tiltY = -diff * 6.8f
-                val context = LocalContext.current
+                val appContext = LocalContext.current.applicationContext
                 val imageUrl = item.coverUrl.ifBlank { item.backdropUrl }.trim()
-                val imageRequest = remember(imageUrl, context) {
-                    ImageRequest.Builder(context)
-                        .data(imageUrl)
-                        .size(380, 520)
-                        .scale(Scale.FILL)
-                        .precision(Precision.INEXACT)
-                        .allowRgb565(true)
-                        .allowHardware(true)
-                        .crossfade(false)
-                        .build()
+                val imageRequest = remember(imageUrl, appContext) {
+                    if (imageUrl.isBlank()) {
+                        null
+                    } else {
+                        ImageRequest.Builder(appContext)
+                            .data(imageUrl)
+                            .size(380, 520)
+                            .scale(Scale.FILL)
+                            .precision(Precision.INEXACT)
+                            .allowRgb565(true)
+                            .allowHardware(true)
+                            .crossfade(false)
+                            .build()
+                    }
                 }
 
-                var isLoaded by remember(imageUrl) { mutableStateOf(false) }
-                var hasError by remember(imageUrl) { mutableStateOf(false) }
+                val painter = if (imageRequest != null) {
+                    rememberAsyncImagePainter(
+                        model = imageRequest,
+                        contentScale = ContentScale.FillBounds
+                    )
+                } else {
+                    null
+                }
 
                 Box(
                     modifier = Modifier
@@ -362,21 +390,24 @@ fun ClayShortsHeroCarousel(
                             scaleY = scale
                             rotationZ = tiltZ
                             rotationY = tiltY
-                            cameraDistance = 14f * density
+                            cameraDistance = 14f * this.density
                             transformOrigin = TransformOrigin(0.5f, 1.0f)
                             alpha = cardAlpha
+                            shadowElevation = shadowElevationPx
+                            shape = ShortsHeroCardShape
+                            clip = true
+                            ambientShadowColor = Color.Black.copy(alpha = 0.28f)
+                            spotShadowColor = Color.Black.copy(alpha = 0.28f)
                         }
-                        .shadow(
-                            elevation = 8.dp,
-                            shape = RoundedCornerShape(18.dp),
-                            ambientColor = Color.Black.copy(alpha = 0.28f),
-                            spotColor = Color.Black.copy(alpha = 0.28f)
-                        )
-                        .clip(RoundedCornerShape(17.dp))
-                        .then(
-                            if (!isLoaded || imageUrl.isBlank() || hasError) Modifier.background(clay.surfaceElevated) else Modifier
-                        )
-                        .clickable {
+                        .drawBehind {
+                            if (painter == null || painter.state !is AsyncImagePainter.State.Success) {
+                                drawRect(placeholderBg)
+                            }
+                        }
+                        .clickable(
+                            interactionSource = null,
+                            indication = null
+                        ) {
                             if (page == pagerState.currentPage || items.size == 1) {
                                 onItemClick(item)
                             } else {
@@ -390,14 +421,11 @@ fun ClayShortsHeroCarousel(
                         },
                     contentAlignment = Alignment.Center
                 ) {
-                    if (imageUrl.isNotBlank() && !hasError) {
-                        AsyncImage(
-                            model = imageRequest,
+                    if (painter != null) {
+                        Image(
+                            painter = painter,
                             contentDescription = item.title,
                             contentScale = ContentScale.FillBounds,
-                            placeholder = if (!isLoaded) placeholderPainter else null,
-                            onSuccess = { isLoaded = true },
-                            onError = { hasError = true },
                             modifier = Modifier.fillMaxSize()
                         )
                     } else {

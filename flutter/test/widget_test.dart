@@ -2250,6 +2250,7 @@ void main() {
       final expectedWidth = (screenWidth - 24).clamp(260.0, 600.0);
       expect(sheetWidth, closeTo(expectedWidth, 1.0));
     } finally {
+      MusicPlaybackController.instance.resetForTest();
       if (tempDir.existsSync()) {
         tempDir.deleteSync(recursive: true);
       }
@@ -4201,6 +4202,9 @@ void main() {
   });
 
   testWidgets('Animated splash screen adapts to saved theme, shows Movies/TV Shows/Shorts/Music tagline, and transitions to HomeScreen', (WidgetTester tester) async {
+    MusicPlaybackController.instance.resetForTest();
+    addTearDown(MusicPlaybackController.instance.resetForTest);
+
     await tester.pumpWidget(
       const MovieBoxClayApp(
         autoLoadOnInit: false,
@@ -4234,6 +4238,139 @@ void main() {
     expect(find.byType(HomeScreen), findsOneWidget);
     final homeCtx = tester.element(find.byType(HomeScreen));
     expect(Theme.of(homeCtx).brightness, Brightness.dark);
+  });
+
+  test(
+      'MovieStream supports >1080p resolutions (2K/1440p, 4K/UHD/2160p, 8K/4320p) and preserves all qualities sorted descending',
+      () {
+    expect(MovieStream.normalizeResolutionDigits('8K'), '4320');
+    expect(MovieStream.normalizeResolutionDigits('7680x4320'), '4320');
+    expect(MovieStream.normalizeResolutionDigits('4K'), '2160');
+    expect(MovieStream.normalizeResolutionDigits('UHD'), '2160');
+    expect(MovieStream.normalizeResolutionDigits('3840x2160'), '2160');
+    expect(MovieStream.normalizeResolutionDigits('2K'), '1440');
+    expect(MovieStream.normalizeResolutionDigits('WQHD'), '1440');
+    expect(MovieStream.normalizeResolutionDigits('2560x1440'), '1440');
+    expect(MovieStream.normalizeResolutionDigits('240p x265'), '240');
+
+    const s8k = MovieStream(
+      id: '8k',
+      resolution: '8K',
+      url: 'https://cdn.example.com/8k.mp4',
+    );
+    const s4k = MovieStream(
+      id: '4k',
+      resolution: 'UHD',
+      format: 'DASH',
+      url: 'https://cdn.example.com/4k.mpd',
+    );
+    const s2k = MovieStream(
+      id: '2k',
+      resolution: '2560x1440',
+      url: 'https://cdn.example.com/2k.mp4',
+    );
+    const s1080 = MovieStream(
+      id: '1080',
+      resolution: '1080p',
+      url: 'https://cdn.example.com/1080.mp4',
+    );
+    const s720 = MovieStream(
+      id: '720',
+      resolution: '720p',
+      url: 'https://cdn.example.com/720.mp4',
+    );
+    const s240 = MovieStream(
+      id: '240',
+      resolution: '240p x265',
+      url: 'https://cdn.example.com/240.mp4',
+    );
+
+    expect(s8k.displayLabel, '4320p');
+    expect(s4k.displayLabel, '2160p');
+    expect(s2k.displayLabel, '1440p');
+    expect(s240.displayLabel, '240p');
+
+    final normalized = MovieStream.normalizeTopQualities(const [
+      s240,
+      s1080,
+      s4k,
+      s720,
+      s2k,
+      s8k,
+    ]);
+    expect(
+      normalized.map((s) => s.displayLabel).toList(),
+      const ['4320p', '2160p', '1440p', '1080p', '720p', '240p'],
+    );
+  });
+
+  testWidgets(
+      'Player quality panels and DownloadPickerScreen render >1080p qualities (4320p, 2160p, 1440p) cleanly',
+      (WidgetTester tester) async {
+    final streams = MovieStream.normalizeTopQualities(const [
+      MovieStream(id: 'q8k', resolution: '8K', url: 'https://x/4320.mp4'),
+      MovieStream(id: 'q4k', resolution: '4K', url: 'https://x/2160.mp4'),
+      MovieStream(id: 'q2k', resolution: '2560x1440', url: 'https://x/1440.mp4'),
+      MovieStream(id: 'q1080', resolution: '1080p', url: 'https://x/1080.mp4'),
+      MovieStream(id: 'q720', resolution: '720p', url: 'https://x/720.mp4'),
+      MovieStream(id: 'q480', resolution: '480p', url: 'https://x/480.mp4'),
+    ]);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildMovieBoxClayLightTheme(),
+        home: Scaffold(
+          body: ClayLandscapeSettingsPanel(
+            streams: streams,
+            selectedStream: streams.first,
+            onSelectStream: _noopStream,
+            dubs: const [],
+            selectedDubIndex: 0,
+            onSelectDub: _noopInt,
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    for (final label in const ['4320p', '2160p', '1440p', '1080p', '720p', '480p']) {
+      expect(find.text(label), findsOneWidget);
+    }
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildMovieBoxClayLightTheme(),
+        home: Scaffold(
+          body: ClayShortsSettingsSheet(
+            streams: streams,
+            selectedStream: streams.first,
+            onSelectStream: _noopStream,
+            dubs: const [],
+            selectedDubIndex: 0,
+            onSelectDub: _noopInt,
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    for (final label in const ['4320p', '2160p', '1440p', '1080p', '720p', '480p']) {
+      expect(find.text(label), findsOneWidget);
+    }
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildMovieBoxClayLightTheme(),
+        home: DownloadPickerScreen(
+          title: 'Ultra HD Film',
+          server: AppServer.server1,
+          subjectId: 'uhd_1',
+          initialStreams: streams,
+        ),
+      ),
+    );
+    await tester.pump();
+    for (final label in const ['4320p', '2160p', '1440p', '1080p', '720p', '480p']) {
+      expect(find.text(label), findsOneWidget);
+    }
   });
 }
 

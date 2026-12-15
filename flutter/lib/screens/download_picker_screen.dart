@@ -735,11 +735,17 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
           } catch (_) {}
         }
         if (estBytes <= 0 && totalSeconds > 0) {
-          final fallbackBps = resolution >= 1080
-              ? 2000000
-              : (resolution >= 720
-                  ? 1150000
-                  : (resolution >= 540 ? 750000 : 500000));
+          final fallbackBps = resolution >= 4320
+              ? 16000000
+              : (resolution >= 2160
+                  ? 8500000
+                  : (resolution >= 1440
+                      ? 4500000
+                      : (resolution >= 1080
+                          ? 2000000
+                          : (resolution >= 720
+                              ? 1150000
+                              : (resolution >= 540 ? 750000 : 500000)))));
           estBytes = (totalSeconds * fallbackBps / 8.0).round();
         }
 
@@ -833,8 +839,8 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
   }
 
   int get _activeQualityNumeric {
-    final m = RegExp(r'\d+').firstMatch(_activeQualityLabel);
-    return int.tryParse(m?.group(0) ?? '') ?? 720;
+    final norm = MovieStream.normalizeResolutionDigits(_activeQualityLabel);
+    return int.tryParse(norm) ?? 720;
   }
 
   MovieStream? get _activeStream {

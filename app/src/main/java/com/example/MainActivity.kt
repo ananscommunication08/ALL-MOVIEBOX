@@ -63,19 +63,6 @@ class MainActivity : ComponentActivity() {
         com.example.data.repository.WatchHistoryManager.init(applicationContext)
         com.example.data.repository.RecentSearchesManager.init(applicationContext)
 
-        val imageDispatcher = okhttp3.Dispatcher().apply {
-            maxRequests = 48
-            maxRequestsPerHost = 12
-        }
-        val imageOkHttpClient = OkHttpClient.Builder()
-            .dispatcher(imageDispatcher)
-            .protocols(listOf(okhttp3.Protocol.HTTP_2, okhttp3.Protocol.HTTP_1_1))
-            .connectionPool(ConnectionPool(16, 5, TimeUnit.MINUTES))
-            .connectTimeout(5, TimeUnit.SECONDS)
-            .readTimeout(10, TimeUnit.SECONDS)
-            .retryOnConnectionFailure(true)
-            .build()
-
         val isTv = com.example.util.DeviceUtils.isAndroidTv(applicationContext)
         if (isTv) {
             try {
@@ -86,32 +73,7 @@ class MainActivity : ComponentActivity() {
                 requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
             } catch (_: Exception) {}
         }
-        val imageLoader = ImageLoader.Builder(applicationContext)
-            .okHttpClient(imageOkHttpClient)
-            .fetcherDispatcher(kotlinx.coroutines.Dispatchers.IO.limitedParallelism(16))
-            .decoderDispatcher(kotlinx.coroutines.Dispatchers.Default.limitedParallelism(6))
-            .bitmapFactoryMaxParallelism(6)
-            .components {
-                add(coil.decode.SvgDecoder.Factory())
-            }
-            .memoryCache {
-                MemoryCache.Builder(applicationContext)
-                    .maxSizePercent(if (isTv) 0.22 else 0.35)
-                    .strongReferencesEnabled(true)
-                    .build()
-            }
-            .diskCache {
-                DiskCache.Builder()
-                    .directory(applicationContext.cacheDir.resolve("image_cache"))
-                    .maxSizeBytes(250L * 1024 * 1024)
-                    .build()
-            }
-            .allowRgb565(true)
-            .allowHardware(true)
-            .crossfade(false)
-            .respectCacheHeaders(false)
-            .build()
-        Coil.setImageLoader(imageLoader)
+        ensureImageLoaderConfigured(applicationContext, isTv)
 
         setContent {
             val context = LocalContext.current
@@ -220,6 +182,57 @@ class MainActivity : ComponentActivity() {
         setIntent(intent)
         if (intent.getBooleanExtra("open_downloads", false)) {
             homeViewModel.openDownloads()
+        }
+    }
+
+    companion object {
+        @Volatile
+        private var isImageLoaderConfigured = false
+
+        @Synchronized
+        fun ensureImageLoaderConfigured(appContext: android.content.Context, isTv: Boolean) {
+            if (isImageLoaderConfigured) return
+            isImageLoaderConfigured = true
+
+            val imageDispatcher = okhttp3.Dispatcher().apply {
+                maxRequests = if (isTv) 32 else 12
+                maxRequestsPerHost = if (isTv) 8 else 4
+            }
+            val imageOkHttpClient = OkHttpClient.Builder()
+                .dispatcher(imageDispatcher)
+                .protocols(listOf(okhttp3.Protocol.HTTP_2, okhttp3.Protocol.HTTP_1_1))
+                .connectionPool(ConnectionPool(8, 5, TimeUnit.MINUTES))
+                .connectTimeout(5, TimeUnit.SECONDS)
+                .readTimeout(10, TimeUnit.SECONDS)
+                .retryOnConnectionFailure(true)
+                .build()
+
+            val imageLoader = ImageLoader.Builder(appContext)
+                .okHttpClient(imageOkHttpClient)
+                .fetcherDispatcher(kotlinx.coroutines.Dispatchers.IO.limitedParallelism(if (isTv) 12 else 6))
+                .decoderDispatcher(kotlinx.coroutines.Dispatchers.Default.limitedParallelism(if (isTv) 4 else 2))
+                .bitmapFactoryMaxParallelism(if (isTv) 4 else 2)
+                .components {
+                    add(coil.decode.SvgDecoder.Factory())
+                }
+                .memoryCache {
+                    MemoryCache.Builder(appContext)
+                        .maxSizePercent(if (isTv) 0.22 else 0.25)
+                        .strongReferencesEnabled(true)
+                        .build()
+                }
+                .diskCache {
+                    DiskCache.Builder()
+                        .directory(appContext.cacheDir.resolve("image_cache"))
+                        .maxSizeBytes(250L * 1024 * 1024)
+                        .build()
+                }
+                .allowRgb565(true)
+                .allowHardware(true)
+                .crossfade(false)
+                .respectCacheHeaders(false)
+                .build()
+            Coil.setImageLoader(imageLoader)
         }
     }
 }

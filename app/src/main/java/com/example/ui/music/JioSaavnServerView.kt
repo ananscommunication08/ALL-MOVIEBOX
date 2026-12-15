@@ -2,6 +2,7 @@ package com.example.ui.music
 
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -52,9 +53,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.painter.ColorPainter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -63,6 +64,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import coil.compose.AsyncImagePainter
+import coil.compose.rememberAsyncImagePainter
+import coil.request.ImageRequest
+import coil.size.Precision
+import coil.size.Scale
 import com.example.data.api.JioSaavnApiClient
 import com.example.data.model.ArtistDiscography
 import com.example.data.model.MediaItem
@@ -87,6 +93,7 @@ import com.example.ui.theme.ClayTheme
 import com.example.ui.theme.statusBarPaddingIfNoMiniPlayer
 import kotlinx.coroutines.launch
 
+@androidx.compose.runtime.Immutable
 private data class SaavnFeedSectionUi(
     val title: String,
     val mediaItems: List<MediaItem>
@@ -103,15 +110,11 @@ fun JioSaavnServerView(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val appContext = context.applicationContext
     val clay = ClayTheme.colors
     val coroutineScope = rememberCoroutineScope()
-    val playerManager = remember { MusicPlayerManager.getInstance(context) }
-    val downloadManager = remember { MusicDownloadManager.getInstance(context) }
-
-    val currentSong by playerManager.currentSong.collectAsState()
-    val isPlaying by playerManager.isPlaying.collectAsState()
-    val downloadedSongs by downloadManager.downloadedSongs.collectAsState()
-    val activeDownloads by downloadManager.activeDownloads.collectAsState()
+    val playerManager = remember(appContext) { MusicPlayerManager.getInstance(appContext) }
+    val downloadManager = remember(appContext) { MusicDownloadManager.getInstance(appContext) }
 
     var homeData by remember { mutableStateOf<SaavnHomeData?>(null) }
     var isLoadingFeed by remember { mutableStateOf(true) }
@@ -294,12 +297,18 @@ fun JioSaavnServerView(
                             else -> 3
                         }
 
+                        val chunkedSections = remember(sections, gridColumns) {
+                            sections.map { section ->
+                                section to section.mediaItems.zip(section.movieItems).chunked(gridColumns)
+                            }
+                        }
+
                         LazyColumn(
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(top = 2.dp, bottom = 108.dp)
                         ) {
-                            sections.forEachIndexed { secIdx, section ->
-                                item(key = "saavn_hdr_$secIdx") {
+                            chunkedSections.forEachIndexed { secIdx, (section, chunks) ->
+                                item(key = "saavn_hdr_$secIdx", contentType = "header") {
                                     ClaySectionHeader(
                                         title = section.title,
                                         padding = if (secIdx == 0) {
@@ -315,11 +324,10 @@ fun JioSaavnServerView(
                                     )
                                 }
 
-                                val paired = section.mediaItems.zip(section.movieItems)
-                                val chunks = paired.chunked(gridColumns)
                                 itemsIndexed(
                                     items = chunks,
-                                    key = { rowIdx, _ -> "saavn_sec_${secIdx}_row_$rowIdx" }
+                                    key = { rowIdx, _ -> "saavn_sec_${secIdx}_row_$rowIdx" },
+                                    contentType = { _, _ -> "grid_row" }
                                 ) { _, rowPairs ->
                                     Row(
                                         modifier = Modifier
@@ -328,9 +336,12 @@ fun JioSaavnServerView(
                                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
                                         rowPairs.forEach { (mediaItem, movieItem) ->
+                                            val cardClick = remember(mediaItem, section.mediaItems) {
+                                                { onSectionMediaItemClick(mediaItem, section.mediaItems) }
+                                            }
                                             ClayPortraitMovieCard(
                                                 movie = movieItem,
-                                                onClick = { onSectionMediaItemClick(mediaItem, section.mediaItems) },
+                                                onClick = cardClick,
                                                 useFixedDimension = false,
                                                 isCollectionTile = true,
                                                 modifier = Modifier.weight(1f)
@@ -351,6 +362,7 @@ fun JioSaavnServerView(
         // TV / Standalone modal fallbacks (when onOpenCollection == null)
         if (selectedSongOptions != null) {
             val song = selectedSongOptions!!
+            val downloadedSongs by downloadManager.downloadedSongs.collectAsState()
             val isSongDownloaded = downloadedSongs.any { it.id == song.id }
 
             ModalBottomSheet(
@@ -566,6 +578,10 @@ fun JioSaavnServerView(
                                     }
                                 }
                                 else -> {
+                                    val currentSong by playerManager.currentSong.collectAsState()
+                                    val isPlaying by playerManager.isPlaying.collectAsState()
+                                    val downloadedSongs by downloadManager.downloadedSongs.collectAsState()
+                                    val activeDownloads by downloadManager.activeDownloads.collectAsState()
                                     LazyColumn(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -946,40 +962,61 @@ private fun TopArtistDetailView(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        items(albums) { album ->
-                            val hdAlbumImage = album.image
-                                .replace("150x150", "500x500")
-                                .replace("50x50", "500x500")
+                        items(albums, key = { it.id }) { album ->
+                            val hdAlbumImage = remember(album.image) {
+                                album.image
+                                    .replace("150x150", "500x500")
+                                    .replace("50x50", "500x500")
+                            }
                             Column(
                                 modifier = Modifier
                                     .width(132.dp)
                                     .clickable { onAlbumClick(album) }
                                     .padding(3.dp)
                             ) {
-                                val albumPlaceholder = remember(clay.canvasDeep) { ColorPainter(clay.canvasDeep) }
-                                var albumLoaded by remember(hdAlbumImage) { mutableStateOf(false) }
+                                val albumContext = LocalContext.current
+                                val albumRequest = remember(hdAlbumImage, albumContext) {
+                                    if (hdAlbumImage.isBlank()) {
+                                        null
+                                    } else {
+                                        ImageRequest.Builder(albumContext)
+                                            .data(hdAlbumImage)
+                                            .size(300, 300)
+                                            .scale(Scale.FILL)
+                                            .precision(Precision.INEXACT)
+                                            .allowRgb565(true)
+                                            .allowHardware(true)
+                                            .crossfade(false)
+                                            .build()
+                                    }
+                                }
                                 var albumError by remember(hdAlbumImage) { mutableStateOf(false) }
+                                val albumPainter = if (albumRequest != null && !albumError) {
+                                    rememberAsyncImagePainter(
+                                        model = albumRequest,
+                                        contentScale = ContentScale.Crop,
+                                        onError = { albumError = true }
+                                    )
+                                } else {
+                                    null
+                                }
+                                val albumBg = clay.surfaceElevated
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .height(132.dp)
                                         .clip(RoundedCornerShape(10.dp))
-                                        .then(
-                                            when {
-                                                albumLoaded -> Modifier
-                                                hdAlbumImage.isBlank() || albumError -> Modifier.background(clay.surfaceElevated)
-                                                else -> Modifier
+                                        .drawBehind {
+                                            if (albumPainter == null || albumPainter.state !is AsyncImagePainter.State.Success) {
+                                                drawRect(albumBg)
                                             }
-                                        )
+                                        }
                                 ) {
-                                    if (hdAlbumImage.isNotBlank() && !albumError) {
-                                        AsyncImage(
-                                            model = hdAlbumImage,
+                                    if (albumPainter != null) {
+                                        Image(
+                                            painter = albumPainter,
                                             contentDescription = album.title,
                                             contentScale = ContentScale.Crop,
-                                            placeholder = albumPlaceholder,
-                                            onSuccess = { albumLoaded = true },
-                                            onError = { albumError = true },
                                             modifier = Modifier.fillMaxSize()
                                         )
                                     }

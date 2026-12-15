@@ -843,8 +843,8 @@ class DownloadManager extends ChangeNotifier {
     String resolutionLabel,
   ) {
     if (streams.isEmpty) return null;
-    final targetDigits = RegExp(r'\d+').firstMatch(resolutionLabel)?.group(0);
-    final desiredRes = int.tryParse(targetDigits ?? '') ?? 720;
+    final targetDigits = MovieStream.normalizeResolutionDigits(resolutionLabel);
+    final desiredRes = int.tryParse(targetDigits) ?? 720;
     final sorted = List<MovieStream>.of(streams)
       ..sort((a, b) {
         final diffA = (a.numericResolution - desiredRes).abs();
@@ -1128,7 +1128,7 @@ class DownloadManager extends ChangeNotifier {
 
     if (body.contains('#EXT-X-STREAM-INF')) {
       final targetRes = int.tryParse(
-            RegExp(r'\d+').firstMatch(task.resolution)?.group(0) ?? '',
+            MovieStream.normalizeResolutionDigits(task.resolution),
           ) ??
           720;
       Uri? bestUri;
@@ -1141,16 +1141,44 @@ class DownloadManager extends ChangeNotifier {
         final line = rawLine.trim();
         if (line.startsWith('#EXT-X-STREAM-INF:')) {
           final resM = RegExp(r'RESOLUTION=(\d+)[xX×](\d+)').firstMatch(line);
-          curRes = resM != null
-              ? (int.tryParse(
-                    MovieStream.normalizeResolutionDigits(
-                      '${resM.group(1)}x${resM.group(2)}',
-                    ),
-                  ) ??
-                  0)
-              : 0;
+          if (resM != null) {
+            curRes = int.tryParse(
+                  MovieStream.normalizeResolutionDigits(
+                    '${resM.group(1)}x${resM.group(2)}',
+                  ),
+                ) ??
+                0;
+          } else {
+            final nameM = RegExp(r'NAME="([^"]+)"', caseSensitive: false)
+                .firstMatch(line);
+            curRes = nameM != null
+                ? (int.tryParse(
+                      MovieStream.normalizeResolutionDigits(
+                        nameM.group(1) ?? '',
+                      ),
+                    ) ??
+                    0)
+                : 0;
+          }
           final bwM = RegExp(r'BANDWIDTH=(\d+)').firstMatch(line);
           curBw = int.tryParse(bwM?.group(1) ?? '') ?? 0;
+          if (curRes == 0 && curBw > 0) {
+            curRes = curBw >= 18000000
+                ? 4320
+                : (curBw >= 8000000
+                    ? 2160
+                    : (curBw >= 5000000
+                        ? 1440
+                        : (curBw >= 2500000
+                            ? 1080
+                            : (curBw >= 1200000
+                                ? 720
+                                : (curBw >= 750000
+                                    ? 540
+                                    : (curBw >= 450000
+                                        ? 480
+                                        : (curBw >= 220000 ? 360 : 240)))))));
+          }
         } else if (line.isNotEmpty && !line.startsWith('#')) {
           var cand = (line.startsWith('http://') || line.startsWith('https://'))
               ? Uri.parse(line)

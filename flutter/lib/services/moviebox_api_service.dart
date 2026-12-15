@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:crypto/crypto.dart';
 import 'package:http/http.dart' as http;
 import '../models/movie_models.dart';
+import 'storytv_api_service.dart';
 
 class MovieBoxApiService {
   MovieBoxApiService._();
@@ -696,6 +697,19 @@ class MovieBoxApiService {
           return aHevc.compareTo(bHevc);
         });
 
+        final hlsOnly = streams.isNotEmpty &&
+            streams.length <= 2 &&
+            streams.every((s) => s.url.toLowerCase().contains('.m3u8'));
+        if (hlsOnly) {
+          final expanded = await StoryTvApiService.fetchHlsStreamQualities(
+            streams.first.url,
+            headers: streamPlaybackHeaders,
+          );
+          if (expanded.length > 1) {
+            streams.addAll(expanded);
+          }
+        }
+
         final normalizedStreams = MovieStream.normalizeTopQualities(streams);
         final hasRes =
             dataObj['hasResource'] == true || normalizedStreams.isNotEmpty;
@@ -732,6 +746,7 @@ class MovieBoxApiService {
       final rawRes = _firstNonEmpty([
         _str(item['resolution']),
         _str(item['resolutions']),
+        _str(item['quality']),
       ]);
       final digits = MovieStream.normalizeResolutionDigits(
         rawRes.isNotEmpty ? rawRes : defaultRes,

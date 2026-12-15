@@ -1,6 +1,7 @@
 package com.example.data.api
 
 import android.util.Log
+import androidx.compose.runtime.Immutable
 import com.example.data.model.DubLanguage
 import com.example.data.model.MovieItem
 import com.example.data.model.MovieStream
@@ -16,12 +17,14 @@ import org.json.JSONObject
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 
+@Immutable
 data class LookrSubTag(
     val tagName: String,
     val tagDisplayName: String,
     val opId: String
 )
 
+@Immutable
 data class LookrCategory(
     val tagName: String,
     val tagDisplayName: String,
