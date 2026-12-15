@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart' show ThemeMode;
 import 'package:flutter/scheduler.dart';
 import 'package:path_provider/path_provider.dart';
 import '../models/movie_models.dart';
@@ -173,12 +174,16 @@ class AppStorageService extends ChangeNotifier {
   final Map<String, List<String>> _recentByServer = {};
   final List<WatchHistoryEntry> _history = [];
   final Set<String> _favoriteStaffIds = {};
+  ThemeMode _themeMode = ThemeMode.light;
 
   bool _loaded = false;
+  bool _themeSetBeforeLoad = false;
   bool _clearedHistoryBeforeLoad = false;
   final Set<String> _clearedServersBeforeLoad = {};
   Future<void>? _loadFuture;
   Directory? _overrideDir;
+
+  ThemeMode get themeMode => _themeMode;
 
   Future<void> init() => ensureLoaded();
 
@@ -205,6 +210,8 @@ class AppStorageService extends ChangeNotifier {
   void configureForTest(Directory? tempDir) {
     _overrideDir = tempDir;
     _loaded = false;
+    _themeSetBeforeLoad = false;
+    _themeMode = ThemeMode.light;
     _clearedHistoryBeforeLoad = false;
     _clearedServersBeforeLoad.clear();
     _loadFuture = null;
@@ -216,6 +223,8 @@ class AppStorageService extends ChangeNotifier {
 
   Future<void> reloadFromDiskForTest() async {
     _loaded = false;
+    _themeSetBeforeLoad = false;
+    _themeMode = ThemeMode.light;
     _clearedHistoryBeforeLoad = false;
     _clearedServersBeforeLoad.clear();
     _loadFuture = null;
@@ -306,6 +315,15 @@ class AppStorageService extends ChangeNotifier {
                 if (s.isNotEmpty) _favoriteStaffIds.add(s);
               }
             }
+            if (!_themeSetBeforeLoad) {
+              final rawTheme =
+                  (decoded['themeMode'] ?? '').toString().trim().toLowerCase();
+              if (rawTheme == 'dark') {
+                _themeMode = ThemeMode.dark;
+              } else if (rawTheme == 'light') {
+                _themeMode = ThemeMode.light;
+              }
+            }
           }
         }
       }
@@ -318,12 +336,24 @@ class AppStorageService extends ChangeNotifier {
     try {
       final file = await _stateFile();
       final payload = jsonEncode({
+        'themeMode': _themeMode == ThemeMode.dark ? 'dark' : 'light',
         'recentByServer': _recentByServer,
         'watchHistory': _history.map((e) => e.toJson()).toList(),
         'favoriteStaffIds': _favoriteStaffIds.toList(),
       });
       await file.writeAsString(payload, flush: true);
     } catch (_) {}
+  }
+
+  Future<void> setThemeMode(ThemeMode mode) async {
+    if (!_loaded) {
+      _themeSetBeforeLoad = true;
+    }
+    _themeMode = mode == ThemeMode.dark ? ThemeMode.dark : ThemeMode.light;
+    _safeNotify();
+
+    await ensureLoaded();
+    await _writeToDisk();
   }
 
   List<String> recentSearchesFor(AppServer server) {

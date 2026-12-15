@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'screens/downloads_screen.dart';
 import 'screens/home_screen.dart';
 import 'screens/music_player_screen.dart';
+import 'screens/splash_screen.dart';
 import 'services/app_storage_service.dart';
 import 'services/device_controls_bridge.dart';
 import 'services/download_manager.dart';
@@ -22,15 +23,23 @@ class _MovieBoxHttpOverrides extends HttpOverrides {
   }
 }
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   HttpOverrides.global = _MovieBoxHttpOverrides();
   PaintingBinding.instance.imageCache.maximumSize = 1000;
   PaintingBinding.instance.imageCache.maximumSizeBytes = 250 * 1024 * 1024;
-  AppStorageService.instance.ensureLoaded();
+  try {
+    await AppStorageService.instance
+        .ensureLoaded()
+        .timeout(const Duration(seconds: 2));
+  } catch (_) {}
   DownloadManager.instance.ensureLoaded();
   MusicPlaybackController.instance.syncFromNative();
-  runApp(const MovieBoxClayApp());
+  runApp(
+    MovieBoxClayApp(
+      initialThemeMode: AppStorageService.instance.themeMode,
+    ),
+  );
 }
 
 class MovieBoxClayApp extends StatefulWidget {
@@ -38,10 +47,14 @@ class MovieBoxClayApp extends StatefulWidget {
     super.key,
     this.autoLoadOnInit = true,
     this.initialThemeMode = ThemeMode.light,
+    this.showSplash,
+    this.splashDuration = const Duration(milliseconds: 2200),
   });
 
   final bool autoLoadOnInit;
   final ThemeMode initialThemeMode;
+  final bool? showSplash;
+  final Duration splashDuration;
 
   @override
   State<MovieBoxClayApp> createState() => _MovieBoxClayAppState();
@@ -50,16 +63,31 @@ class MovieBoxClayApp extends StatefulWidget {
 class _MovieBoxClayAppState extends State<MovieBoxClayApp> {
   final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
   late ThemeMode _themeMode = widget.initialThemeMode;
+  late bool _showingSplash = widget.showSplash ?? widget.autoLoadOnInit;
+  bool _userToggledTheme = false;
 
   @override
   void initState() {
     super.initState();
     _applySystemUiOverlay(_themeMode);
     if (widget.autoLoadOnInit) {
+      unawaited(_syncSavedThemeIfNeeded());
       DeviceControlsBridge.instance.onNavigateIntent = _handleNavigationAction;
       unawaited(DownloadManager.instance.ensureLoaded());
       unawaited(MusicPlaybackController.instance.syncFromNative());
       unawaited(_checkPendingNotificationNavigation());
+    }
+  }
+
+  Future<void> _syncSavedThemeIfNeeded() async {
+    await AppStorageService.instance.ensureLoaded();
+    if (!mounted || _userToggledTheme) return;
+    final saved = AppStorageService.instance.themeMode;
+    if (saved != _themeMode) {
+      setState(() {
+        _themeMode = saved;
+        _applySystemUiOverlay(_themeMode);
+      });
     }
   }
 
@@ -118,11 +146,14 @@ class _MovieBoxClayAppState extends State<MovieBoxClayApp> {
   }
 
   void _toggleTheme() {
+    _userToggledTheme = true;
+    final nextMode =
+        _themeMode == ThemeMode.dark ? ThemeMode.light : ThemeMode.dark;
     setState(() {
-      _themeMode =
-          _themeMode == ThemeMode.dark ? ThemeMode.light : ThemeMode.dark;
+      _themeMode = nextMode;
       _applySystemUiOverlay(_themeMode);
     });
+    unawaited(AppStorageService.instance.setThemeMode(nextMode));
   }
 
   @override
@@ -139,7 +170,8 @@ class _MovieBoxClayAppState extends State<MovieBoxClayApp> {
         return ListenableBuilder(
           listenable: Listenable.merge([ctrl, ctrl.suppressMiniPlayerCount]),
           builder: (ctx, _) {
-            final showMini = ctrl.isActive &&
+            final showMini = !_showingSplash &&
+                ctrl.isActive &&
                 !ctrl.isMiniPlayerSuppressed &&
                 ctrl.currentTrack != null;
             final content = showMini
@@ -151,17 +183,32 @@ class _MovieBoxClayAppState extends State<MovieBoxClayApp> {
                 : (child ?? const SizedBox.shrink());
             return Column(
               children: [
-                GlobalMusicMiniPlayer(navigatorKey: _navigatorKey),
+                if (!_showingSplash)
+                  GlobalMusicMiniPlayer(navigatorKey: _navigatorKey),
                 Expanded(child: content),
               ],
             );
           },
         );
       },
-      home: HomeScreen(
-        autoLoadOnInit: widget.autoLoadOnInit,
-        isDarkMode: _themeMode == ThemeMode.dark,
-        onToggleTheme: _toggleTheme,
+      home: Stack(
+        fit: StackFit.expand,
+        children: [
+          HomeScreen(
+            autoLoadOnInit: widget.autoLoadOnInit,
+            isDarkMode: _themeMode == ThemeMode.dark,
+            onToggleTheme: _toggleTheme,
+          ),
+          if (_showingSplash)
+            ClayAnimatedSplashScreen(
+              duration: widget.splashDuration,
+              onComplete: () {
+                if (mounted) {
+                  setState(() => _showingSplash = false);
+                }
+              },
+            ),
+        ],
       ),
     );
   }

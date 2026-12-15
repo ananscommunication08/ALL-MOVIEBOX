@@ -15,6 +15,7 @@ import 'package:moviebox_clay/screens/music_player_screen.dart';
 import 'package:moviebox_clay/screens/player_detail_screen.dart';
 import 'package:moviebox_clay/screens/saavn_collection_screen.dart';
 import 'package:moviebox_clay/screens/search_screen.dart';
+import 'package:moviebox_clay/screens/splash_screen.dart';
 import 'package:moviebox_clay/screens/view_more_screen.dart';
 import 'package:moviebox_clay/screens/watch_history_screen.dart';
 import 'package:moviebox_clay/services/app_storage_service.dart';
@@ -4175,6 +4176,64 @@ void main() {
     for (final label in ['1080P', '720P', '540P', '480P', '360P', '240P']) {
       expect(find.text(label), findsOneWidget);
     }
+  });
+
+  test('AppStorageService persists themeMode across app restarts', () async {
+    final tempDir = Directory.systemTemp.createTempSync('moviebox_theme_test_');
+    try {
+      AppStorageService.instance.configureForTest(tempDir);
+      await AppStorageService.instance.ensureLoaded();
+      expect(AppStorageService.instance.themeMode, ThemeMode.light);
+
+      await AppStorageService.instance.setThemeMode(ThemeMode.dark);
+      await AppStorageService.instance.reloadFromDiskForTest();
+      expect(AppStorageService.instance.themeMode, ThemeMode.dark);
+
+      await AppStorageService.instance.setThemeMode(ThemeMode.light);
+      await AppStorageService.instance.reloadFromDiskForTest();
+      expect(AppStorageService.instance.themeMode, ThemeMode.light);
+    } finally {
+      AppStorageService.instance.configureForTest(null);
+      if (tempDir.existsSync()) {
+        tempDir.deleteSync(recursive: true);
+      }
+    }
+  });
+
+  testWidgets('Animated splash screen adapts to saved theme, shows Movies/TV Shows/Shorts/Music tagline, and transitions to HomeScreen', (WidgetTester tester) async {
+    await tester.pumpWidget(
+      const MovieBoxClayApp(
+        autoLoadOnInit: false,
+        initialThemeMode: ThemeMode.dark,
+        showSplash: true,
+        splashDuration: Duration(milliseconds: 600),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 250));
+
+    expect(find.byType(ClayAnimatedSplashScreen), findsOneWidget);
+    expect(find.text('MovieBox'), findsOneWidget);
+    expect(
+      find.text('Box of Movies, TV Shows, Shorts and Music'),
+      findsOneWidget,
+    );
+
+    final splashMaterial = tester.widget<Material>(
+      find.descendant(
+        of: find.byType(ClayAnimatedSplashScreen),
+        matching: find.byType(Material),
+      ).first,
+    );
+    expect(splashMaterial.color, ClayColors.dark.canvas);
+
+    await tester.pump(const Duration(milliseconds: 450));
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(ClayAnimatedSplashScreen), findsNothing);
+    expect(find.byType(HomeScreen), findsOneWidget);
+    final homeCtx = tester.element(find.byType(HomeScreen));
+    expect(Theme.of(homeCtx).brightness, Brightness.dark);
   });
 }
 
