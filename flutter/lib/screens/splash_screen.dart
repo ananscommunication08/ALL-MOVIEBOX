@@ -145,6 +145,7 @@ class _ClayAnimatedSplashScreenState extends State<ClayAnimatedSplashScreen>
     _hasCompleted = true;
     await _exitController.forward();
     if (mounted) {
+      _ambientController.stop();
       widget.onComplete();
     }
   }

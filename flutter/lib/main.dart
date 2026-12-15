@@ -62,14 +62,16 @@ class MovieBoxClayApp extends StatefulWidget {
 
 class _MovieBoxClayAppState extends State<MovieBoxClayApp> {
   final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
-  late ThemeMode _themeMode = widget.initialThemeMode;
-  late bool _showingSplash = widget.showSplash ?? widget.autoLoadOnInit;
+  late final ValueNotifier<ThemeMode> _themeModeNotifier =
+      ValueNotifier<ThemeMode>(widget.initialThemeMode);
+  late final ValueNotifier<bool> _showingSplashNotifier =
+      ValueNotifier<bool>(widget.showSplash ?? widget.autoLoadOnInit);
   bool _userToggledTheme = false;
 
   @override
   void initState() {
     super.initState();
-    _applySystemUiOverlay(_themeMode);
+    _applySystemUiOverlay(_themeModeNotifier.value);
     if (widget.autoLoadOnInit) {
       unawaited(_syncSavedThemeIfNeeded());
       DeviceControlsBridge.instance.onNavigateIntent = _handleNavigationAction;
@@ -83,11 +85,9 @@ class _MovieBoxClayAppState extends State<MovieBoxClayApp> {
     await AppStorageService.instance.ensureLoaded();
     if (!mounted || _userToggledTheme) return;
     final saved = AppStorageService.instance.themeMode;
-    if (saved != _themeMode) {
-      setState(() {
-        _themeMode = saved;
-        _applySystemUiOverlay(_themeMode);
-      });
+    if (saved != _themeModeNotifier.value) {
+      _themeModeNotifier.value = saved;
+      _applySystemUiOverlay(saved);
     }
   }
 
@@ -97,6 +97,8 @@ class _MovieBoxClayAppState extends State<MovieBoxClayApp> {
         _handleNavigationAction) {
       DeviceControlsBridge.instance.onNavigateIntent = null;
     }
+    _themeModeNotifier.dispose();
+    _showingSplashNotifier.dispose();
     super.dispose();
   }
 
@@ -147,69 +149,116 @@ class _MovieBoxClayAppState extends State<MovieBoxClayApp> {
 
   void _toggleTheme() {
     _userToggledTheme = true;
-    final nextMode =
-        _themeMode == ThemeMode.dark ? ThemeMode.light : ThemeMode.dark;
-    setState(() {
-      _themeMode = nextMode;
-      _applySystemUiOverlay(_themeMode);
-    });
+    final nextMode = _themeModeNotifier.value == ThemeMode.dark
+        ? ThemeMode.light
+        : ThemeMode.dark;
+    _themeModeNotifier.value = nextMode;
+    _applySystemUiOverlay(nextMode);
     unawaited(AppStorageService.instance.setThemeMode(nextMode));
+  }
+
+  void _dismissSplash() {
+    if (mounted && _showingSplashNotifier.value) {
+      _showingSplashNotifier.value = false;
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'MovieBox',
-      navigatorKey: _navigatorKey,
-      debugShowCheckedModeBanner: false,
-      theme: buildMovieBoxClayLightTheme(),
-      darkTheme: buildMovieBoxClayDarkTheme(),
-      themeMode: _themeMode,
-      builder: (context, child) {
-        final ctrl = MusicPlaybackController.instance;
-        return ListenableBuilder(
-          listenable: Listenable.merge([ctrl, ctrl.suppressMiniPlayerCount]),
-          builder: (ctx, _) {
-            final showMini = !_showingSplash &&
-                ctrl.isActive &&
-                !ctrl.isMiniPlayerSuppressed &&
-                ctrl.currentTrack != null;
-            final content = showMini
-                ? MediaQuery.removePadding(
-                    context: ctx,
-                    removeTop: true,
-                    child: child ?? const SizedBox.shrink(),
-                  )
-                : (child ?? const SizedBox.shrink());
-            return Column(
-              children: [
-                if (!_showingSplash)
-                  GlobalMusicMiniPlayer(navigatorKey: _navigatorKey),
-                Expanded(child: content),
-              ],
+    return ValueListenableBuilder<ThemeMode>(
+      valueListenable: _themeModeNotifier,
+      builder: (context, themeMode, _) {
+        return MaterialApp(
+          title: 'MovieBox',
+          navigatorKey: _navigatorKey,
+          debugShowCheckedModeBanner: false,
+          theme: buildMovieBoxClayLightTheme(),
+          darkTheme: buildMovieBoxClayDarkTheme(),
+          themeMode: themeMode,
+          builder: (context, child) {
+            final ctrl = MusicPlaybackController.instance;
+            return ListenableBuilder(
+              listenable: Listenable.merge([
+                ctrl,
+                ctrl.suppressMiniPlayerCount,
+                _showingSplashNotifier,
+              ]),
+              builder: (ctx, _) {
+                final showMini = !_showingSplashNotifier.value &&
+                    ctrl.isActive &&
+                    !ctrl.isMiniPlayerSuppressed &&
+                    ctrl.currentTrack != null;
+                final content = showMini
+                    ? MediaQuery.removePadding(
+                        context: ctx,
+                        removeTop: true,
+                        child: child ?? const SizedBox.shrink(),
+                      )
+                    : (child ?? const SizedBox.shrink());
+                return Column(
+                  children: [
+                    if (!_showingSplashNotifier.value)
+                      GlobalMusicMiniPlayer(navigatorKey: _navigatorKey),
+                    Expanded(child: content),
+                  ],
+                );
+              },
             );
           },
+          home: _MovieBoxRootShell(
+            autoLoadOnInit: widget.autoLoadOnInit,
+            themeModeListenable: _themeModeNotifier,
+            showSplashListenable: _showingSplashNotifier,
+            splashDuration: widget.splashDuration,
+            onToggleTheme: _toggleTheme,
+            onSplashComplete: _dismissSplash,
+          ),
         );
       },
-      home: Stack(
-        fit: StackFit.expand,
-        children: [
-          HomeScreen(
-            autoLoadOnInit: widget.autoLoadOnInit,
-            isDarkMode: _themeMode == ThemeMode.dark,
-            onToggleTheme: _toggleTheme,
-          ),
-          if (_showingSplash)
-            ClayAnimatedSplashScreen(
-              duration: widget.splashDuration,
-              onComplete: () {
-                if (mounted) {
-                  setState(() => _showingSplash = false);
-                }
-              },
+    );
+  }
+}
+
+class _MovieBoxRootShell extends StatelessWidget {
+  const _MovieBoxRootShell({
+    required this.autoLoadOnInit,
+    required this.themeModeListenable,
+    required this.showSplashListenable,
+    required this.splashDuration,
+    required this.onToggleTheme,
+    required this.onSplashComplete,
+  });
+
+  final bool autoLoadOnInit;
+  final ValueNotifier<ThemeMode> themeModeListenable;
+  final ValueNotifier<bool> showSplashListenable;
+  final Duration splashDuration;
+  final VoidCallback onToggleTheme;
+  final VoidCallback onSplashComplete;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: Listenable.merge([themeModeListenable, showSplashListenable]),
+      builder: (context, _) {
+        final showSplash = showSplashListenable.value;
+        final isDarkMode = themeModeListenable.value == ThemeMode.dark;
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            HomeScreen(
+              autoLoadOnInit: autoLoadOnInit,
+              isDarkMode: isDarkMode,
+              onToggleTheme: onToggleTheme,
             ),
-        ],
-      ),
+            if (showSplash)
+              ClayAnimatedSplashScreen(
+                duration: splashDuration,
+                onComplete: onSplashComplete,
+              ),
+          ],
+        );
+      },
     );
   }
 }
