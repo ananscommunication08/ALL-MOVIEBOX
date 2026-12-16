@@ -48,7 +48,7 @@ class MovieBoxClayApp extends StatefulWidget {
     this.autoLoadOnInit = true,
     this.initialThemeMode = ThemeMode.light,
     this.showSplash,
-    this.splashDuration = const Duration(milliseconds: 2200),
+    this.splashDuration = const Duration(milliseconds: 3200),
   });
 
   final bool autoLoadOnInit;

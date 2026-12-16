@@ -36,6 +36,7 @@ class ClayVideoValue {
     this.hasSelectedVideoTrack = true,
     this.playbackSpeed = 1.0,
     this.volume = 1.0,
+    this.keepScreenOn = false,
     this.errorDescription,
     this.isDecoderError = false,
   });
@@ -51,6 +52,7 @@ class ClayVideoValue {
   final bool hasSelectedVideoTrack;
   final double playbackSpeed;
   final double volume;
+  final bool keepScreenOn;
   final String? errorDescription;
   final bool isDecoderError;
 
@@ -76,6 +78,7 @@ class ClayVideoValue {
     bool? hasSelectedVideoTrack,
     double? playbackSpeed,
     double? volume,
+    bool? keepScreenOn,
     String? errorDescription,
     bool clearError = false,
     bool? isDecoderError,
@@ -93,6 +96,7 @@ class ClayVideoValue {
           hasSelectedVideoTrack ?? this.hasSelectedVideoTrack,
       playbackSpeed: playbackSpeed ?? this.playbackSpeed,
       volume: volume ?? this.volume,
+      keepScreenOn: keepScreenOn ?? this.keepScreenOn,
       errorDescription:
           clearError ? null : (errorDescription ?? this.errorDescription),
       isDecoderError:
@@ -223,6 +227,8 @@ class ClayVideoController extends ValueNotifier<ClayVideoValue> {
           final playing = evt['isPlaying'] as bool? ?? value.isPlaying;
           final buffering = evt['isBuffering'] as bool? ?? value.isBuffering;
           final ended = evt['hasEnded'] as bool? ?? value.hasEnded;
+          final keepScreenOn =
+              evt['keepScreenOn'] as bool? ?? (!ended && (playing || buffering));
           final dur = durMs > 0
               ? Duration(milliseconds: durMs)
               : value.duration;
@@ -232,6 +238,7 @@ class ClayVideoController extends ValueNotifier<ClayVideoValue> {
             isPlaying: playing,
             isBuffering: buffering,
             hasEnded: ended,
+            keepScreenOn: keepScreenOn,
           );
         } else if (type == 'error') {
           final msg = (evt['message'] ?? 'Playback failed').toString();
@@ -240,6 +247,7 @@ class ClayVideoController extends ValueNotifier<ClayVideoValue> {
           value = value.copyWith(
             isBuffering: false,
             isPlaying: false,
+            keepScreenOn: false,
             errorDescription: msg,
             isDecoderError: isDecoder,
           );
@@ -259,6 +267,7 @@ class ClayVideoController extends ValueNotifier<ClayVideoValue> {
         value = value.copyWith(
           isBuffering: false,
           isPlaying: false,
+          keepScreenOn: false,
           errorDescription: err.toString(),
         );
         if (!initCompleter.isCompleted) {
@@ -281,7 +290,7 @@ class ClayVideoController extends ValueNotifier<ClayVideoValue> {
 
   Future<void> play() async {
     if (_isDisposed || _playerId < 0) return;
-    value = value.copyWith(isPlaying: true);
+    value = value.copyWith(isPlaying: true, keepScreenOn: true);
     try {
       await _channel.invokeMethod<void>('play', {'playerId': _playerId});
     } catch (_) {}
@@ -289,7 +298,7 @@ class ClayVideoController extends ValueNotifier<ClayVideoValue> {
 
   Future<void> pause() async {
     if (_isDisposed || _playerId < 0) return;
-    value = value.copyWith(isPlaying: false);
+    value = value.copyWith(isPlaying: false, keepScreenOn: false);
     try {
       await _channel.invokeMethod<void>('pause', {'playerId': _playerId});
     } catch (_) {}

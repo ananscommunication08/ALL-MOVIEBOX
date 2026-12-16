@@ -4508,9 +4508,24 @@ void main() {
     expect(recordedCreates[1]['usePlatformView'], isTrue);
     expect(recordedCreates[1]['preferSoftwareDecoder'], isTrue);
 
+    expect(swAttempt.value.keepScreenOn, isFalse);
+    await swAttempt.play();
+    expect(swAttempt.value.isPlaying, isTrue);
+    expect(swAttempt.value.keepScreenOn, isTrue);
+    await swAttempt.pause();
+    expect(swAttempt.value.isPlaying, isFalse);
+    expect(swAttempt.value.keepScreenOn, isFalse);
+
     await swAttempt.seekTo(const Duration(seconds: 42));
     expect(swAttempt.value.position, const Duration(seconds: 42));
     await swAttempt.dispose();
+  });
+
+  test('Default splash duration includes extra 1 second hold (3200ms)', () {
+    const app = MovieBoxClayApp(autoLoadOnInit: false);
+    const splash = ClayAnimatedSplashScreen(onComplete: _noopVoid);
+    expect(app.splashDuration, const Duration(milliseconds: 3200));
+    expect(splash.duration, const Duration(milliseconds: 3200));
   });
 }
 
@@ -4518,3 +4533,4 @@ void _noopBanner(HeroBanner _) {}
 void _noopMovie(MovieItem _) {}
 void _noopStream(MovieStream _) {}
 void _noopInt(int _) {}
+void _noopVoid() {}

@@ -9,7 +9,7 @@ class ClayAnimatedSplashScreen extends StatefulWidget {
   const ClayAnimatedSplashScreen({
     super.key,
     required this.onComplete,
-    this.duration = const Duration(milliseconds: 2200),
+    this.duration = const Duration(milliseconds: 3200),
     this.exitDuration = const Duration(milliseconds: 420),
   });
 

@@ -57,6 +57,8 @@ final class ClayExoInstance implements EventChannel.StreamHandler, Player.Listen
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final MediaSource mediaSource;
     private final List<Map<String, Object>> pendingEvents = new ArrayList<>();
+    @NonNull
+    private final Runnable keepScreenOnChangedCallback;
 
     @Nullable
     private TextureRegistry.SurfaceProducer surfaceProducer;
@@ -91,10 +93,12 @@ final class ClayExoInstance implements EventChannel.StreamHandler, Player.Listen
             @NonNull String formatHint,
             @NonNull Map<String, String> headers,
             boolean usePlatformView,
-            boolean preferSoftwareDecoder) {
+            boolean preferSoftwareDecoder,
+            @NonNull Runnable keepScreenOnChangedCallback) {
         this.context = context.getApplicationContext();
         this.playerId = playerId;
         this.usePlatformView = usePlatformView;
+        this.keepScreenOnChangedCallback = keepScreenOnChangedCallback;
 
         DefaultRenderersFactory renderersFactory = new DefaultRenderersFactory(this.context)
                 .setEnableDecoderFallback(true)
@@ -177,6 +181,7 @@ final class ClayExoInstance implements EventChannel.StreamHandler, Player.Listen
         }
         exoPlayer.setPlayWhenReady(true);
         exoPlayer.play();
+        notifyKeepScreenOnChanged();
         scheduleTicker();
         emitPlaybackState();
     }
@@ -187,6 +192,7 @@ final class ClayExoInstance implements EventChannel.StreamHandler, Player.Listen
         }
         exoPlayer.pause();
         mainHandler.removeCallbacks(progressTicker);
+        notifyKeepScreenOnChanged();
         emitPlaybackState();
     }
 
@@ -251,6 +257,21 @@ final class ClayExoInstance implements EventChannel.StreamHandler, Player.Listen
         eventChannel.setStreamHandler(null);
         eventSink = null;
         pendingEvents.clear();
+        notifyKeepScreenOnChanged();
+    }
+
+    boolean shouldKeepScreenOn() {
+        if (isDisposed) {
+            return false;
+        }
+        int state = exoPlayer.getPlaybackState();
+        return exoPlayer.isPlaying()
+                || (exoPlayer.getPlayWhenReady()
+                    && (state == Player.STATE_BUFFERING || state == Player.STATE_READY));
+    }
+
+    private void notifyKeepScreenOnChanged() {
+        keepScreenOnChangedCallback.run();
     }
 
     @Override
@@ -284,6 +305,7 @@ final class ClayExoInstance implements EventChannel.StreamHandler, Player.Listen
         } else {
             mainHandler.removeCallbacks(progressTicker);
         }
+        notifyKeepScreenOnChanged();
         emitPlaybackState();
     }
 
@@ -297,6 +319,7 @@ final class ClayExoInstance implements EventChannel.StreamHandler, Player.Listen
         } else {
             mainHandler.removeCallbacks(progressTicker);
         }
+        notifyKeepScreenOnChanged();
         emitPlaybackState();
     }
 
@@ -325,6 +348,7 @@ final class ClayExoInstance implements EventChannel.StreamHandler, Player.Listen
             return;
         }
         mainHandler.removeCallbacks(progressTicker);
+        notifyKeepScreenOnChanged();
         boolean isDecoderError = isDecoderFailure(error);
         Map<String, Object> evt = new HashMap<>();
         evt.put("event", "error");
@@ -408,6 +432,7 @@ final class ClayExoInstance implements EventChannel.StreamHandler, Player.Listen
         evt.put("isPlaying", exoPlayer.isPlaying());
         evt.put("isBuffering", state == Player.STATE_BUFFERING);
         evt.put("hasEnded", state == Player.STATE_ENDED);
+        evt.put("keepScreenOn", shouldKeepScreenOn());
         sendEvent(evt);
     }
 
