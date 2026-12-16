@@ -4381,14 +4381,55 @@ void main() {
     }
   });
 
-  testWidgets(
+  test(
       'ClayVideoController initializes 2160p streams with PlatformView and software-decoder flags and reports 4K video metrics',
-      (WidgetTester tester) async {
+      () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    ClayVideoController.debugForceChannelOnUnsupportedPlatform = true;
+    addTearDown(
+      () => ClayVideoController.debugForceChannelOnUnsupportedPlatform = false,
+    );
+
     final messenger =
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
     const methodChannel = MethodChannel(ClayVideoController.methodChannelName);
     final recordedCreates = <Map<String, dynamic>>[];
+    final sinks = <int, MockStreamHandlerEventSink>{};
+    final preparedIds = <int>{};
+    final emittedIds = <int>{};
+    final createdEventChannels = <EventChannel>[];
     var nextId = 1;
+
+    void tryEmit(int pid) {
+      final sink = sinks[pid];
+      if (sink == null ||
+          !preparedIds.contains(pid) ||
+          !emittedIds.add(pid)) {
+        return;
+      }
+      final createArgs = recordedCreates[pid - 1];
+      final isSw = createArgs['preferSoftwareDecoder'] == true;
+      Future<void>.microtask(() {
+        if (isSw) {
+          sink.success(<String, dynamic>{
+            'event': 'initialized',
+            'width': 3840,
+            'height': 2160,
+            'durationMs': 180000,
+            'hasVideoTrack': true,
+            'hasSelectedVideoTrack': true,
+          });
+        } else {
+          sink.success(<String, dynamic>{
+            'event': 'error',
+            'errorCodeName':
+                'ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES',
+            'message': 'HW decoder exceeds 4K capabilities',
+            'isDecoderError': true,
+          });
+        }
+      });
+    }
 
     messenger.setMockMethodCallHandler(methodChannel, (MethodCall call) async {
       if (call.method == 'create') {
@@ -4396,6 +4437,22 @@ void main() {
         recordedCreates.add(args);
         final id = nextId++;
         final usePv = args['usePlatformView'] == true;
+        final eventChannel = EventChannel(
+          'com.aistudio.moviebox.clayplayer/events_$id',
+        );
+        createdEventChannels.add(eventChannel);
+        messenger.setMockStreamHandler(
+          eventChannel,
+          MockStreamHandler.inline(
+            onListen: (Object? arguments, MockStreamHandlerEventSink events) {
+              sinks[id] = events;
+              tryEmit(id);
+            },
+            onCancel: (Object? arguments) {
+              sinks.remove(id);
+            },
+          ),
+        );
         return <String, dynamic>{
           'playerId': id,
           'textureId': usePv ? -1 : (100 + id),
@@ -4404,37 +4461,18 @@ void main() {
       if (call.method == 'prepare') {
         final args = Map<String, dynamic>.from(call.arguments as Map);
         final pid = (args['playerId'] as num).toInt();
-        final eventName = 'com.aistudio.moviebox.clayplayer/events_$pid';
-        final createArgs = recordedCreates[pid - 1];
-        final isSw = createArgs['preferSoftwareDecoder'] == true;
-        unawaited(
-          Future<void>.microtask(() async {
-            final payload = isSw
-                ? <String, dynamic>{
-                    'event': 'initialized',
-                    'width': 3840,
-                    'height': 2160,
-                    'durationMs': 180000,
-                    'hasVideoTrack': true,
-                    'hasSelectedVideoTrack': true,
-                  }
-                : <String, dynamic>{
-                    'event': 'error',
-                    'errorCodeName':
-                        'ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES',
-                    'message': 'HW decoder exceeds 4K capabilities',
-                    'isDecoderError': true,
-                  };
-            final envelope =
-                const StandardMethodCodec().encodeSuccessEnvelope(payload);
-            await messenger.handlePlatformMessage(eventName, envelope, null);
-          }),
-        );
+        preparedIds.add(pid);
+        tryEmit(pid);
         return null;
       }
       return null;
     });
-    addTearDown(() => messenger.setMockMethodCallHandler(methodChannel, null));
+    addTearDown(() {
+      messenger.setMockMethodCallHandler(methodChannel, null);
+      for (final ch in createdEventChannels) {
+        messenger.setMockStreamHandler(ch, null);
+      }
+    });
 
     final hwAttempt = ClayVideoController.networkUrl(
       Uri.parse('https://example.com/scene_hindi_2160p.mp4'),

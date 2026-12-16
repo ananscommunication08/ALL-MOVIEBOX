@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
-import 'package:flutter/foundation.dart' show Factory;
+import 'package:flutter/foundation.dart'
+    show Factory, kIsWeb, visibleForTesting;
 import 'package:flutter/gestures.dart' show OneSequenceGestureRecognizer;
 import 'package:flutter/rendering.dart' show PlatformViewHitTestBehavior;
 import 'package:flutter/services.dart';
@@ -131,9 +132,13 @@ class ClayVideoController extends ValueNotifier<ClayVideoValue> {
   final bool usePlatformView;
   final bool preferSoftwareDecoder;
 
+  @visibleForTesting
+  static bool debugForceChannelOnUnsupportedPlatform = false;
+
   int _playerId = -1;
   int _textureId = -1;
   bool _isDisposed = false;
+  Completer<void>? _initCompleter;
   StreamSubscription<dynamic>? _eventSub;
 
   int get playerId => _playerId;
@@ -141,6 +146,12 @@ class ClayVideoController extends ValueNotifier<ClayVideoValue> {
 
   Future<void> initialize() async {
     if (_isDisposed) return;
+    if (!debugForceChannelOnUnsupportedPlatform &&
+        (kIsWeb || !Platform.isAndroid)) {
+      throw MissingPluginException(
+        'clay_video_player is only supported on Android.',
+      );
+    }
 
     final created = await _channel.invokeMapMethod<String, dynamic>(
       'create',
@@ -173,6 +184,7 @@ class ClayVideoController extends ValueNotifier<ClayVideoValue> {
     _textureId = tid;
 
     final initCompleter = Completer<void>();
+    _initCompleter = initCompleter;
     final eventChannel = EventChannel(
       'com.aistudio.moviebox.clayplayer/events_$_playerId',
     );
@@ -255,8 +267,16 @@ class ClayVideoController extends ValueNotifier<ClayVideoValue> {
       },
     );
 
+    if (_isDisposed) return;
     await _channel.invokeMethod<void>('prepare', {'playerId': _playerId});
-    await initCompleter.future;
+    if (_isDisposed) return;
+    try {
+      await initCompleter.future;
+    } finally {
+      if (identical(_initCompleter, initCompleter)) {
+        _initCompleter = null;
+      }
+    }
   }
 
   Future<void> play() async {
@@ -318,6 +338,11 @@ class ClayVideoController extends ValueNotifier<ClayVideoValue> {
   Future<void> dispose() async {
     if (_isDisposed) return;
     _isDisposed = true;
+    final pendingInit = _initCompleter;
+    _initCompleter = null;
+    if (pendingInit != null && !pendingInit.isCompleted) {
+      pendingInit.complete();
+    }
     final pid = _playerId;
     _playerId = -1;
     _textureId = -1;

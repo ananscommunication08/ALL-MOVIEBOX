@@ -59,6 +59,8 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
   ClayVideoController? _controller;
   PageController? _reelPageController;
   Timer? _hideControlsTimer;
+  Timer? _initTimeoutTimer;
+  Completer<void>? _activeInitCompleter;
 
   bool _showControls = true;
   bool _isLocked = false;
@@ -513,6 +515,7 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
       _miniPlayerSuppressed = false;
       MusicPlaybackController.instance.endSuppressMiniPlayer();
     }
+    _cancelPendingVideoInit();
     _hideControlsTimer?.cancel();
     _pendingSingleTapTimer?.cancel();
     _hudTimer?.cancel();
@@ -666,7 +669,61 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
     return (_selectedEpisode - 1).clamp(0, eps - 1);
   }
 
+  void _cancelPendingVideoInit() {
+    _initTimeoutTimer?.cancel();
+    _initTimeoutTimer = null;
+    final completer = _activeInitCompleter;
+    _activeInitCompleter = null;
+    if (completer != null && !completer.isCompleted) {
+      completer.complete();
+    }
+  }
+
+  Future<void> _initializeControllerWithTimeout(
+    ClayVideoController ctrl, {
+    Duration timeout = const Duration(seconds: 25),
+  }) {
+    _cancelPendingVideoInit();
+    final completer = Completer<void>();
+    _activeInitCompleter = completer;
+    _initTimeoutTimer = Timer(timeout, () {
+      if (identical(_activeInitCompleter, completer)) {
+        _initTimeoutTimer = null;
+        _activeInitCompleter = null;
+      }
+      if (!completer.isCompleted) {
+        completer.completeError(
+          TimeoutException('Video initialization timed out', timeout),
+        );
+      }
+    });
+    ctrl.initialize().then(
+      (_) {
+        if (identical(_activeInitCompleter, completer)) {
+          _initTimeoutTimer?.cancel();
+          _initTimeoutTimer = null;
+          _activeInitCompleter = null;
+        }
+        if (!completer.isCompleted) {
+          completer.complete();
+        }
+      },
+      onError: (Object error, StackTrace stackTrace) {
+        if (identical(_activeInitCompleter, completer)) {
+          _initTimeoutTimer?.cancel();
+          _initTimeoutTimer = null;
+          _activeInitCompleter = null;
+        }
+        if (!completer.isCompleted) {
+          completer.completeError(error, stackTrace);
+        }
+      },
+    );
+    return completer.future;
+  }
+
   void _stopCurrentVideoImmediately() {
+    _cancelPendingVideoInit();
     final old = _controller;
     _controller = null;
     _activeStreamUrl = '';
@@ -888,7 +945,7 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
         preferSoftwareDecoder: preferSoftwareDecoder,
       );
       pendingCtrl = ctrl;
-      await ctrl.initialize().timeout(const Duration(seconds: 25));
+      await _initializeControllerWithTimeout(ctrl);
       if (!mounted || activeGen != _streamLoadGeneration) {
         await ctrl.dispose();
         return;
@@ -1561,7 +1618,7 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
         preferSoftwareDecoder: preferSoftwareDecoder,
       );
       pendingCtrl = ctrl;
-      await ctrl.initialize().timeout(const Duration(seconds: 25));
+      await _initializeControllerWithTimeout(ctrl);
       if (!mounted || activeGen != _streamLoadGeneration) {
         await ctrl.dispose();
         return;
