@@ -1,9 +1,9 @@
 import 'dart:async';
 import 'dart:io';
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:clay_video_player/clay_video_player.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:video_player/video_player.dart';
 import '../models/movie_models.dart';
 import '../services/app_storage_service.dart';
 import '../services/device_controls_bridge.dart';
@@ -56,7 +56,7 @@ class PlayerDetailScreen extends StatefulWidget {
 }
 
 class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
-  VideoPlayerController? _controller;
+  ClayVideoController? _controller;
   PageController? _reelPageController;
   Timer? _hideControlsTimer;
 
@@ -76,6 +76,10 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
   bool _suppressReelPageChange = false;
   double _verticalDragAccum = 0.0;
   int _streamLoadGeneration = 0;
+  String _activeStreamUrl = '';
+  String _activeStreamFormat = '';
+  int _activeStreamResolution = 0;
+  List<MovieStream> _activeFallbackQueue = const [];
 
   bool get _isOfflineMode => widget.localFilePaths.isNotEmpty;
   int _offlineCurrentIndex = 0;
@@ -519,8 +523,10 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
     _restoreSystemUi();
     final c = _controller;
     _controller = null;
-    c?.removeListener(_onVideoTick);
-    c?.dispose();
+    if (c != null) {
+      c.removeListener(_onVideoTick);
+      unawaited(c.dispose());
+    }
     super.dispose();
   }
 
@@ -663,6 +669,7 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
   void _stopCurrentVideoImmediately() {
     final old = _controller;
     _controller = null;
+    _activeStreamUrl = '';
     _lastTickIsPlaying = false;
     _lastTickIsBuffering = false;
     _videoProgressNotifier.value = (
@@ -834,6 +841,8 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
     int index, {
     Duration seekTo = Duration.zero,
     int? generation,
+    bool? forcePlatformView,
+    bool preferSoftwareDecoder = false,
   }) async {
     final activeGen = generation ?? ++_streamLoadGeneration;
     _stopCurrentVideoImmediately();
@@ -861,7 +870,8 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
     });
     _notifyLiveMetadata();
 
-    VideoPlayerController? pendingCtrl;
+    final usePlatformView = forcePlatformView ?? (!_isShortsMode);
+    ClayVideoController? pendingCtrl;
     try {
       final file = File(target.path);
       if (!file.existsSync()) {
@@ -872,12 +882,39 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
         });
         return;
       }
-      final ctrl = VideoPlayerController.file(file);
+      final ctrl = ClayVideoController.file(
+        file,
+        usePlatformView: usePlatformView,
+        preferSoftwareDecoder: preferSoftwareDecoder,
+      );
       pendingCtrl = ctrl;
-      await ctrl.initialize().timeout(const Duration(seconds: 9));
+      await ctrl.initialize().timeout(const Duration(seconds: 25));
       if (!mounted || activeGen != _streamLoadGeneration) {
         await ctrl.dispose();
         return;
+      }
+      if (!ctrl.value.hasSelectedVideoTrack ||
+          (ctrl.value.hasVideoTrack && ctrl.value.size == Size.zero)) {
+        await Future<void>.delayed(const Duration(milliseconds: 220));
+        if (!mounted || activeGen != _streamLoadGeneration) {
+          await ctrl.dispose();
+          return;
+        }
+        if (!ctrl.value.hasSelectedVideoTrack ||
+            (ctrl.value.hasVideoTrack && ctrl.value.size == Size.zero)) {
+          await ctrl.dispose();
+          pendingCtrl = null;
+          if (!preferSoftwareDecoder) {
+            await _playOfflineAt(
+              index,
+              seekTo: seekTo,
+              generation: activeGen,
+              forcePlatformView: true,
+              preferSoftwareDecoder: true,
+            );
+            return;
+          }
+        }
       }
       if (seekTo > Duration.zero && seekTo < ctrl.value.duration) {
         await ctrl.seekTo(seekTo);
@@ -910,9 +947,26 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
         _applyOrientationForCurrentMode();
       }
       _scheduleHideControls();
+    } on MissingPluginException {
+      unawaited(pendingCtrl?.dispose());
+      if (!mounted || activeGen != _streamLoadGeneration) return;
+      setState(() {
+        _isLoadingStream = false;
+        _streamError = 'Unable to play downloaded video file.';
+      });
     } catch (_) {
       unawaited(pendingCtrl?.dispose());
       if (!mounted || activeGen != _streamLoadGeneration) return;
+      if (!preferSoftwareDecoder) {
+        await _playOfflineAt(
+          index,
+          seekTo: seekTo,
+          generation: activeGen,
+          forcePlatformView: true,
+          preferSoftwareDecoder: true,
+        );
+        return;
+      }
       setState(() {
         _isLoadingStream = false;
         _streamError = 'Unable to play downloaded video file.';
@@ -1440,6 +1494,8 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
 
     await _startStreamUrl(
       chosen.url,
+      formatHint: chosen.format,
+      resolutionHint: chosen.numericResolution,
       seekTo: seekTo,
       fallbackQueue: fallbackQueue,
       generation: activeGen,
@@ -1448,50 +1504,98 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
 
   Future<void> _startStreamUrl(
     String url, {
+    String formatHint = '',
+    int resolutionHint = 0,
     Duration seekTo = Duration.zero,
     List<MovieStream> fallbackQueue = const [],
     int? generation,
+    bool? forcePlatformView,
+    bool preferSoftwareDecoder = false,
   }) async {
     final activeGen = generation ?? _streamLoadGeneration;
     _stopCurrentVideoImmediately();
+
+    MovieStream? matchedStream;
+    for (final s in fallbackQueue) {
+      if (s.url == url) {
+        matchedStream = s;
+        break;
+      }
+    }
+    if (matchedStream == null) {
+      for (final s in _streams) {
+        if (s.url == url) {
+          matchedStream = s;
+          break;
+        }
+      }
+    }
+
+    final effectiveFormat = formatHint.isNotEmpty
+        ? formatHint
+        : (matchedStream?.format ?? '');
+    final effectiveRes = resolutionHint > 0
+        ? resolutionHint
+        : (matchedStream?.numericResolution ?? 0);
+    final usePlatformView =
+        forcePlatformView ?? (!_isShortsMode && effectiveRes > 1080);
+
+    _activeStreamUrl = url;
+    _activeStreamFormat = effectiveFormat;
+    _activeStreamResolution = effectiveRes;
+    _activeFallbackQueue = fallbackQueue;
+
     setState(() {
       _isLoadingStream = true;
       _streamError = null;
       _didAutoAdvance = false;
     });
 
+    ClayVideoController? pendingCtrl;
     try {
-      final ctrl = VideoPlayerController.networkUrl(
+      final ctrl = ClayVideoController.networkUrl(
         Uri.parse(url),
         httpHeaders: _playbackHeaders,
+        formatHint: effectiveFormat,
+        usePlatformView: usePlatformView,
+        preferSoftwareDecoder: preferSoftwareDecoder,
       );
-      await ctrl.initialize().timeout(const Duration(seconds: 9));
+      pendingCtrl = ctrl;
+      await ctrl.initialize().timeout(const Duration(seconds: 25));
       if (!mounted || activeGen != _streamLoadGeneration) {
         await ctrl.dispose();
         return;
       }
 
-      // Guard against audio-only stream decoding (width/height == 0 on HEVC/DASH)
-      if (ctrl.value.size == Size.zero) {
+      // Guard against audio-only stream decoding (HW decoder rejecting 4K High@L5.1 / HEVC)
+      if (!ctrl.value.hasSelectedVideoTrack ||
+          (ctrl.value.hasVideoTrack && ctrl.value.size == Size.zero)) {
         await Future<void>.delayed(const Duration(milliseconds: 220));
         if (!mounted || activeGen != _streamLoadGeneration) {
           await ctrl.dispose();
           return;
         }
-        if (ctrl.value.size == Size.zero) {
-          final remaining =
-              fallbackQueue.where((s) => s.url != url).toList();
-          if (remaining.isNotEmpty) {
-            await ctrl.dispose();
-            setState(() => _selectedStream = remaining.first);
-            await _startStreamUrl(
-              remaining.first.url,
-              seekTo: seekTo,
-              fallbackQueue: remaining,
-              generation: activeGen,
-            );
+        if (!ctrl.value.hasSelectedVideoTrack ||
+            (ctrl.value.hasVideoTrack && ctrl.value.size == Size.zero)) {
+          await ctrl.dispose();
+          pendingCtrl = null;
+          if (await _recoverOrAdvanceStream(
+            url: url,
+            formatHint: effectiveFormat,
+            resolutionHint: effectiveRes,
+            seekTo: seekTo,
+            fallbackQueue: fallbackQueue,
+            generation: activeGen,
+            usedPlatformView: usePlatformView,
+            usedSoftwareDecoder: preferSoftwareDecoder,
+          )) {
             return;
           }
+          setState(() {
+            _isLoadingStream = false;
+            _streamError = 'Unable to play this video source. Tap retry.';
+          });
+          return;
         }
       }
 
@@ -1517,6 +1621,7 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
         await ctrl.dispose();
         return;
       }
+      pendingCtrl = null;
       setState(() {
         _controller = ctrl;
         _isLoadingStream = false;
@@ -1525,17 +1630,26 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
         _applyOrientationForCurrentMode();
       }
       _scheduleHideControls();
-    } catch (_) {
+    } on MissingPluginException {
+      unawaited(pendingCtrl?.dispose());
       if (!mounted || activeGen != _streamLoadGeneration) return;
-      final remaining = fallbackQueue.where((s) => s.url != url).toList();
-      if (remaining.isNotEmpty) {
-        setState(() => _selectedStream = remaining.first);
-        await _startStreamUrl(
-          remaining.first.url,
-          seekTo: seekTo,
-          fallbackQueue: remaining,
-          generation: activeGen,
-        );
+      setState(() {
+        _isLoadingStream = false;
+        _streamError = 'Unable to play this video source. Tap retry.';
+      });
+    } catch (_) {
+      unawaited(pendingCtrl?.dispose());
+      if (!mounted || activeGen != _streamLoadGeneration) return;
+      if (await _recoverOrAdvanceStream(
+        url: url,
+        formatHint: effectiveFormat,
+        resolutionHint: effectiveRes,
+        seekTo: seekTo,
+        fallbackQueue: fallbackQueue,
+        generation: activeGen,
+        usedPlatformView: usePlatformView,
+        usedSoftwareDecoder: preferSoftwareDecoder,
+      )) {
         return;
       }
       setState(() {
@@ -1545,15 +1659,102 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
     }
   }
 
+  Future<bool> _recoverOrAdvanceStream({
+    required String url,
+    required String formatHint,
+    required int resolutionHint,
+    required Duration seekTo,
+    required List<MovieStream> fallbackQueue,
+    required int generation,
+    required bool usedPlatformView,
+    required bool usedSoftwareDecoder,
+  }) async {
+    if (!mounted || generation != _streamLoadGeneration) return false;
+    if (!usedSoftwareDecoder) {
+      await _startStreamUrl(
+        url,
+        formatHint: formatHint,
+        resolutionHint: resolutionHint,
+        seekTo: seekTo,
+        fallbackQueue: fallbackQueue,
+        generation: generation,
+        forcePlatformView: true,
+        preferSoftwareDecoder: true,
+      );
+      return true;
+    }
+    if (usedPlatformView) {
+      await _startStreamUrl(
+        url,
+        formatHint: formatHint,
+        resolutionHint: resolutionHint,
+        seekTo: seekTo,
+        fallbackQueue: fallbackQueue,
+        generation: generation,
+        forcePlatformView: false,
+        preferSoftwareDecoder: true,
+      );
+      return true;
+    }
+    final remaining = fallbackQueue.where((s) => s.url != url).toList();
+    if (remaining.isNotEmpty) {
+      final next = remaining.first;
+      setState(() => _selectedStream = next);
+      await _startStreamUrl(
+        next.url,
+        formatHint: next.format,
+        resolutionHint: next.numericResolution,
+        seekTo: seekTo,
+        fallbackQueue: remaining,
+        generation: generation,
+      );
+      return true;
+    }
+    return false;
+  }
+
   void _onVideoTick() {
     if (!mounted) return;
     final ctrl = _controller;
     if (ctrl == null) return;
     final v = ctrl.value;
 
+    if (v.hasError && _activeStreamUrl.isNotEmpty) {
+      final pos = v.position;
+      final usedPlatformView = ctrl.usePlatformView;
+      final usedSoftware = ctrl.preferSoftwareDecoder;
+      final activeUrl = _activeStreamUrl;
+      final activeFormat = _activeStreamFormat;
+      final activeRes = _activeStreamResolution;
+      final queue = _activeFallbackQueue;
+      final nextGen = ++_streamLoadGeneration;
+      _stopCurrentVideoImmediately();
+      unawaited(
+        _recoverOrAdvanceStream(
+          url: activeUrl,
+          formatHint: activeFormat,
+          resolutionHint: activeRes,
+          seekTo: pos,
+          fallbackQueue: queue,
+          generation: nextGen,
+          usedPlatformView: usedPlatformView,
+          usedSoftwareDecoder: usedSoftware,
+        ).then((recovered) {
+          if (!recovered && mounted && nextGen == _streamLoadGeneration) {
+            setState(() {
+              _isLoadingStream = false;
+              _streamError = 'Unable to play this video source. Tap retry.';
+            });
+          }
+        }),
+      );
+      return;
+    }
+
     if (v.isInitialized &&
-        v.duration > Duration.zero &&
-        v.position >= v.duration - const Duration(milliseconds: 350) &&
+        (v.hasEnded ||
+            (v.duration > Duration.zero &&
+                v.position >= v.duration - const Duration(milliseconds: 350))) &&
         !_didAutoAdvance) {
       _didAutoAdvance = true;
       _stopCurrentVideoImmediately();
@@ -1802,9 +2003,20 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
           selectedStream: _selectedStream,
           onSelectStream: (s) async {
             final pos = _controller?.value.position ?? Duration.zero;
+            final nextGen = ++_streamLoadGeneration;
             setState(() => _selectedStream = s);
             _notifyLiveMetadata();
-            await _startStreamUrl(s.url, seekTo: pos);
+            final sameResQueue = _streams
+                .where((x) => x.url == s.url || x.numericResolution == s.numericResolution)
+                .toList();
+            await _startStreamUrl(
+              s.url,
+              formatHint: s.format,
+              resolutionHint: s.numericResolution,
+              seekTo: pos,
+              fallbackQueue: sameResQueue.isNotEmpty ? sameResQueue : [s],
+              generation: nextGen,
+            );
           },
           dubs: _dubs,
           selectedDubIndex: _selectedDubIndex,
@@ -2256,7 +2468,7 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
 
   Widget _buildPortraitDetailScaffold(
     BuildContext context, {
-    required VideoPlayerController? ctrl,
+    required ClayVideoController? ctrl,
     required bool initialized,
     required bool isPlaying,
   }) {
@@ -2737,11 +2949,96 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
     );
   }
 
-  Widget _buildAspectAwareVideo(VideoPlayerController ctrl) {
+  Widget _buildAspectAwareVideo(ClayVideoController ctrl) {
     final w = ctrl.value.size.width > 0 ? ctrl.value.size.width : 1280.0;
     final h = ctrl.value.size.height > 0 ? ctrl.value.size.height : 720.0;
     final ar = ctrl.value.aspectRatio > 0 ? ctrl.value.aspectRatio : (w / h);
-    final videoWidget = VideoPlayer(ctrl, key: ValueKey(ctrl));
+    final videoWidget = ClayVideoView(
+      ctrl,
+      key: ValueKey('${ctrl.playerId}_${ctrl.usePlatformView}'),
+    );
+
+    if (ctrl.usePlatformView) {
+      return LayoutBuilder(
+        builder: (context, constraints) {
+          final maxW = constraints.maxWidth.isFinite && constraints.maxWidth > 0
+              ? constraints.maxWidth
+              : 360.0;
+          final maxH =
+              constraints.maxHeight.isFinite && constraints.maxHeight > 0
+                  ? constraints.maxHeight
+                  : 202.5;
+          final maxSize = Size(maxW, maxH);
+          final videoSize = Size(w, h);
+
+          switch (_aspectMode) {
+            case VideoAspectMode.fit:
+              final fitted = applyBoxFit(BoxFit.contain, videoSize, maxSize);
+              return Center(
+                child: SizedBox(
+                  width: fitted.destination.width,
+                  height: fitted.destination.height,
+                  child: videoWidget,
+                ),
+              );
+            case VideoAspectMode.fill:
+              final fitted = applyBoxFit(BoxFit.cover, videoSize, maxSize);
+              return ClipRect(
+                child: OverflowBox(
+                  maxWidth: fitted.destination.width,
+                  maxHeight: fitted.destination.height,
+                  child: SizedBox(
+                    width: fitted.destination.width,
+                    height: fitted.destination.height,
+                    child: videoWidget,
+                  ),
+                ),
+              );
+            case VideoAspectMode.stretch:
+              return SizedBox(
+                width: maxW,
+                height: maxH,
+                child: videoWidget,
+              );
+            case VideoAspectMode.zoom:
+              final fitted = applyBoxFit(BoxFit.cover, videoSize, maxSize);
+              final zw = fitted.destination.width * 1.24;
+              final zh = fitted.destination.height * 1.24;
+              return ClipRect(
+                child: OverflowBox(
+                  maxWidth: zw,
+                  maxHeight: zh,
+                  child: SizedBox(
+                    width: zw,
+                    height: zh,
+                    child: videoWidget,
+                  ),
+                ),
+              );
+            case VideoAspectMode.ratio16x9:
+              final fitted =
+                  applyBoxFit(BoxFit.contain, const Size(16, 9), maxSize);
+              return Center(
+                child: SizedBox(
+                  width: fitted.destination.width,
+                  height: fitted.destination.height,
+                  child: videoWidget,
+                ),
+              );
+            case VideoAspectMode.ratio4x3:
+              final fitted =
+                  applyBoxFit(BoxFit.contain, const Size(4, 3), maxSize);
+              return Center(
+                child: SizedBox(
+                  width: fitted.destination.width,
+                  height: fitted.destination.height,
+                  child: videoWidget,
+                ),
+              );
+          }
+        },
+      );
+    }
 
     switch (_aspectMode) {
       case VideoAspectMode.fit:
@@ -3372,11 +3669,25 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
                   selectedStream: _selectedStream,
                   onSelectStream: (s) async {
                     final pos = _controller?.value.position ?? Duration.zero;
+                    final nextGen = ++_streamLoadGeneration;
                     setState(() {
                       _selectedStream = s;
                       _activePanel = _LandscapePanel.none;
                     });
-                    await _startStreamUrl(s.url, seekTo: pos);
+                    final sameResQueue = _streams
+                        .where((x) =>
+                            x.url == s.url ||
+                            x.numericResolution == s.numericResolution)
+                        .toList();
+                    await _startStreamUrl(
+                      s.url,
+                      formatHint: s.format,
+                      resolutionHint: s.numericResolution,
+                      seekTo: pos,
+                      fallbackQueue:
+                          sameResQueue.isNotEmpty ? sameResQueue : [s],
+                      generation: nextGen,
+                    );
                   },
                   dubs: _dubs,
                   selectedDubIndex: _selectedDubIndex,

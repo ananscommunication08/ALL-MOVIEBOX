@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:clay_video_player/clay_video_player.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -4378,6 +4379,100 @@ void main() {
     ]) {
       expect(find.text(label), findsOneWidget);
     }
+  });
+
+  testWidgets(
+      'ClayVideoController initializes 2160p streams with PlatformView and software-decoder flags and reports 4K video metrics',
+      (WidgetTester tester) async {
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    const methodChannel = MethodChannel(ClayVideoController.methodChannelName);
+    final recordedCreates = <Map<String, dynamic>>[];
+    var nextId = 1;
+
+    messenger.setMockMethodCallHandler(methodChannel, (MethodCall call) async {
+      if (call.method == 'create') {
+        final args = Map<String, dynamic>.from(call.arguments as Map);
+        recordedCreates.add(args);
+        final id = nextId++;
+        final usePv = args['usePlatformView'] == true;
+        return <String, dynamic>{
+          'playerId': id,
+          'textureId': usePv ? -1 : (100 + id),
+        };
+      }
+      if (call.method == 'prepare') {
+        final args = Map<String, dynamic>.from(call.arguments as Map);
+        final pid = (args['playerId'] as num).toInt();
+        final eventName = 'com.aistudio.moviebox.clayplayer/events_$pid';
+        final createArgs = recordedCreates[pid - 1];
+        final isSw = createArgs['preferSoftwareDecoder'] == true;
+        unawaited(
+          Future<void>.microtask(() async {
+            final payload = isSw
+                ? <String, dynamic>{
+                    'event': 'initialized',
+                    'width': 3840,
+                    'height': 2160,
+                    'durationMs': 180000,
+                    'hasVideoTrack': true,
+                    'hasSelectedVideoTrack': true,
+                  }
+                : <String, dynamic>{
+                    'event': 'error',
+                    'errorCodeName':
+                        'ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES',
+                    'message': 'HW decoder exceeds 4K capabilities',
+                    'isDecoderError': true,
+                  };
+            final envelope =
+                const StandardMethodCodec().encodeSuccessEnvelope(payload);
+            await messenger.handlePlatformMessage(eventName, envelope, null);
+          }),
+        );
+        return null;
+      }
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(methodChannel, null));
+
+    final hwAttempt = ClayVideoController.networkUrl(
+      Uri.parse('https://example.com/scene_hindi_2160p.mp4'),
+      httpHeaders: const {'Referer': 'https://movieboxph.org/'},
+      formatHint: 'MP4',
+      usePlatformView: true,
+      preferSoftwareDecoder: false,
+    );
+    await expectLater(
+      hwAttempt.initialize(),
+      throwsA(
+        isA<ClayPlaybackException>()
+            .having((e) => e.isDecoderError, 'isDecoderError', isTrue),
+      ),
+    );
+    await hwAttempt.dispose();
+
+    final swAttempt = ClayVideoController.networkUrl(
+      Uri.parse('https://example.com/scene_hindi_2160p.mp4'),
+      httpHeaders: const {'Referer': 'https://movieboxph.org/'},
+      formatHint: 'MP4',
+      usePlatformView: true,
+      preferSoftwareDecoder: true,
+    );
+    await swAttempt.initialize();
+    expect(swAttempt.value.isInitialized, isTrue);
+    expect(swAttempt.value.size, const Size(3840, 2160));
+    expect(swAttempt.value.duration, const Duration(minutes: 3));
+    expect(swAttempt.value.hasSelectedVideoTrack, isTrue);
+    expect(recordedCreates.length, 2);
+    expect(recordedCreates[0]['usePlatformView'], isTrue);
+    expect(recordedCreates[0]['preferSoftwareDecoder'], isFalse);
+    expect(recordedCreates[1]['usePlatformView'], isTrue);
+    expect(recordedCreates[1]['preferSoftwareDecoder'], isTrue);
+
+    await swAttempt.seekTo(const Duration(seconds: 42));
+    expect(swAttempt.value.position, const Duration(seconds: 42));
+    await swAttempt.dispose();
   });
 }
 

@@ -1,0 +1,561 @@
+package com.aistudio.moviebox.clayplayer;
+
+import android.content.Context;
+import android.media.MediaCodec;
+import android.net.Uri;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.SurfaceView;
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
+import androidx.annotation.OptIn;
+import androidx.media3.common.AudioAttributes;
+import androidx.media3.common.C;
+import androidx.media3.common.Format;
+import androidx.media3.common.MediaItem;
+import androidx.media3.common.PlaybackException;
+import androidx.media3.common.Player;
+import androidx.media3.common.Tracks;
+import androidx.media3.common.VideoSize;
+import androidx.media3.common.util.UnstableApi;
+import androidx.media3.datasource.DataSource;
+import androidx.media3.datasource.DefaultDataSource;
+import androidx.media3.datasource.DefaultHttpDataSource;
+import androidx.media3.exoplayer.DefaultRenderersFactory;
+import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.exoplayer.mediacodec.MediaCodecInfo;
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector;
+import androidx.media3.exoplayer.source.MediaSource;
+import androidx.media3.exoplayer.source.ProgressiveMediaSource;
+import androidx.media3.exoplayer.dash.DashMediaSource;
+import androidx.media3.exoplayer.hls.HlsMediaSource;
+import androidx.media3.exoplayer.smoothstreaming.SsMediaSource;
+import androidx.media3.exoplayer.trackselection.DefaultTrackSelector;
+import androidx.media3.extractor.DefaultExtractorsFactory;
+import androidx.media3.extractor.mp4.Mp4Extractor;
+import io.flutter.plugin.common.BinaryMessenger;
+import io.flutter.plugin.common.EventChannel;
+import io.flutter.view.TextureRegistry;
+import java.io.File;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+
+@OptIn(markerClass = UnstableApi.class)
+final class ClayExoInstance implements EventChannel.StreamHandler, Player.Listener {
+    private static final String DEFAULT_USER_AGENT =
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                    + "(KHTML, like Gecko) Chrome/152.0.0.0 Safari/537.36";
+
+    private final Context context;
+    private final long playerId;
+    private final boolean usePlatformView;
+    private final ExoPlayer exoPlayer;
+    private final EventChannel eventChannel;
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private final MediaSource mediaSource;
+    private final List<Map<String, Object>> pendingEvents = new ArrayList<>();
+
+    @Nullable
+    private TextureRegistry.SurfaceProducer surfaceProducer;
+    @Nullable
+    private SurfaceView attachedSurfaceView;
+    @Nullable
+    private EventChannel.EventSink eventSink;
+
+    private boolean isDisposed = false;
+    private boolean isPrepared = false;
+    private boolean initializedSent = false;
+
+    private final Runnable progressTicker = new Runnable() {
+        @Override
+        public void run() {
+            if (isDisposed) {
+                return;
+            }
+            emitPlaybackState();
+            if (exoPlayer.isPlaying() || exoPlayer.getPlaybackState() == Player.STATE_BUFFERING) {
+                mainHandler.postDelayed(this, 250L);
+            }
+        }
+    };
+
+    ClayExoInstance(
+            @NonNull Context context,
+            @NonNull BinaryMessenger messenger,
+            @NonNull TextureRegistry textureRegistry,
+            long playerId,
+            @NonNull String url,
+            @NonNull String formatHint,
+            @NonNull Map<String, String> headers,
+            boolean usePlatformView,
+            boolean preferSoftwareDecoder) {
+        this.context = context.getApplicationContext();
+        this.playerId = playerId;
+        this.usePlatformView = usePlatformView;
+
+        DefaultRenderersFactory renderersFactory = new DefaultRenderersFactory(this.context)
+                .setEnableDecoderFallback(true)
+                .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
+                .setMediaCodecSelector(buildCodecSelector(preferSoftwareDecoder));
+
+        DefaultTrackSelector trackSelector = new DefaultTrackSelector(this.context);
+        DefaultTrackSelector.Parameters trackParams = trackSelector.buildUponParameters()
+                .setMaxVideoSize(Integer.MAX_VALUE, Integer.MAX_VALUE)
+                .setMaxVideoFrameRate(Integer.MAX_VALUE)
+                .setMaxVideoBitrate(Integer.MAX_VALUE)
+                .setExceedVideoConstraintsIfNecessary(true)
+                .setExceedRendererCapabilitiesIfNecessary(true)
+                .build();
+        trackSelector.setParameters(trackParams);
+
+        AudioAttributes audioAttributes = new AudioAttributes.Builder()
+                .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+                .setUsage(C.USAGE_MEDIA)
+                .build();
+
+        this.exoPlayer = new ExoPlayer.Builder(this.context, renderersFactory)
+                .setTrackSelector(trackSelector)
+                .setAudioAttributes(audioAttributes, true)
+                .setVideoScalingMode(C.VIDEO_SCALING_MODE_SCALE_TO_FIT)
+                .setHandleAudioBecomingNoisy(true)
+                .setWakeMode(C.WAKE_MODE_NETWORK)
+                .build();
+        this.exoPlayer.setPlayWhenReady(false);
+
+        if (!usePlatformView) {
+            this.surfaceProducer = textureRegistry.createSurfaceProducer();
+            this.surfaceProducer.setCallback(new TextureRegistry.SurfaceProducer.Callback() {
+                @Override
+                public void onSurfaceAvailable() {
+                    if (!isDisposed && surfaceProducer != null) {
+                        exoPlayer.setVideoSurface(surfaceProducer.getSurface());
+                    }
+                }
+
+                @Override
+                public void onSurfaceCleanup() {
+                    if (!isDisposed) {
+                        exoPlayer.clearVideoSurface();
+                    }
+                }
+            });
+            this.exoPlayer.setVideoSurface(this.surfaceProducer.getSurface());
+        }
+
+        this.exoPlayer.addListener(this);
+        this.mediaSource = buildMediaSource(url, formatHint, headers);
+
+        this.eventChannel = new EventChannel(
+                messenger,
+                "com.aistudio.moviebox.clayplayer/events_" + playerId);
+        this.eventChannel.setStreamHandler(this);
+    }
+
+    long getPlayerId() {
+        return playerId;
+    }
+
+    long getTextureId() {
+        return surfaceProducer != null ? surfaceProducer.id() : -1L;
+    }
+
+    void prepare() {
+        if (isDisposed || isPrepared) {
+            return;
+        }
+        isPrepared = true;
+        exoPlayer.setMediaSource(mediaSource);
+        exoPlayer.prepare();
+    }
+
+    void play() {
+        if (isDisposed) {
+            return;
+        }
+        exoPlayer.setPlayWhenReady(true);
+        exoPlayer.play();
+        scheduleTicker();
+        emitPlaybackState();
+    }
+
+    void pause() {
+        if (isDisposed) {
+            return;
+        }
+        exoPlayer.pause();
+        mainHandler.removeCallbacks(progressTicker);
+        emitPlaybackState();
+    }
+
+    void seekTo(long positionMs) {
+        if (isDisposed) {
+            return;
+        }
+        exoPlayer.seekTo(Math.max(0L, positionMs));
+        emitPlaybackState();
+    }
+
+    void setVolume(double volume) {
+        if (isDisposed) {
+            return;
+        }
+        float clamped = (float) Math.max(0.0, Math.min(1.0, volume));
+        exoPlayer.setVolume(clamped);
+    }
+
+    void setPlaybackSpeed(double speed) {
+        if (isDisposed) {
+            return;
+        }
+        float clamped = (float) Math.max(0.25, Math.min(4.0, speed));
+        exoPlayer.setPlaybackSpeed(clamped);
+    }
+
+    void attachSurfaceView(@NonNull SurfaceView surfaceView) {
+        if (isDisposed) {
+            return;
+        }
+        this.attachedSurfaceView = surfaceView;
+        exoPlayer.setVideoSurfaceView(surfaceView);
+    }
+
+    void detachSurfaceView(@NonNull SurfaceView surfaceView) {
+        if (this.attachedSurfaceView == surfaceView) {
+            this.attachedSurfaceView = null;
+            if (!isDisposed) {
+                exoPlayer.clearVideoSurfaceView(surfaceView);
+            }
+        }
+    }
+
+    void dispose() {
+        if (isDisposed) {
+            return;
+        }
+        isDisposed = true;
+        mainHandler.removeCallbacks(progressTicker);
+        exoPlayer.removeListener(this);
+        if (attachedSurfaceView != null) {
+            exoPlayer.clearVideoSurfaceView(attachedSurfaceView);
+            attachedSurfaceView = null;
+        }
+        exoPlayer.clearVideoSurface();
+        exoPlayer.release();
+        if (surfaceProducer != null) {
+            surfaceProducer.release();
+            surfaceProducer = null;
+        }
+        eventChannel.setStreamHandler(null);
+        eventSink = null;
+        pendingEvents.clear();
+    }
+
+    @Override
+    public void onListen(Object arguments, EventChannel.EventSink events) {
+        this.eventSink = events;
+        if (!pendingEvents.isEmpty()) {
+            List<Map<String, Object>> copy = new ArrayList<>(pendingEvents);
+            pendingEvents.clear();
+            for (Map<String, Object> evt : copy) {
+                events.success(evt);
+            }
+        }
+    }
+
+    @Override
+    public void onCancel(Object arguments) {
+        this.eventSink = null;
+    }
+
+    @Override
+    public void onPlaybackStateChanged(int playbackState) {
+        if (isDisposed) {
+            return;
+        }
+        if (playbackState == Player.STATE_READY && !initializedSent) {
+            initializedSent = true;
+            emitInitializedEvent();
+        }
+        if (playbackState == Player.STATE_BUFFERING || exoPlayer.isPlaying()) {
+            scheduleTicker();
+        } else {
+            mainHandler.removeCallbacks(progressTicker);
+        }
+        emitPlaybackState();
+    }
+
+    @Override
+    public void onIsPlayingChanged(boolean isPlaying) {
+        if (isDisposed) {
+            return;
+        }
+        if (isPlaying) {
+            scheduleTicker();
+        } else {
+            mainHandler.removeCallbacks(progressTicker);
+        }
+        emitPlaybackState();
+    }
+
+    @Override
+    public void onVideoSizeChanged(@NonNull VideoSize videoSize) {
+        if (isDisposed) {
+            return;
+        }
+        int effW = effectiveWidth(videoSize);
+        int effH = effectiveHeight(videoSize);
+        if (!usePlatformView && surfaceProducer != null && effW > 0 && effH > 0) {
+            surfaceProducer.setSize(effW, effH);
+        }
+        if (initializedSent && effW > 0 && effH > 0) {
+            Map<String, Object> evt = new HashMap<>();
+            evt.put("event", "videoSize");
+            evt.put("width", effW);
+            evt.put("height", effH);
+            sendEvent(evt);
+        }
+    }
+
+    @Override
+    public void onPlayerError(@NonNull PlaybackException error) {
+        if (isDisposed) {
+            return;
+        }
+        mainHandler.removeCallbacks(progressTicker);
+        boolean isDecoderError = isDecoderFailure(error);
+        Map<String, Object> evt = new HashMap<>();
+        evt.put("event", "error");
+        evt.put("errorCode", error.errorCode);
+        evt.put("errorCodeName", error.getErrorCodeName());
+        evt.put("message", error.getMessage() != null ? error.getMessage() : error.getErrorCodeName());
+        evt.put("isDecoderError", isDecoderError);
+        sendEvent(evt);
+    }
+
+    private void scheduleTicker() {
+        mainHandler.removeCallbacks(progressTicker);
+        mainHandler.postDelayed(progressTicker, 250L);
+    }
+
+    private void emitInitializedEvent() {
+        VideoSize videoSize = exoPlayer.getVideoSize();
+        int effW = effectiveWidth(videoSize);
+        int effH = effectiveHeight(videoSize);
+
+        boolean hasVideoTrack = false;
+        boolean hasSelectedVideoTrack = false;
+        int fallbackW = 0;
+        int fallbackH = 0;
+
+        Tracks tracks = exoPlayer.getCurrentTracks();
+        for (Tracks.Group group : tracks.getGroups()) {
+            if (group.getType() == C.TRACK_TYPE_VIDEO && group.length > 0) {
+                hasVideoTrack = true;
+                if (group.isSelected()) {
+                    hasSelectedVideoTrack = true;
+                }
+                for (int i = 0; i < group.length; i++) {
+                    Format fmt = group.getTrackFormat(i);
+                    if (fmt.width > 0 && fmt.height > 0 && fallbackW == 0) {
+                        int rot = fmt.rotationDegrees;
+                        if (rot == 90 || rot == 270) {
+                            fallbackW = fmt.height;
+                            fallbackH = fmt.width;
+                        } else {
+                            fallbackW = fmt.width;
+                            fallbackH = fmt.height;
+                        }
+                    }
+                }
+            }
+        }
+
+        if ((effW <= 0 || effH <= 0) && hasSelectedVideoTrack && fallbackW > 0 && fallbackH > 0) {
+            effW = fallbackW;
+            effH = fallbackH;
+        }
+
+        if (!usePlatformView && surfaceProducer != null && effW > 0 && effH > 0) {
+            surfaceProducer.setSize(effW, effH);
+        }
+
+        long rawDuration = exoPlayer.getDuration();
+        long durationMs = rawDuration == C.TIME_UNSET ? 0L : Math.max(0L, rawDuration);
+
+        Map<String, Object> evt = new HashMap<>();
+        evt.put("event", "initialized");
+        evt.put("width", effW);
+        evt.put("height", effH);
+        evt.put("durationMs", durationMs);
+        evt.put("hasVideoTrack", hasVideoTrack);
+        evt.put("hasSelectedVideoTrack", hasSelectedVideoTrack);
+        sendEvent(evt);
+    }
+
+    private void emitPlaybackState() {
+        long rawDuration = exoPlayer.getDuration();
+        long durationMs = rawDuration == C.TIME_UNSET ? 0L : Math.max(0L, rawDuration);
+        long positionMs = Math.max(0L, exoPlayer.getCurrentPosition());
+        int state = exoPlayer.getPlaybackState();
+
+        Map<String, Object> evt = new HashMap<>();
+        evt.put("event", "state");
+        evt.put("positionMs", positionMs);
+        evt.put("durationMs", durationMs);
+        evt.put("isPlaying", exoPlayer.isPlaying());
+        evt.put("isBuffering", state == Player.STATE_BUFFERING);
+        evt.put("hasEnded", state == Player.STATE_ENDED);
+        sendEvent(evt);
+    }
+
+    private void sendEvent(@NonNull Map<String, Object> evt) {
+        if (isDisposed) {
+            return;
+        }
+        if (eventSink != null) {
+            eventSink.success(evt);
+        } else {
+            pendingEvents.add(evt);
+        }
+    }
+
+    private static int effectiveWidth(@NonNull VideoSize videoSize) {
+        int rot = videoSize.unappliedRotationDegrees;
+        return (rot == 90 || rot == 270) ? videoSize.height : videoSize.width;
+    }
+
+    private static int effectiveHeight(@NonNull VideoSize videoSize) {
+        int rot = videoSize.unappliedRotationDegrees;
+        return (rot == 90 || rot == 270) ? videoSize.width : videoSize.height;
+    }
+
+    private static boolean isDecoderFailure(@NonNull PlaybackException error) {
+        int code = error.errorCode;
+        if (code == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED
+                || code == PlaybackException.ERROR_CODE_DECODER_QUERY_FAILED
+                || code == PlaybackException.ERROR_CODE_DECODING_FAILED
+                || code == PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES
+                || code == PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED
+                || code == PlaybackException.ERROR_CODE_DECODING_RESOURCES_RECLAIMED) {
+            return true;
+        }
+        Throwable cause = error.getCause();
+        while (cause != null) {
+            if (cause instanceof MediaCodec.CodecException) {
+                return true;
+            }
+            String cls = cause.getClass().getName();
+            if (cls.contains("Decoder") || cls.contains("MediaCodec")) {
+                return true;
+            }
+            cause = cause.getCause();
+        }
+        return false;
+    }
+
+    @NonNull
+    private static MediaCodecSelector buildCodecSelector(boolean preferSoftwareDecoder) {
+        if (!preferSoftwareDecoder) {
+            return MediaCodecSelector.DEFAULT;
+        }
+        return (mimeType, requiresSecureDecoder, requiresTunnelingDecoder) -> {
+            List<MediaCodecInfo> defaultList = MediaCodecSelector.DEFAULT.getDecoderInfos(
+                    mimeType, requiresSecureDecoder, requiresTunnelingDecoder);
+            if (mimeType == null
+                    || !mimeType.startsWith("video/")
+                    || defaultList.size() <= 1) {
+                return defaultList;
+            }
+            List<MediaCodecInfo> softwareFirst = new ArrayList<>(defaultList.size());
+            List<MediaCodecInfo> hardwareRest = new ArrayList<>(defaultList.size());
+            for (MediaCodecInfo info : defaultList) {
+                String lowerName = info.name != null
+                        ? info.name.toLowerCase(Locale.ROOT)
+                        : "";
+                boolean isSoftware = info.softwareOnly
+                        || !info.hardwareAccelerated
+                        || lowerName.startsWith("c2.android.")
+                        || lowerName.startsWith("omx.google.")
+                        || lowerName.contains(".sw.");
+                if (isSoftware) {
+                    softwareFirst.add(info);
+                } else {
+                    hardwareRest.add(info);
+                }
+            }
+            List<MediaCodecInfo> combined = new ArrayList<>(defaultList.size());
+            combined.addAll(softwareFirst);
+            combined.addAll(hardwareRest);
+            return combined;
+        };
+    }
+
+    @NonNull
+    private MediaSource buildMediaSource(
+            @NonNull String url,
+            @NonNull String formatHint,
+            @NonNull Map<String, String> headers) {
+        Uri uri = url.startsWith("/") ? Uri.fromFile(new File(url)) : Uri.parse(url);
+        boolean isLocal = url.startsWith("/") || "file".equalsIgnoreCase(uri.getScheme());
+
+        String userAgent = DEFAULT_USER_AGENT;
+        Map<String, String> cleanHeaders = new HashMap<>();
+        for (Map.Entry<String, String> entry : headers.entrySet()) {
+            String key = entry.getKey();
+            String value = entry.getValue();
+            if (key == null || value == null) {
+                continue;
+            }
+            if ("user-agent".equalsIgnoreCase(key)) {
+                if (!value.trim().isEmpty()) {
+                    userAgent = value.trim();
+                }
+            } else {
+                cleanHeaders.put(key, value);
+            }
+        }
+        if (!cleanHeaders.containsKey("Accept") && !cleanHeaders.containsKey("accept")) {
+            cleanHeaders.put("Accept", "*/*");
+        }
+
+        DefaultHttpDataSource.Factory httpFactory = new DefaultHttpDataSource.Factory()
+                .setUserAgent(userAgent)
+                .setConnectTimeoutMs(15_000)
+                .setReadTimeoutMs(30_000)
+                .setAllowCrossProtocolRedirects(true)
+                .setDefaultRequestProperties(cleanHeaders);
+
+        DataSource.Factory dataSourceFactory = new DefaultDataSource.Factory(context, httpFactory);
+        MediaItem mediaItem = new MediaItem.Builder().setUri(uri).build();
+
+        String lowerFormat = formatHint.toLowerCase(Locale.ROOT);
+        String path = uri.getPath() != null ? uri.getPath().toLowerCase(Locale.ROOT) : "";
+        String lowerUrl = url.toLowerCase(Locale.ROOT);
+
+        if (!isLocal && (lowerFormat.contains("dash")
+                || path.endsWith(".mpd")
+                || lowerUrl.contains(".mpd?"))) {
+            return new DashMediaSource.Factory(dataSourceFactory).createMediaSource(mediaItem);
+        }
+        if (!isLocal && (lowerFormat.contains("hls")
+                || path.endsWith(".m3u8")
+                || lowerUrl.contains(".m3u8?"))) {
+            return new HlsMediaSource.Factory(dataSourceFactory).createMediaSource(mediaItem);
+        }
+        if (!isLocal && (lowerFormat.contains("ss")
+                || lowerFormat.contains("smooth")
+                || path.endsWith(".ism")
+                || path.endsWith(".isml"))) {
+            return new SsMediaSource.Factory(dataSourceFactory).createMediaSource(mediaItem);
+        }
+
+        DefaultExtractorsFactory extractorsFactory = new DefaultExtractorsFactory()
+                .setMp4ExtractorFlags(Mp4Extractor.FLAG_WORKAROUND_IGNORE_EDIT_LISTS)
+                .setConstantBitrateSeekingEnabled(true);
+        return new ProgressiveMediaSource.Factory(dataSourceFactory, extractorsFactory)
+                .createMediaSource(mediaItem);
+    }
+}
