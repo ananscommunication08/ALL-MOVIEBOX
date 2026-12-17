@@ -126,10 +126,12 @@ class MovieDetailDeepLinkRoute extends MovieBoxDeepLinkRoute {
   const MovieDetailDeepLinkRoute({
     required this.subjectId,
     this.detailPath = '',
+    this.subjectType = 0,
   });
 
   final String subjectId;
   final String detailPath;
+  final int subjectType;
 }
 
 class MovieBoxDeepLinkParser {
@@ -187,6 +189,7 @@ class MovieBoxDeepLinkParser {
     final lowerRaw = rawDeepLink.toLowerCase();
 
     if (type.contains('/rank/all') ||
+        type.contains('/ranking') ||
         lowerRaw.contains('type=/rank/all') ||
         lowerRaw.contains('%2frank%2fall')) {
       final rankingListId = _firstNonEmpty([
@@ -215,16 +218,27 @@ class MovieBoxDeepLinkParser {
     }
 
     if (type.contains('/home/category') ||
+        type.contains('/category') ||
+        type.contains('/collection') ||
+        type.contains('/subject/list') ||
+        type.contains('/topic') ||
+        type.contains('/genre') ||
+        type.contains('/custom') ||
+        type.contains('/grid') ||
         lowerRaw.contains('type=/home/category') ||
         lowerRaw.contains('%2fhome%2fcategory')) {
       final categoryType = _firstNonEmpty([
         params['categoryType'] ?? '',
         params['categoryId'] ?? '',
+        params['genreTopId'] ?? '',
+        params['collectionId'] ?? '',
+        params['topicId'] ?? '',
         params['id'] ?? '',
         fallbackGenreTopId,
       ]);
       final title = _firstNonEmpty([
         params['title'] ?? '',
+        params['name'] ?? '',
         fallbackTitle,
         'Category',
       ]);
@@ -237,6 +251,7 @@ class MovieBoxDeepLinkParser {
     }
 
     if (type.contains('/movie/staff') ||
+        type.contains('/staff') ||
         lowerRaw.contains('type=/movie/staff') ||
         lowerRaw.contains('%2fmovie%2fstaff')) {
       final staffId = _firstNonEmpty([
@@ -245,6 +260,7 @@ class MovieBoxDeepLinkParser {
       ]);
       final name = _firstNonEmpty([
         params['name'] ?? '',
+        params['title'] ?? '',
         fallbackTitle,
       ]);
       if (staffId.isNotEmpty) {
@@ -252,23 +268,103 @@ class MovieBoxDeepLinkParser {
       }
     }
 
-    if (type.contains('/movie/detail') ||
-        lowerRaw.contains('type=/movie/detail') ||
-        lowerRaw.contains('%2fmovie%2fdetail') ||
-        type.contains('/shorts/detail') ||
+    final isExplicitShortsRoute = type.contains('/shorts/detail') ||
         lowerRaw.contains('type=/shorts/detail') ||
-        lowerRaw.contains('%2fshorts%2fdetail')) {
+        lowerRaw.contains('%2fshorts%2fdetail');
+    final isExplicitMusicRoute = type.contains('/music/detail') ||
+        type.contains('/song/detail') ||
+        type.contains('/mv/detail');
+
+    if (isExplicitShortsRoute ||
+        isExplicitMusicRoute ||
+        type.contains('/movie/detail') ||
+        type.contains('/subject/detail') ||
+        type.contains('/detail') ||
+        lowerRaw.contains('type=/movie/detail') ||
+        lowerRaw.contains('%2fmovie%2fdetail')) {
       final subjectId = _firstNonEmpty([
         params['subjectId'] ?? '',
         params['id'] ?? '',
       ]);
-      final detailPath = (params['detailPath'] ?? '').trim();
+      final pathMatch = RegExp(r'/detail/([^/?#]+)').firstMatch(rawDeepLink);
+      final detailPath = _firstNonEmpty([
+        params['detailPath'] ?? '',
+        pathMatch?.group(1) ?? '',
+      ]);
+      final parsedType = int.tryParse(params['subjectType'] ?? '') ?? 0;
+      final inferredType = parsedType > 0
+          ? parsedType
+          : (isExplicitShortsRoute ? 7 : (isExplicitMusicRoute ? 6 : 0));
       if (subjectId.isNotEmpty || detailPath.isNotEmpty) {
         return MovieDetailDeepLinkRoute(
           subjectId: subjectId,
           detailPath: detailPath,
+          subjectType: inferredType,
         );
       }
+    }
+
+    // Query-param-only / web URL routes (without explicit type= path)
+    final paramRankingId = (params['rankingListId'] ?? '').trim();
+    if (paramRankingId.isNotEmpty) {
+      return RankAllDeepLinkRoute(
+        tabId: _firstNonEmpty([params['tabId'] ?? '', fallbackTabId]),
+        rankingListId: paramRankingId,
+        categoryType: (params['categoryType'] ?? '').trim(),
+        title: _firstNonEmpty([
+          params['title'] ?? '',
+          fallbackTitle,
+          'Rankings',
+        ]),
+      );
+    }
+
+    final paramCategoryType = _firstNonEmpty([
+      params['categoryType'] ?? '',
+      params['genreTopId'] ?? '',
+      params['categoryId'] ?? '',
+      params['collectionId'] ?? '',
+      params['topicId'] ?? '',
+    ]);
+    if (paramCategoryType.isNotEmpty) {
+      return HomeCategoryDeepLinkRoute(
+        categoryType: paramCategoryType,
+        title: _firstNonEmpty([
+          params['title'] ?? '',
+          params['name'] ?? '',
+          fallbackTitle,
+          'Category',
+        ]),
+      );
+    }
+
+    final paramStaffId = (params['staffId'] ?? '').trim();
+    if (paramStaffId.isNotEmpty) {
+      return StaffProfileDeepLinkRoute(
+        staffId: paramStaffId,
+        name: _firstNonEmpty([
+          params['name'] ?? '',
+          params['title'] ?? '',
+          fallbackTitle,
+        ]),
+      );
+    }
+
+    final paramSubjectId = (params['subjectId'] ?? '').trim();
+    final urlDetailPath =
+        RegExp(r'/detail/([^/?#]+)').firstMatch(rawDeepLink)?.group(1)?.trim() ??
+            '';
+    final paramDetailPath = _firstNonEmpty([
+      params['detailPath'] ?? '',
+      urlDetailPath,
+    ]);
+    if (paramSubjectId.isNotEmpty || paramDetailPath.isNotEmpty) {
+      final parsedType = int.tryParse(params['subjectType'] ?? '') ?? 0;
+      return MovieDetailDeepLinkRoute(
+        subjectId: paramSubjectId,
+        detailPath: paramDetailPath,
+        subjectType: parsedType > 0 ? parsedType : 0,
+      );
     }
 
     if (fallbackRankingListId.trim().isNotEmpty) {

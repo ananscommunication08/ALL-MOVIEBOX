@@ -2,6 +2,7 @@ package com.example.ui.home
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -85,6 +86,7 @@ import com.example.ui.music.components.MiniMusicPlayer
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.CompositionLocalProvider
 import com.example.data.music.MusicPlayerManager
+import com.example.ui.components.NoInternetAnimatedView
 import com.example.ui.theme.ClayHomeSkeleton
 import com.example.ui.theme.ClayIconButton
 import com.example.ui.theme.ClayPalette
@@ -106,6 +108,7 @@ fun HomeScreen(
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    val isOnline by viewModel.isOnline.collectAsState()
     var showNetworkStreamDialog by remember { mutableStateOf(false) }
 
     val context = LocalContext.current
@@ -123,12 +126,27 @@ fun HomeScreen(
     val isFullPlayerOpen by musicPlayerManager.isPlayerOpen.collectAsState()
     val isMiniPlayerSuppressed by musicPlayerManager.suppressMiniPlayer.collectAsState()
     val isShortsOrPicker = uiState.currentScreen is AppScreen.Shorts || uiState.currentScreen is AppScreen.DownloadPicker
-    val showTopMiniPlayer = !isTvDevice && currentMiniSong != null && !isFullPlayerOpen && !isMiniPlayerSuppressed && !isShortsOrPicker
+    val isMiniSongDownloaded = currentMiniSong?.let { it.isDownloaded || it.localFilePath.isNotBlank() } == true
+    val isOfflineSongPlayingFull = isFullPlayerOpen && isMiniSongDownloaded
+    val isOfflineAllowedScreen = when (val current = uiState.currentScreen) {
+        is AppScreen.Downloads -> true
+        is AppScreen.MovieDetail -> current.isDownloaded
+        is AppScreen.Shorts -> current.downloadedEpisodes.isNotEmpty()
+        else -> false
+    } || isOfflineSongPlayingFull
+    val showNoInternetOverlay = !isOnline && !isOfflineAllowedScreen
+    val showTopMiniPlayer = !isTvDevice &&
+        currentMiniSong != null &&
+        !isFullPlayerOpen &&
+        !isMiniPlayerSuppressed &&
+        !isShortsOrPicker &&
+        (isOnline || isMiniSongDownloaded)
 
-    LaunchedEffect(uiState.currentScreen, isTvDevice) {
+    LaunchedEffect(uiState.currentScreen, isTvDevice, showNoInternetOverlay) {
         if (!isTvDevice &&
-            uiState.currentScreen !is AppScreen.Shorts &&
-            uiState.currentScreen !is AppScreen.MovieDetail
+            (showNoInternetOverlay ||
+                (uiState.currentScreen !is AppScreen.Shorts &&
+                    uiState.currentScreen !is AppScreen.MovieDetail))
         ) {
             com.example.ui.theme.showSystemUI(activity)
         }
@@ -137,24 +155,27 @@ fun HomeScreen(
     Box(modifier = modifier.fillMaxSize()) {
         CompositionLocalProvider(LocalMiniPlayerVisible provides showTopMiniPlayer) {
             Column(modifier = Modifier.fillMaxSize()) {
-                if (!isTvDevice && !isShortsOrPicker) {
+                if (!isTvDevice && !isShortsOrPicker && (isOnline || isMiniSongDownloaded)) {
                     MiniMusicPlayer(modifier = Modifier.fillMaxWidth())
                 }
-                AnimatedContent(
-                    targetState = uiState.currentScreen,
-                    transitionSpec = {
-                        if (targetState is AppScreen.Home) {
-                            fadeIn(animationSpec = tween(200)) togetherWith fadeOut(animationSpec = tween(200))
-                        } else {
-                            (slideInHorizontally(animationSpec = tween(240)) { width -> width / 4 } + fadeIn(animationSpec = tween(240)))
-                                .togetherWith(slideOutHorizontally(animationSpec = tween(240)) { width -> -width / 4 } + fadeOut(animationSpec = tween(240)))
-                        }
-                    },
-                    label = "screen_page_navigation",
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f)
-                ) { screen ->
+                ) {
+                    AnimatedContent(
+                        targetState = uiState.currentScreen,
+                        transitionSpec = {
+                            if (targetState is AppScreen.Home) {
+                                fadeIn(animationSpec = tween(200)) togetherWith fadeOut(animationSpec = tween(200))
+                            } else {
+                                (slideInHorizontally(animationSpec = tween(240)) { width -> width / 4 } + fadeIn(animationSpec = tween(240)))
+                                    .togetherWith(slideOutHorizontally(animationSpec = tween(240)) { width -> -width / 4 } + fadeOut(animationSpec = tween(240)))
+                            }
+                        },
+                        label = "screen_page_navigation",
+                        modifier = Modifier.fillMaxSize()
+                    ) { screen ->
             when (screen) {
                 is AppScreen.Home -> {
                     if (isTvDevice) {
@@ -165,20 +186,10 @@ fun HomeScreen(
                             onOpenDownloads = { viewModel.openDownloads() },
                             onOpenWatchHistory = { viewModel.openWatchHistory() },
                             onBannerClick = { banner ->
-                                val movieItem = banner.toMovieItem()
-                                if (movieItem.subjectType == 7 || uiState.activeServer == AppServer.SERVER_2 || uiState.activeServer == AppServer.SERVER_4 || uiState.activeServer == AppServer.SERVER_5 || movieItem.isStoryTvServer || movieItem.isFreeReelsServer || movieItem.isVskitServer) {
-                                    viewModel.openShortsPlayer(movieItem)
-                                } else {
-                                    viewModel.openBannerDetail(banner)
-                                }
+                                viewModel.openBannerDetail(banner)
                             },
                             onPlayBanner = { banner ->
-                                val movieItem = banner.toMovieItem()
-                                if (movieItem.subjectType == 7 || uiState.activeServer == AppServer.SERVER_2 || uiState.activeServer == AppServer.SERVER_4 || uiState.activeServer == AppServer.SERVER_5 || movieItem.isStoryTvServer || movieItem.isFreeReelsServer || movieItem.isVskitServer) {
-                                    viewModel.openShortsPlayer(movieItem)
-                                } else {
-                                    viewModel.openMovieDetail(movieItem, isFromShortsPage = false)
-                                }
+                                viewModel.openBannerDetail(banner)
                             },
                             onMovieClick = { movie, playlist, _ ->
                                 if (movie.subjectType == 7 || uiState.activeServer == AppServer.SERVER_2 || uiState.activeServer == AppServer.SERVER_4 || uiState.activeServer == AppServer.SERVER_5 || movie.isStoryTvServer || movie.isFreeReelsServer || movie.isVskitServer) {
@@ -220,20 +231,10 @@ fun HomeScreen(
                             onOpenDownloads = { viewModel.openDownloads() },
                             onOpenWatchHistory = { viewModel.openWatchHistory() },
                             onBannerClick = { banner ->
-                                val movieItem = banner.toMovieItem()
-                                if (movieItem.subjectType == 7 || uiState.activeServer == AppServer.SERVER_2 || uiState.activeServer == AppServer.SERVER_4 || uiState.activeServer == AppServer.SERVER_5 || movieItem.isStoryTvServer || movieItem.isFreeReelsServer || movieItem.isVskitServer) {
-                                    viewModel.openShortsPlayer(movieItem)
-                                } else {
-                                    viewModel.openBannerDetail(banner)
-                                }
+                                viewModel.openBannerDetail(banner)
                             },
                             onPlayBanner = { banner ->
-                                val movieItem = banner.toMovieItem()
-                                if (movieItem.subjectType == 7 || uiState.activeServer == AppServer.SERVER_2 || uiState.activeServer == AppServer.SERVER_4 || uiState.activeServer == AppServer.SERVER_5 || movieItem.isStoryTvServer || movieItem.isFreeReelsServer || movieItem.isVskitServer) {
-                                    viewModel.openShortsPlayer(movieItem)
-                                } else {
-                                    viewModel.openMovieDetail(movieItem, isFromShortsPage = false)
-                                }
+                                viewModel.openBannerDetail(banner)
                             },
                             onMovieClick = { movie, playlist, _ ->
                                 if (movie.subjectType == 7 || uiState.activeServer == AppServer.SERVER_2 || uiState.activeServer == AppServer.SERVER_4 || uiState.activeServer == AppServer.SERVER_5 || movie.isStoryTvServer || movie.isFreeReelsServer || movie.isVskitServer) {
@@ -552,10 +553,23 @@ fun HomeScreen(
                 }
             }
         }
-        }
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = showNoInternetOverlay,
+                        enter = fadeIn(animationSpec = tween(240)),
+                        exit = fadeOut(animationSpec = tween(220))
+                    ) {
+                        NoInternetAnimatedView(
+                            onRetry = { viewModel.recheckNetworkAndRetry() },
+                            onOpenDownloads = { viewModel.openDownloads() },
+                            isTvDevice = isTvDevice,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                }
+            }
         }
 
-        if (isTvDevice) {
+        if (isTvDevice && (isOnline || isMiniSongDownloaded)) {
             MiniMusicPlayer(
                 modifier = Modifier.align(Alignment.BottomCenter)
             )
@@ -564,7 +578,7 @@ fun HomeScreen(
         FullScreenMusicPlayer()
     }
 
-    if (showNetworkStreamDialog) {
+    if (showNetworkStreamDialog && !showNoInternetOverlay) {
         NetworkStreamDialog(
             onDismiss = { showNetworkStreamDialog = false },
             onPlayStream = { streamMovie ->

@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:crypto/crypto.dart';
 import 'package:http/http.dart' as http;
 import '../models/movie_models.dart';
+import '../models/moviebox_bff_models.dart';
 import 'storytv_api_service.dart';
 
 class MovieBoxApiService {
@@ -802,83 +803,332 @@ class MovieBoxApiService {
 
         if (type == 'BANNER') {
           final bannerMap = _asMap(opObj['banner']);
-          final items = bannerMap?['items'];
+          final items = bannerMap?['banners'] ?? bannerMap?['items'];
           if (items is List) {
             for (var bIdx = 0; bIdx < items.length; bIdx++) {
               final bItem = items[bIdx];
               if (bItem is! Map<String, dynamic>) continue;
               final bSubject = _asMap(bItem['subject']);
-              final bImage = _asMap(bItem['image']);
+              final bCustomData = _asMap(bItem['customData']);
+              final bImage = _asMap(bItem['image']) ??
+                  _asMap(bItem['cover']) ??
+                  _asMap(bItem['banner']);
 
-              final bannerTitle = _str(bItem['title']).isNotEmpty
-                  ? _str(bItem['title'])
-                  : _str(bSubject?['title'], fallback: 'MovieBox Feature');
-              final backdropUrl = _str(bImage?['url']).isNotEmpty
-                  ? _str(bImage?['url'])
-                  : _str(_asMap(bSubject?['stills'])?['url']);
-              final posterUrl =
-                  _str(_asMap(bSubject?['cover'])?['url']).isNotEmpty
-                      ? _str(_asMap(bSubject?['cover'])?['url'])
-                      : backdropUrl;
-              final rDate = _str(bSubject?['releaseDate']);
-              final rYear = rDate.length >= 4 ? rDate.substring(0, 4) : '2026';
-              final bGenre = _str(bSubject?['genre'], fallback: 'Action');
-              final bCorner = _str(bSubject?['corner']);
-              final bSubjectType = _int(bSubject?['subjectType']) > 0
-                  ? _int(bSubject?['subjectType'])
-                  : _int(bItem['subjectType']);
+              final rawEmbedded = bItem['subjects'] ??
+                  bItem['subjectList'] ??
+                  bCustomData?['subjects'];
+              final embeddedSubjects = _parseSubjectList(
+                rawEmbedded,
+                isShortCategory: false,
+              )
+                  .where(
+                    (m) =>
+                        m.subjectType != 9 &&
+                        m.corner.trim().toLowerCase() != 'live',
+                  )
+                  .toList();
 
-              final effectiveType = bSubjectType > 0
-                  ? bSubjectType
-                  : (bGenre.toLowerCase().contains('series') ||
-                          bGenre.toLowerCase().contains('tv show')
-                      ? 2
-                      : 1);
+              final bannerTitle = _firstNonEmpty([
+                _str(bItem['title']),
+                _str(bItem['name']),
+                _str(bItem['content']),
+                _str(bSubject?['title']),
+                _str(bCustomData?['title']),
+              ]);
 
-              final isSeries = effectiveType == 2 ||
-                  effectiveType == 7 ||
-                  RegExp(r'\b(\d+)\s*(?:EP|ep|Episodes|Ep)\b')
-                      .hasMatch(bCorner) ||
-                  bCorner.toLowerCase().contains('season') ||
-                  bGenre.toLowerCase().contains('series');
+              final backdropUrl = _firstNonEmpty([
+                _str(bImage?['url']),
+                _str(_asMap(bSubject?['stills'])?['url']),
+                _str(_asMap(bSubject?['cover'])?['url']),
+                _str(bItem['coverUrl']),
+                embeddedSubjects.isNotEmpty
+                    ? embeddedSubjects.first.backdropUrl
+                    : '',
+              ]);
+
+              final itemCoverUrl = _str(_asMap(bItem['cover'])?['url']);
+              final posterUrl = _firstNonEmpty([
+                _str(_asMap(bSubject?['cover'])?['url']),
+                if (itemCoverUrl != backdropUrl) itemCoverUrl,
+                if (bSubject == null && embeddedSubjects.isNotEmpty)
+                  embeddedSubjects.first.coverUrl,
+                backdropUrl,
+              ]);
+
+              if (backdropUrl.isEmpty && posterUrl.isEmpty) continue;
+
+              final deepLink = _firstNonEmpty([
+                _str(bItem['deepLink']),
+                _str(bSubject?['deepLink']),
+                _str(bItem['moreDeepLink']),
+                _str(_asMap(bItem['more'])?['deepLink']),
+                _str(bCustomData?['deepLink']),
+                _str(bItem['jumpUrl']),
+                _str(bItem['url']),
+              ]);
+
+              final dlLower = deepLink.toLowerCase();
+              final titleLower = bannerTitle.toLowerCase();
+              final hasValidDlTarget = dlLower.contains('/detail/') ||
+                  dlLower.contains('/rank/') ||
+                  dlLower.contains('/category') ||
+                  dlLower.contains('/staff') ||
+                  dlLower.contains('subjectid=') ||
+                  dlLower.contains('categorytype=') ||
+                  dlLower.contains('genretopid=') ||
+                  dlLower.contains('rankinglistid=') ||
+                  dlLower.contains('staffid=');
+              final isPromo = dlLower.contains('/web/web') ||
+                  dlLower.contains('type=/web') ||
+                  dlLower.contains('%2fweb%2f') ||
+                  dlLower.contains('/post/detail') ||
+                  dlLower.contains('type=/post') ||
+                  dlLower.contains('%2fpost%2f') ||
+                  dlLower.contains('invite-friends') ||
+                  dlLower.contains('fission_reward') ||
+                  dlLower.contains('spaactivity') ||
+                  dlLower.contains('movieboxhd') ||
+                  dlLower.contains('tvdownload') ||
+                  ((dlLower.startsWith('http://') ||
+                          dlLower.startsWith('https://')) &&
+                      !hasValidDlTarget) ||
+                  titleLower.contains('free premium') ||
+                  titleLower.contains('get premium') ||
+                  titleLower.contains('invite new friends') ||
+                  titleLower.contains('watch on tv');
+              if (isPromo) continue;
+
+              final deepLinkParams = MovieBoxDeepLinkParser.parseParams(deepLink);
+              final parsedRoute = deepLink.isNotEmpty
+                  ? MovieBoxDeepLinkParser.parse(
+                      deepLink,
+                      fallbackTitle: bannerTitle,
+                      fallbackTabId: '0',
+                    )
+                  : null;
+              final routeDetail =
+                  parsedRoute is MovieDetailDeepLinkRoute ? parsedRoute : null;
 
               final rawSubjectId = _firstNonEmpty([
                 _nonZero(_str(bSubject?['subjectId'])),
-                _nonZero(_str(bItem['subjectId'])),
                 _nonZero(_str(bSubject?['id'])),
-                _nonZero(_str(bItem['id'])),
+                _nonZero(_str(bItem['subjectId'])),
+                _nonZero(routeDetail?.subjectId ?? ''),
+                _nonZero(deepLinkParams['subjectId'] ?? ''),
               ]);
 
-              final rawDetailPath = _firstNonEmpty([
-                _str(bSubject?['detailPath']),
-                _str(bItem['detailPath']),
-              ]);
-
-              if (backdropUrl.isNotEmpty || posterUrl.isNotEmpty) {
-                heroBanners.add(
-                  HeroBanner(
-                    id: rawSubjectId.isNotEmpty
-                        ? rawSubjectId
-                        : _str(bItem['id'], fallback: bIdx.toString()),
-                    title: bannerTitle,
-                    description: _str(bSubject?['description']),
-                    backdropUrl:
-                        backdropUrl.isNotEmpty ? backdropUrl : posterUrl,
-                    posterUrl: posterUrl.isNotEmpty ? posterUrl : backdropUrl,
-                    subjectId: rawSubjectId,
-                    rating:
-                        _str(bSubject?['imdbRatingValue'], fallback: '8.2'),
-                    genre: bGenre,
-                    releaseDate: rDate,
-                    releaseYear: rYear,
-                    country: _str(bSubject?['countryName']),
-                    corner: bCorner,
-                    detailPath: rawDetailPath,
-                    isSeries: isSeries,
-                    subjectType: effectiveType,
-                  ),
-                );
+              String cleanPath(String raw) {
+                final t = raw.trim();
+                return (t.isEmpty || t.toLowerCase() == 'null') ? '' : t;
               }
+
+              final urlPathMatch =
+                  RegExp(r'/detail/([^/?#]+)').firstMatch(deepLink);
+              final rawDetailPath = _firstNonEmpty([
+                cleanPath(_str(bSubject?['detailPath'])),
+                cleanPath(_str(bItem['detailPath'])),
+                cleanPath(routeDetail?.detailPath ?? ''),
+                cleanPath(deepLinkParams['detailPath'] ?? ''),
+                cleanPath(urlPathMatch?.group(1) ?? ''),
+              ]);
+
+              final rawTabId = _firstNonEmpty([
+                _str(bItem['tabId']),
+                deepLinkParams['tabId'] ?? '',
+                if (parsedRoute is RankAllDeepLinkRoute) parsedRoute.tabId,
+                '0',
+              ]);
+
+              final rawRankingListId = _firstNonEmpty([
+                _str(bItem['rankingListId']),
+                _str(bCustomData?['rankingListId']),
+                deepLinkParams['rankingListId'] ?? '',
+                if (parsedRoute is RankAllDeepLinkRoute)
+                  parsedRoute.rankingListId,
+              ]);
+
+              final rawCategoryType = _firstNonEmpty([
+                _str(bItem['categoryType']),
+                _str(bItem['genreTopId']),
+                _str(bItem['categoryId']),
+                _str(bCustomData?['categoryType']),
+                _str(bCustomData?['genreTopId']),
+                deepLinkParams['categoryType'] ?? '',
+                deepLinkParams['genreTopId'] ?? '',
+                deepLinkParams['categoryId'] ?? '',
+                if (parsedRoute is HomeCategoryDeepLinkRoute)
+                  parsedRoute.categoryType,
+              ]);
+
+              final rawStaffId = _firstNonEmpty([
+                _str(bItem['staffId']),
+                deepLinkParams['staffId'] ?? '',
+                if (parsedRoute is StaffProfileDeepLinkRoute)
+                  parsedRoute.staffId,
+              ]);
+
+              final rDate = _firstNonEmpty([
+                _str(bSubject?['releaseDate']),
+                _str(bItem['releaseDate']),
+              ]);
+              final rYear = rDate.length >= 4 ? rDate.substring(0, 4) : '';
+              final bGenre = _firstNonEmpty([
+                _str(bSubject?['genre']),
+                _str(bItem['genre']),
+              ]);
+              final bCorner = _firstNonEmpty([
+                _extractCornerText(bSubject?['corner']),
+                _extractCornerText(bItem['corner']),
+              ]);
+
+              final bSubjectType = _int(bSubject?['subjectType']) > 0
+                  ? _int(bSubject?['subjectType'])
+                  : (_int(bItem['subjectType']) > 0
+                      ? _int(bItem['subjectType'])
+                      : ((routeDetail?.subjectType ?? 0) > 0
+                          ? routeDetail!.subjectType
+                          : (int.tryParse(
+                                  deepLinkParams['subjectType'] ?? '') ??
+                              0)));
+
+              final lowerGenre = bGenre.toLowerCase();
+              final lowerCorner = bCorner.toLowerCase();
+
+              final isMusicHint = bSubjectType == 6 ||
+                  lowerGenre.contains('music') ||
+                  lowerGenre.contains('song') ||
+                  dlLower.contains('/music') ||
+                  dlLower.contains('/song');
+              final isShortsHint = bSubjectType == 7 ||
+                  dlLower.contains('/shorts/detail');
+              final isKidsHint = bSubjectType == 5 ||
+                  lowerGenre.contains('kids') ||
+                  lowerGenre.contains('cartoon');
+              final isSportsHint = bSubjectType == 9 ||
+                  lowerGenre.contains('sport') ||
+                  lowerCorner.trim() == 'live';
+
+              final epMatch = RegExp(r'\b(\d+)\s*(?:EP|ep|Episodes|Ep)\b')
+                  .firstMatch(bCorner);
+              final isSeries = !isMusicHint &&
+                  bSubjectType != 1 &&
+                  (bSubjectType == 2 ||
+                      isShortsHint ||
+                      epMatch != null ||
+                      lowerCorner.contains('season') ||
+                      lowerCorner.contains('series') ||
+                      lowerGenre.contains('tv series') ||
+                      lowerGenre.contains('tv show') ||
+                      lowerGenre.contains('drama series') ||
+                      lowerGenre == 'series');
+
+              final effectiveType = bSubjectType > 0
+                  ? bSubjectType
+                  : (isShortsHint
+                      ? 7
+                      : (isMusicHint
+                          ? 6
+                          : (isKidsHint
+                              ? 5
+                              : (isSportsHint ? 9 : (isSeries ? 2 : 1)))));
+
+              if (effectiveType == 9 || lowerCorner.trim() == 'live') {
+                continue;
+              }
+
+              final hasMediaSubject = bSubject != null ||
+                  rawSubjectId.isNotEmpty ||
+                  rawDetailPath.isNotEmpty;
+              final itemTypeRaw = _str(bItem['type']).trim().toUpperCase();
+
+              final HeroBannerContentType analyzedContentType;
+              if (parsedRoute is RankAllDeepLinkRoute ||
+                  rawRankingListId.isNotEmpty) {
+                analyzedContentType = HeroBannerContentType.rankingList;
+              } else if (parsedRoute is StaffProfileDeepLinkRoute ||
+                  rawStaffId.isNotEmpty) {
+                analyzedContentType = HeroBannerContentType.starProfile;
+              } else if (parsedRoute is HomeCategoryDeepLinkRoute ||
+                  (!hasMediaSubject && rawCategoryType.isNotEmpty)) {
+                analyzedContentType = HeroBannerContentType.categoryGrid;
+              } else if (!hasMediaSubject && embeddedSubjects.isNotEmpty) {
+                analyzedContentType = HeroBannerContentType.subjectList;
+              } else if (!hasMediaSubject &&
+                  (itemTypeRaw.contains('CUSTOM') ||
+                      itemTypeRaw.contains('GRID') ||
+                      itemTypeRaw.contains('CATEGORY'))) {
+                analyzedContentType = HeroBannerContentType.categoryGrid;
+              } else if (hasMediaSubject && effectiveType == 7) {
+                analyzedContentType = HeroBannerContentType.shorts;
+              } else if (hasMediaSubject && effectiveType == 6) {
+                analyzedContentType = HeroBannerContentType.music;
+              } else if (hasMediaSubject && isSeries) {
+                analyzedContentType = HeroBannerContentType.series;
+              } else if (hasMediaSubject) {
+                analyzedContentType = HeroBannerContentType.movie;
+              } else {
+                analyzedContentType = HeroBannerContentType.unknown;
+              }
+
+              final badgeLabel = switch (analyzedContentType) {
+                HeroBannerContentType.rankingList => 'Ranking',
+                HeroBannerContentType.starProfile => 'Artist',
+                HeroBannerContentType.categoryGrid => 'Collection',
+                HeroBannerContentType.subjectList => 'Collection',
+                HeroBannerContentType.shorts => 'Shorts',
+                HeroBannerContentType.music => 'Music',
+                HeroBannerContentType.series => 'Series',
+                HeroBannerContentType.movie =>
+                  effectiveType == 5 ? 'Kids' : 'Movie',
+                HeroBannerContentType.unknown =>
+                  deepLink.isNotEmpty ? 'Featured' : '',
+              };
+
+              final hasNavigableTarget = hasMediaSubject ||
+                  deepLink.isNotEmpty ||
+                  rawCategoryType.isNotEmpty ||
+                  rawRankingListId.isNotEmpty ||
+                  rawStaffId.isNotEmpty ||
+                  embeddedSubjects.isNotEmpty ||
+                  bannerTitle.isNotEmpty;
+              if (!hasNavigableTarget) continue;
+
+              final rawRating = _str(bSubject?['imdbRatingValue']).trim();
+              final rating =
+                  (rawRating.isEmpty || rawRating == '0') ? '' : rawRating;
+
+              heroBanners.add(
+                HeroBanner(
+                  id: rawSubjectId.isNotEmpty
+                      ? rawSubjectId
+                      : _str(bItem['id'], fallback: 'classic_banner_$bIdx'),
+                  title: bannerTitle,
+                  description: _firstNonEmpty([
+                    _str(bSubject?['description']),
+                    _str(bItem['description']),
+                  ]),
+                  backdropUrl: backdropUrl.isNotEmpty ? backdropUrl : posterUrl,
+                  posterUrl: posterUrl.isNotEmpty ? posterUrl : backdropUrl,
+                  subjectId: rawSubjectId,
+                  rating: rating,
+                  genre: bGenre,
+                  releaseDate: rDate,
+                  releaseYear: rYear,
+                  country: _str(bSubject?['countryName']),
+                  corner: bCorner,
+                  detailPath: rawDetailPath,
+                  isSeries: isSeries,
+                  subjectType: effectiveType,
+                  deepLink: deepLink,
+                  contentType: analyzedContentType,
+                  contentBadge: badgeLabel,
+                  categoryType: rawCategoryType,
+                  rankingListId: rawRankingListId,
+                  staffId: rawStaffId,
+                  tabId: rawTabId,
+                  embeddedSubjects: embeddedSubjects,
+                ),
+              );
             }
           }
         } else if (type == 'SUBJECTS_MOVIE' || type == 'APPOINTMENT_LIST') {

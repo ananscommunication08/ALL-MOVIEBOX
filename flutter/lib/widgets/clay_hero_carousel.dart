@@ -33,7 +33,8 @@ class _ClayHeroCarouselState extends State<ClayHeroCarousel> {
       : 0;
 
   static String _bannersSignature(List<HeroBanner> banners) => banners
-      .map((b) => '${b.id}|${b.title}|${b.backdropUrl}|${b.posterUrl}')
+      .map((b) =>
+          '${b.id}|${b.title}|${b.backdropUrl}|${b.posterUrl}|${b.contentType.name}|${b.deepLink}')
       .join('||');
 
   @override

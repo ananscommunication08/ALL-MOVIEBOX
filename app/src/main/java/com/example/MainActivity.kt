@@ -22,6 +22,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -36,7 +37,9 @@ import com.example.ui.splash.SplashScreen
 import com.example.ui.theme.ClayTheme
 import com.example.ui.theme.ClayThemePrefs
 import com.example.ui.theme.MyApplicationTheme
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import okhttp3.ConnectionPool
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
@@ -47,23 +50,21 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            splashScreen.setOnExitAnimationListener { splashScreenView ->
+                splashScreenView.remove()
+            }
+        }
+        val isTv = com.example.util.DeviceUtils.isAndroidTv(applicationContext)
+        val initialDarkTheme = isTv || ClayThemePrefs.isDarkTheme(applicationContext)
+        window.setBackgroundDrawable(
+            android.graphics.drawable.ColorDrawable(
+                if (initialDarkTheme) 0xFF161724.toInt() else 0xFFEFEAFF.toInt()
+            )
+        )
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         enableEdgeToEdge()
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-                requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 101)
-            }
-        }
-
-        if (intent?.getBooleanExtra("open_downloads", false) == true) {
-            homeViewModel.openDownloads()
-        }
-
-        com.example.data.repository.WatchHistoryManager.init(applicationContext)
-        com.example.data.repository.RecentSearchesManager.init(applicationContext)
-
-        val isTv = com.example.util.DeviceUtils.isAndroidTv(applicationContext)
         if (isTv) {
             try {
                 requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
@@ -73,12 +74,13 @@ class MainActivity : ComponentActivity() {
                 requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
             } catch (_: Exception) {}
         }
-        ensureImageLoaderConfigured(applicationContext, isTv)
+
+        val shouldOpenDownloadsOnLaunch = intent?.getBooleanExtra("open_downloads", false) == true
 
         setContent {
             val context = LocalContext.current
             var isDarkTheme by remember {
-                mutableStateOf(if (isTv) true else ClayThemePrefs.isDarkTheme(context))
+                mutableStateOf(initialDarkTheme)
             }
 
             val view = LocalView.current
@@ -96,11 +98,38 @@ class MainActivity : ComponentActivity() {
                     modifier = Modifier.fillMaxSize(),
                     color = clay.canvas
                 ) {
-                    val uiState by homeViewModel.uiState.collectAsState()
+                    var isMainContentMounted by remember { mutableStateOf(false) }
                     var isSplashVisible by remember { mutableStateOf(true) }
+                    var minSplashElapsed by remember { mutableStateOf(false) }
                     var updateInfo by remember { mutableStateOf<com.example.data.updater.AppUpdateInfo?>(null) }
 
+                    // Guarantee Frame 1 draws SplashScreen immediately before any ViewModel, JSON/disk, or HomeScreen work
                     LaunchedEffect(Unit) {
+                        withFrameNanos { }
+                        withContext(Dispatchers.IO) {
+                            com.example.data.repository.WatchHistoryManager.init(applicationContext)
+                            com.example.data.repository.RecentSearchesManager.init(applicationContext)
+                            ensureImageLoaderConfigured(applicationContext, isTv)
+                        }
+                        if (shouldOpenDownloadsOnLaunch) {
+                            homeViewModel.openDownloads()
+                        }
+                        isMainContentMounted = true
+
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                                requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 101)
+                            }
+                        }
+                    }
+
+                    LaunchedEffect(Unit) {
+                        delay(950)
+                        minSplashElapsed = true
+                    }
+
+                    LaunchedEffect(isMainContentMounted) {
+                        if (!isMainContentMounted) return@LaunchedEffect
                         try {
                             val info = com.example.data.updater.AppUpdateManager.checkForUpdates()
                             if (info.hasUpdate) {
@@ -109,28 +138,35 @@ class MainActivity : ComponentActivity() {
                         } catch (_: Exception) {}
                     }
 
-                    LaunchedEffect(uiState.isLoading, updateInfo) {
+                    val isHomeLoading = if (isMainContentMounted) {
+                        homeViewModel.uiState.collectAsState().value.isLoading
+                    } else {
+                        true
+                    }
+
+                    LaunchedEffect(minSplashElapsed, isHomeLoading, updateInfo) {
                         if (updateInfo?.hasUpdate == true) {
                             isSplashVisible = false
-                        } else if (!uiState.isLoading) {
-                            delay(50)
-                            isSplashVisible = false
-                        } else {
-                            delay(300)
+                        } else if (minSplashElapsed) {
+                            if (isHomeLoading) {
+                                delay(250)
+                            }
                             isSplashVisible = false
                         }
                     }
 
                     Box(modifier = Modifier.fillMaxSize()) {
-                        HomeScreen(
-                            viewModel = homeViewModel,
-                            isDarkTheme = isDarkTheme,
-                            onToggleTheme = {
-                                val next = !isDarkTheme
-                                isDarkTheme = next
-                                ClayThemePrefs.setDarkTheme(context, next)
-                            }
-                        )
+                        if (isMainContentMounted) {
+                            HomeScreen(
+                                viewModel = homeViewModel,
+                                isDarkTheme = isDarkTheme,
+                                onToggleTheme = {
+                                    val next = !isDarkTheme
+                                    isDarkTheme = next
+                                    ClayThemePrefs.setDarkTheme(context, next)
+                                }
+                            )
+                        }
 
                         AnimatedVisibility(
                             visible = isSplashVisible,

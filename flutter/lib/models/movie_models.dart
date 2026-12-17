@@ -900,6 +900,18 @@ class MovieItem {
       );
 }
 
+enum HeroBannerContentType {
+  movie,
+  series,
+  music,
+  shorts,
+  categoryGrid,
+  rankingList,
+  starProfile,
+  subjectList,
+  unknown,
+}
+
 class HeroBanner {
   const HeroBanner({
     required this.id,
@@ -920,6 +932,13 @@ class HeroBanner {
     this.subjectType = 1,
     this.directUrl = '',
     this.deepLink = '',
+    this.contentType = HeroBannerContentType.unknown,
+    this.contentBadge = '',
+    this.categoryType = '',
+    this.rankingListId = '',
+    this.staffId = '',
+    this.tabId = '',
+    this.embeddedSubjects = const [],
   });
 
   final String id;
@@ -940,12 +959,33 @@ class HeroBanner {
   final int subjectType;
   final String directUrl;
   final String deepLink;
+  final HeroBannerContentType contentType;
+  final String contentBadge;
+  final String categoryType;
+  final String rankingListId;
+  final String staffId;
+  final String tabId;
+  final List<MovieItem> embeddedSubjects;
+
+  bool get isCollectionOrGridSlide =>
+      contentType == HeroBannerContentType.categoryGrid ||
+      contentType == HeroBannerContentType.rankingList ||
+      contentType == HeroBannerContentType.starProfile ||
+      contentType == HeroBannerContentType.subjectList ||
+      (contentType == HeroBannerContentType.unknown &&
+          subjectId.trim().isEmpty &&
+          detailPath.trim().isEmpty);
 
   MovieItem toMovieItem() {
     final realId =
         subjectId.isNotEmpty && subjectId != '0' ? subjectId : id;
-    final effectiveType =
-        subjectType > 0 ? subjectType : (isSeries ? 2 : 1);
+    final effectiveType = switch (contentType) {
+      HeroBannerContentType.shorts => 7,
+      HeroBannerContentType.music => 6,
+      HeroBannerContentType.series => 2,
+      HeroBannerContentType.movie => subjectType > 0 ? subjectType : 1,
+      _ => subjectType > 0 ? subjectType : (isSeries ? 2 : 1),
+    };
     return MovieItem(
       id: realId,
       title: title,

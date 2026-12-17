@@ -2,6 +2,12 @@ package com.example.ui.splash
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -22,10 +28,10 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
@@ -41,29 +47,32 @@ import com.example.ui.theme.ClayContainer
 import com.example.ui.theme.ClayPalette
 import com.example.ui.theme.ClayTheme
 import com.example.ui.theme.clayCrimsonOrb
-import kotlinx.coroutines.launch
 
 @Composable
 fun SplashScreen(
     modifier: Modifier = Modifier
 ) {
     val clay = ClayTheme.colors
-    val scale = remember { Animatable(0.9f) }
-    val alpha = remember { Animatable(0f) }
+    val scale = remember { Animatable(0.86f) }
+    val glowTransition = rememberInfiniteTransition(label = "splash_glow")
+    val glowPulse by glowTransition.animateFloat(
+        initialValue = 0.92f,
+        targetValue = 1.08f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1200, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "splash_glow_pulse"
+    )
 
     LaunchedEffect(Unit) {
-        launch {
-            scale.animateTo(
-                targetValue = 1f,
-                animationSpec = tween(durationMillis = 500, easing = FastOutSlowInEasing)
+        scale.animateTo(
+            targetValue = 1f,
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioMediumBouncy,
+                stiffness = Spring.StiffnessMediumLow
             )
-        }
-        launch {
-            alpha.animateTo(
-                targetValue = 1f,
-                animationSpec = tween(durationMillis = 350)
-            )
-        }
+        )
     }
 
     Box(
@@ -75,11 +84,12 @@ fun SplashScreen(
         Box(
             modifier = Modifier
                 .size(320.dp)
+                .scale(glowPulse)
                 .align(Alignment.Center)
                 .background(
                     Brush.radialGradient(
                         colors = listOf(
-                            ClayPalette.MovieBoxRed.copy(alpha = 0.12f),
+                            ClayPalette.MovieBoxRed.copy(alpha = 0.14f),
                             Color.Transparent
                         )
                     )
@@ -97,7 +107,6 @@ fun SplashScreen(
                 modifier = Modifier
                     .size(92.dp)
                     .scale(scale.value)
-                    .alpha(alpha.value)
                     .testTag("splash_logo"),
                 radius = 24.dp,
                 depth = 1.0f,
@@ -122,9 +131,7 @@ fun SplashScreen(
                 fontWeight = FontWeight.Black,
                 color = clay.textPrimary,
                 letterSpacing = 1.sp,
-                modifier = Modifier
-                    .alpha(alpha.value)
-                    .testTag("splash_app_title")
+                modifier = Modifier.testTag("splash_app_title")
             )
 
             Spacer(modifier = Modifier.height(6.dp))
@@ -134,16 +141,13 @@ fun SplashScreen(
                 fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = clay.textSecondary,
-                letterSpacing = 0.3.sp,
-                modifier = Modifier.alpha(alpha.value)
+                letterSpacing = 0.3.sp
             )
 
             Spacer(modifier = Modifier.height(32.dp))
 
             CircularProgressIndicator(
-                modifier = Modifier
-                    .size(24.dp)
-                    .alpha(alpha.value),
+                modifier = Modifier.size(24.dp),
                 color = ClayPalette.MovieBoxRed,
                 strokeWidth = 2.5.dp
             )

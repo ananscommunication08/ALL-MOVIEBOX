@@ -21,6 +21,7 @@ class SearchScreen extends StatefulWidget {
   const SearchScreen({
     super.key,
     this.initialServer = AppServer.server1,
+    this.initialQuery = '',
     this.movieBoxSearchOverride,
     this.lookrSearchOverride,
     this.storyTvSearchOverride,
@@ -29,6 +30,7 @@ class SearchScreen extends StatefulWidget {
   });
 
   final AppServer initialServer;
+  final String initialQuery;
   final Future<(List<MovieItem>, bool)> Function(
     String query,
     MovieBoxSearchTab tab,
@@ -87,6 +89,15 @@ class _SearchScreenState extends State<SearchScreen> {
     super.initState();
     AppStorageService.instance.ensureLoaded();
     _scrollController.addListener(_onScroll);
+    final prefill = widget.initialQuery.trim();
+    if (prefill.isNotEmpty) {
+      _queryController.text = prefill;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          unawaited(_executeSearch(prefill));
+        }
+      });
+    }
   }
 
   @override

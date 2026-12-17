@@ -12,6 +12,7 @@ import com.example.data.model.MobileBffSearchPageResult
 import com.example.data.model.MobileFilterChip
 import com.example.data.model.MovieBoxBffTab
 import com.example.data.model.MovieBoxDeepLinkParser
+import com.example.data.model.MovieBoxDeepLinkRoute
 import com.example.data.model.MovieBoxSearchTab
 import com.example.data.model.MovieItem
 import com.example.data.model.MultiTabRankingBlock
@@ -1038,12 +1039,26 @@ object MovieBoxBffApiClient {
                             ?: JSONArray()
                         for (bIdx in 0 until bannerArr.length()) {
                             val bItem = bannerArr.optJSONObject(bIdx) ?: continue
-                            val parsedBanner = parseBannerItem(bItem, bIdx, isShortsTab)
+                            val parsedBanner = parseBannerItem(
+                                bItem = bItem,
+                                bIndex = bIdx,
+                                isShortTab = isShortsTab,
+                                operatingTabId = tab.operatingTabId
+                            )
+                            val hasArtwork = parsedBanner.backdropUrl.isNotBlank() || parsedBanner.posterUrl.isNotBlank()
+                            val hasMediaIdentity = parsedBanner.subjectId.isNotBlank() || parsedBanner.detailPath.isNotBlank()
+                            val hasNavigableTarget = parsedBanner.deepLink.isNotBlank() ||
+                                parsedBanner.categoryType.isNotBlank() ||
+                                parsedBanner.rankingListId.isNotBlank() ||
+                                parsedBanner.staffId.isNotBlank() ||
+                                parsedBanner.embeddedSubjects.isNotEmpty() ||
+                                parsedBanner.title.isNotBlank()
+                            val isLiveSlide = parsedBanner.subjectType == 9 ||
+                                parsedBanner.corner.trim().equals("LIVE", ignoreCase = true)
                             val isNonMediaOrPromo = isPromoOrAdEntry(
                                 title = parsedBanner.title,
                                 deepLink = parsedBanner.deepLink
-                            ) || (parsedBanner.subjectId.isBlank() && parsedBanner.detailPath.isBlank()) ||
-                                (parsedBanner.backdropUrl.isBlank() && parsedBanner.posterUrl.isBlank())
+                            ) || !hasArtwork || (!hasMediaIdentity && !hasNavigableTarget) || isLiveSlide
                             if (!isNonMediaOrPromo) {
                                 banners.add(parsedBanner)
                             }
@@ -1326,48 +1341,217 @@ object MovieBoxBffApiClient {
     private fun parseBannerItem(
         bItem: JSONObject,
         bIndex: Int,
-        isShortTab: Boolean
+        isShortTab: Boolean,
+        operatingTabId: String = "0"
     ): HeroBanner {
         val bSubject = bItem.optJSONObject("subject")
+        val bCustomData = bItem.optJSONObject("customData")
         val bImage = bItem.optJSONObject("image")
-        val bannerTitle = bItem.optString("title").ifBlank {
-            bSubject?.optString("title") ?: ""
-        }.trim()
-        val backdropUrl = bImage?.optString("url")?.ifBlank { null }
-            ?: bSubject?.optJSONObject("stills")?.optString("url")
-            ?: bSubject?.optJSONObject("cover")?.optString("url")
-            ?: ""
-        val posterUrl = bSubject?.optJSONObject("cover")?.optString("url")?.ifBlank { null }
-            ?: backdropUrl
-        val rDate = bSubject?.optString("releaseDate") ?: ""
+            ?: bItem.optJSONObject("cover")
+            ?: bItem.optJSONObject("banner")
+
+        val embeddedSubjectsArr = bItem.optJSONArray("subjects")
+            ?: bItem.optJSONArray("subjectList")
+            ?: bCustomData?.optJSONArray("subjects")
+        val embeddedSubjects = if (embeddedSubjectsArr != null && embeddedSubjectsArr.length() > 0) {
+            parseSubjectArray(embeddedSubjectsArr, isShortCategory = isShortTab)
+                .filterNot { it.isLive || it.corner.trim().equals("LIVE", ignoreCase = true) }
+        } else {
+            emptyList()
+        }
+
+        val bannerTitle = listOfNotNull(
+            bItem.optString("title").takeIf { it.isNotBlank() },
+            bItem.optString("name").takeIf { it.isNotBlank() },
+            bItem.optString("content").takeIf { it.isNotBlank() },
+            bSubject?.optString("title")?.takeIf { it.isNotBlank() },
+            bCustomData?.optString("title")?.takeIf { it.isNotBlank() }
+        ).firstOrNull().orEmpty().trim()
+
+        val backdropUrl = listOfNotNull(
+            bImage?.optString("url")?.takeIf { it.isNotBlank() },
+            bSubject?.optJSONObject("stills")?.optString("url")?.takeIf { it.isNotBlank() },
+            bSubject?.optJSONObject("cover")?.optString("url")?.takeIf { it.isNotBlank() },
+            bItem.optString("coverUrl").takeIf { it.isNotBlank() },
+            embeddedSubjects.firstOrNull()?.backdropUrl?.takeIf { it.isNotBlank() }
+        ).firstOrNull().orEmpty()
+
+        val posterUrl = listOfNotNull(
+            bSubject?.optJSONObject("cover")?.optString("url")?.takeIf { it.isNotBlank() },
+            bItem.optJSONObject("cover")?.optString("url")?.takeIf { it.isNotBlank() && it != backdropUrl },
+            embeddedSubjects.firstOrNull()?.coverUrl?.takeIf { it.isNotBlank() && bSubject == null },
+            backdropUrl.takeIf { it.isNotBlank() }
+        ).firstOrNull().orEmpty()
+
+        val deepLink = listOfNotNull(
+            bItem.optString("deepLink").takeIf { it.isNotBlank() },
+            bSubject?.optString("deepLink")?.takeIf { it.isNotBlank() },
+            bItem.optString("moreDeepLink").takeIf { it.isNotBlank() },
+            bItem.optJSONObject("more")?.optString("deepLink")?.takeIf { it.isNotBlank() },
+            bCustomData?.optString("deepLink")?.takeIf { it.isNotBlank() },
+            bItem.optString("jumpUrl").takeIf { it.isNotBlank() },
+            bItem.optString("url").takeIf { it.isNotBlank() }
+        ).firstOrNull().orEmpty().trim()
+
+        val deepLinkParams = MovieBoxDeepLinkParser.parseParams(deepLink)
+        val resolvedBannerTitle = bannerTitle.ifBlank {
+            listOfNotNull(
+                deepLinkParams["title"]?.takeIf { it.isNotBlank() },
+                deepLinkParams["name"]?.takeIf { it.isNotBlank() },
+                bCustomData?.optString("name")?.takeIf { it.isNotBlank() }
+            ).firstOrNull().orEmpty().trim()
+        }
+        val parsedRoute = if (deepLink.isNotBlank()) {
+            MovieBoxDeepLinkParser.parse(
+                rawDeepLink = deepLink,
+                fallbackTitle = resolvedBannerTitle,
+                fallbackTabId = operatingTabId
+            )
+        } else {
+            null
+        }
+
+        val rDate = bSubject?.optString("releaseDate") ?: bItem.optString("releaseDate")
         val rYear = if (rDate.length >= 4) rDate.substring(0, 4) else ""
-        val bGenre = bSubject?.optString("genre") ?: ""
-        val bCorner = bSubject?.optString("corner") ?: ""
-        @Suppress("UNUSED_VARIABLE")
-        val unusedShortTab = isShortTab
+        val bGenre = bSubject?.optString("genre") ?: bItem.optString("genre")
+        val bCorner = bSubject?.optString("corner")
+            ?.ifBlank { bItem.optString("corner") }
+            ?.ifBlank { bSubject.optString("appointmentDate") }
+            ?: bItem.optString("corner")
+
+        val rawTabId = bItem.optString("tabId")
+            .ifBlank { deepLinkParams["tabId"].orEmpty() }
+            .ifBlank { (parsedRoute as? MovieBoxDeepLinkRoute.RankAll)?.tabId.orEmpty() }
+            .ifBlank { operatingTabId }
+
+        val rawRankingListId = bItem.optString("rankingListId")
+            .ifBlank { bCustomData?.optString("rankingListId").orEmpty() }
+            .ifBlank { deepLinkParams["rankingListId"].orEmpty() }
+            .ifBlank { (parsedRoute as? MovieBoxDeepLinkRoute.RankAll)?.rankingListId.orEmpty() }
+
+        val rawCategoryType = bItem.optString("categoryType")
+            .ifBlank { bItem.optString("genreTopId") }
+            .ifBlank { bItem.optString("categoryId") }
+            .ifBlank { bCustomData?.optString("categoryType").orEmpty() }
+            .ifBlank { bCustomData?.optString("genreTopId").orEmpty() }
+            .ifBlank { deepLinkParams["categoryType"].orEmpty() }
+            .ifBlank { deepLinkParams["genreTopId"].orEmpty() }
+            .ifBlank { deepLinkParams["categoryId"].orEmpty() }
+            .ifBlank { (parsedRoute as? MovieBoxDeepLinkRoute.HomeCategory)?.categoryType.orEmpty() }
+
+        val rawStaffId = bItem.optString("staffId")
+            .ifBlank { deepLinkParams["staffId"].orEmpty() }
+            .ifBlank { (parsedRoute as? MovieBoxDeepLinkRoute.StaffProfile)?.staffId.orEmpty() }
+
+        val routeDetail = parsedRoute as? MovieBoxDeepLinkRoute.MovieDetail
+        val rawSubjectId = listOfNotNull(
+            bSubject?.optString("subjectId")?.takeIf { it.isNotBlank() && it != "0" },
+            bSubject?.optString("id")?.takeIf { it.isNotBlank() && it != "0" },
+            bItem.optString("subjectId").takeIf { it.isNotBlank() && it != "0" },
+            routeDetail?.subjectId?.takeIf { it.isNotBlank() && it != "0" },
+            deepLinkParams["subjectId"]?.takeIf { it.isNotBlank() && it != "0" }
+        ).firstOrNull().orEmpty()
+
+        val rawDetailPath = listOfNotNull(
+            bSubject?.optString("detailPath")?.trim()?.takeIf { it.isNotBlank() && !it.equals("null", ignoreCase = true) },
+            bItem.optString("detailPath")?.trim()?.takeIf { it.isNotBlank() && !it.equals("null", ignoreCase = true) },
+            routeDetail?.detailPath?.trim()?.takeIf { it.isNotBlank() },
+            deepLinkParams["detailPath"]?.trim()?.takeIf { it.isNotBlank() },
+            Regex("""/detail/([^/?#]+)""").find(deepLink)?.groupValues?.getOrNull(1)?.takeIf { it.isNotBlank() }
+        ).firstOrNull().orEmpty()
+
         val bSubjectType = bSubject?.optInt("subjectType", 0)?.takeIf { it > 0 }
-            ?: bItem.optInt("subjectType", 0)
+            ?: bItem.optInt("subjectType", 0).takeIf { it > 0 }
+            ?: routeDetail?.subjectType?.takeIf { it > 0 }
+            ?: deepLinkParams["subjectType"]?.toIntOrNull()?.takeIf { it > 0 }
+            ?: 0
+
+        val totalEpCount = Regex("""\b(\d+)\s*(?:EP|ep|Episodes|Ep)\b""").find(bCorner)
+            ?.groupValues?.get(1)?.toIntOrNull()
+            ?: bSubject?.optInt("totalEpisodes", 0)?.takeIf { it > 0 }
+            ?: bSubject?.optInt("maxEp", 0)?.takeIf { it > 0 }
+            ?: 0
+
+        val isMusicHint = bSubjectType == 6 ||
+            bGenre.contains("Music", ignoreCase = true) ||
+            bGenre.contains("Song", ignoreCase = true) ||
+            deepLink.contains("/music", ignoreCase = true) ||
+            deepLink.contains("/song", ignoreCase = true)
+        val isShortsHint = bSubjectType == 7 ||
+            deepLink.contains("/shorts/detail", ignoreCase = true) ||
+            (isShortTab && bSubjectType == 0 && rawSubjectId.isNotBlank())
+        val isKidsHint = bSubjectType == 5 ||
+            bGenre.contains("Kids", ignoreCase = true) ||
+            bGenre.contains("Cartoon", ignoreCase = true)
+        val isSportsHint = bSubjectType == 9 ||
+            bGenre.contains("Sport", ignoreCase = true) ||
+            bCorner.trim().equals("LIVE", ignoreCase = true)
+
+        val isSeries = when {
+            isMusicHint -> false
+            bSubjectType == 1 -> false
+            bSubjectType == 2 || isShortsHint -> true
+            totalEpCount > 1 -> true
+            Regex("""\b(\d+)\s*(?:EP|ep|Episodes|Ep)\b""").containsMatchIn(bCorner) -> true
+            bCorner.contains("Season", ignoreCase = true) || bCorner.contains("Series", ignoreCase = true) -> true
+            bGenre.contains("TV Series", ignoreCase = true) ||
+                bGenre.contains("TV Show", ignoreCase = true) ||
+                bGenre.contains("Drama Series", ignoreCase = true) ||
+                bGenre.equals("Series", ignoreCase = true) -> true
+            else -> false
+        }
+
         val effectiveType = when {
             bSubjectType > 0 -> bSubjectType
-            bGenre.contains("TV Series", ignoreCase = true) || bGenre.equals("Series", ignoreCase = true) -> 2
+            isShortsHint -> 7
+            isMusicHint -> 6
+            isKidsHint -> 5
+            isSportsHint -> 9
+            isSeries -> 2
             else -> 1
         }
-        val isSeries = effectiveType == 2 || effectiveType == 7 ||
-            Regex("""\b(\d+)\s*(?:EP|ep|Episodes|Ep)\b""").containsMatchIn(bCorner) ||
-            bCorner.contains("Season", ignoreCase = true)
 
-        val rawSubjectId = bSubject?.optString("subjectId")?.takeIf { it.isNotBlank() && it != "0" }
-            ?: bItem.optString("subjectId").takeIf { it.isNotBlank() && it != "0" }
-            ?: ""
-        val rawDetailPath = bSubject?.optString("detailPath")?.trim()?.ifBlank { null }
-            ?: bItem.optString("detailPath")?.trim()?.ifBlank { null }
-            ?: ""
-        val deepLink = bItem.optString("deepLink").ifBlank { bSubject?.optString("deepLink") ?: "" }
+        val hasMediaSubject = bSubject != null || rawSubjectId.isNotBlank() || rawDetailPath.isNotBlank()
+        val itemTypeRaw = bItem.optString("type").trim().uppercase()
+        val analyzedContentType = when {
+            parsedRoute is MovieBoxDeepLinkRoute.RankAll || rawRankingListId.isNotBlank() ->
+                com.example.data.model.HeroBannerContentType.RANKING_LIST
+            parsedRoute is MovieBoxDeepLinkRoute.StaffProfile || rawStaffId.isNotBlank() ->
+                com.example.data.model.HeroBannerContentType.STAR_PROFILE
+            parsedRoute is MovieBoxDeepLinkRoute.HomeCategory || (!hasMediaSubject && rawCategoryType.isNotBlank()) ->
+                com.example.data.model.HeroBannerContentType.CATEGORY_GRID
+            !hasMediaSubject && embeddedSubjects.isNotEmpty() ->
+                com.example.data.model.HeroBannerContentType.SUBJECT_LIST
+            !hasMediaSubject && (itemTypeRaw.contains("CUSTOM") || itemTypeRaw.contains("GRID") || itemTypeRaw.contains("CATEGORY")) ->
+                com.example.data.model.HeroBannerContentType.CATEGORY_GRID
+            hasMediaSubject && effectiveType == 7 ->
+                com.example.data.model.HeroBannerContentType.SHORTS
+            hasMediaSubject && effectiveType == 6 ->
+                com.example.data.model.HeroBannerContentType.MUSIC
+            hasMediaSubject && isSeries ->
+                com.example.data.model.HeroBannerContentType.SERIES
+            hasMediaSubject ->
+                com.example.data.model.HeroBannerContentType.MOVIE
+            else ->
+                com.example.data.model.HeroBannerContentType.UNKNOWN
+        }
+
+        val badgeLabel = when (analyzedContentType) {
+            com.example.data.model.HeroBannerContentType.RANKING_LIST -> "Ranking"
+            com.example.data.model.HeroBannerContentType.STAR_PROFILE -> "Artist"
+            com.example.data.model.HeroBannerContentType.CATEGORY_GRID -> "Collection"
+            com.example.data.model.HeroBannerContentType.SUBJECT_LIST -> "Collection"
+            com.example.data.model.HeroBannerContentType.SHORTS -> "Shorts"
+            com.example.data.model.HeroBannerContentType.MUSIC -> "Music"
+            com.example.data.model.HeroBannerContentType.SERIES -> "Series"
+            com.example.data.model.HeroBannerContentType.MOVIE -> if (effectiveType == 5) "Kids" else "Movie"
+            com.example.data.model.HeroBannerContentType.UNKNOWN -> if (deepLink.isNotBlank()) "Featured" else ""
+        }
 
         return HeroBanner(
-            id = rawSubjectId.ifBlank { bItem.optString("id", bIndex.toString()) },
+            id = rawSubjectId.ifBlank { bItem.optString("id", "banner_$bIndex") },
             title = bannerTitle,
-            description = bSubject?.optString("description") ?: "",
+            description = bSubject?.optString("description") ?: bItem.optString("description"),
             backdropUrl = backdropUrl.ifBlank { posterUrl },
             posterUrl = posterUrl.ifBlank { backdropUrl },
             subjectId = rawSubjectId,
@@ -1380,7 +1564,14 @@ object MovieBoxBffApiClient {
             detailPath = rawDetailPath,
             isSeries = isSeries,
             subjectType = effectiveType,
-            deepLink = deepLink
+            deepLink = deepLink,
+            contentType = analyzedContentType,
+            contentBadge = badgeLabel,
+            categoryType = rawCategoryType,
+            rankingListId = rawRankingListId,
+            staffId = rawStaffId,
+            tabId = rawTabId,
+            embeddedSubjects = embeddedSubjects
         )
     }
 
@@ -1563,6 +1754,13 @@ object MovieBoxBffApiClient {
     private fun isPromoOrAdEntry(title: String, deepLink: String): Boolean {
         val dl = deepLink.lowercase()
         val t = title.lowercase()
+        val isInternalNavigableUrl = (dl.startsWith("http://") || dl.startsWith("https://")) &&
+            (dl.contains("/detail/") ||
+                dl.contains("subjectid=") ||
+                dl.contains("categorytype=") ||
+                dl.contains("genretopid=") ||
+                dl.contains("rankinglistid=") ||
+                dl.contains("staffid="))
         return dl.contains("/web/web") ||
             dl.contains("type=/web") ||
             dl.contains("%2fweb%2f") ||
@@ -1574,8 +1772,7 @@ object MovieBoxBffApiClient {
             dl.contains("spaactivity") ||
             dl.contains("movieboxhd") ||
             dl.contains("tvdownload") ||
-            dl.startsWith("http://") ||
-            dl.startsWith("https://") ||
+            ((dl.startsWith("http://") || dl.startsWith("https://")) && !isInternalNavigableUrl) ||
             t.contains("free premium") ||
             t.contains("get premium") ||
             t.contains("invite new friends") ||

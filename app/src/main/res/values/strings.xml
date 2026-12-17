@@ -1,4 +1,9 @@
 <resources>
     <string name="app_name">MovieBox</string>
     <string name="splash_made_by_nadeem">Made By Nadeem</string>
+    <string name="no_internet_badge">Offline Mode</string>
+    <string name="no_internet_title">No Internet Connection</string>
+    <string name="no_internet_subtitle">You are offline right now. Check your Wi-Fi or mobile data, or enjoy your saved downloads.</string>
+    <string name="no_internet_retry">Retry</string>
+    <string name="no_internet_downloads">Go to Downloads</string>
 </resources>

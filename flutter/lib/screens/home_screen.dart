@@ -211,18 +211,22 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  String _bannerMergeKey(HeroBanner b) {
+    final idPart = b.subjectId.trim().isNotEmpty
+        ? b.subjectId.trim()
+        : b.id.trim();
+    return '$idPart|${b.detailPath.trim()}|${b.deepLink.trim()}|${b.categoryType.trim()}|${b.rankingListId.trim()}|${b.staffId.trim()}|${b.title.trim()}';
+  }
+
   List<HeroBanner> _mergeBanners(
     List<HeroBanner> existing,
     List<HeroBanner> incoming,
   ) {
     if (incoming.isEmpty) return existing;
-    final seen = existing
-        .map((b) => b.id.trim().isNotEmpty ? b.id : b.title)
-        .toSet();
+    final seen = existing.map(_bannerMergeKey).toSet();
     final result = List<HeroBanner>.of(existing);
     for (final b in incoming) {
-      final key = b.id.trim().isNotEmpty ? b.id : b.title;
-      if (seen.add(key)) {
+      if (seen.add(_bannerMergeKey(b))) {
         result.add(b);
       }
     }
@@ -989,11 +993,13 @@ class _HomeScreenState extends State<HomeScreen> {
           title: fallbackTitle.trim().isNotEmpty ? fallbackTitle : 'Details',
           detailPath: route.detailPath,
           deepLink: rawDeepLink,
+          isShort: route.subjectType == 7,
+          subjectType: route.subjectType > 0 ? route.subjectType : 1,
         );
         _openPlayerScreen(target);
       case null:
         if (fallbackTitle.trim().isNotEmpty) {
-          _openSearchScreen();
+          _openSearchScreen(initialQuery: fallbackTitle.trim());
         }
     }
   }
@@ -1291,10 +1297,202 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  void _openSearchScreen() {
+  void _openBanner(HeroBanner banner) {
+    final fallbackTabId = banner.tabId.trim().isNotEmpty
+        ? banner.tabId.trim()
+        : _activeMobileTab.operatingTabId;
+    final movie = banner.toMovieItem();
+
+    switch (banner.contentType) {
+      case HeroBannerContentType.rankingList:
+        if (banner.rankingListId.trim().isNotEmpty ||
+            banner.categoryType.trim().isNotEmpty) {
+          Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => MobileRankingScreen(
+                tabId: fallbackTabId,
+                rankingListId: banner.rankingListId.trim(),
+                initialCategoryType: banner.categoryType.trim(),
+                title: banner.title.trim().isNotEmpty
+                    ? banner.title.trim()
+                    : 'Rankings',
+              ),
+            ),
+          );
+          return;
+        }
+        if (banner.deepLink.trim().isNotEmpty) {
+          _openMobileDeepLink(
+            banner.deepLink,
+            fallbackTitle: banner.title,
+            fallbackTabId: fallbackTabId,
+            fallbackRankingListId: banner.rankingListId,
+            fallbackGenreTopId: banner.categoryType,
+          );
+          return;
+        }
+
+      case HeroBannerContentType.categoryGrid:
+        if (banner.categoryType.trim().isNotEmpty) {
+          Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => MobileCategoryScreen(
+                categoryType: banner.categoryType.trim(),
+                title: banner.title.trim().isNotEmpty
+                    ? banner.title.trim()
+                    : 'Collection',
+              ),
+            ),
+          );
+          return;
+        }
+        if (banner.deepLink.trim().isNotEmpty) {
+          _openMobileDeepLink(
+            banner.deepLink,
+            fallbackTitle: banner.title,
+            fallbackTabId: fallbackTabId,
+            fallbackRankingListId: banner.rankingListId,
+            fallbackGenreTopId: banner.categoryType,
+          );
+          return;
+        }
+        if (banner.embeddedSubjects.isNotEmpty) {
+          _openViewMoreScreen(
+            CategorySection(
+              id: 'hero_${banner.id}',
+              title: banner.title.trim().isNotEmpty
+                  ? banner.title.trim()
+                  : 'Featured Collection',
+              type: 'CUSTOM_COLLECTION',
+              items: banner.embeddedSubjects,
+            ),
+          );
+          return;
+        }
+        if (banner.title.trim().isNotEmpty) {
+          _openSearchScreen(initialQuery: banner.title.trim());
+          return;
+        }
+
+      case HeroBannerContentType.starProfile:
+        if (banner.staffId.trim().isNotEmpty) {
+          Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => MobileStaffProfileScreen(
+                staffId: banner.staffId.trim(),
+                initialName: banner.title.trim().isNotEmpty
+                    ? banner.title.trim()
+                    : 'Star Profile',
+                initialAvatarUrl: banner.posterUrl.trim().isNotEmpty
+                    ? banner.posterUrl.trim()
+                    : banner.backdropUrl.trim(),
+              ),
+            ),
+          );
+          return;
+        }
+        if (banner.deepLink.trim().isNotEmpty) {
+          _openMobileDeepLink(
+            banner.deepLink,
+            fallbackTitle: banner.title,
+            fallbackTabId: fallbackTabId,
+          );
+          return;
+        }
+
+      case HeroBannerContentType.subjectList:
+        if (banner.embeddedSubjects.length == 1) {
+          _openPlayerScreen(banner.embeddedSubjects.first);
+          return;
+        }
+        if (banner.embeddedSubjects.isNotEmpty) {
+          _openViewMoreScreen(
+            CategorySection(
+              id: 'hero_${banner.id}',
+              title: banner.title.trim().isNotEmpty
+                  ? banner.title.trim()
+                  : 'Featured Collection',
+              type: 'CUSTOM_COLLECTION',
+              items: banner.embeddedSubjects,
+            ),
+          );
+          return;
+        }
+
+      case HeroBannerContentType.shorts:
+      case HeroBannerContentType.movie:
+      case HeroBannerContentType.series:
+      case HeroBannerContentType.music:
+        _openPlayerScreen(movie);
+        return;
+
+      case HeroBannerContentType.unknown:
+        if (banner.deepLink.trim().isNotEmpty) {
+          final parsed = MovieBoxDeepLinkParser.parse(
+            banner.deepLink,
+            fallbackTitle: banner.title,
+            fallbackTabId: fallbackTabId,
+            fallbackRankingListId: banner.rankingListId,
+            fallbackGenreTopId: banner.categoryType,
+          );
+          if (parsed != null) {
+            _openMobileDeepLink(
+              banner.deepLink,
+              fallbackTitle: banner.title,
+              fallbackTabId: fallbackTabId,
+              fallbackRankingListId: banner.rankingListId,
+              fallbackGenreTopId: banner.categoryType,
+            );
+            return;
+          }
+        }
+        if (banner.subjectId.trim().isNotEmpty ||
+            banner.detailPath.trim().isNotEmpty) {
+          _openPlayerScreen(movie);
+          return;
+        }
+        if (banner.embeddedSubjects.isNotEmpty) {
+          _openViewMoreScreen(
+            CategorySection(
+              id: 'hero_${banner.id}',
+              title: banner.title.trim().isNotEmpty
+                  ? banner.title.trim()
+                  : 'Featured Collection',
+              type: 'CUSTOM_COLLECTION',
+              items: banner.embeddedSubjects,
+            ),
+          );
+          return;
+        }
+        if (banner.title.trim().isNotEmpty) {
+          _openSearchScreen(initialQuery: banner.title.trim());
+          return;
+        }
+    }
+
+    if (banner.deepLink.trim().isNotEmpty) {
+      _openMobileDeepLink(
+        banner.deepLink,
+        fallbackTitle: banner.title,
+        fallbackTabId: fallbackTabId,
+        fallbackRankingListId: banner.rankingListId,
+        fallbackGenreTopId: banner.categoryType,
+      );
+    } else if (banner.subjectId.trim().isNotEmpty ||
+        banner.detailPath.trim().isNotEmpty) {
+      _openPlayerScreen(movie);
+    } else if (banner.title.trim().isNotEmpty) {
+      _openSearchScreen(initialQuery: banner.title.trim());
+    }
+  }
+
+  void _openSearchScreen({String initialQuery = ''}) {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => SearchScreen(initialServer: _activeServer),
+        builder: (_) => SearchScreen(
+          initialServer: _activeServer,
+          initialQuery: initialQuery,
+        ),
       ),
     );
   }
@@ -1766,8 +1964,8 @@ class _HomeScreenState extends State<HomeScreen> {
             SliverToBoxAdapter(
               child: ClayHeroCarousel(
                 banners: _movieBoxFeed.heroBanners,
-                onBannerTap: (b) => _openPlayerScreen(b.toMovieItem()),
-                onPlayTap: (b) => _openPlayerScreen(b.toMovieItem()),
+                onBannerTap: _openBanner,
+                onPlayTap: _openBanner,
               ),
             )
           else
@@ -1900,32 +2098,8 @@ class _HomeScreenState extends State<HomeScreen> {
                               child: ClayHeroCarousel(
                                 key: ValueKey('mobile_hero_${_activeMobileTab.id}'),
                                 banners: tabState.banners,
-                                onBannerTap: (b) {
-                                  if (b.subjectId.trim().isNotEmpty ||
-                                      b.detailPath.trim().isNotEmpty) {
-                                    _openPlayerScreen(b.toMovieItem());
-                                  } else if (b.deepLink.trim().isNotEmpty) {
-                                    _openMobileDeepLink(
-                                      b.deepLink,
-                                      fallbackTitle: b.title,
-                                    );
-                                  } else {
-                                    _openPlayerScreen(b.toMovieItem());
-                                  }
-                                },
-                                onPlayTap: (b) {
-                                  if (b.subjectId.trim().isNotEmpty ||
-                                      b.detailPath.trim().isNotEmpty) {
-                                    _openPlayerScreen(b.toMovieItem());
-                                  } else if (b.deepLink.trim().isNotEmpty) {
-                                    _openMobileDeepLink(
-                                      b.deepLink,
-                                      fallbackTitle: b.title,
-                                    );
-                                  } else {
-                                    _openPlayerScreen(b.toMovieItem());
-                                  }
-                                },
+                                onBannerTap: _openBanner,
+                                onPlayTap: _openBanner,
                               ),
                             )
                           else

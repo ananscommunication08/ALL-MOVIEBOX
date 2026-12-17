@@ -9,7 +9,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -81,7 +80,7 @@ fun HeroBannerCarousel(
 
     val clay = ClayTheme.colors
     val bannersSignature = remember(banners) {
-        banners.joinToString("||") { "${it.id}|${it.title}|${it.backdropUrl}|${it.posterUrl}" }
+        banners.joinToString("||") { "${it.id}|${it.title}|${it.backdropUrl}|${it.posterUrl}|${it.contentType}|${it.deepLink}" }
     }
 
     key(bannersSignature) {
@@ -195,7 +194,17 @@ fun HeroBannerCarousel(
                     val actualIndex = (page % banners.size).coerceIn(0, banners.size - 1)
                     val banner = banners[actualIndex]
                     if (banner.title.isBlank()) {
-                        Box(modifier = Modifier.fillMaxSize())
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clickable(
+                                    interactionSource = null,
+                                    indication = null
+                                ) {
+                                    onBannerClick(banner)
+                                }
+                                .testTag("hero_banner_card_$actualIndex")
+                        )
                     } else {
                         Box(
                             modifier = Modifier

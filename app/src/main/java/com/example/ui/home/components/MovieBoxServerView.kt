@@ -289,36 +289,8 @@ fun MovieBoxServerView(
                                 item(key = "mobile_hero_${activeTab.id}", contentType = "hero_banner") {
                                     HeroBannerCarousel(
                                         banners = tabState.banners,
-                                        onBannerClick = { banner ->
-                                            if (banner.subjectId.isNotBlank() || banner.detailPath.isNotBlank()) {
-                                                onBannerClick(banner)
-                                            } else if (banner.deepLink.isNotBlank()) {
-                                                onDeepLinkClick(
-                                                    banner.deepLink,
-                                                    banner.title,
-                                                    activeTab.operatingTabId,
-                                                    "",
-                                                    ""
-                                                )
-                                            } else {
-                                                onBannerClick(banner)
-                                            }
-                                        },
-                                        onPlayClick = { banner ->
-                                            if (banner.subjectId.isNotBlank() || banner.detailPath.isNotBlank()) {
-                                                onPlayBanner(banner)
-                                            } else if (banner.deepLink.isNotBlank()) {
-                                                onDeepLinkClick(
-                                                    banner.deepLink,
-                                                    banner.title,
-                                                    activeTab.operatingTabId,
-                                                    "",
-                                                    ""
-                                                )
-                                            } else {
-                                                onPlayBanner(banner)
-                                            }
-                                        }
+                                        onBannerClick = onBannerClick,
+                                        onPlayClick = onPlayBanner
                                     )
                                 }
                             } else {

@@ -96,7 +96,8 @@ sealed interface MovieBoxDeepLinkRoute {
 
     data class MovieDetail(
         val subjectId: String,
-        val detailPath: String = ""
+        val detailPath: String = "",
+        val subjectType: Int = 0
     ) : MovieBoxDeepLinkRoute
 }
 
@@ -146,7 +147,11 @@ object MovieBoxDeepLinkParser {
         val type = params["type"].orEmpty().lowercase()
         val lowerRaw = rawDeepLink.lowercase()
 
-        if (type.contains("/rank/all") || lowerRaw.contains("type=/rank/all") || lowerRaw.contains("%2frank%2fall")) {
+        if (type.contains("/rank/all") ||
+            type.contains("/ranking") ||
+            lowerRaw.contains("type=/rank/all") ||
+            lowerRaw.contains("%2frank%2fall")
+        ) {
             val rankingListId = params["rankingListId"]?.ifBlank { null }
                 ?: params["id"]?.ifBlank { null }
                 ?: fallbackRankingListId
@@ -165,12 +170,27 @@ object MovieBoxDeepLinkParser {
             }
         }
 
-        if (type.contains("/home/category") || lowerRaw.contains("type=/home/category") || lowerRaw.contains("%2fhome%2fcategory")) {
+        if (type.contains("/home/category") ||
+            type.contains("/category") ||
+            type.contains("/collection") ||
+            type.contains("/subject/list") ||
+            type.contains("/topic") ||
+            type.contains("/genre") ||
+            type.contains("/custom") ||
+            type.contains("/grid") ||
+            lowerRaw.contains("type=/home/category") ||
+            lowerRaw.contains("%2fhome%2fcategory")
+        ) {
             val categoryType = params["categoryType"]?.ifBlank { null }
                 ?: params["categoryId"]?.ifBlank { null }
+                ?: params["genreTopId"]?.ifBlank { null }
+                ?: params["collectionId"]?.ifBlank { null }
+                ?: params["topicId"]?.ifBlank { null }
                 ?: params["id"]?.ifBlank { null }
                 ?: fallbackGenreTopId
-            val title = params["title"]?.ifBlank { null } ?: fallbackTitle.ifBlank { "Category" }
+            val title = params["title"]?.ifBlank { null }
+                ?: params["name"]?.ifBlank { null }
+                ?: fallbackTitle.ifBlank { "Category" }
             if (categoryType.isNotBlank()) {
                 return MovieBoxDeepLinkRoute.HomeCategory(
                     categoryType = categoryType,
@@ -179,11 +199,17 @@ object MovieBoxDeepLinkParser {
             }
         }
 
-        if (type.contains("/movie/staff") || lowerRaw.contains("type=/movie/staff") || lowerRaw.contains("%2fmovie%2fstaff")) {
+        if (type.contains("/movie/staff") ||
+            type.contains("/staff") ||
+            lowerRaw.contains("type=/movie/staff") ||
+            lowerRaw.contains("%2fmovie%2fstaff")
+        ) {
             val staffId = params["staffId"]?.ifBlank { null }
                 ?: params["id"]?.ifBlank { null }
                 ?: ""
-            val name = params["name"]?.ifBlank { null } ?: fallbackTitle
+            val name = params["name"]?.ifBlank { null }
+                ?: params["title"]?.ifBlank { null }
+                ?: fallbackTitle
             if (staffId.isNotBlank()) {
                 return MovieBoxDeepLinkRoute.StaffProfile(
                     staffId = staffId,
@@ -192,19 +218,82 @@ object MovieBoxDeepLinkParser {
             }
         }
 
-        if (type.contains("/movie/detail") || lowerRaw.contains("type=/movie/detail") || lowerRaw.contains("%2fmovie%2fdetail") ||
-            type.contains("/shorts/detail") || lowerRaw.contains("type=/shorts/detail") || lowerRaw.contains("%2fshorts%2fdetail")
+        val isExplicitShortsRoute = type.contains("/shorts/detail") ||
+            lowerRaw.contains("type=/shorts/detail") ||
+            lowerRaw.contains("%2fshorts%2fdetail")
+        val isExplicitMusicRoute = type.contains("/music/detail") ||
+            type.contains("/song/detail") ||
+            type.contains("/mv/detail")
+        if (isExplicitShortsRoute ||
+            isExplicitMusicRoute ||
+            type.contains("/movie/detail") ||
+            type.contains("/subject/detail") ||
+            type.contains("/detail") ||
+            lowerRaw.contains("type=/movie/detail") ||
+            lowerRaw.contains("%2fmovie%2fdetail")
         ) {
             val subjectId = params["subjectId"]?.ifBlank { null }
                 ?: params["id"]?.ifBlank { null }
                 ?: ""
-            val detailPath = params["detailPath"].orEmpty()
+            val detailPath = params["detailPath"]?.ifBlank { null }
+                ?: Regex("""/detail/([^/?#]+)""").find(rawDeepLink)?.groupValues?.getOrNull(1).orEmpty()
+            val inferredType = params["subjectType"]?.toIntOrNull()?.takeIf { it > 0 }
+                ?: when {
+                    isExplicitShortsRoute -> 7
+                    isExplicitMusicRoute -> 6
+                    else -> 0
+                }
             if (subjectId.isNotBlank() || detailPath.isNotBlank()) {
                 return MovieBoxDeepLinkRoute.MovieDetail(
                     subjectId = subjectId,
-                    detailPath = detailPath
+                    detailPath = detailPath,
+                    subjectType = inferredType
                 )
             }
+        }
+
+        // Handle unknown / query-param-only cards (e.g. grid / collection cards without explicit type= path)
+        val paramRankingId = params["rankingListId"]?.ifBlank { null }
+        if (paramRankingId != null) {
+            return MovieBoxDeepLinkRoute.RankAll(
+                tabId = params["tabId"]?.ifBlank { null } ?: fallbackTabId,
+                rankingListId = paramRankingId,
+                categoryType = params["categoryType"].orEmpty(),
+                title = params["title"]?.ifBlank { null } ?: fallbackTitle.ifBlank { "Rankings" }
+            )
+        }
+
+        val paramCategoryType = params["categoryType"]?.ifBlank { null }
+            ?: params["genreTopId"]?.ifBlank { null }
+            ?: params["categoryId"]?.ifBlank { null }
+            ?: params["collectionId"]?.ifBlank { null }
+            ?: params["topicId"]?.ifBlank { null }
+        if (paramCategoryType != null) {
+            return MovieBoxDeepLinkRoute.HomeCategory(
+                categoryType = paramCategoryType,
+                title = params["title"]?.ifBlank { null }
+                    ?: params["name"]?.ifBlank { null }
+                    ?: fallbackTitle.ifBlank { "Category" }
+            )
+        }
+
+        val paramStaffId = params["staffId"]?.ifBlank { null }
+        if (paramStaffId != null) {
+            return MovieBoxDeepLinkRoute.StaffProfile(
+                staffId = paramStaffId,
+                name = params["name"]?.ifBlank { null } ?: fallbackTitle
+            )
+        }
+
+        val paramSubjectId = params["subjectId"]?.ifBlank { null }
+        val paramDetailPath = params["detailPath"]?.ifBlank { null }
+            ?: Regex("""/detail/([^/?#]+)""").find(rawDeepLink)?.groupValues?.getOrNull(1)
+        if (paramSubjectId != null || !paramDetailPath.isNullOrBlank()) {
+            return MovieBoxDeepLinkRoute.MovieDetail(
+                subjectId = paramSubjectId.orEmpty(),
+                detailPath = paramDetailPath.orEmpty(),
+                subjectType = params["subjectType"]?.toIntOrNull() ?: 0
+            )
         }
 
         // Direct fallback when no explicit deepLink route matched, using rankingListId / genreTopId

@@ -410,6 +410,19 @@ data class MovieItem(
 }
 
 @Immutable
+enum class HeroBannerContentType {
+    MOVIE,
+    SERIES,
+    MUSIC,
+    SHORTS,
+    CATEGORY_GRID,
+    RANKING_LIST,
+    STAR_PROFILE,
+    SUBJECT_LIST,
+    UNKNOWN
+}
+
+@Immutable
 data class HeroBanner(
     val id: String,
     val title: String,
@@ -426,14 +439,35 @@ data class HeroBanner(
     val detailPath: String = "",
     val isSeries: Boolean = false,
     val subjectType: Int = 1,
-    val deepLink: String = ""
-)
+    val deepLink: String = "",
+    val contentType: HeroBannerContentType = HeroBannerContentType.UNKNOWN,
+    val contentBadge: String = "",
+    val categoryType: String = "",
+    val rankingListId: String = "",
+    val staffId: String = "",
+    val tabId: String = "",
+    val embeddedSubjects: List<MovieItem> = emptyList()
+) {
+    val isCollectionOrGridSlide: Boolean
+        get() = contentType == HeroBannerContentType.CATEGORY_GRID ||
+            contentType == HeroBannerContentType.RANKING_LIST ||
+            contentType == HeroBannerContentType.STAR_PROFILE ||
+            contentType == HeroBannerContentType.SUBJECT_LIST ||
+            (contentType == HeroBannerContentType.UNKNOWN && subjectId.isBlank() && detailPath.isBlank())
+}
 
 fun HeroBanner.toMovieItem(): MovieItem {
     val realId = subjectId.takeIf { it.isNotBlank() && it != "0" }
         ?: id.takeIf { it.isNotBlank() && it != "0" }
         ?: ""
-    val effectiveSubjType = if (subjectType > 0) subjectType else if (isSeries) 2 else 1
+    val effectiveSubjType = when {
+        contentType == HeroBannerContentType.SHORTS -> 7
+        contentType == HeroBannerContentType.MUSIC -> 6
+        contentType == HeroBannerContentType.SERIES -> 2
+        subjectType > 0 -> subjectType
+        isSeries -> 2
+        else -> 1
+    }
     return MovieItem(
         id = realId,
         title = title,
@@ -447,7 +481,7 @@ fun HeroBanner.toMovieItem(): MovieItem {
         country = country,
         corner = corner,
         detailPath = detailPath,
-        isSeries = isSeries,
+        isSeries = isSeries || effectiveSubjType == 2 || effectiveSubjType == 7,
         subjectType = effectiveSubjType,
         isShort = effectiveSubjType == 7,
         deepLink = deepLink

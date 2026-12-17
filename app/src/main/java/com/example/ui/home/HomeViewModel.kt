@@ -210,9 +210,11 @@ data class HomeUiState(
 class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
     private val repository = MovieBoxRepository(application.applicationContext)
+    private val networkMonitor = com.example.util.NetworkMonitor.getInstance(application.applicationContext)
 
     private val _uiState = MutableStateFlow(HomeUiState(isLoading = true))
     val uiState: StateFlow<HomeUiState> = _uiState.asStateFlow()
+    val isOnline: StateFlow<Boolean> = networkMonitor.isConnected
 
     private var suggestJob: Job? = null
     private var searchJob: Job? = null
@@ -244,7 +246,71 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         if (savedStars.isNotEmpty()) {
             _uiState.update { it.copy(favoriteStarIds = savedStars) }
         }
+        observeNetworkRecovery()
         loadData()
+    }
+
+    private fun observeNetworkRecovery() {
+        var wasOffline = !networkMonitor.isConnected.value
+        viewModelScope.launch {
+            networkMonitor.isConnected.collect { online ->
+                if (!online) {
+                    wasOffline = true
+                } else if (wasOffline) {
+                    wasOffline = false
+                    retryActiveContentIfNeeded(force = false)
+                }
+            }
+        }
+    }
+
+    fun recheckNetworkAndRetry() {
+        val online = networkMonitor.refreshStatus()
+        if (online) {
+            retryActiveContentIfNeeded(force = true)
+        }
+    }
+
+    private fun retryActiveContentIfNeeded(force: Boolean) {
+        val state = _uiState.value
+        when (state.activeServer) {
+            AppServer.SERVER_1 -> {
+                if (!state.useMobileBffFallback) {
+                    val tab = state.activeMobileTab
+                    val tabState = state.mobileTabStates[tab]
+                    if (force ||
+                        tabState == null ||
+                        tabState.hasFailed ||
+                        (tabState.blocks.isEmpty() && !tabState.isLoadingInitial)
+                    ) {
+                        refreshMobileBffTab(tab)
+                    }
+                } else if (force || state.feedData.sections.isEmpty()) {
+                    refresh()
+                }
+            }
+            AppServer.SERVER_2 -> {
+                if (force || (state.shortsTvFeedData.sections.isEmpty() && !state.isShortsTvLoading)) {
+                    loadShortsTvData()
+                }
+            }
+            AppServer.SERVER_3 -> {
+                if (force || (state.lookrItems.isEmpty() && !state.isLookrLoading)) {
+                    loadLookrFeed(isRefresh = true)
+                }
+            }
+            AppServer.SERVER_4 -> {
+                if (force || (state.storyTvItems.isEmpty() && state.storyTvSections.isEmpty() && !state.isStoryTvLoading)) {
+                    loadStoryTvFeed(isRefresh = true)
+                }
+            }
+            AppServer.SERVER_5 -> {
+                if (force || (state.freeReelsItems.isEmpty() && !state.isFreeReelsLoading)) {
+                    loadFreeReelsFeed(isRefresh = true)
+                }
+            }
+            AppServer.SERVER_6 -> Unit
+        }
     }
 
     private fun loadData() {
@@ -821,9 +887,15 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                     id = route.subjectId,
                     title = fallbackTitle.ifBlank { "Details" },
                     detailPath = route.detailPath,
-                    deepLink = rawDeepLink
+                    deepLink = rawDeepLink,
+                    isShort = route.subjectType == 7,
+                    subjectType = if (route.subjectType > 0) route.subjectType else 1
                 )
-                openMovieDetail(targetMovie)
+                if (route.subjectType == 7) {
+                    openShortsPlayer(targetMovie)
+                } else {
+                    openMovieDetail(targetMovie)
+                }
             }
             null -> {
                 if (fallbackTitle.isNotBlank()) {
@@ -2569,16 +2641,195 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun openBannerDetail(banner: HeroBanner) {
+        val state = _uiState.value
+        val fallbackTabId = banner.tabId.ifBlank { state.activeMobileTab.operatingTabId }
         val movie = banner.toMovieItem()
-        if (_uiState.value.activeServer == AppServer.SERVER_2 ||
-            _uiState.value.activeServer == AppServer.SERVER_4 ||
-            _uiState.value.activeServer == AppServer.SERVER_5 ||
-            movie.isStoryTvServer ||
-            movie.isFreeReelsServer
-        ) {
-            openShortsPlayer(movie)
-        } else {
-            openMovieDetail(movie)
+
+        fun openMediaItem(target: MovieItem) {
+            if (state.activeServer == AppServer.SERVER_2 ||
+                state.activeServer == AppServer.SERVER_4 ||
+                state.activeServer == AppServer.SERVER_5 ||
+                target.isStoryTvServer ||
+                target.isFreeReelsServer ||
+                target.isVskitServer ||
+                target.subjectType == 7
+            ) {
+                openShortsPlayer(target)
+            } else {
+                openMovieDetail(target, isFromShortsPage = false)
+            }
+        }
+
+        when (banner.contentType) {
+            com.example.data.model.HeroBannerContentType.RANKING_LIST -> {
+                if (banner.rankingListId.isNotBlank() || banner.categoryType.isNotBlank()) {
+                    openRankingPage(
+                        tabId = fallbackTabId,
+                        rankingListId = banner.rankingListId,
+                        categoryType = banner.categoryType,
+                        title = banner.title.ifBlank { "Rankings" }
+                    )
+                    return
+                }
+                if (banner.deepLink.isNotBlank()) {
+                    openDeepLink(
+                        rawDeepLink = banner.deepLink,
+                        fallbackTitle = banner.title,
+                        fallbackTabId = fallbackTabId,
+                        fallbackRankingListId = banner.rankingListId,
+                        fallbackGenreTopId = banner.categoryType
+                    )
+                    return
+                }
+            }
+
+            com.example.data.model.HeroBannerContentType.CATEGORY_GRID -> {
+                if (banner.categoryType.isNotBlank()) {
+                    openCategoryPage(
+                        categoryType = banner.categoryType,
+                        title = banner.title.ifBlank { "Collection" }
+                    )
+                    return
+                }
+                if (banner.deepLink.isNotBlank()) {
+                    openDeepLink(
+                        rawDeepLink = banner.deepLink,
+                        fallbackTitle = banner.title,
+                        fallbackTabId = fallbackTabId,
+                        fallbackRankingListId = banner.rankingListId,
+                        fallbackGenreTopId = banner.categoryType
+                    )
+                    return
+                }
+                if (banner.embeddedSubjects.isNotEmpty()) {
+                    openSectionPage(
+                        section = CategorySection(
+                            id = "hero_${banner.id}",
+                            title = banner.title.ifBlank { "Featured Collection" },
+                            type = "CUSTOM_COLLECTION",
+                            items = banner.embeddedSubjects
+                        ),
+                        isShortsSection = false,
+                        isLandscape = false
+                    )
+                    return
+                }
+                if (banner.title.isNotBlank()) {
+                    openSearchWithQuery(banner.title)
+                    submitSearch(banner.title)
+                    return
+                }
+            }
+
+            com.example.data.model.HeroBannerContentType.STAR_PROFILE -> {
+                if (banner.staffId.isNotBlank()) {
+                    openStarProfile(
+                        staffId = banner.staffId,
+                        name = banner.title.ifBlank { "Star Profile" },
+                        avatarUrl = banner.posterUrl.ifBlank { banner.backdropUrl }
+                    )
+                    return
+                }
+                if (banner.deepLink.isNotBlank()) {
+                    openDeepLink(
+                        rawDeepLink = banner.deepLink,
+                        fallbackTitle = banner.title,
+                        fallbackTabId = fallbackTabId
+                    )
+                    return
+                }
+            }
+
+            com.example.data.model.HeroBannerContentType.SUBJECT_LIST -> {
+                if (banner.embeddedSubjects.size == 1) {
+                    openMediaItem(banner.embeddedSubjects.first())
+                    return
+                }
+                if (banner.embeddedSubjects.isNotEmpty()) {
+                    openSectionPage(
+                        section = CategorySection(
+                            id = "hero_${banner.id}",
+                            title = banner.title.ifBlank { "Featured Collection" },
+                            type = "CUSTOM_COLLECTION",
+                            items = banner.embeddedSubjects
+                        ),
+                        isShortsSection = false,
+                        isLandscape = false
+                    )
+                    return
+                }
+            }
+
+            com.example.data.model.HeroBannerContentType.SHORTS -> {
+                openShortsPlayer(movie)
+                return
+            }
+
+            com.example.data.model.HeroBannerContentType.MOVIE,
+            com.example.data.model.HeroBannerContentType.SERIES,
+            com.example.data.model.HeroBannerContentType.MUSIC -> {
+                openMediaItem(movie)
+                return
+            }
+
+            com.example.data.model.HeroBannerContentType.UNKNOWN -> {
+                if (banner.deepLink.isNotBlank()) {
+                    val parsed = MovieBoxDeepLinkParser.parse(
+                        rawDeepLink = banner.deepLink,
+                        fallbackTitle = banner.title,
+                        fallbackTabId = fallbackTabId,
+                        fallbackRankingListId = banner.rankingListId,
+                        fallbackGenreTopId = banner.categoryType
+                    )
+                    if (parsed != null) {
+                        openDeepLink(
+                            rawDeepLink = banner.deepLink,
+                            fallbackTitle = banner.title,
+                            fallbackTabId = fallbackTabId,
+                            fallbackRankingListId = banner.rankingListId,
+                            fallbackGenreTopId = banner.categoryType
+                        )
+                        return
+                    }
+                }
+                if (banner.subjectId.isNotBlank() || banner.detailPath.isNotBlank()) {
+                    openMediaItem(movie)
+                    return
+                }
+                if (banner.embeddedSubjects.isNotEmpty()) {
+                    openSectionPage(
+                        section = CategorySection(
+                            id = "hero_${banner.id}",
+                            title = banner.title.ifBlank { "Featured Collection" },
+                            type = "CUSTOM_COLLECTION",
+                            items = banner.embeddedSubjects
+                        ),
+                        isShortsSection = false,
+                        isLandscape = false
+                    )
+                    return
+                }
+                if (banner.title.isNotBlank()) {
+                    openSearchWithQuery(banner.title)
+                    submitSearch(banner.title)
+                    return
+                }
+            }
+        }
+
+        if (banner.deepLink.isNotBlank()) {
+            openDeepLink(
+                rawDeepLink = banner.deepLink,
+                fallbackTitle = banner.title,
+                fallbackTabId = fallbackTabId,
+                fallbackRankingListId = banner.rankingListId,
+                fallbackGenreTopId = banner.categoryType
+            )
+        } else if (banner.subjectId.isNotBlank() || banner.detailPath.isNotBlank()) {
+            openMediaItem(movie)
+        } else if (banner.title.isNotBlank()) {
+            openSearchWithQuery(banner.title)
+            submitSearch(banner.title)
         }
     }
 
@@ -2698,6 +2949,9 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             tabFeed.banners.forEach { banner ->
                 if (banner.subjectId.isNotBlank() || banner.detailPath.isNotBlank()) {
                     items.add(banner.toMovieItem())
+                }
+                if (banner.embeddedSubjects.isNotEmpty()) {
+                    items.addAll(banner.embeddedSubjects)
                 }
             }
             tabFeed.blocks.forEach { block ->
