@@ -253,9 +253,67 @@ class ClayPortraitMovieCard extends StatelessWidget {
     final isStaff = movie.source.toLowerCase() == 'staff';
     final languageBadge =
         (isCollectionTile || isStaff) ? null : movie.movieLanguageBadge;
+    final hasLanguageBadge =
+        languageBadge != null && languageBadge.isNotEmpty;
+    final showTitleImage =
+        movie.titleImageUrl.trim().isNotEmpty && !isCollectionTile && !isStaff;
     final imageUrl =
         movie.coverUrl.isNotEmpty ? movie.coverUrl : movie.backdropUrl;
     final decodeW = (width != null && width! <= 105) ? 180 : 260;
+
+    Widget? overlayWidget;
+    if (hasLanguageBadge || showTitleImage) {
+      overlayWidget = Stack(
+        fit: StackFit.expand,
+        children: [
+          if (hasLanguageBadge)
+            Positioned(
+              top: 6,
+              left: 6,
+              child: _MovieLanguageTag(language: languageBadge),
+            ),
+          if (showTitleImage)
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              height: (width != null && width! <= 105) ? 42 : 54,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      Colors.transparent,
+                      Colors.black.withValues(alpha: 0.55),
+                    ],
+                  ),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 6,
+                  ),
+                  child: Align(
+                    alignment: Alignment.bottomCenter,
+                    child: CachedNetworkImage(
+                      imageUrl: movie.titleImageUrl.trim(),
+                      memCacheWidth: decodeW,
+                      maxWidthDiskCache: decodeW + 40,
+                      fadeInDuration: Duration.zero,
+                      fadeOutDuration: Duration.zero,
+                      placeholderFadeInDuration: Duration.zero,
+                      fit: BoxFit.contain,
+                      placeholder: (_, __) => const SizedBox.shrink(),
+                      errorWidget: (_, __, ___) => const SizedBox.shrink(),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      );
+    }
 
     return _TransparentPosterFrame(
       imageUrl: imageUrl,
@@ -266,13 +324,7 @@ class ClayPortraitMovieCard extends StatelessWidget {
         isStaff ? Icons.person_rounded : Icons.movie_creation_outlined,
         color: clay.textMuted,
       ),
-      overlay: (languageBadge != null && languageBadge.isNotEmpty)
-          ? Positioned(
-              top: 6,
-              left: 6,
-              child: _MovieLanguageTag(language: languageBadge),
-            )
-          : null,
+      overlay: overlayWidget,
     );
   }
 }

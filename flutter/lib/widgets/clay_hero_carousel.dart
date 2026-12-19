@@ -480,8 +480,11 @@ class _ClayShortsHeroCarouselState extends State<ClayShortsHeroCarousel> {
             ),
             child: ClipRRect(
               borderRadius: BorderRadius.circular(17),
-              child: img.isNotEmpty
-                  ? CachedNetworkImage(
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  if (img.isNotEmpty)
+                    CachedNetworkImage(
                       imageUrl: img,
                       memCacheWidth: 380,
                       maxWidthDiskCache: 420,
@@ -500,7 +503,8 @@ class _ClayShortsHeroCarouselState extends State<ClayShortsHeroCarousel> {
                         ),
                       ),
                     )
-                  : Container(
+                  else
+                    Container(
                       color: clay.surface,
                       child: Icon(
                         Icons.movie_creation_rounded,
@@ -508,6 +512,48 @@ class _ClayShortsHeroCarouselState extends State<ClayShortsHeroCarousel> {
                         size: 36,
                       ),
                     ),
+                  if (item.titleImageUrl.trim().isNotEmpty)
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      bottom: 0,
+                      height: 84,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [
+                              Colors.transparent,
+                              Colors.black.withValues(alpha: 0.55),
+                            ],
+                          ),
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 12,
+                          ),
+                          child: Align(
+                            alignment: Alignment.bottomCenter,
+                            child: CachedNetworkImage(
+                              imageUrl: item.titleImageUrl.trim(),
+                              memCacheWidth: 360,
+                              maxWidthDiskCache: 400,
+                              fadeInDuration: Duration.zero,
+                              fadeOutDuration: Duration.zero,
+                              placeholderFadeInDuration: Duration.zero,
+                              fit: BoxFit.contain,
+                              placeholder: (_, __) => const SizedBox.shrink(),
+                              errorWidget: (_, __, ___) =>
+                                  const SizedBox.shrink(),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
             ),
           ),
         ),

@@ -445,6 +445,45 @@ fun ClayShortsHeroCarousel(
                             modifier = Modifier.size(36.dp)
                         )
                     }
+
+                    if (item.titleImageUrl.isNotBlank()) {
+                        val titleImgRequest = remember(item.titleImageUrl, appContext) {
+                            ImageRequest.Builder(appContext)
+                                .data(item.titleImageUrl)
+                                .size(360, 180)
+                                .scale(Scale.FIT)
+                                .precision(Precision.INEXACT)
+                                .allowRgb565(false)
+                                .allowHardware(true)
+                                .crossfade(false)
+                                .build()
+                        }
+                        val titleImgPainter = rememberAsyncImagePainter(
+                            model = titleImgRequest,
+                            contentScale = ContentScale.Fit
+                        )
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                                .height(84.dp)
+                                .background(
+                                    androidx.compose.ui.graphics.Brush.verticalGradient(
+                                        0f to Color.Transparent,
+                                        1f to Color.Black.copy(alpha = 0.55f)
+                                    )
+                                )
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            contentAlignment = Alignment.BottomCenter
+                        ) {
+                            Image(
+                                painter = titleImgPainter,
+                                contentDescription = null,
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+                    }
                 }
             }
         }

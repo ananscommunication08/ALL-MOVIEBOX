@@ -83,13 +83,16 @@ class WatchHistoryEntry {
       isShort: isShort,
       isStoryTvServer: s == AppServer.server4,
       isFreeReelsServer: s == AppServer.server5,
+      isKukuTvServer: s == AppServer.server7,
       source: s == AppServer.server3
           ? 'lookr'
           : (s == AppServer.server4
               ? 'storytv'
               : (s == AppServer.server5
                   ? 'freereels'
-                  : (s == AppServer.server6 ? 'jiosaavn' : ''))),
+                  : (s == AppServer.server6
+                      ? 'jiosaavn'
+                      : (s == AppServer.server7 ? 'kukutv' : '')))),
     );
   }
 

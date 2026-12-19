@@ -81,6 +81,7 @@ import com.example.R
 import androidx.compose.ui.window.Dialog
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import com.example.data.api.KukuTvTab
 import com.example.data.api.LookrCategory
 import com.example.data.api.LookrSubTag
 import com.example.data.api.StoryTvLanguage
@@ -127,6 +128,8 @@ fun TvHomeMainFeedView(
     onSelectStoryTvLanguage: (StoryTvLanguage) -> Unit,
     onLoadMoreStoryTv: () -> Unit,
     onLoadMoreFreeReels: () -> Unit,
+    onSelectKukuTvTab: (KukuTvTab) -> Unit = {},
+    onLoadMoreKukuTv: () -> Unit = {},
     onSelectMobileTab: (MovieBoxBffTab) -> Unit = {},
     onLoadMoreMobileTab: () -> Unit = {},
     onDeepLinkClick: (String, String, String, String, String) -> Unit = { _, _, _, _, _ -> },
@@ -538,6 +541,70 @@ fun TvHomeMainFeedView(
             AppServer.SERVER_6 -> {
                 // Handled above
             }
+            AppServer.SERVER_7 -> {
+                // Server 7: KukuTV
+                if (uiState.kukuTvTabs.isNotEmpty()) {
+                    item(key = "tv_kukutv_tabs") {
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 32.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            itemsIndexed(uiState.kukuTvTabs) { _, tab ->
+                                TvCategoryPill(
+                                    label = tab.title,
+                                    isSelected = tab.slug == uiState.selectedKukuTvTabSlug,
+                                    onClick = { onSelectKukuTvTab(tab) }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                uiState.kukuTvSections.forEachIndexed { idx, sec ->
+                    if (sec.items.isNotEmpty()) {
+                        item(key = "tv_kukutv_sec_${sec.id}_$idx") {
+                            TvCategoryRow(
+                                section = sec,
+                                movies = sec.items,
+                                onMovieClick = { movie -> onMovieClick(movie, sec.items, sec.type != "KUKUTV_GENRE_CARDS") },
+                                onViewMoreClick = if (sec.genreTopId.isNotBlank()) {
+                                    { onViewMoreClick(sec, true, false) }
+                                } else {
+                                    null
+                                }
+                            )
+                        }
+                    }
+                }
+
+                if (uiState.kukuTvItems.isNotEmpty()) {
+                    item(key = "tv_kukutv_items") {
+                        val sec = CategorySection(
+                            id = "kukutv_all",
+                            title = "KukuTV Short Dramas",
+                            type = "shorts",
+                            items = uiState.kukuTvItems,
+                            isVskitSection = true
+                        )
+                        TvCategoryRow(
+                            section = sec,
+                            movies = uiState.kukuTvItems,
+                            onMovieClick = { movie -> onMovieClick(movie, uiState.kukuTvItems, true) },
+                            onViewMoreClick = {
+                                onViewMoreClick(sec, true, false)
+                            }
+                        )
+                    }
+                }
+
+                if (uiState.kukuTvHasMore && !uiState.isKukuTvLoadingMore) {
+                    item(key = "tv_kukutv_load_more") {
+                        LaunchedEffect(Unit) {
+                            onLoadMoreKukuTv()
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -694,6 +761,25 @@ private fun TvTopNavBar(
                                 .crossfade(true)
                                 .build(),
                             contentDescription = "JioSaavn Logo",
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                        )
+                    }
+                }
+                AppServer.SERVER_7 -> {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = Color.Transparent,
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        AsyncImage(
+                            model = ImageRequest.Builder(LocalContext.current)
+                                .data(AppServer.SERVER_7.logoUrl)
+                                .crossfade(true)
+                                .build(),
+                            contentDescription = "KukuTV Logo",
                             contentScale = ContentScale.Fit,
                             modifier = Modifier
                                 .size(36.dp)
@@ -1393,7 +1479,7 @@ private fun TvCategoryRow(
     section: CategorySection,
     movies: List<MovieItem>,
     onMovieClick: (MovieItem) -> Unit,
-    onViewMoreClick: () -> Unit
+    onViewMoreClick: (() -> Unit)?
 ) {
     if (movies.isEmpty()) return
     val rowListState = rememberLazyListState()
@@ -1404,7 +1490,7 @@ private fun TvCategoryRow(
             .fillMaxWidth()
             .padding(vertical = 12.dp)
     ) {
-        // Section Header with "View More"
+        // Section Header with optional "View More"
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1419,7 +1505,9 @@ private fun TvCategoryRow(
                 fontWeight = FontWeight.Bold
             )
 
-            TvViewMoreButton(onClick = onViewMoreClick)
+            if (onViewMoreClick != null) {
+                TvViewMoreButton(onClick = onViewMoreClick)
+            }
         }
 
         // Horizontal Row of Movie Cards
@@ -1431,7 +1519,7 @@ private fun TvCategoryRow(
             itemsIndexed(movies, key = { index, movie -> "${movie.id}_$index" }) { index, movie ->
                 TvMovieCard(
                     movie = movie,
-                    isLandscape = section.isLandscapeDetected,
+                    isLandscape = section.isLandscapeDetected || section.type == "KUKUTV_GENRE_CARDS",
                     onFocused = {
                         coroutineScope.launch {
                             rowListState.animateScrollToItem(index)

@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../models/movie_models.dart';
 import '../services/download_manager.dart';
 import '../services/freereels_api_service.dart';
+import '../services/kukutv_api_service.dart';
 import '../services/lookr_api_service.dart';
 import '../services/moviebox_api_service.dart';
 import '../services/storytv_api_service.dart';
@@ -99,7 +100,8 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
   late bool _activeIsSeries = widget.isSeries;
   late bool _activeIsShort = widget.isShort ||
       widget.server == AppServer.server4 ||
-      widget.server == AppServer.server5;
+      widget.server == AppServer.server5 ||
+      widget.server == AppServer.server7;
   late List<SeasonInfo> _activeSeasons = List<SeasonInfo>.of(widget.seasons);
   late int _activeTotalEpisodes = widget.totalEpisodes;
   late List<DramaEpisodeItem> _activeDramaEpisodes =
@@ -159,7 +161,8 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
       _activeIsSeries = widget.isSeries;
       _activeIsShort = widget.isShort ||
           widget.server == AppServer.server4 ||
-          widget.server == AppServer.server5;
+          widget.server == AppServer.server5 ||
+          widget.server == AppServer.server7;
       _activeSeasons = List<SeasonInfo>.of(widget.seasons);
       _activeTotalEpisodes = widget.totalEpisodes;
       _activeDramaEpisodes = List<DramaEpisodeItem>.of(widget.dramaEpisodes);
@@ -559,6 +562,24 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
               ];
       }
 
+      if (widget.server == AppServer.server7) {
+        final slug = path.isNotEmpty ? path : sid;
+        final rawUrl = await KukuTvApiService.fetchEpisodeStream(slug, episode);
+        if (rawUrl == null || rawUrl.isEmpty) return null;
+        final hls = await KukuTvApiService.fetchHlsStreamQualities(rawUrl);
+        return hls.isNotEmpty
+            ? hls
+            : [
+                MovieStream(
+                  id: 'kuku_$episode',
+                  resolution: '720',
+                  format: rawUrl.toLowerCase().contains('.m3u8') ? 'HLS' : 'MP4',
+                  url: rawUrl,
+                  downloadUrl: rawUrl,
+                ),
+              ];
+      }
+
       final res = await MovieBoxApiService.fetchPlayStreams(
         subjectId: sid,
         detailPath: path,
@@ -904,7 +925,8 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
       // Short-drama servers (Story TV & FreeReels) can vary slightly per episode;
       // fall back to nearest available stream instead of failing the episode.
       if (widget.server == AppServer.server4 ||
-          widget.server == AppServer.server5) {
+          widget.server == AppServer.server5 ||
+          widget.server == AppServer.server7) {
         final nearest = List<MovieStream>.of(list)
           ..sort((a, b) {
             final diffA = (a.numericResolution - targetRes).abs();

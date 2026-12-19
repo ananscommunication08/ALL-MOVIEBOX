@@ -8,6 +8,7 @@ import '../services/app_storage_service.dart';
 import '../services/device_controls_bridge.dart';
 import '../services/freereels_api_service.dart';
 import '../services/jiosaavn_api_service.dart';
+import '../services/kukutv_api_service.dart';
 import '../services/lookr_api_service.dart';
 import '../services/moviebox_api_service.dart';
 import '../services/moviebox_bff_service.dart';
@@ -99,6 +100,20 @@ class _HomeScreenState extends State<HomeScreen> {
   SaavnHomeData _saavnData = const SaavnHomeData();
   bool _isSaavnLoading = false;
 
+  // Server 7: KukuTV
+  List<KukuTvTab> _kukuTvTabs = KukuTvApiService.defaultTabs;
+  String _selectedKukuTvTabSlug = 'popular';
+  List<KukuTvGenreFilter> _kukuTvFilters = [];
+  String? _selectedKukuTvFilterUri;
+  List<MovieItem> _kukuTvHeroItems = [];
+  List<CategorySection> _kukuTvSections = [];
+  List<MovieItem> _kukuTvItems = [];
+  int _kukuTvPage = 1;
+  bool _kukuTvHasMore = false;
+  bool _isKukuTvLoading = false;
+  bool _isKukuTvLoadingMore = false;
+  int _kukuTvLoadGen = 0;
+
   @override
   void initState() {
     super.initState();
@@ -142,6 +157,8 @@ class _HomeScreenState extends State<HomeScreen> {
         _loadMoreFreeReels();
       case AppServer.server6:
         break;
+      case AppServer.server7:
+        _loadMoreKukuTv();
     }
   }
 
@@ -1265,6 +1282,173 @@ class _HomeScreenState extends State<HomeScreen> {
         if (_freeReelsItems.isEmpty) _loadFreeReelsHome();
       case AppServer.server6:
         if (_saavnData.isEmpty) _loadSaavnHome();
+      case AppServer.server7:
+        if (_kukuTvHeroItems.isEmpty &&
+            _kukuTvSections.isEmpty &&
+            _kukuTvItems.isEmpty) {
+          _loadKukuTvHome();
+        }
+    }
+  }
+
+  Future<void> _loadKukuTvHome({
+    String? tabSlug,
+    bool forceRefresh = false,
+  }) async {
+    final targetTab = (tabSlug ?? _selectedKukuTvTabSlug).trim().isNotEmpty
+        ? (tabSlug ?? _selectedKukuTvTabSlug).trim()
+        : 'popular';
+    final gen = ++_kukuTvLoadGen;
+    setState(() {
+      _selectedKukuTvTabSlug = targetTab;
+      _selectedKukuTvFilterUri = null;
+      _isKukuTvLoading = true;
+      _isKukuTvLoadingMore = false;
+      if (forceRefresh || tabSlug != null) {
+        _kukuTvHeroItems = [];
+        _kukuTvSections = [];
+        _kukuTvItems = [];
+        _kukuTvFilters = [];
+        _kukuTvHasMore = false;
+      }
+    });
+
+    try {
+      final feed = await KukuTvApiService.fetchHomepageFeed(
+        tabSlug: targetTab,
+        page: 1,
+        forceRefresh: forceRefresh,
+      ).timeout(const Duration(seconds: 18));
+      if (!mounted || gen != _kukuTvLoadGen) return;
+      setState(() {
+        if (feed.tabs.isNotEmpty) {
+          _kukuTvTabs = feed.tabs;
+        }
+        _kukuTvFilters = feed.filters;
+        _kukuTvHeroItems = feed.heroItems;
+        _kukuTvSections = feed.sections;
+        _kukuTvItems = feed.gridShows;
+        _kukuTvPage = feed.nextPageNum;
+        _kukuTvHasMore = feed.hasMore;
+        _isKukuTvLoading = false;
+      });
+    } catch (_) {
+      if (!mounted || gen != _kukuTvLoadGen) return;
+      setState(() => _isKukuTvLoading = false);
+    }
+  }
+
+  void _selectKukuTvTab(KukuTvTab tab) {
+    if (tab.slug == _selectedKukuTvTabSlug && _selectedKukuTvFilterUri == null) {
+      return;
+    }
+    if (_scrollController.hasClients) {
+      _scrollController.jumpTo(0);
+    }
+    _loadKukuTvHome(tabSlug: tab.slug);
+  }
+
+  Future<void> _selectKukuTvFilter(KukuTvGenreFilter? filter) async {
+    if (filter == null) {
+      if (_selectedKukuTvFilterUri == null) return;
+      if (_scrollController.hasClients) {
+        _scrollController.jumpTo(0);
+      }
+      await _loadKukuTvHome(tabSlug: _selectedKukuTvTabSlug);
+      return;
+    }
+    if (_selectedKukuTvFilterUri == filter.uri) return;
+    final gen = ++_kukuTvLoadGen;
+    if (_scrollController.hasClients) {
+      _scrollController.jumpTo(0);
+    }
+    setState(() {
+      _selectedKukuTvFilterUri = filter.uri;
+      _isKukuTvLoading = true;
+      _isKukuTvLoadingMore = false;
+      _kukuTvItems = [];
+      _kukuTvHasMore = false;
+    });
+    try {
+      final (fetched, hasMore) = await KukuTvApiService.fetchMoreShows(
+        filter.uri,
+        page: 1,
+      ).timeout(const Duration(seconds: 10));
+      if (!mounted ||
+          gen != _kukuTvLoadGen ||
+          _selectedKukuTvFilterUri != filter.uri) {
+        return;
+      }
+      setState(() {
+        _kukuTvItems = fetched;
+        _kukuTvPage = 2;
+        _kukuTvHasMore = hasMore && fetched.length >= 10;
+        _isKukuTvLoading = false;
+      });
+    } catch (_) {
+      if (!mounted || gen != _kukuTvLoadGen) return;
+      setState(() => _isKukuTvLoading = false);
+    }
+  }
+
+  Future<void> _loadMoreKukuTv() async {
+    if (_isKukuTvLoading || _isKukuTvLoadingMore || !_kukuTvHasMore) return;
+    final gen = _kukuTvLoadGen;
+    final reqTab = _selectedKukuTvTabSlug;
+    final reqFilter = _selectedKukuTvFilterUri;
+    final nextPage = _kukuTvPage;
+
+    setState(() => _isKukuTvLoadingMore = true);
+    try {
+      if (reqFilter != null && reqFilter.trim().isNotEmpty) {
+        final (fetched, hasMore) = await KukuTvApiService.fetchMoreShows(
+          reqFilter,
+          page: nextPage,
+        ).timeout(const Duration(seconds: 10));
+        if (!mounted ||
+            gen != _kukuTvLoadGen ||
+            reqFilter != _selectedKukuTvFilterUri) {
+          return;
+        }
+        setState(() {
+          final existing = _kukuTvItems.map((e) => e.id).toSet();
+          final unique =
+              fetched.where((e) => !existing.contains(e.id)).toList();
+          if (unique.isNotEmpty) {
+            _kukuTvItems = [..._kukuTvItems, ...unique];
+          }
+          _kukuTvPage = nextPage + 1;
+          _kukuTvHasMore = hasMore && fetched.isNotEmpty && unique.isNotEmpty;
+          _isKukuTvLoadingMore = false;
+        });
+      } else {
+        final feed = await KukuTvApiService.fetchHomepageFeed(
+          tabSlug: reqTab,
+          page: nextPage,
+        ).timeout(const Duration(seconds: 10));
+        if (!mounted ||
+            gen != _kukuTvLoadGen ||
+            reqTab != _selectedKukuTvTabSlug ||
+            _selectedKukuTvFilterUri != null) {
+          return;
+        }
+        setState(() {
+          final existing = _kukuTvItems.map((e) => e.id).toSet();
+          final unique =
+              feed.gridShows.where((e) => !existing.contains(e.id)).toList();
+          if (unique.isNotEmpty) {
+            _kukuTvItems = [..._kukuTvItems, ...unique];
+          }
+          _kukuTvPage = feed.nextPageNum > nextPage
+              ? feed.nextPageNum
+              : nextPage + 1;
+          _kukuTvHasMore = feed.hasMore && unique.isNotEmpty;
+          _isKukuTvLoadingMore = false;
+        });
+      }
+    } catch (_) {
+      if (!mounted || gen != _kukuTvLoadGen) return;
+      setState(() => _isKukuTvLoadingMore = false);
     }
   }
 
@@ -1653,6 +1837,8 @@ class _HomeScreenState extends State<HomeScreen> {
         return _buildFreeReelsView(context, clay);
       case AppServer.server6:
         return _buildSaavnView(context, clay);
+      case AppServer.server7:
+        return _buildKukuTvView(context, clay);
     }
   }
 
@@ -2656,6 +2842,243 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  Widget _buildKukuTvView(BuildContext context, ClayColors clay) {
+    const accent = ClayPalette.kukuOrange;
+    final hasFilter = _selectedKukuTvFilterUri != null &&
+        _selectedKukuTvFilterUri!.trim().isNotEmpty;
+    final resolvedHero = hasFilter ? const <MovieItem>[] : _kukuTvHeroItems;
+    final nonEmptySections = hasFilter
+        ? const <CategorySection>[]
+        : _kukuTvSections.where((s) => s.items.isNotEmpty).toList();
+    final filteredGridItems = _kukuTvItems
+        .where((m) => m.coverUrl.isNotEmpty || m.backdropUrl.isNotEmpty)
+        .toList();
+    final hasAnyContent = resolvedHero.isNotEmpty ||
+        nonEmptySections.isNotEmpty ||
+        filteredGridItems.isNotEmpty;
+
+    final fullPlaylist = <MovieItem>[];
+    final seenIds = <String>{};
+    for (final m in [
+      ..._kukuTvHeroItems,
+      for (final sec in _kukuTvSections)
+        if (sec.type != 'KUKUTV_GENRE_CARDS') ...sec.items,
+      ..._kukuTvItems,
+    ]) {
+      if (seenIds.add(m.id)) fullPlaylist.add(m);
+    }
+
+    final hasHomeDefaultFilter = _kukuTvFilters
+        .any((f) => f.uri.toLowerCase().contains('/home/all'));
+    final gridTitle = _kukuTvFilters
+            .where((f) => f.uri == _selectedKukuTvFilterUri)
+            .firstOrNull
+            ?.title ??
+        (_selectedKukuTvTabSlug == 'ranking'
+            ? 'Top Ranked Dramas'
+            : 'All KukuTV Dramas');
+
+    void openKukuShow(MovieItem clicked, List<MovieItem> playlist) {
+      unawaited(KukuTvApiService.prefetchEpisodePage(clicked.detailPath.isNotEmpty ? clicked.detailPath : clicked.id));
+      _openPlayerScreen(clicked, playlist: playlist);
+    }
+
+    return RefreshIndicator(
+      color: accent,
+      backgroundColor: clay.surfaceElevated,
+      onRefresh: () => _loadKukuTvHome(
+        tabSlug: _selectedKukuTvTabSlug,
+        forceRefresh: true,
+      ),
+      child: CustomScrollView(
+        controller: _scrollController,
+        cacheExtent: 700,
+        physics: const AlwaysScrollableScrollPhysics(),
+        slivers: [
+          const SliverToBoxAdapter(child: SizedBox(height: 8)),
+          if (_kukuTvTabs.isNotEmpty)
+            SliverToBoxAdapter(
+              child: SizedBox(
+                height: 48,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                  itemCount: _kukuTvTabs.length,
+                  separatorBuilder: (_, __) => const SizedBox(width: 8),
+                  itemBuilder: (_, idx) {
+                    final tab = _kukuTvTabs[idx];
+                    return ClayPillChip(
+                      label: tab.title,
+                      selected: tab.slug == _selectedKukuTvTabSlug,
+                      accentColor: accent,
+                      borderRadius: 6,
+                      onTap: () => _selectKukuTvTab(tab),
+                    );
+                  },
+                ),
+              ),
+            ),
+          if (_kukuTvFilters.isNotEmpty)
+            SliverToBoxAdapter(
+              child: SizedBox(
+                height: 44,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+                  itemCount:
+                      _kukuTvFilters.length + (hasHomeDefaultFilter ? 0 : 1),
+                  separatorBuilder: (_, __) => const SizedBox(width: 8),
+                  itemBuilder: (_, idx) {
+                    if (!hasHomeDefaultFilter && idx == 0) {
+                      return ClayPillChip(
+                        label: 'All',
+                        selected: !hasFilter,
+                        accentColor: accent,
+                        borderRadius: 6,
+                        onTap: () => _selectKukuTvFilter(null),
+                      );
+                    }
+                    final fIdx = hasHomeDefaultFilter ? idx : idx - 1;
+                    final filter = _kukuTvFilters[fIdx];
+                    final isDefaultFilter =
+                        filter.uri.toLowerCase().contains('/home/all');
+                    final isSelected = isDefaultFilter
+                        ? (!hasFilter || _selectedKukuTvFilterUri == filter.uri)
+                        : _selectedKukuTvFilterUri == filter.uri;
+                    return ClayPillChip(
+                      label: filter.title,
+                      selected: isSelected,
+                      accentColor: accent,
+                      borderRadius: 6,
+                      onTap: () => _selectKukuTvFilter(
+                        (isDefaultFilter || isSelected) ? null : filter,
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ),
+          if (_isKukuTvLoading && !hasAnyContent)
+            _buildGridSkeletonSliver()
+          else if (!hasAnyContent)
+            _buildServerEmptyRetrySliver(
+              clay,
+              icon: Icons.local_fire_department_rounded,
+              accentColor: accent,
+              message: 'Could not load KukuTV dramas right now.',
+              onRetry: () => _loadKukuTvHome(
+                tabSlug: _selectedKukuTvTabSlug,
+                forceRefresh: true,
+              ),
+            )
+          else ...[
+            if (resolvedHero.isNotEmpty)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 6, bottom: 8),
+                  child: ClayShortsHeroCarousel(
+                    items: resolvedHero,
+                    onItemTap: (m) => openKukuShow(m, fullPlaylist),
+                  ),
+                ),
+              ),
+            for (final section in nonEmptySections)
+              if (section.type == 'KUKUTV_GENRE_CARDS')
+                SliverToBoxAdapter(
+                  child: _buildKukuTvUnknownCardsSection(section),
+                )
+              else
+                SliverToBoxAdapter(
+                  child: ClayMovieRow(
+                    section: section,
+                    isLandscape: false,
+                    compactCards: false,
+                    onMovieTap: (m) => openKukuShow(m, section.items),
+                    onViewMoreTap: section.genreTopId.trim().isNotEmpty
+                        ? _openViewMoreScreen
+                        : null,
+                  ),
+                ),
+            if (filteredGridItems.isNotEmpty) ...[
+              SliverToBoxAdapter(
+                child: ClaySectionHeader(title: gridTitle),
+              ),
+              ClayMovieSliverGrid(
+                items: filteredGridItems,
+                onMovieTap: (m) => openKukuShow(m, fullPlaylist),
+              ),
+            ],
+            ClayGridLoadMoreSliver(
+              isLoadingMore: _isKukuTvLoadingMore,
+              hasMore: _kukuTvHasMore,
+              accentColor: accent,
+              onLoadMore: _loadMoreKukuTv,
+            ),
+          ],
+          const SliverToBoxAdapter(child: SizedBox(height: 92)),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildKukuTvUnknownCardsSection(CategorySection section) {
+    final lowerTitle = section.title.toLowerCase();
+    final lowerDetail = section.detailPath.toLowerCase();
+    final lowerId = section.id.toLowerCase();
+    final isLanguageRow = lowerTitle.contains('language') ||
+        lowerDetail.contains('language') ||
+        lowerId.contains('language');
+    final cardWidth = isLanguageRow ? 172.0 : 188.0;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (section.title.trim().isNotEmpty)
+          ClaySectionHeader(
+            title: section.title,
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+          ),
+        SizedBox(
+          height: 84,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            itemCount: section.items.length,
+            separatorBuilder: (_, __) => const SizedBox(width: 12),
+            itemBuilder: (_, idx) {
+              final card = section.items[idx];
+              return _KukuTvUnknownCard(
+                movie: card,
+                isLanguageCard: isLanguageRow,
+                cardWidth: cardWidth,
+                cardHeight: 68,
+                onTap: () {
+                  final label = card.genre.trim().isNotEmpty
+                      ? card.genre.trim()
+                      : (card.description.trim().isNotEmpty
+                          ? card.description.trim()
+                          : section.title);
+                  _openViewMoreScreen(
+                    CategorySection(
+                      id: card.id,
+                      title: label,
+                      type: 'KUKUTV_SECTION',
+                      items: const [],
+                      genreTopId: card.detailPath,
+                      detailPath: card.id,
+                    ),
+                  );
+                },
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+
   Widget _buildServerEmptyRetrySliver(
     ClayColors clay, {
     required IconData icon,
@@ -2736,6 +3159,110 @@ class _HomeScreenState extends State<HomeScreen> {
         delegate: SliverChildBuilderDelegate(
           (_, __) => const ClayShimmerBox(radius: 6),
           childCount: 9,
+        ),
+      ),
+    );
+  }
+}
+
+class _KukuTvUnknownCard extends StatelessWidget {
+  const _KukuTvUnknownCard({
+    required this.movie,
+    required this.isLanguageCard,
+    required this.onTap,
+    this.cardWidth = 188,
+    this.cardHeight = 68,
+  });
+
+  final MovieItem movie;
+  final bool isLanguageCard;
+  final VoidCallback onTap;
+  final double cardWidth;
+  final double cardHeight;
+
+  @override
+  Widget build(BuildContext context) {
+    final clay = context.clay;
+    final imageUrl = movie.backdropUrl.trim().isNotEmpty
+        ? movie.backdropUrl.trim()
+        : movie.coverUrl.trim();
+    final cardLabel = movie.genre.trim().isNotEmpty
+        ? movie.genre.trim()
+        : movie.description.trim();
+
+    return ClayTapScale(
+      onTap: onTap,
+      pressedScale: 0.96,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(10),
+        child: SizedBox(
+          width: cardWidth,
+          height: cardHeight,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              ColoredBox(color: clay.surfaceElevated),
+              if (imageUrl.isNotEmpty)
+                CachedNetworkImage(
+                  imageUrl: imageUrl,
+                  memCacheWidth: 376,
+                  maxWidthDiskCache: 400,
+                  fadeInDuration: Duration.zero,
+                  fadeOutDuration: Duration.zero,
+                  placeholderFadeInDuration: Duration.zero,
+                  filterQuality: FilterQuality.low,
+                  fit: BoxFit.fill,
+                  placeholder: (_, __) =>
+                      ColoredBox(color: clay.surfaceElevated),
+                  errorWidget: (_, __, ___) =>
+                      ColoredBox(color: clay.surfaceElevated),
+                ),
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.centerLeft,
+                    end: Alignment.centerRight,
+                    stops: isLanguageCard
+                        ? const [0.0, 0.55]
+                        : const [0.0, 0.65, 1.0],
+                    colors: isLanguageCard
+                        ? [
+                            Colors.black.withValues(alpha: 0.16),
+                            Colors.transparent,
+                          ]
+                        : [
+                            Colors.black.withValues(alpha: 0.50),
+                            Colors.black.withValues(alpha: 0.12),
+                            Colors.transparent,
+                          ],
+                  ),
+                ),
+              ),
+              if (cardLabel.isNotEmpty)
+                Positioned(
+                  left: 12,
+                  bottom: 11,
+                  right: isLanguageCard ? 54 : 14,
+                  child: Text(
+                    cardLabel,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                      shadows: [
+                        Shadow(
+                          color: Color(0x73000000),
+                          offset: Offset(0, 1.5),
+                          blurRadius: 4,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+            ],
+          ),
         ),
       ),
     );

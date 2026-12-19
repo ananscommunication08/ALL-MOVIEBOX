@@ -231,13 +231,13 @@ class MainActivity : ComponentActivity() {
             isImageLoaderConfigured = true
 
             val imageDispatcher = okhttp3.Dispatcher().apply {
-                maxRequests = if (isTv) 32 else 12
-                maxRequestsPerHost = if (isTv) 8 else 4
+                maxRequests = if (isTv) 32 else 24
+                maxRequestsPerHost = if (isTv) 10 else 8
             }
             val imageOkHttpClient = OkHttpClient.Builder()
                 .dispatcher(imageDispatcher)
                 .protocols(listOf(okhttp3.Protocol.HTTP_2, okhttp3.Protocol.HTTP_1_1))
-                .connectionPool(ConnectionPool(8, 5, TimeUnit.MINUTES))
+                .connectionPool(ConnectionPool(10, 5, TimeUnit.MINUTES))
                 .connectTimeout(5, TimeUnit.SECONDS)
                 .readTimeout(10, TimeUnit.SECONDS)
                 .retryOnConnectionFailure(true)
@@ -245,9 +245,9 @@ class MainActivity : ComponentActivity() {
 
             val imageLoader = ImageLoader.Builder(appContext)
                 .okHttpClient(imageOkHttpClient)
-                .fetcherDispatcher(kotlinx.coroutines.Dispatchers.IO.limitedParallelism(if (isTv) 12 else 6))
-                .decoderDispatcher(kotlinx.coroutines.Dispatchers.Default.limitedParallelism(if (isTv) 4 else 2))
-                .bitmapFactoryMaxParallelism(if (isTv) 4 else 2)
+                .fetcherDispatcher(kotlinx.coroutines.Dispatchers.IO.limitedParallelism(if (isTv) 12 else 10))
+                .decoderDispatcher(kotlinx.coroutines.Dispatchers.Default.limitedParallelism(if (isTv) 4 else 4))
+                .bitmapFactoryMaxParallelism(if (isTv) 4 else 4)
                 .components {
                     add(coil.decode.SvgDecoder.Factory())
                 }

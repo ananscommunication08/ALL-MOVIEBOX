@@ -721,6 +721,45 @@ fun ClayPortraitMovieCard(
                         .padding(6.dp)
                 )
             }
+
+            if (movie.titleImageUrl.isNotBlank() && !isCollectionTile && !isStaff) {
+                val titleImgRequest = remember(movie.titleImageUrl, appContext, decodeW) {
+                    ImageRequest.Builder(appContext)
+                        .data(movie.titleImageUrl)
+                        .size(decodeW, (decodeW * 0.55f).toInt().coerceAtLeast(100))
+                        .scale(Scale.FIT)
+                        .precision(Precision.INEXACT)
+                        .allowRgb565(false)
+                        .allowHardware(true)
+                        .crossfade(false)
+                        .build()
+                }
+                val titleImgPainter = rememberAsyncImagePainter(
+                    model = titleImgRequest,
+                    contentScale = ContentScale.Fit
+                )
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .height(if (isCompact) 42.dp else 54.dp)
+                        .background(
+                            androidx.compose.ui.graphics.Brush.verticalGradient(
+                                0f to Color.Transparent,
+                                1f to Color.Black.copy(alpha = 0.55f)
+                            )
+                        )
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                    contentAlignment = Alignment.BottomCenter
+                ) {
+                    Image(
+                        painter = titleImgPainter,
+                        contentDescription = null,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+            }
         }
 
         if (movie.title.isNotBlank()) {

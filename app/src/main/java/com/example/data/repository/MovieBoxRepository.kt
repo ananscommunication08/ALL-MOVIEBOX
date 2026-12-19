@@ -292,6 +292,63 @@ class MovieBoxRepository(private val context: Context) {
     }
 
     /**
+     * Server 7: KukuTV methods
+     */
+    suspend fun fetchKukuTvHomepageFeed(
+        tabSlug: String = "popular",
+        page: Int = 1,
+        forceRefresh: Boolean = false
+    ): com.example.data.api.KukuTvHomeFeed {
+        return com.example.data.api.KukuTvApiClient.fetchHomepageFeed(tabSlug, page, forceRefresh)
+    }
+
+    suspend fun fetchKukuTvMoreShows(
+        uriOrPath: String,
+        page: Int = 1
+    ): Pair<List<MovieItem>, Boolean> {
+        return com.example.data.api.KukuTvApiClient.fetchMoreShows(uriOrPath, page)
+    }
+
+    suspend fun fetchKukuTvEpisodes(
+        showSlugOrId: String,
+        maxInitialPages: Int = 5
+    ): com.example.data.api.KukuTvEpisodesResult {
+        return com.example.data.api.KukuTvApiClient.fetchEpisodes(showSlugOrId, maxInitialPages)
+    }
+
+    suspend fun fetchKukuTvEpisodeStream(
+        showSlugOrId: String,
+        episodeIndex: Int,
+        forceRefresh: Boolean = false
+    ): String? {
+        return com.example.data.api.KukuTvApiClient.fetchEpisodeStream(showSlugOrId, episodeIndex, forceRefresh)
+    }
+
+    suspend fun fetchKukuTvHlsQualities(masterUrl: String): List<com.example.data.model.MovieStream> {
+        return com.example.data.api.KukuTvApiClient.fetchHlsStreamQualities(masterUrl)
+    }
+
+    suspend fun fetchKukuTvShowDetail(showSlugOrId: String): com.example.data.model.SubjectDetailResult? {
+        return com.example.data.api.KukuTvApiClient.fetchShowDetail(showSlugOrId)
+    }
+
+    suspend fun fetchKukuTvSearchSuggestions(query: String): List<String> {
+        return com.example.data.api.KukuTvApiClient.fetchSearchSuggestions(query)
+    }
+
+    suspend fun searchKukuTv(query: String, page: Int = 1): List<MovieItem> {
+        return com.example.data.api.KukuTvApiClient.searchShows(query, page)
+    }
+
+    suspend fun searchKukuTvWithLanguages(
+        query: String,
+        languageId: String = "",
+        page: Int = 1
+    ): com.example.data.api.KukuTvSearchResult {
+        return com.example.data.api.KukuTvApiClient.searchShowsWithLanguages(query, languageId, page)
+    }
+
+    /**
      * Server 1 Primary: MovieBox Mobile BFF APIs (https://api6.aoneroom.com/wefeed-mobile-bff/)
      */
     suspend fun fetchMobileBffTabOperatingPage(
