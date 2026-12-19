@@ -1341,7 +1341,13 @@ class KukuTvApiService {
     int episodeIndex = 1,
   }) async {
     final targetPage = (((episodeIndex - 1) < 0 ? 0 : (episodeIndex - 1)) ~/ 10) + 1;
-    await fetchEpisodesPage(showSlugOrId, page: targetPage);
+    final pageRes = await fetchEpisodesPage(showSlugOrId, page: targetPage);
+    final match = pageRes.episodes
+        .where((e) => e.index == episodeIndex && e.url.isNotEmpty)
+        .firstOrNull;
+    if (match != null && match.url.toLowerCase().contains('.m3u8')) {
+      await fetchHlsStreamQualities(match.url);
+    }
   }
 
   static Future<KukuTvEpisodesResult> fetchEpisodes(
@@ -1428,7 +1434,7 @@ class KukuTvApiService {
       final body = resp.body;
       if (!body.contains('#EXT-X-STREAM-INF')) return const [];
 
-      final baseDir = trimmed.substring(0, trimmed.lastIndexOf('/') + 1);
+      final masterUri = Uri.parse(trimmed);
       final streams = <MovieStream>[];
       var currentRes = '';
       var currentBw = 0;
@@ -1437,7 +1443,7 @@ class KukuTvApiService {
         final line = rawLine.trim();
         if (line.startsWith('#EXT-X-STREAM-INF:')) {
           final resMatch =
-              RegExp(r'RESOLUTION=(\d+)[xX](\d+)').firstMatch(line);
+              RegExp(r'RESOLUTION=(\d+)[xX×](\d+)').firstMatch(line);
           if (resMatch != null) {
             final w = int.tryParse(resMatch.group(1) ?? '') ?? 0;
             final h = int.tryParse(resMatch.group(2) ?? '') ?? 0;
@@ -1449,10 +1455,14 @@ class KukuTvApiService {
           currentBw = int.tryParse(bwMatch?.group(1) ?? '') ?? 0;
         } else if (line.isNotEmpty && !line.startsWith('#')) {
           if (currentRes.isNotEmpty) {
-            final fullUrl =
+            var variantUri =
                 (line.startsWith('http://') || line.startsWith('https://'))
-                    ? line
-                    : '$baseDir${line.startsWith('/') ? line.substring(1) : line}';
+                    ? Uri.parse(line)
+                    : masterUri.resolve(line);
+            if (masterUri.hasQuery && !variantUri.hasQuery) {
+              variantUri = variantUri.replace(query: masterUri.query);
+            }
+            final fullUrl = variantUri.toString();
             streams.add(
               MovieStream(
                 id: 'kukutv_hls_${currentRes}_${streams.length}',

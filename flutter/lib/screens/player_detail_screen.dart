@@ -1491,7 +1491,7 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
           _activeDetailPath.isNotEmpty ? _activeDetailPath : _activeSubjectId;
       final cachedEp =
           _dramaEpisodes.where((e) => e.index == epIndex).firstOrNull;
-      String? url = (prefetchedUrl != null && prefetchedUrl.isNotEmpty)
+      final String? url = (prefetchedUrl != null && prefetchedUrl.isNotEmpty)
           ? prefetchedUrl
           : ((cachedEp != null && cachedEp.url.isNotEmpty)
               ? cachedEp.url
@@ -1504,29 +1504,21 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
         });
         return;
       }
-      final masterStream = MovieStream(
-        id: 'kukutv_master_$epIndex',
-        resolution: 'Auto',
-        format: url.toLowerCase().contains('.m3u8') ? 'HLS' : 'MP4',
-        url: url,
-        downloadUrl: url,
-      );
-      // Start playback immediately without blocking on master playlist expansion.
-      await _applyStreamsAndPlay([masterStream], generation: activeGen);
+      var qualities = await KukuTvApiService.fetchHlsStreamQualities(url);
+      if (!mounted || activeGen != _streamLoadGeneration) return;
+      if (qualities.isEmpty) {
+        qualities = [
+          MovieStream(
+            id: 'kukutv_$epIndex',
+            resolution: '720',
+            format: url.toLowerCase().contains('.m3u8') ? 'HLS' : 'MP4',
+            url: url,
+            downloadUrl: url,
+          ),
+        ];
+      }
+      await _applyStreamsAndPlay(qualities, generation: activeGen);
       _prefetchNextEpisodeIfShorts();
-      unawaited(
-        KukuTvApiService.fetchHlsStreamQualities(url).then((qualities) {
-          if (!mounted ||
-              activeGen != _streamLoadGeneration ||
-              _selectedEpisode != epIndex ||
-              qualities.isEmpty) {
-            return;
-          }
-          setState(() {
-            _streams = [masterStream, ...qualities];
-          });
-        }),
-      );
       return;
     }
 

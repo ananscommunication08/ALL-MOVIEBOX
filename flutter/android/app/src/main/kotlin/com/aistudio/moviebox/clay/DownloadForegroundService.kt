@@ -680,6 +680,10 @@ class DownloadForegroundService : Service() {
                 "User-Agent" to "okhttp/4.12.0",
                 "Accept" to "*/*"
             )
+            "server7", "server_7" -> mapOf(
+                "User-Agent" to "kukufm-android-reels/6.0.6",
+                "Accept" to "*/*"
+            )
             else -> mapOf(
                 "User-Agent" to "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36"
             )
@@ -955,6 +959,7 @@ class DownloadForegroundService : Service() {
         return when {
             minDim >= 1000 -> 1080
             minDim >= 650 -> 720
+            minDim >= 500 -> 540
             minDim >= 440 -> 480
             minDim >= 300 -> 360
             else -> minDim
@@ -1368,6 +1373,36 @@ class DownloadForegroundService : Service() {
         }
     }
 
+    private fun isMpegTsFile(file: File): Boolean {
+        return try {
+            val packetSize = 188
+            val checks = 5
+            val len = file.length()
+            if (len < packetSize * 3L) return false
+            val toRead = minOf(len, (packetSize * checks).toLong()).toInt()
+            val header = ByteArray(toRead)
+            file.inputStream().use { inp ->
+                var total = 0
+                while (total < toRead) {
+                    val n = inp.read(header, total, toRead - total)
+                    if (n <= 0) break
+                    total += n
+                }
+                if (total < packetSize * 3) return false
+                var offset = 0
+                var matched = 0
+                while (offset < total) {
+                    if ((header[offset].toInt() and 0xFF) != 0x47) return false
+                    matched++
+                    offset += packetSize
+                }
+                matched >= 3
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     private fun remuxChunksToMp4(
         taskId: String,
         videoChunks: List<File>,
@@ -1375,6 +1410,21 @@ class DownloadForegroundService : Service() {
         targetFile: File,
     ) {
         if (videoChunks.isEmpty()) throw IllegalStateException("No video chunks")
+
+        // Single-chunk muxed MPEG-TS (e.g., KukuTV HLS VOD) already carries intact
+        // H.264 B-frame PTS/DTS ordering and ADTS-AAC sync. Android MediaMuxer drops
+        // DTS and writes separate track anchors, corrupting B-frame playback/sync.
+        // Preserving the raw MPEG-TS bytes losslessly lets Media3 TsExtractor play it cleanly.
+        if (audioChunks.isEmpty() && videoChunks.size == 1 && isMpegTsFile(videoChunks.first())) {
+            val src = videoChunks.first()
+            if (targetFile.exists()) targetFile.delete()
+            if (!src.renameTo(targetFile)) {
+                src.copyTo(targetFile, overwrite = true)
+                src.delete()
+            }
+            return
+        }
+
         val tmpOut = File(targetFile.parentFile, "${targetFile.name}.remux.tmp.mp4")
         if (tmpOut.exists()) tmpOut.delete()
 
@@ -1412,6 +1462,19 @@ class DownloadForegroundService : Service() {
             muxer.start()
             muxerStarted = true
 
+            val audioSrcChunks = if (audioChunks.isNotEmpty()) audioChunks else videoChunks
+            val sharedAnchorUs: Long? = if (muxVideoTrack >= 0 && muxAudioTrack >= 0) {
+                val vMin = probeFirstMinPtsUs(videoChunks.first(), "video/")
+                val aMin = probeFirstMinPtsUs(audioSrcChunks.first(), "audio/")
+                if (vMin > 0L && aMin > 0L && kotlin.math.abs(vMin - aMin) < 10_000_000L) {
+                    minOf(vMin, aMin)
+                } else {
+                    null
+                }
+            } else {
+                null
+            }
+
             if (muxVideoTrack >= 0) {
                 copyTrackChunksToMuxer(
                     taskId = taskId,
@@ -1419,16 +1482,17 @@ class DownloadForegroundService : Service() {
                     muxer = muxer,
                     muxTrackIndex = muxVideoTrack,
                     selectAudioInsteadOfVideo = false,
+                    initialAnchorUs = sharedAnchorUs,
                 )
             }
             if (muxAudioTrack >= 0 && !pausedOrRemovedIds.contains(taskId)) {
-                val audioSrcChunks = if (audioChunks.isNotEmpty()) audioChunks else videoChunks
                 copyTrackChunksToMuxer(
                     taskId = taskId,
                     chunkFiles = audioSrcChunks,
                     muxer = muxer,
                     muxTrackIndex = muxAudioTrack,
                     selectAudioInsteadOfVideo = true,
+                    initialAnchorUs = sharedAnchorUs,
                 )
             }
             remuxSucceeded = !pausedOrRemovedIds.contains(taskId)
@@ -1527,9 +1591,14 @@ class DownloadForegroundService : Service() {
                 }
             }
 
-            val resMatch = Regex("\\d+").find(task.resolution)?.value?.toIntOrNull() ?: 720
+            val lowerRes = task.resolution.trim().lowercase()
+            val preferHighest = lowerRes.isEmpty() ||
+                lowerRes == "auto" ||
+                lowerRes == "best" ||
+                lowerRes == "highest"
+            val resMatch = Regex("\\d+").find(task.resolution)?.value?.toIntOrNull() ?: 1080
             var bestUrl: String? = null
-            var bestScore = Int.MAX_VALUE
+            var bestScore = if (preferHighest) -1 else Int.MAX_VALUE
             var bestBw = 0L
             var bestAudioGroup: String? = null
             var curRes = 0
@@ -1550,12 +1619,21 @@ class DownloadForegroundService : Service() {
                     curAudioGroup = Regex("AUDIO=\"([^\"]+)\"").find(line)?.groupValues?.get(1)
                 } else if (line.isNotEmpty() && !line.startsWith("#")) {
                     val cand = resolvePlaylistUri(activeUrl, line)
-                    val diff = if (curRes > 0) kotlin.math.abs(curRes - resMatch) else 5000
-                    if (bestUrl == null || diff < bestScore || (diff == bestScore && curBw > bestBw)) {
-                        bestScore = diff
-                        bestBw = curBw
-                        bestUrl = cand
-                        bestAudioGroup = curAudioGroup
+                    if (preferHighest) {
+                        if (bestUrl == null || curRes > bestScore || (curRes == bestScore && curBw > bestBw)) {
+                            bestScore = curRes
+                            bestBw = curBw
+                            bestUrl = cand
+                            bestAudioGroup = curAudioGroup
+                        }
+                    } else {
+                        val diff = if (curRes > 0) kotlin.math.abs(curRes - resMatch) else 5000
+                        if (bestUrl == null || diff < bestScore || (diff == bestScore && curBw > bestBw)) {
+                            bestScore = diff
+                            bestBw = curBw
+                            bestUrl = cand
+                            bestAudioGroup = curAudioGroup
+                        }
                     }
                     curRes = 0
                     curBw = 0L

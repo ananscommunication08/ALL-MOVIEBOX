@@ -846,10 +846,23 @@ class DownloadManager extends ChangeNotifier {
     String resolutionLabel,
   ) {
     if (streams.isEmpty) return null;
+    final lower = resolutionLabel.trim().toLowerCase();
+    final preferHighest = lower.isEmpty ||
+        lower == 'auto' ||
+        lower == 'best' ||
+        lower == 'highest';
     final targetDigits = MovieStream.normalizeResolutionDigits(resolutionLabel);
-    final desiredRes = int.tryParse(targetDigits) ?? 720;
+    final desiredRes = int.tryParse(targetDigits) ?? 1080;
     final sorted = List<MovieStream>.of(streams)
       ..sort((a, b) {
+        if (preferHighest) {
+          final resCmp = b.numericResolution.compareTo(a.numericResolution);
+          if (resCmp != 0) return resCmp;
+          final aHls = a.url.toLowerCase().contains('.m3u8');
+          final bHls = b.url.toLowerCase().contains('.m3u8');
+          if (aHls != bHls) return aHls ? 1 : -1;
+          return b.bandwidth.compareTo(a.bandwidth);
+        }
         final diffA = (a.numericResolution - desiredRes).abs();
         final diffB = (b.numericResolution - desiredRes).abs();
         if (diffA != diffB) return diffA.compareTo(diffB);
@@ -1143,12 +1156,17 @@ class DownloadManager extends ChangeNotifier {
     var selectedBw = 0;
 
     if (body.contains('#EXT-X-STREAM-INF')) {
+      final lowerRes = task.resolution.trim().toLowerCase();
+      final preferHighest = lowerRes.isEmpty ||
+          lowerRes == 'auto' ||
+          lowerRes == 'best' ||
+          lowerRes == 'highest';
       final targetRes = int.tryParse(
             MovieStream.normalizeResolutionDigits(task.resolution),
           ) ??
-          720;
+          1080;
       Uri? bestUri;
-      var bestScore = 1 << 30;
+      var bestScore = preferHighest ? -1 : (1 << 30);
       var bestBw = 0;
       var curRes = 0;
       var curBw = 0;
@@ -1202,13 +1220,23 @@ class DownloadManager extends ChangeNotifier {
           if (activeUri.hasQuery && !cand.hasQuery) {
             cand = cand.replace(query: activeUri.query);
           }
-          final diff = curRes > 0 ? (curRes - targetRes).abs() : 5000;
-          if (bestUri == null ||
-              diff < bestScore ||
-              (diff == bestScore && curBw > bestBw)) {
-            bestScore = diff;
-            bestBw = curBw;
-            bestUri = cand;
+          if (preferHighest) {
+            if (bestUri == null ||
+                curRes > bestScore ||
+                (curRes == bestScore && curBw > bestBw)) {
+              bestScore = curRes;
+              bestBw = curBw;
+              bestUri = cand;
+            }
+          } else {
+            final diff = curRes > 0 ? (curRes - targetRes).abs() : 5000;
+            if (bestUri == null ||
+                diff < bestScore ||
+                (diff == bestScore && curBw > bestBw)) {
+              bestScore = diff;
+              bestBw = curBw;
+              bestUri = cand;
+            }
           }
           curRes = 0;
           curBw = 0;

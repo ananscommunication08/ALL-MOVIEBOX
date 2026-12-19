@@ -580,6 +580,9 @@ final class ClayExoInstance implements EventChannel.StreamHandler, Player.Listen
         DefaultExtractorsFactory extractorsFactory = new DefaultExtractorsFactory()
                 .setMp4ExtractorFlags(Mp4Extractor.FLAG_WORKAROUND_IGNORE_EDIT_LISTS)
                 .setConstantBitrateSeekingEnabled(true);
+        if (isLocal) {
+            extractorsFactory.setTsExtractorTimestampSearchBytes(1_128_000);
+        }
         return new ProgressiveMediaSource.Factory(dataSourceFactory, extractorsFactory)
                 .createMediaSource(mediaItem);
     }
