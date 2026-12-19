@@ -161,14 +161,10 @@ private fun buildShortMediaSource(
     val uri = if (streamUrl.startsWith("/")) Uri.fromFile(java.io.File(streamUrl)) else Uri.parse(streamUrl)
 
     val isStoryTv = streamUrl.contains("storytv.asia", ignoreCase = true)
-    val isKukuTv = streamUrl.contains("kukurlx.ixadrama.in", ignoreCase = true) ||
-        customHeaders["User-Agent"]?.contains("kukufm", ignoreCase = true) == true
     val isGoogleVideo = streamUrl.contains("googlevideo.com", ignoreCase = true) ||
         customHeaders["Origin"]?.contains("youtube.com", ignoreCase = true) == true
     val defaultHeaders = if (isGoogleVideo) {
         mapOf("Accept" to "*/*")
-    } else if (isKukuTv) {
-        com.example.data.api.KukuTvApiClient.STREAM_HEADERS
     } else if (isStoryTv) {
         mapOf(
             "User-Agent" to "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.0.0 Safari/537.36",
@@ -390,12 +386,6 @@ fun ShortsReelPlayer(
     var freeReelsEpisodes by remember(movie.id) {
         mutableStateOf<List<com.example.data.model.FreeReelsEpisodeItem>>(emptyList())
     }
-    var kukuTvEpisodes by remember(movie.id) {
-        mutableStateOf<List<com.example.data.api.KukuTvEpisodeItem>>(emptyList())
-    }
-    var kukuTvTotalEpisodes by remember(movie.id) {
-        mutableStateOf(movie.totalEpisodes)
-    }
     var currentDubs by remember(movie.id, detailedInfo) {
         mutableStateOf(detailedInfo?.dubs?.ifEmpty { null } ?: movie.dubs)
     }
@@ -404,56 +394,14 @@ fun ShortsReelPlayer(
     var useYouTubeWebEmbed by remember(movie.id) { mutableStateOf(isInitialYouTube) }
     var ytShortSeekRequestMs by remember { mutableLongStateOf(-1L) }
 
-    LaunchedEffect(movie.id, movie.detailPath, movie.isVskitServer, movie.isStoryTvServer, movie.isFreeReelsServer, movie.isKukuTvServer, movie.source) {
+    LaunchedEffect(movie.id, movie.detailPath, movie.isVskitServer, movie.isStoryTvServer, movie.isFreeReelsServer, movie.source) {
         val isFreeReels = movie.isFreeReelsServer || movie.source.equals("freereels", ignoreCase = true)
         val isStoryTv = movie.isStoryTvServer || movie.source.equals("storytv", ignoreCase = true)
-        val isKukuTv = movie.isKukuTvServer || movie.source.equals("kukutv", ignoreCase = true)
         val isVskit = movie.isVskitServer || movie.source.equals("vskit", ignoreCase = true) ||
             movie.uploadBy.equals("ShortsTV", ignoreCase = true) || movie.customHeaders.containsKey("X-Site-Domain")
         val subjectId = movie.id.ifBlank { movie.detailPath }
 
-        if (isKukuTv) {
-            val kukuSlug = com.example.data.api.KukuTvApiClient.cleanShowSlug(
-                movie.detailPath.ifBlank { subjectId }
-            )
-            launch(Dispatchers.IO) {
-                try {
-                    val detailRes = com.example.data.api.KukuTvApiClient.fetchShowDetail(kukuSlug)
-                    if (detailRes != null) {
-                        withContext(Dispatchers.Main) {
-                            detailedInfo = detailRes
-                            val detailEps = detailRes.seasons.firstOrNull()?.maxEp ?: 0
-                            if (detailEps > kukuTvTotalEpisodes) {
-                                kukuTvTotalEpisodes = detailEps
-                            }
-                        }
-                    }
-                } catch (_: Exception) {}
-            }
-            launch(Dispatchers.IO) {
-                try {
-                    val res = com.example.data.api.KukuTvApiClient.fetchEpisodes(kukuSlug, maxInitialPages = 3)
-                    val targetEp = currentEpisode.toIntOrNull() ?: 1
-                    val targetPage = ((targetEp - 1).coerceAtLeast(0) / 10) + 1
-                    val extraPageEps = if (targetPage > 3) {
-                        com.example.data.api.KukuTvApiClient.fetchEpisodesPage(kukuSlug, targetPage).episodes
-                    } else {
-                        emptyList()
-                    }
-                    val combined = (res.episodes + extraPageEps).distinctBy { it.index }.sortedBy { it.index }
-                    withContext(Dispatchers.Main) {
-                        if (res.totalEpisodes > 0) {
-                            kukuTvTotalEpisodes = maxOf(kukuTvTotalEpisodes, res.totalEpisodes)
-                        }
-                        if (combined.isNotEmpty()) {
-                            kukuTvEpisodes = combined
-                        }
-                    }
-                } catch (e: Exception) {
-                    android.util.Log.e("ShortsReelPlayer", "Error loading KukuTV episodes", e)
-                }
-            }
-        } else if (isFreeReels) {
+        if (isFreeReels) {
             launch(Dispatchers.IO) {
                 try {
                     val eps = com.example.data.api.FreeReelsApiClient.fetchEpisodes(subjectId)
@@ -569,17 +517,13 @@ fun ShortsReelPlayer(
         if (fromStr > 0) fromStr else if (initialIndex >= 0) initialIndex + 1 else 1
     }
 
-    val resolvedEpisodes = remember(episodes, detailedInfo, vskitEpisodes, storyTvEpisodes, freeReelsEpisodes, kukuTvEpisodes, kukuTvTotalEpisodes, movie.corner, movie.totalEpisodes, targetEpNumber, downloadedEpisodes) {
+    val resolvedEpisodes = remember(episodes, detailedInfo, vskitEpisodes, storyTvEpisodes, freeReelsEpisodes, movie.corner, movie.totalEpisodes, targetEpNumber, downloadedEpisodes) {
         if (downloadedEpisodes.isNotEmpty()) {
             downloadedEpisodes
                 .map { it.episodeNumber.coerceAtLeast(1) }
                 .distinct()
                 .sorted()
                 .map { String.format("%02d", it) }
-        } else if (movie.isKukuTvServer || movie.source.equals("kukutv", ignoreCase = true)) {
-            val maxFromList = kukuTvEpisodes.maxOfOrNull { it.index } ?: 0
-            val count = maxOf(kukuTvTotalEpisodes, movie.totalEpisodes, maxFromList, targetEpNumber, 1)
-            (1..count).map { String.format("%02d", it) }
         } else if (freeReelsEpisodes.isNotEmpty()) {
             freeReelsEpisodes.map { String.format("%02d", it.index) }
         } else if (storyTvEpisodes.isNotEmpty()) {
@@ -628,7 +572,7 @@ fun ShortsReelPlayer(
 
     // Build the reel episode items:
     // Each reel page is an EPISODE of this short drama (or a YouTube Short in the playlist)!
-    val reelItems = remember(movie, detailedInfo, isYouTubeShorts, youtubePlaylistItems, resolvedEpisodes, vskitEpisodes, storyTvEpisodes, freeReelsEpisodes, kukuTvEpisodes, selectedSeason) {
+    val reelItems = remember(movie, detailedInfo, isYouTubeShorts, youtubePlaylistItems, resolvedEpisodes, vskitEpisodes, storyTvEpisodes, freeReelsEpisodes, selectedSeason) {
         if (isYouTubeShorts) {
             youtubePlaylistItems.mapIndexed { index, ytItem ->
                 val epNum = index + 1
@@ -652,21 +596,16 @@ fun ShortsReelPlayer(
                 val vskitItem = vskitEpisodes.find { it.ep == epNum }
                 val storyTvItem = storyTvEpisodes.find { it.index == epNum }
                 val freeReelsItem = freeReelsEpisodes.find { it.index == epNum }
-                val kukuTvItem = kukuTvEpisodes.find { it.index == epNum }
                 val isStory = movie.isStoryTvServer || movie.source.equals("storytv", ignoreCase = true)
                 val isFreeReels = movie.isFreeReelsServer || movie.source.equals("freereels", ignoreCase = true)
-                val isKukuTv = movie.isKukuTvServer || movie.source.equals("kukutv", ignoreCase = true)
-                val directStream = if (isKukuTv) {
-                    kukuTvItem?.hlsUrl?.ifBlank { null } ?: if (epNum == 1) movie.directUrl else ""
-                } else if (isFreeReels) {
+                val directStream = if (isFreeReels) {
                     freeReelsItem?.playableUrl?.ifBlank { null } ?: if (epNum == 1) movie.directUrl else ""
                 } else if (isStory) {
                     storyTvItem?.url?.ifBlank { null } ?: if (epNum == 1) movie.directUrl else ""
                 } else {
                     vskitItem?.videoUrl ?: ""
                 }
-                val sub = kukuTvItem?.title?.ifBlank { null }
-                    ?: freeReelsItem?.name?.ifBlank { null }
+                val sub = freeReelsItem?.name?.ifBlank { null }
                     ?: storyTvItem?.title?.ifBlank { "Episode $epNum" }
                     ?: "Episode $epNum"
                 ReelEpisodeItem(
@@ -1107,26 +1046,6 @@ fun ShortsReelPlayer(
                             return@launch
                         }
                     }
-                    if (curItem != null && (curItem.movie.isKukuTvServer || curItem.movie.source.equals("kukutv", ignoreCase = true))) {
-                        val slug = com.example.data.api.KukuTvApiClient.cleanShowSlug(
-                            curItem.movie.detailPath.ifBlank { curItem.movie.id }
-                        )
-                        val freshUrl = withContext(Dispatchers.IO) {
-                            com.example.data.api.KukuTvApiClient.fetchEpisodeStream(slug, curItem.episode, forceRefresh = true)
-                        }
-                        if (!freshUrl.isNullOrBlank()) {
-                            val newSource = buildShortMediaSource(
-                                context,
-                                freshUrl,
-                                "HLS",
-                                com.example.data.api.KukuTvApiClient.STREAM_HEADERS
-                            )
-                            exoPlayer.setMediaSource(newSource)
-                            exoPlayer.prepare()
-                            exoPlayer.play()
-                            return@launch
-                        }
-                    }
                     try {
                         val fallback = buildShortMediaSource(context, FALLBACK_SHORT_STREAM, "MP4")
                         exoPlayer.setMediaSource(fallback)
@@ -1197,36 +1116,12 @@ fun ShortsReelPlayer(
                     try {
                         val isFreeReelsItem = item.movie.isFreeReelsServer || item.movie.source.equals("freereels", ignoreCase = true)
                         val isStoryItem = item.movie.isStoryTvServer || item.movie.source.equals("storytv", ignoreCase = true)
-                        val isKukuItem = item.movie.isKukuTvServer || item.movie.source.equals("kukutv", ignoreCase = true)
                         val isVskitItem = item.movie.isVskitServer ||
                             item.movie.source.equals("vskit", ignoreCase = true) ||
                             item.movie.uploadBy.equals("ShortsTV", ignoreCase = true) ||
                             item.directStreams.isNotEmpty()
 
-                        if (isKukuItem) {
-                            val slug = com.example.data.api.KukuTvApiClient.cleanShowSlug(
-                                item.movie.detailPath.ifBlank { item.movie.id }
-                            )
-                            val kukuMatch = kukuTvEpisodes.find { it.index == item.episode }
-                            val epUrl = kukuMatch?.hlsUrl?.ifBlank { null }
-                                ?: com.example.data.api.KukuTvApiClient.fetchEpisodeStream(slug, item.episode)
-                            if (!epUrl.isNullOrBlank()) {
-                                val qualities = listOf(
-                                    MovieStream("kuku_1080", "1080 × 1920", "HLS", epUrl),
-                                    MovieStream("kuku_720", "720 × 1280", "HLS", epUrl),
-                                    MovieStream("kuku_540", "540 × 960", "HLS", epUrl),
-                                    MovieStream("kuku_360", "360 × 640", "HLS", epUrl)
-                                )
-                                val qualityLabels = qualities.map { formatResolutionDisplay(it.resolution) }.distinct()
-                                streamCache[cacheKey] = CachedShortStream(
-                                    streamUrl = epUrl,
-                                    format = "HLS",
-                                    streams = qualities,
-                                    qualities = qualityLabels,
-                                    selectedQuality = qualityLabels.firstOrNull() ?: "1080 × 1920"
-                                )
-                            }
-                        } else if (isFreeReelsItem) {
+                        if (isFreeReelsItem) {
                             val freeMatch = freeReelsEpisodes.find { it.index == item.episode }
                             val epUrl = freeMatch?.playableUrl?.ifBlank { null }
                             if (!epUrl.isNullOrBlank()) {
@@ -1351,8 +1246,6 @@ fun ShortsReelPlayer(
 
         val isStoryTvCurrent = currentItem.movie.isStoryTvServer ||
             currentItem.movie.source.equals("storytv", ignoreCase = true)
-        val isKukuTvCurrent = currentItem.movie.isKukuTvServer ||
-            currentItem.movie.source.equals("kukutv", ignoreCase = true)
         val cacheKey = "${targetSubjectId}_${currentItem.season}_${currentItem.episode}"
         val cached = streamCache[cacheKey]
 
@@ -1390,98 +1283,6 @@ fun ShortsReelPlayer(
                 selectedQuality = cached.selectedQuality
                 streamUrl = cached.streamUrl
                 format = cached.format
-            }
-            isFetchingStream = false
-        } else if (isKukuTvCurrent) {
-            val kukuSlug = com.example.data.api.KukuTvApiClient.cleanShowSlug(
-                currentItem.movie.detailPath.ifBlank { currentItem.movie.id }
-            )
-            var kukuMatch = kukuTvEpisodes.find { it.index == currentItem.episode }
-            var rawStreamUrl = kukuMatch?.hlsUrl?.ifBlank { null }.orEmpty()
-            if (kukuMatch != null && kukuMatch.durationSec > 0) {
-                durationMs = kukuMatch.durationSec * 1000L
-            }
-            if (rawStreamUrl.isBlank()) {
-                val targetPage = ((currentItem.episode - 1).coerceAtLeast(0) / 10) + 1
-                val pageResult = withContext(Dispatchers.IO) {
-                    com.example.data.api.KukuTvApiClient.fetchEpisodesPage(kukuSlug, page = targetPage)
-                }
-                if (pageResult.episodes.isNotEmpty()) {
-                    val merged = (kukuTvEpisodes + pageResult.episodes).distinctBy { it.index }.sortedBy { it.index }
-                    kukuTvEpisodes = merged
-                    if (pageResult.totalEpisodes > kukuTvTotalEpisodes) {
-                        kukuTvTotalEpisodes = pageResult.totalEpisodes
-                    }
-                    kukuMatch = merged.find { it.index == currentItem.episode }
-                    rawStreamUrl = kukuMatch?.hlsUrl.orEmpty()
-                    if (kukuMatch != null && kukuMatch.durationSec > 0) {
-                        durationMs = kukuMatch.durationSec * 1000L
-                    }
-                }
-            }
-            if (rawStreamUrl.isBlank()) {
-                rawStreamUrl = withContext(Dispatchers.IO) {
-                    com.example.data.api.KukuTvApiClient.fetchEpisodeStream(kukuSlug, currentItem.episode, forceRefresh = true)
-                }.orEmpty()
-            }
-            if (rawStreamUrl.isBlank()) {
-                rawStreamUrl = FALLBACK_SHORT_STREAM
-            }
-
-            // Start HLS master playback IMMEDIATELY (ABR) without blocking on a second master.m3u8 round-trip.
-            val defaultKukuQualities = listOf(
-                MovieStream("kuku_1080", "1080 × 1920", "HLS", rawStreamUrl),
-                MovieStream("kuku_720", "720 × 1280", "HLS", rawStreamUrl),
-                MovieStream("kuku_540", "540 × 960", "HLS", rawStreamUrl),
-                MovieStream("kuku_360", "360 × 640", "HLS", rawStreamUrl)
-            )
-            val qualityLabels = defaultKukuQualities.map { formatResolutionDisplay(it.resolution) }.distinct()
-            currentEpisodeStreams = defaultKukuQualities
-            availableVideoQualities = qualityLabels
-
-            val bestQuality = qualityLabels.firstOrNull() ?: "1080 × 1920"
-            val targetQuality = if (userManualQualityOverride != null && qualityLabels.contains(userManualQualityOverride)) {
-                userManualQualityOverride!!
-            } else {
-                bestQuality
-            }
-            selectedQuality = targetQuality
-
-            streamUrl = rawStreamUrl
-            format = if (streamUrl.contains(".m3u8", ignoreCase = true)) "HLS" else "MP4"
-            if (streamUrl.isNotBlank() && streamUrl != FALLBACK_SHORT_STREAM) {
-                activePlayingStreamUrl = streamUrl
-                streamCache[cacheKey] = CachedShortStream(
-                    streamUrl = rawStreamUrl,
-                    format = format,
-                    streams = defaultKukuQualities,
-                    qualities = qualityLabels,
-                    selectedQuality = targetQuality
-                )
-                // Populate exact variant URLs in the background for manual quality switching
-                launch(Dispatchers.IO) {
-                    val parsedQualities = com.example.data.api.KukuTvApiClient.fetchHlsStreamQualities(rawStreamUrl)
-                    if (parsedQualities.isNotEmpty()) {
-                        val labels = parsedQualities.map { formatResolutionDisplay(it.resolution) }.distinct()
-                        withContext(Dispatchers.Main) {
-                            streamCache[cacheKey] = CachedShortStream(
-                                streamUrl = rawStreamUrl,
-                                format = "HLS",
-                                streams = parsedQualities,
-                                qualities = labels,
-                                selectedQuality = if (userManualQualityOverride != null && labels.contains(userManualQualityOverride)) {
-                                    userManualQualityOverride!!
-                                } else {
-                                    labels.firstOrNull() ?: "1080 × 1920"
-                                }
-                            )
-                            if (activePlayingStreamUrl == rawStreamUrl) {
-                                currentEpisodeStreams = parsedQualities
-                                availableVideoQualities = labels
-                            }
-                        }
-                    }
-                }
             }
             isFetchingStream = false
         } else if (currentItem.movie.isFreeReelsServer || currentItem.movie.source.equals("freereels", ignoreCase = true)) {
@@ -1866,9 +1667,6 @@ fun ShortsReelPlayer(
                 }
                 currentItem.movie.source.equals("lookr", ignoreCase = true) -> {
                     com.example.data.api.LookrApiClient.LOOKR_VIDEO_HEADERS
-                }
-                currentItem.movie.isKukuTvServer || currentItem.movie.source.equals("kukutv", ignoreCase = true) -> {
-                    com.example.data.api.KukuTvApiClient.STREAM_HEADERS
                 }
                 else -> {
                     currentItem.movie.customHeaders
@@ -2415,9 +2213,6 @@ fun ShortsReelPlayer(
                     }
                     currentItem?.movie?.source.equals("lookr", ignoreCase = true) -> {
                         com.example.data.api.LookrApiClient.LOOKR_VIDEO_HEADERS
-                    }
-                    currentItem?.movie?.isKukuTvServer == true || currentItem?.movie?.source.equals("kukutv", ignoreCase = true) -> {
-                        com.example.data.api.KukuTvApiClient.STREAM_HEADERS
                     }
                     else -> {
                         currentItem?.movie?.customHeaders ?: emptyMap()

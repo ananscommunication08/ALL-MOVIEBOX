@@ -30,8 +30,6 @@ class DownloadsScreen extends StatelessWidget {
         return 'freereels';
       case AppServer.server6:
         return 'jiosaavn';
-      case AppServer.server7:
-        return 'kukutv';
     }
   }
 
@@ -101,8 +99,7 @@ class DownloadsScreen extends StatelessWidget {
 
     final isShortTask = task.isShort ||
         task.server == AppServer.server4 ||
-        task.server == AppServer.server5 ||
-        task.server == AppServer.server7;
+        task.server == AppServer.server5;
     final isSeries =
         task.isSeries || alignedEpisodes.isNotEmpty || isShortTask;
     final movie = MovieItem(
@@ -115,7 +112,6 @@ class DownloadsScreen extends StatelessWidget {
       isShort: isShortTask,
       isStoryTvServer: task.server == AppServer.server4,
       isFreeReelsServer: task.server == AppServer.server5,
-      isKukuTvServer: task.server == AppServer.server7,
       source: _sourceNameForServer(task.server),
       subjectType: isShortTask ? 7 : (isSeries ? 2 : 1),
       totalEpisodes: alignedEpisodes.length,

@@ -1107,26 +1107,8 @@ class MovieDownloadManager private constructor(private val context: Context) {
                 }
             }
 
-            // 4b. KukuTV short drama
-            val isKukuTv = movieId.startsWith("kukutv_") || source.equals("kukutv", ignoreCase = true)
-            if (isKukuTv) {
-                val slug = com.example.data.api.KukuTvApiClient.cleanShowSlug(
-                    detailPath.ifBlank { movieId }
-                )
-                val streamUrl = com.example.data.api.KukuTvApiClient.fetchEpisodeStream(slug, episodeNumber)
-                if (!streamUrl.isNullOrBlank()) {
-                    if (streamUrl.contains(".m3u8", ignoreCase = true)) {
-                        val qualities = com.example.data.api.KukuTvApiClient.fetchHlsStreamQualities(streamUrl)
-                        val matched = qualities.find { extractHeightDigits(it.resolution) == targetDigits }
-                            ?: qualities.firstOrNull()
-                        return matched?.url?.ifBlank { null } ?: streamUrl
-                    }
-                    return streamUrl
-                }
-            }
-
             // 5. MovieBox movie, series episode, or short
-            val isShortItem = isShortFlag || ((!isStoryTv && !isKukuTv && !movieId.startsWith("vskit_")) && (seasonNumber > 0 || title.contains("Short", ignoreCase = true)))
+            val isShortItem = isShortFlag || ((!isStoryTv && !movieId.startsWith("vskit_")) && (seasonNumber > 0 || title.contains("Short", ignoreCase = true)))
             val result = MovieBoxApiClient.fetchPlayStreams(
                 context = context,
                 subjectId = movieId,
@@ -1612,14 +1594,12 @@ class MovieDownloadManager private constructor(private val context: Context) {
     ): Response {
         val isVskitOnly = url.contains("vskit.online") || url.contains("msacdn")
         val isMovieBox = url.contains("moviebox") || url.contains("box") || url.contains("freshext")
-        val isKukuTvUrl = url.contains("kukurlx.ixadrama.in", ignoreCase = true)
         val isStoryTvOrCdn = !isMovieBox && !isVskitOnly
 
         fun buildRequest(referer: String?, origin: String?, includeRange: Boolean): Request {
-            val ua = if (isKukuTvUrl) com.example.data.api.KukuTvApiClient.USER_AGENT else DOWNLOAD_USER_AGENT
             val b = Request.Builder()
                 .url(url)
-                .addHeader("User-Agent", ua)
+                .addHeader("User-Agent", DOWNLOAD_USER_AGENT)
                 .addHeader("Accept", "*/*")
             extraHeaders.forEach { (k, v) -> b.header(k, v) }
             if (referer != null) b.header("Referer", referer)
@@ -1630,7 +1610,7 @@ class MovieDownloadManager private constructor(private val context: Context) {
             return b.build()
         }
 
-        // For Story TV, KukuTV, or general CDN URLs, attempt direct request without referer/origin first
+        // For Story TV or general CDN URLs, attempt direct request without referer/origin first
         if (isStoryTvOrCdn) {
             val respDirect = okHttpClient.newCall(buildRequest(null, null, existingBytes > 0)).execute()
             if (respDirect.isSuccessful) return respDirect

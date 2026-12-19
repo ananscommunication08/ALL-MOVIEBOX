@@ -15,7 +15,6 @@ class ClayPalette {
   static const Color blue = Color(0xFF3B82F6);
   static const Color amber = Color(0xFFF59E0B);
   static const Color rose = Color(0xFFFF4757);
-  static const Color kukuOrange = Color(0xFFFF5722);
 
   // Claymorphism Player Coral Pink & Pastel Lavender Tokens
   static const Color coralPinkLight = Color(0xFFFFB4C6);

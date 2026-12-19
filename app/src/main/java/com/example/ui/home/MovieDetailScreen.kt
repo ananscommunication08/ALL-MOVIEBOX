@@ -659,7 +659,7 @@ fun MovieDetailScreen(
                         if (isSeries) add("S$selectedSeason • Ep ${selectedEpisode.toIntOrNull() ?: selectedEpisode}")
                     }
                 }
-                val isStoryTv = effectiveMovie.isStoryTvServer || effectiveMovie.source.equals("storytv", ignoreCase = true) || effectiveMovie.isKukuTvServer || effectiveMovie.source.equals("kukutv", ignoreCase = true)
+                val isStoryTv = effectiveMovie.isStoryTvServer || effectiveMovie.source.equals("storytv", ignoreCase = true)
 
                 Column(
                     modifier = Modifier

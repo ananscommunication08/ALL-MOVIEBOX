@@ -1,7 +1,6 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import '../services/app_storage_service.dart';
-import '../services/kukutv_api_service.dart';
 import '../theme/clay_theme.dart';
 import '../widgets/clay_widgets.dart';
 import 'music_player_screen.dart';
@@ -316,9 +315,6 @@ class _HistoryGridCard extends StatelessWidget {
                   child: entry.coverUrl.isNotEmpty
                       ? CachedNetworkImage(
                           imageUrl: entry.coverUrl,
-                          httpHeaders: KukuTvApiService.imageHeadersForUrl(
-                            entry.coverUrl,
-                          ),
                           memCacheWidth: 360,
                           fit: BoxFit.fill,
                           placeholder: (_, __) =>

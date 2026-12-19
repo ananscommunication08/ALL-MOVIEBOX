@@ -9,7 +9,6 @@ import '../services/app_storage_service.dart';
 import '../services/device_controls_bridge.dart';
 import '../services/download_manager.dart';
 import '../services/freereels_api_service.dart';
-import '../services/kukutv_api_service.dart';
 import '../services/lookr_api_service.dart';
 import '../services/moviebox_api_service.dart';
 import '../services/music_playback_controller.dart';
@@ -69,8 +68,7 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
   bool get _allowShortsFromProps {
     final wantsShorts = widget.movie.isShortsContent ||
         widget.server == AppServer.server4 ||
-        widget.server == AppServer.server5 ||
-        widget.server == AppServer.server7;
+        widget.server == AppServer.server5;
     return !(wantsShorts && !widget.startFullscreen);
   }
 
@@ -96,8 +94,7 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
   late VideoAspectMode _aspectMode = (!widget.startFullscreen &&
           (widget.movie.isShortsContent ||
               widget.server == AppServer.server4 ||
-              widget.server == AppServer.server5 ||
-              widget.server == AppServer.server7))
+              widget.server == AppServer.server5))
       ? VideoAspectMode.fit
       : VideoAspectMode.stretch;
 
@@ -121,8 +118,7 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
   late bool _isShortsMode = !widget.startFullscreen &&
       (widget.movie.isShortsContent ||
           widget.server == AppServer.server4 ||
-          widget.server == AppServer.server5 ||
-          widget.server == AppServer.server7);
+          widget.server == AppServer.server5);
   bool _isSeries = false;
   late List<SeasonInfo> _seasons = widget.initialSeasons;
   List<DubLanguage> _dubs = [];
@@ -183,7 +179,6 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
       final isEpisodicShort = _isOfflineMode ||
           _currentMovie.isStoryTvServer ||
           _currentMovie.isFreeReelsServer ||
-          _currentMovie.isKukuTvServer ||
           _currentMovie.totalEpisodes > 1 ||
           _currentMovie.isSeries ||
           _seasons.isNotEmpty;
@@ -227,7 +222,6 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
       isShort: _isShortsMode,
       isStoryTvServer: _isStoryTv,
       isFreeReelsServer: _isFreeReels,
-      isKukuTvServer: _isKukuTv,
       source: _currentMovie.source,
     );
     AppStorageService.instance.recordVideoHistory(
@@ -641,10 +635,7 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
   bool get _isFreeReels =>
       _currentMovie.isFreeReelsServer || widget.server == AppServer.server5;
 
-  bool get _isKukuTv =>
-      _currentMovie.isKukuTvServer || widget.server == AppServer.server7;
-
-  bool get _isDramaServer => _isStoryTv || _isFreeReels || _isKukuTv;
+  bool get _isDramaServer => _isStoryTv || _isFreeReels;
 
   bool get _usePlaylistForReels =>
       !_isOfflineMode &&
@@ -821,7 +812,6 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
   Map<String, String> get _playbackHeaders {
     if (_isLookr) return LookrApiService.videoHeaders;
     if (_isStoryTv) return StoryTvApiService.playbackHeaders;
-    if (_isKukuTv) return KukuTvApiService.streamHeaders;
     if (!_isFreeReels) {
       return MovieBoxApiService.streamPlaybackHeaders;
     }
@@ -1062,10 +1052,6 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
     }
     if (_isFreeReels) {
       await _loadFreeReelsDetailAndPlay(gen: gen);
-      return;
-    }
-    if (_isKukuTv) {
-      await _loadKukuTvDetailAndPlay(gen: gen);
       return;
     }
 
@@ -1353,91 +1339,6 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
     }
   }
 
-  Future<void> _loadKukuTvDetailAndPlay({int? generation, int? gen}) async {
-    final activeGen = gen ?? generation ?? ++_streamLoadGeneration;
-    final slug =
-        _activeDetailPath.isNotEmpty ? _activeDetailPath : _activeSubjectId;
-    final epsFuture = KukuTvApiService.fetchEpisodes(slug, maxInitialPages: 3);
-    final detailFuture = KukuTvApiService.fetchShowDetail(slug);
-
-    final epsRes = await epsFuture;
-    if (!mounted || activeGen != _streamLoadGeneration) return;
-
-    final byIdx = <int, DramaEpisodeItem>{};
-    for (final ep in epsRes.episodes) {
-      byIdx[ep.index] = ep;
-    }
-    var effectiveTotal = epsRes.totalEpisodes > epsRes.episodes.length
-        ? epsRes.totalEpisodes
-        : (_currentMovie.totalEpisodes > epsRes.episodes.length
-            ? _currentMovie.totalEpisodes
-            : epsRes.episodes.length);
-    final fullList = <DramaEpisodeItem>[];
-    if (effectiveTotal > 0) {
-      for (var i = 1; i <= effectiveTotal; i++) {
-        fullList.add(
-          byIdx[i] ?? DramaEpisodeItem(index: i, title: 'Episode $i'),
-        );
-      }
-    } else {
-      fullList.addAll(epsRes.episodes);
-    }
-
-    final targetEp = fullList.any((e) => e.index == _selectedEpisode)
-        ? _selectedEpisode
-        : (fullList.isNotEmpty ? fullList.first.index : 1);
-
-    setState(() {
-      _isSeries = true;
-      _dramaEpisodes = fullList;
-      _selectedEpisode = targetEp;
-    });
-    _notifyLiveMetadata();
-    _syncReelPageToSelection();
-
-    unawaited(
-      detailFuture.then((detail) {
-        if (!mounted || activeGen != _streamLoadGeneration || detail == null) {
-          return;
-        }
-        setState(() {
-          if (detail.title.isNotEmpty) _activeTitle = detail.title;
-          if (detail.description.isNotEmpty) {
-            _activeDescription = detail.description;
-          }
-          if (detail.coverUrl.isNotEmpty) _activeCoverUrl = detail.coverUrl;
-          if (detail.backdropUrl.isNotEmpty) {
-            _activeBackdrop = detail.backdropUrl;
-          }
-          if (detail.genre.isNotEmpty) _activeGenre = detail.genre;
-          if (detail.country.isNotEmpty) _activeCountry = detail.country;
-          if (detail.totalEpisodes > _dramaEpisodes.length) {
-            final map = {for (final e in _dramaEpisodes) e.index: e};
-            _dramaEpisodes = [
-              for (var i = 1; i <= detail.totalEpisodes; i++)
-                map[i] ?? DramaEpisodeItem(index: i, title: 'Episode $i'),
-            ];
-          }
-        });
-        _notifyLiveMetadata();
-      }),
-    );
-
-    if (fullList.isNotEmpty) {
-      final prefetched =
-          fullList.where((e) => e.index == targetEp && e.url.isNotEmpty).firstOrNull;
-      await _loadDramaEpisodeStream(
-        targetEp,
-        generation: activeGen,
-        prefetchedUrl: prefetched?.url,
-      );
-    } else {
-      setState(() {
-        _isLoadingStream = false;
-        _streamError = 'No episodes available for this drama';
-      });
-    }
-  }
 
   Future<void> _loadDramaEpisodeStream(
     int epIndex, {
@@ -1486,41 +1387,6 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
       return;
     }
 
-    if (_isKukuTv) {
-      final slug =
-          _activeDetailPath.isNotEmpty ? _activeDetailPath : _activeSubjectId;
-      final cachedEp =
-          _dramaEpisodes.where((e) => e.index == epIndex).firstOrNull;
-      final String? url = (prefetchedUrl != null && prefetchedUrl.isNotEmpty)
-          ? prefetchedUrl
-          : ((cachedEp != null && cachedEp.url.isNotEmpty)
-              ? cachedEp.url
-              : await KukuTvApiService.fetchEpisodeStream(slug, epIndex));
-      if (!mounted || activeGen != _streamLoadGeneration) return;
-      if (url == null || url.isEmpty) {
-        setState(() {
-          _isLoadingStream = false;
-          _streamError = 'Could not resolve episode stream URL';
-        });
-        return;
-      }
-      var qualities = await KukuTvApiService.fetchHlsStreamQualities(url);
-      if (!mounted || activeGen != _streamLoadGeneration) return;
-      if (qualities.isEmpty) {
-        qualities = [
-          MovieStream(
-            id: 'kukutv_$epIndex',
-            resolution: '720',
-            format: url.toLowerCase().contains('.m3u8') ? 'HLS' : 'MP4',
-            url: url,
-            downloadUrl: url,
-          ),
-        ];
-      }
-      await _applyStreamsAndPlay(qualities, generation: activeGen);
-      _prefetchNextEpisodeIfShorts();
-      return;
-    }
 
     final showId = _activeSubjectId.isNotEmpty
         ? _activeSubjectId
@@ -1611,12 +1477,6 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
         detailPath: _activeDetailPath,
         se: _selectedSeason,
         ep: nextEp,
-      );
-    } else if (_isKukuTv) {
-      final slug =
-          _activeDetailPath.isNotEmpty ? _activeDetailPath : _activeSubjectId;
-      unawaited(
-        KukuTvApiService.prefetchEpisodePage(slug, episodeIndex: nextEp),
       );
     } else if (!_isStoryTv && !_isFreeReels) {
       MovieBoxApiService.prefetchPlayStreams(
@@ -2477,10 +2337,9 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
                 opacity: 0.45,
                 child: CachedNetworkImage(
                   imageUrl: _activeBackdrop,
-                  httpHeaders: KukuTvApiService.imageHeadersForUrl(
-                    _activeBackdrop,
-                    customHeaders: widget.movie.customHeaders,
-                  ),
+                  httpHeaders: widget.movie.customHeaders.isNotEmpty
+                      ? widget.movie.customHeaders
+                      : null,
                   fit: BoxFit.fill,
                   errorWidget: (_, __, ___) => const SizedBox.shrink(),
                 ),
@@ -2732,10 +2591,9 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
                                   CachedNetworkImage(
                                     imageUrl: _activeBackdrop,
                                     httpHeaders:
-                                        KukuTvApiService.imageHeadersForUrl(
-                                      _activeBackdrop,
-                                      customHeaders: widget.movie.customHeaders,
-                                    ),
+                                        widget.movie.customHeaders.isNotEmpty
+                                            ? widget.movie.customHeaders
+                                            : null,
                                     fit: BoxFit.fill,
                                     errorWidget: (_, __, ___) =>
                                         const SizedBox.shrink(),
@@ -2858,10 +2716,9 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
                               ? CachedNetworkImage(
                                   imageUrl: posterUrl,
                                   httpHeaders:
-                                      KukuTvApiService.imageHeadersForUrl(
-                                    posterUrl,
-                                    customHeaders: widget.movie.customHeaders,
-                                  ),
+                                      widget.movie.customHeaders.isNotEmpty
+                                          ? widget.movie.customHeaders
+                                          : null,
                                   memCacheWidth: 320,
                                   fit: BoxFit.fill,
                                   placeholder: (_, __) =>

@@ -2,7 +2,6 @@ import 'dart:async';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import '../models/movie_models.dart';
-import '../services/kukutv_api_service.dart';
 import '../theme/clay_theme.dart';
 import 'clay_widgets.dart';
 
@@ -193,10 +192,9 @@ class _TransparentPosterFrameState extends State<_TransparentPosterFrame> {
         ? fallbackUrl
         : (primaryUrl.isNotEmpty ? primaryUrl : fallbackUrl);
     final hasImage = cleanUrl.isNotEmpty;
-    final headers = KukuTvApiService.imageHeadersForUrl(
-      cleanUrl,
-      customHeaders: widget.httpHeaders ?? const {},
-    );
+    final headers = (widget.httpHeaders != null && widget.httpHeaders!.isNotEmpty)
+        ? widget.httpHeaders
+        : null;
     final imageChild = hasImage
         ? CachedNetworkImage(
             key: ValueKey('${cleanUrl}_r$_retryAttempt'),
@@ -322,11 +320,10 @@ class ClayPortraitMovieCard extends StatelessWidget {
         rawTitleImg.isNotEmpty && !isCollectionTile && !isStaff;
     final imageUrl =
         movie.coverUrl.isNotEmpty ? movie.coverUrl : movie.backdropUrl;
-    final rawS3Fallback = KukuTvApiService.fallbackRawImageUrl(imageUrl);
     final fallbackUrl =
         (movie.backdropUrl.isNotEmpty && movie.backdropUrl != imageUrl)
             ? movie.backdropUrl
-            : rawS3Fallback;
+            : '';
     final decodeW = (width != null && width! <= 105) ? 180 : 260;
 
     Widget? overlayWidget;
@@ -348,10 +345,9 @@ class ClayPortraitMovieCard extends StatelessWidget {
               height: (width != null && width! <= 105) ? 42 : 54,
               child: CachedNetworkImage(
                 imageUrl: rawTitleImg,
-                httpHeaders: KukuTvApiService.imageHeadersForUrl(
-                  rawTitleImg,
-                  customHeaders: movie.customHeaders,
-                ),
+                httpHeaders: movie.customHeaders.isNotEmpty
+                    ? movie.customHeaders
+                    : null,
                 memCacheWidth: decodeW,
                 fadeInDuration: Duration.zero,
                 fadeOutDuration: Duration.zero,
@@ -475,11 +471,10 @@ class ClayLandscapeMovieCard extends StatelessWidget {
         movie.backdropUrl.isNotEmpty ? movie.backdropUrl : movie.coverUrl;
     final decodeW = (width != null && width! <= 190) ? 350 : 420;
 
-    final rawS3Fallback = KukuTvApiService.fallbackRawImageUrl(imageUrl);
     final fallbackUrl =
         (movie.coverUrl.isNotEmpty && movie.coverUrl != imageUrl)
             ? movie.coverUrl
-            : rawS3Fallback;
+            : '';
 
     return _TransparentPosterFrame(
       imageUrl: imageUrl,

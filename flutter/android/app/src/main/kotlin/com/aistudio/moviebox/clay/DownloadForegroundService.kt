@@ -680,10 +680,6 @@ class DownloadForegroundService : Service() {
                 "User-Agent" to "okhttp/4.12.0",
                 "Accept" to "*/*"
             )
-            "server7", "server_7" -> mapOf(
-                "User-Agent" to "kukufm-android-reels/6.0.6",
-                "Accept" to "*/*"
-            )
             else -> mapOf(
                 "User-Agent" to "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36"
             )
@@ -1411,7 +1407,7 @@ class DownloadForegroundService : Service() {
     ) {
         if (videoChunks.isEmpty()) throw IllegalStateException("No video chunks")
 
-        // Single-chunk muxed MPEG-TS (e.g., KukuTV HLS VOD) already carries intact
+        // Single-chunk muxed MPEG-TS (e.g., HLS VOD) already carries intact
         // H.264 B-frame PTS/DTS ordering and ADTS-AAC sync. Android MediaMuxer drops
         // DTS and writes separate track anchors, corrupting B-frame playback/sync.
         // Preserving the raw MPEG-TS bytes losslessly lets Media3 TsExtractor play it cleanly.
