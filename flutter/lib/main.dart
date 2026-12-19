@@ -17,8 +17,8 @@ class _MovieBoxHttpOverrides extends HttpOverrides {
   @override
   HttpClient createHttpClient(SecurityContext? context) {
     return super.createHttpClient(context)
-      ..maxConnectionsPerHost = 12
-      ..connectionTimeout = const Duration(seconds: 5)
+      ..maxConnectionsPerHost = 24
+      ..connectionTimeout = const Duration(seconds: 12)
       ..idleTimeout = const Duration(seconds: 25);
   }
 }

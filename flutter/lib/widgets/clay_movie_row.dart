@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import '../models/movie_models.dart';
+import '../services/kukutv_api_service.dart';
 import '../theme/clay_theme.dart';
 import 'clay_widgets.dart';
 
@@ -117,33 +119,90 @@ class ClayMovieRow extends StatelessWidget {
   }
 }
 
-class _TransparentPosterFrame extends StatelessWidget {
+class _TransparentPosterFrame extends StatefulWidget {
   const _TransparentPosterFrame({
     required this.imageUrl,
     required this.memCacheWidth,
-    required this.maxWidthDiskCache,
     required this.radius,
     required this.fallbackIcon,
+    this.fallbackImageUrl = '',
+    this.httpHeaders,
     this.overlay,
   });
 
   final String imageUrl;
+  final String fallbackImageUrl;
+  final Map<String, String>? httpHeaders;
   final int memCacheWidth;
-  final int maxWidthDiskCache;
   final double radius;
   final Widget? overlay;
   final Widget fallbackIcon;
 
   @override
+  State<_TransparentPosterFrame> createState() =>
+      _TransparentPosterFrameState();
+}
+
+class _TransparentPosterFrameState extends State<_TransparentPosterFrame> {
+  bool _useFallback = false;
+  int _retryAttempt = 0;
+  Timer? _retryTimer;
+
+  @override
+  void didUpdateWidget(covariant _TransparentPosterFrame oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.imageUrl != widget.imageUrl ||
+        oldWidget.fallbackImageUrl != widget.fallbackImageUrl) {
+      _retryTimer?.cancel();
+      _useFallback = false;
+      _retryAttempt = 0;
+    }
+  }
+
+  @override
+  void dispose() {
+    _retryTimer?.cancel();
+    super.dispose();
+  }
+
+  void _handleImageError(String failedUrl) {
+    if (!mounted) return;
+    final cleanFallback = widget.fallbackImageUrl.trim();
+    if (!_useFallback && cleanFallback.isNotEmpty && cleanFallback != failedUrl) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || _useFallback) return;
+        setState(() => _useFallback = true);
+      });
+      return;
+    }
+    if (_retryAttempt < 1) {
+      _retryTimer?.cancel();
+      _retryTimer = Timer(const Duration(milliseconds: 900), () {
+        if (!mounted) return;
+        setState(() => _retryAttempt++);
+      });
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     final clay = context.clay;
-    final cleanUrl = imageUrl.trim();
+    final primaryUrl = widget.imageUrl.trim();
+    final fallbackUrl = widget.fallbackImageUrl.trim();
+    final cleanUrl = (_useFallback && fallbackUrl.isNotEmpty)
+        ? fallbackUrl
+        : (primaryUrl.isNotEmpty ? primaryUrl : fallbackUrl);
     final hasImage = cleanUrl.isNotEmpty;
+    final headers = KukuTvApiService.imageHeadersForUrl(
+      cleanUrl,
+      customHeaders: widget.httpHeaders ?? const {},
+    );
     final imageChild = hasImage
         ? CachedNetworkImage(
+            key: ValueKey('${cleanUrl}_r$_retryAttempt'),
             imageUrl: cleanUrl,
-            memCacheWidth: memCacheWidth,
-            maxWidthDiskCache: maxWidthDiskCache,
+            httpHeaders: headers,
+            memCacheWidth: widget.memCacheWidth,
             fadeInDuration: Duration.zero,
             fadeOutDuration: Duration.zero,
             placeholderFadeInDuration: Duration.zero,
@@ -152,30 +211,33 @@ class _TransparentPosterFrame extends StatelessWidget {
             width: double.infinity,
             height: double.infinity,
             placeholder: (_, __) => ColoredBox(color: clay.canvasDeep),
-            errorWidget: (_, __, ___) => Container(
-              color: clay.surfaceElevated,
-              child: fallbackIcon,
-            ),
+            errorWidget: (_, url, __) {
+              _handleImageError(url);
+              return Container(
+                color: clay.surfaceElevated,
+                child: widget.fallbackIcon,
+              );
+            },
           )
         : Container(
             color: clay.surfaceElevated,
-            child: fallbackIcon,
+            child: widget.fallbackIcon,
           );
 
     return Container(
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(radius),
+        borderRadius: BorderRadius.circular(widget.radius),
         color: Colors.transparent,
       ),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(radius),
-        child: overlay == null
+        borderRadius: BorderRadius.circular(widget.radius),
+        child: widget.overlay == null
             ? imageChild
             : Stack(
                 fit: StackFit.expand,
                 children: [
                   imageChild,
-                  overlay!,
+                  widget.overlay!,
                 ],
               ),
       ),
@@ -255,10 +317,16 @@ class ClayPortraitMovieCard extends StatelessWidget {
         (isCollectionTile || isStaff) ? null : movie.movieLanguageBadge;
     final hasLanguageBadge =
         languageBadge != null && languageBadge.isNotEmpty;
+    final rawTitleImg = movie.titleImageUrl.trim();
     final showTitleImage =
-        movie.titleImageUrl.trim().isNotEmpty && !isCollectionTile && !isStaff;
+        rawTitleImg.isNotEmpty && !isCollectionTile && !isStaff;
     final imageUrl =
         movie.coverUrl.isNotEmpty ? movie.coverUrl : movie.backdropUrl;
+    final rawS3Fallback = KukuTvApiService.fallbackRawImageUrl(imageUrl);
+    final fallbackUrl =
+        (movie.backdropUrl.isNotEmpty && movie.backdropUrl != imageUrl)
+            ? movie.backdropUrl
+            : rawS3Fallback;
     final decodeW = (width != null && width! <= 105) ? 180 : 260;
 
     Widget? overlayWidget;
@@ -278,37 +346,44 @@ class ClayPortraitMovieCard extends StatelessWidget {
               right: 0,
               bottom: 0,
               height: (width != null && width! <= 105) ? 42 : 54,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [
-                      Colors.transparent,
-                      Colors.black.withValues(alpha: 0.55),
-                    ],
-                  ),
+              child: CachedNetworkImage(
+                imageUrl: rawTitleImg,
+                httpHeaders: KukuTvApiService.imageHeadersForUrl(
+                  rawTitleImg,
+                  customHeaders: movie.customHeaders,
                 ),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 6,
+                memCacheWidth: decodeW,
+                fadeInDuration: Duration.zero,
+                fadeOutDuration: Duration.zero,
+                placeholderFadeInDuration: Duration.zero,
+                imageBuilder: (_, provider) => DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        Colors.transparent,
+                        Colors.black.withValues(alpha: 0.55),
+                      ],
+                    ),
                   ),
-                  child: Align(
-                    alignment: Alignment.bottomCenter,
-                    child: CachedNetworkImage(
-                      imageUrl: movie.titleImageUrl.trim(),
-                      memCacheWidth: decodeW,
-                      maxWidthDiskCache: decodeW + 40,
-                      fadeInDuration: Duration.zero,
-                      fadeOutDuration: Duration.zero,
-                      placeholderFadeInDuration: Duration.zero,
-                      fit: BoxFit.contain,
-                      placeholder: (_, __) => const SizedBox.shrink(),
-                      errorWidget: (_, __, ___) => const SizedBox.shrink(),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 6,
+                    ),
+                    child: Align(
+                      alignment: Alignment.bottomCenter,
+                      child: Image(
+                        image: provider,
+                        fit: BoxFit.contain,
+                        filterQuality: FilterQuality.low,
+                      ),
                     ),
                   ),
                 ),
+                placeholder: (_, __) => const SizedBox.shrink(),
+                errorWidget: (_, __, ___) => const SizedBox.shrink(),
               ),
             ),
         ],
@@ -317,8 +392,9 @@ class ClayPortraitMovieCard extends StatelessWidget {
 
     return _TransparentPosterFrame(
       imageUrl: imageUrl,
+      fallbackImageUrl: fallbackUrl,
+      httpHeaders: movie.customHeaders,
       memCacheWidth: decodeW,
-      maxWidthDiskCache: decodeW + 20,
       radius: 6,
       fallbackIcon: Icon(
         isStaff ? Icons.person_rounded : Icons.movie_creation_outlined,
@@ -399,10 +475,17 @@ class ClayLandscapeMovieCard extends StatelessWidget {
         movie.backdropUrl.isNotEmpty ? movie.backdropUrl : movie.coverUrl;
     final decodeW = (width != null && width! <= 190) ? 350 : 420;
 
+    final rawS3Fallback = KukuTvApiService.fallbackRawImageUrl(imageUrl);
+    final fallbackUrl =
+        (movie.coverUrl.isNotEmpty && movie.coverUrl != imageUrl)
+            ? movie.coverUrl
+            : rawS3Fallback;
+
     return _TransparentPosterFrame(
       imageUrl: imageUrl,
+      fallbackImageUrl: fallbackUrl,
+      httpHeaders: movie.customHeaders,
       memCacheWidth: decodeW,
-      maxWidthDiskCache: decodeW + 20,
       radius: 6,
       fallbackIcon: const SizedBox.shrink(),
       overlay: (languageBadge != null && languageBadge.isNotEmpty)

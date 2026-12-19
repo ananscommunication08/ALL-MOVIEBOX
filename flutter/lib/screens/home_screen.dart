@@ -1,4 +1,4 @@
-import 'dart:async' show unawaited;
+import 'dart:async' show Timer, unawaited;
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -590,7 +590,10 @@ class _HomeScreenState extends State<HomeScreen> {
           ResizeImage.resizeIfNeeded(
             memW,
             null,
-            CachedNetworkImageProvider(url, maxWidth: maxDiskW),
+            CachedNetworkImageProvider(
+              url,
+              headers: KukuTvApiService.imageHeadersForUrl(url),
+            ),
           ),
           context,
           onError: (_, __) {},
@@ -949,7 +952,10 @@ class _HomeScreenState extends State<HomeScreen> {
               ResizeImage.resizeIfNeeded(
                 memW,
                 null,
-                CachedNetworkImageProvider(url, maxWidth: memW + 20),
+                CachedNetworkImageProvider(
+                  url,
+                  headers: KukuTvApiService.imageHeadersForUrl(url),
+                ),
               ),
               context,
               onError: (_, __) {},
@@ -3165,7 +3171,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 }
 
-class _KukuTvUnknownCard extends StatelessWidget {
+class _KukuTvUnknownCard extends StatefulWidget {
   const _KukuTvUnknownCard({
     required this.movie,
     required this.isLanguageCard,
@@ -3181,51 +3187,202 @@ class _KukuTvUnknownCard extends StatelessWidget {
   final double cardHeight;
 
   @override
+  State<_KukuTvUnknownCard> createState() => _KukuTvUnknownCardState();
+}
+
+class _KukuTvUnknownCardState extends State<_KukuTvUnknownCard> {
+  bool _useFallbackUrl = false;
+  int _retryAttempt = 0;
+  Timer? _retryTimer;
+
+  static const Map<String, ({Color start, Color end, String glyph})>
+      _languageStyles = {
+    'hindi': (
+      start: Color(0xFF81419B),
+      end: Color(0xFFB88AD0),
+      glyph: 'हि',
+    ),
+    'english': (
+      start: Color(0xFFBA3D3B),
+      end: Color(0xFFE08684),
+      glyph: 'En',
+    ),
+    'telugu': (
+      start: Color(0xFF2C31BA),
+      end: Color(0xFF7C80E0),
+      glyph: 'తె',
+    ),
+    'bangla': (
+      start: Color(0xFF327E5B),
+      end: Color(0xFF7CB89B),
+      glyph: 'বা',
+    ),
+    'bengali': (
+      start: Color(0xFF327E5B),
+      end: Color(0xFF7CB89B),
+      glyph: 'বা',
+    ),
+    'tamil': (
+      start: Color(0xFF784522),
+      end: Color(0xFFC07A48),
+      glyph: 'த',
+    ),
+    'malayalam': (
+      start: Color(0xFFA59600),
+      end: Color(0xFFD9CE5C),
+      glyph: 'മ',
+    ),
+    'kannada': (
+      start: Color(0xFF017D97),
+      end: Color(0xFF5CB6CA),
+      glyph: 'ಕ',
+    ),
+  };
+
+  static const List<(Color, Color)> _genreFallbacks = [
+    (Color(0xFF5E3F1E), Color(0xFF2C1E10)),
+    (Color(0xFF144E5A), Color(0xFF0C2A32)),
+    (Color(0xFF4A285C), Color(0xFF241330)),
+    (Color(0xFF5C2432), Color(0xFF2D1219)),
+    (Color(0xFF1E4A36), Color(0xFF0F261C)),
+    (Color(0xFF243B64), Color(0xFF121E36)),
+  ];
+
+  @override
+  void didUpdateWidget(covariant _KukuTvUnknownCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.movie.backdropUrl != widget.movie.backdropUrl ||
+        oldWidget.movie.coverUrl != widget.movie.coverUrl) {
+      _retryTimer?.cancel();
+      _useFallbackUrl = false;
+      _retryAttempt = 0;
+    }
+  }
+
+  @override
+  void dispose() {
+    _retryTimer?.cancel();
+    super.dispose();
+  }
+
+  void _handleImageError(String failedUrl, String rawFallback) {
+    if (!mounted) return;
+    if (!_useFallbackUrl && rawFallback.isNotEmpty && rawFallback != failedUrl) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || _useFallbackUrl) return;
+        setState(() => _useFallbackUrl = true);
+      });
+      return;
+    }
+    if (_retryAttempt < 1) {
+      _retryTimer?.cancel();
+      _retryTimer = Timer(const Duration(milliseconds: 900), () {
+        if (!mounted) return;
+        setState(() => _retryAttempt++);
+      });
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final clay = context.clay;
-    final imageUrl = movie.backdropUrl.trim().isNotEmpty
-        ? movie.backdropUrl.trim()
-        : movie.coverUrl.trim();
-    final cardLabel = movie.genre.trim().isNotEmpty
-        ? movie.genre.trim()
-        : movie.description.trim();
+    final primaryUrl = widget.movie.backdropUrl.trim().isNotEmpty
+        ? widget.movie.backdropUrl.trim()
+        : widget.movie.coverUrl.trim();
+    final rawFallback = KukuTvApiService.fallbackRawImageUrl(primaryUrl);
+    final imageUrl =
+        (_useFallbackUrl && rawFallback.isNotEmpty) ? rawFallback : primaryUrl;
+    final cardLabel = widget.movie.genre.trim().isNotEmpty
+        ? widget.movie.genre.trim()
+        : widget.movie.description.trim();
+    final langKey = cardLabel.toLowerCase();
+    final langStyle =
+        widget.isLanguageCard ? _languageStyles[langKey] : null;
+    final genreColors = _genreFallbacks[
+        langKey.hashCode.abs() % _genreFallbacks.length];
+    final gradStart = langStyle?.start ?? genreColors.$1;
+    final gradEnd = langStyle?.end ?? genreColors.$2;
+
+    Widget buildFallbackBackdrop() {
+      return DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.centerLeft,
+            end: Alignment.centerRight,
+            colors: [gradStart, gradEnd],
+          ),
+        ),
+        child: (langStyle != null && langStyle.glyph.isNotEmpty)
+            ? Align(
+                alignment: Alignment.centerRight,
+                child: Padding(
+                  padding: const EdgeInsets.only(right: 16),
+                  child: Text(
+                    langStyle.glyph,
+                    style: TextStyle(
+                      color: Colors.white.withValues(alpha: 0.90),
+                      fontSize: 28,
+                      fontWeight: FontWeight.w800,
+                      height: 1.0,
+                    ),
+                  ),
+                ),
+              )
+            : const SizedBox.shrink(),
+      );
+    }
 
     return ClayTapScale(
-      onTap: onTap,
+      onTap: widget.onTap,
       pressedScale: 0.96,
       child: ClipRRect(
         borderRadius: BorderRadius.circular(10),
         child: SizedBox(
-          width: cardWidth,
-          height: cardHeight,
+          width: widget.cardWidth,
+          height: widget.cardHeight,
           child: Stack(
             fit: StackFit.expand,
             children: [
-              ColoredBox(color: clay.surfaceElevated),
+              buildFallbackBackdrop(),
               if (imageUrl.isNotEmpty)
                 CachedNetworkImage(
+                  key: ValueKey('${imageUrl}_r$_retryAttempt'),
                   imageUrl: imageUrl,
+                  httpHeaders: KukuTvApiService.imageHeadersForUrl(
+                    imageUrl,
+                    customHeaders: widget.movie.customHeaders,
+                  ),
                   memCacheWidth: 376,
-                  maxWidthDiskCache: 400,
                   fadeInDuration: Duration.zero,
                   fadeOutDuration: Duration.zero,
                   placeholderFadeInDuration: Duration.zero,
                   filterQuality: FilterQuality.low,
-                  fit: BoxFit.fill,
-                  placeholder: (_, __) =>
-                      ColoredBox(color: clay.surfaceElevated),
-                  errorWidget: (_, __, ___) =>
-                      ColoredBox(color: clay.surfaceElevated),
+                  imageBuilder: (_, provider) => DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: widget.isLanguageCard
+                          ? Color.lerp(gradStart, Colors.white, 0.86)
+                          : Colors.transparent,
+                    ),
+                    child: Image(
+                      image: provider,
+                      fit: BoxFit.fill,
+                      filterQuality: FilterQuality.low,
+                    ),
+                  ),
+                  placeholder: (_, __) => buildFallbackBackdrop(),
+                  errorWidget: (_, url, __) {
+                    _handleImageError(url, rawFallback);
+                    return buildFallbackBackdrop();
+                  },
                 ),
               DecoratedBox(
                 decoration: BoxDecoration(
                   gradient: LinearGradient(
                     begin: Alignment.centerLeft,
                     end: Alignment.centerRight,
-                    stops: isLanguageCard
+                    stops: widget.isLanguageCard
                         ? const [0.0, 0.55]
                         : const [0.0, 0.65, 1.0],
-                    colors: isLanguageCard
+                    colors: widget.isLanguageCard
                         ? [
                             Colors.black.withValues(alpha: 0.16),
                             Colors.transparent,
@@ -3242,7 +3399,7 @@ class _KukuTvUnknownCard extends StatelessWidget {
                 Positioned(
                   left: 12,
                   bottom: 11,
-                  right: isLanguageCard ? 54 : 14,
+                  right: widget.isLanguageCard ? 54 : 14,
                   child: Text(
                     cardLabel,
                     maxLines: 1,

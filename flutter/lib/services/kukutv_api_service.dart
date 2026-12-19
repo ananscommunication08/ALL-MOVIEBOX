@@ -188,8 +188,11 @@ class KukuTvApiService {
     int width = 360,
     int quality = 70,
   }) {
-    final trimmed = rawUrl.trim();
+    var trimmed = rawUrl.trim();
     if (trimmed.isEmpty) return '';
+    if (trimmed.toLowerCase().startsWith('http://images.cdn.kukufm.com/')) {
+      trimmed = 'https://${trimmed.substring('http://'.length)}';
+    }
     const prefix = 'https://images.cdn.kukufm.com/';
     if (trimmed.toLowerCase().startsWith(prefix)) {
       final rest = trimmed.substring(prefix.length);
@@ -209,6 +212,35 @@ class KukuTvApiService {
       return '${prefix}f:webp/w:$width/q:$quality/$trimmed';
     }
     return trimmed;
+  }
+
+  /// Returns HTTP headers required by KukuFM's image CDN. Cloudflare rejects
+  /// the default Dart User-Agent on `images.cdn.kukufm.com` with HTTP 403.
+  static Map<String, String>? imageHeadersForUrl(
+    String url, {
+    Map<String, String> customHeaders = const {},
+  }) {
+    if (customHeaders.isNotEmpty) return customHeaders;
+    final lower = url.trim().toLowerCase();
+    if (lower.contains('kukufm.com') || lower.contains('ixadrama.in')) {
+      return streamHeaders;
+    }
+    return null;
+  }
+
+  /// Unwraps a `images.cdn.kukufm.com/f:webp/.../https://...` transform URL
+  /// back to its direct origin S3 URL for fallback loading.
+  static String fallbackRawImageUrl(String url) {
+    final trimmed = url.trim();
+    const prefix = 'https://images.cdn.kukufm.com/';
+    if (!trimmed.toLowerCase().startsWith(prefix)) return '';
+    final rest = trimmed.substring(prefix.length);
+    final idx = rest.indexOf('https://');
+    if (idx > 0) return rest.substring(idx);
+    if (idx == 0) return rest;
+    final httpIdx = rest.indexOf('http://');
+    if (httpIdx >= 0) return rest.substring(httpIdx);
+    return '';
   }
 
   /// Strips native-script suffix like "Hindi • हिंदी" to English-only "Hindi".

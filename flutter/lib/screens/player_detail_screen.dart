@@ -2477,6 +2477,10 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
                 opacity: 0.45,
                 child: CachedNetworkImage(
                   imageUrl: _activeBackdrop,
+                  httpHeaders: KukuTvApiService.imageHeadersForUrl(
+                    _activeBackdrop,
+                    customHeaders: widget.movie.customHeaders,
+                  ),
                   fit: BoxFit.fill,
                   errorWidget: (_, __, ___) => const SizedBox.shrink(),
                 ),
@@ -2727,6 +2731,11 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
                                 else if (_activeBackdrop.isNotEmpty)
                                   CachedNetworkImage(
                                     imageUrl: _activeBackdrop,
+                                    httpHeaders:
+                                        KukuTvApiService.imageHeadersForUrl(
+                                      _activeBackdrop,
+                                      customHeaders: widget.movie.customHeaders,
+                                    ),
                                     fit: BoxFit.fill,
                                     errorWidget: (_, __, ___) =>
                                         const SizedBox.shrink(),
@@ -2848,6 +2857,11 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
                           child: posterUrl.isNotEmpty
                               ? CachedNetworkImage(
                                   imageUrl: posterUrl,
+                                  httpHeaders:
+                                      KukuTvApiService.imageHeadersForUrl(
+                                    posterUrl,
+                                    customHeaders: widget.movie.customHeaders,
+                                  ),
                                   memCacheWidth: 320,
                                   fit: BoxFit.fill,
                                   placeholder: (_, __) =>
