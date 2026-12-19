@@ -212,7 +212,6 @@ class KukuTvApiService {
   }
 
   /// Strips native-script suffix like "Hindi • हिंदी" to English-only "Hindi".
-  @visibleForTesting
   static String cleanSearchLanguageTitle(String rawTitle, {String slug = ''}) {
     final beforeBullet =
         rawTitle.split('•').first.split('·').first.trim();
