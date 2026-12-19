@@ -90,10 +90,16 @@ data class KukuTvSearchResult(
 object KukuTvApiClient {
     private const val TAG = "KukuTvApiClient"
     const val BASE_URL = "https://kukurlx.ixadrama.in"
+    const val FALLBACK_BASE_URL = "https://kukufm.com"
 
     const val USER_AGENT = "kukufm-android-reels/6.0.6"
-    private const val AUTH_HEADER =
-        "jwt eyJhbGciOiJIUzUxMiIsInR5cCI6IkpXVCJ9.eyJ1c2VyX2lkIjo0MjY3NjU4MTYsImV4cCI6MTc5NzY1MTc4Mywic3ViX3Byb2ZpbGVfaWQiOjEyMzg2MDU4MSwidW5pcXVlX2lkIjoiMWJhNWZhM2YtOGU4OS00MzhhLWJiYzEtZmQ4ODQ5N2Q3OGUxIn0.pJkol-X0vxWiqYKBpAvlPiRDksO-DTS5E2YVeDjXlbPUi-8N7XL8dIQ6yjeL0HTOASY8Zbw5ePngqqGOzKH_EA"
+
+    @Volatile
+    private var activeAuthHeader: String = ""
+
+    @Volatile
+    private var primaryHostDownUntilMs: Long = 0L
+    private const val PRIMARY_HOST_COOLDOWN_MS = 2 * 60 * 1000L
 
     val STREAM_HEADERS: Map<String, String> = mapOf(
         "User-Agent" to USER_AGENT,
@@ -190,7 +196,68 @@ object KukuTvApiClient {
     }
 
     @Volatile
-    private var isAuthTokenRejected: Boolean = false
+    private var isHomeV3AuthRejected: Boolean = false
+
+    @Volatile
+    private var isSearchV3AuthRejected: Boolean = false
+
+    internal fun isJwtExpired(authHeader: String): Boolean {
+        val trimmed = authHeader.trim()
+        if (trimmed.isBlank()) return true
+        val token = trimmed.replace(Regex("^(jwt|bearer)\\s+", RegexOption.IGNORE_CASE), "").trim()
+        val parts = token.split('.')
+        if (parts.size != 3) return true
+        return try {
+            val payloadBytes = android.util.Base64.decode(
+                parts[1],
+                android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING
+            )
+            val exp = JSONObject(String(payloadBytes, Charsets.UTF_8)).optLong("exp", 0L)
+            if (exp <= 0L) return true
+            val nowSec = System.currentTimeMillis() / 1000L
+            nowSec >= (exp - 60L)
+        } catch (_: Exception) {
+            true
+        }
+    }
+
+    fun setAuthToken(rawToken: String) {
+        val trimmed = rawToken.trim()
+        if (trimmed.isBlank()) return
+        val formatted = if (Regex("^(jwt|bearer)\\s+", RegexOption.IGNORE_CASE).containsMatchIn(trimmed)) {
+            trimmed
+        } else {
+            "jwt $trimmed"
+        }
+        if (!isJwtExpired(formatted)) {
+            activeAuthHeader = formatted
+            isHomeV3AuthRejected = false
+            isSearchV3AuthRejected = false
+        }
+    }
+
+    private fun hasValidAuthToken(): Boolean =
+        activeAuthHeader.isNotBlank() && !isJwtExpired(activeAuthHeader)
+
+    fun resetSessionForRefresh() {
+        isHomeV3AuthRejected = false
+        isSearchV3AuthRejected = false
+        primaryHostDownUntilMs = 0L
+        if (isJwtExpired(activeAuthHeader)) {
+            activeAuthHeader = ""
+        }
+        homeFeedCache.keys.removeAll { it.endsWith("_1") }
+    }
+
+    private fun captureRefreshedToken(headers: okhttp3.Headers) {
+        for (name in listOf("x-auth-token", "x-jwt-token", "x-access-token", "authorization")) {
+            val value = headers[name]
+            if (!value.isNullOrBlank()) {
+                setAuthToken(value)
+                return
+            }
+        }
+    }
 
     private data class CachedHomeEntry(val feed: KukuTvHomeFeed, val timestampMs: Long)
     private val homeFeedCache = ConcurrentHashMap<String, CachedHomeEntry>()
@@ -232,17 +299,25 @@ object KukuTvApiClient {
             .build()
     }
 
+    private val probeHttpClient: OkHttpClient by lazy {
+        httpClient.newBuilder()
+            .connectTimeout(3500, TimeUnit.MILLISECONDS)
+            .readTimeout(3500, TimeUnit.MILLISECONDS)
+            .build()
+    }
+
     private fun buildRequest(url: String, includeAuth: Boolean = false): Request {
+        val attachAuth = includeAuth && hasValidAuthToken()
         return Request.Builder()
             .url(url)
             .header("User-Agent", USER_AGENT)
             .header("Accept-Encoding", "gzip")
-            .header("cache-control", "max-age=5")
+            .header("cache-control", "no-cache")
             .header("content-type", "application/json")
             .header("client-country", "IN")
             .apply {
-                if (includeAuth && !isAuthTokenRejected) {
-                    header("authorization", AUTH_HEADER)
+                if (attachAuth) {
+                    header("authorization", activeAuthHeader)
                 }
             }
             .header("install-source", "google_play")
@@ -256,36 +331,105 @@ object KukuTvApiClient {
             .build()
     }
 
-    private fun executeGet(pathOrUrl: String, requireAuth: Boolean = false): String? {
-        val fullUrl = if (pathOrUrl.startsWith("http://") || pathOrUrl.startsWith("https://")) {
-            pathOrUrl
-        } else {
-            val cleanPath = if (pathOrUrl.startsWith("/")) pathOrUrl else "/$pathOrUrl"
-            "$BASE_URL$cleanPath"
+    private fun extractRelativePath(pathOrUrl: String): String? {
+        val trimmed = pathOrUrl.trim()
+        if (trimmed.isBlank()) return null
+        if (!trimmed.startsWith("http://") && !trimmed.startsWith("https://")) {
+            return if (trimmed.startsWith("/")) trimmed else "/$trimmed"
         }
-        val isV3 = fullUrl.contains("/api/v3/")
-        val shouldIncludeAuth = (requireAuth || isV3) && !isAuthTokenRejected
-        if (isV3 && isAuthTokenRejected) return null
-
         return try {
-            httpClient.newCall(buildRequest(fullUrl, includeAuth = shouldIncludeAuth)).execute().use { resp ->
-                if (resp.code == 401 || resp.code == 403) {
-                    if (shouldIncludeAuth) {
-                        isAuthTokenRejected = true
-                        Log.w(TAG, "KukuTV v3 auth token expired/rejected (HTTP ${resp.code}); switching to public no-auth API")
-                    }
-                    return null
-                }
-                if (!resp.isSuccessful) {
+            val uri = java.net.URI(trimmed)
+            val host = uri.host?.lowercase().orEmpty()
+            if (host == "kukurlx.ixadrama.in" || host == "kukufm.com" || host.endsWith(".kukufm.com")) {
+                val query = uri.rawQuery?.let { "?$it" }.orEmpty()
+                "${uri.rawPath}$query"
+            } else {
+                null
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private data class HostResult(val body: String?, val statusCode: Int, val networkFailed: Boolean)
+
+    private fun getSingleHost(
+        client: OkHttpClient,
+        fullUrl: String,
+        includeAuth: Boolean
+    ): HostResult {
+        return try {
+            client.newCall(buildRequest(fullUrl, includeAuth = includeAuth)).execute().use { resp ->
+                captureRefreshedToken(resp.headers)
+                if (resp.isSuccessful) {
+                    val body = resp.body?.string()?.takeIf { it.isNotBlank() }
+                    HostResult(body, resp.code, false)
+                } else {
                     Log.w(TAG, "GET $fullUrl HTTP ${resp.code}")
-                    return null
+                    HostResult(null, resp.code, resp.code >= 500)
                 }
-                resp.body?.string()?.takeIf { it.isNotBlank() }
             }
         } catch (e: Exception) {
             Log.w(TAG, "GET failed $fullUrl: ${e.message}")
-            null
+            HostResult(null, 0, true)
         }
+    }
+
+    private fun executeGet(pathOrUrl: String, requireAuth: Boolean = false): String? {
+        val trimmed = pathOrUrl.trim()
+        if (trimmed.isBlank()) return null
+
+        val relativePath = extractRelativePath(trimmed)
+        val checkPath = relativePath ?: trimmed
+        val isHomeV3 = checkPath.contains("/api/v3/home/")
+        val isSearchV3 = checkPath.contains("/api/v3/search/")
+        val isV3 = checkPath.contains("/api/v3/")
+
+        if (isHomeV3 && isHomeV3AuthRejected) return null
+        if (isSearchV3 && isSearchV3AuthRejected) return null
+
+        val shouldIncludeAuth = requireAuth || isV3
+
+        if (relativePath == null) {
+            return getSingleHost(httpClient, trimmed, includeAuth = shouldIncludeAuth).body
+        }
+
+        val nowMs = System.currentTimeMillis()
+        val primaryInCooldown = nowMs < primaryHostDownUntilMs
+
+        if (!primaryInCooldown) {
+            val primaryRes = getSingleHost(probeHttpClient, "$BASE_URL$relativePath", includeAuth = shouldIncludeAuth)
+            if (primaryRes.body != null) return primaryRes.body
+            if (primaryRes.statusCode == 401 || primaryRes.statusCode == 403) {
+                if (shouldIncludeAuth && hasValidAuthToken()) {
+                    if (isHomeV3) isHomeV3AuthRejected = true
+                    else if (isSearchV3) isSearchV3AuthRejected = true
+                }
+                if (isV3 && !hasValidAuthToken()) return null
+            }
+            if (primaryRes.networkFailed) {
+                primaryHostDownUntilMs = System.currentTimeMillis() + PRIMARY_HOST_COOLDOWN_MS
+            }
+            if (!primaryRes.networkFailed &&
+                primaryRes.statusCode != 401 &&
+                primaryRes.statusCode != 403 &&
+                primaryRes.statusCode != 404
+            ) {
+                return null
+            }
+        }
+
+        if (isV3 && !hasValidAuthToken()) return null
+
+        val fallbackRes = getSingleHost(httpClient, "$FALLBACK_BASE_URL$relativePath", includeAuth = shouldIncludeAuth)
+        if (fallbackRes.statusCode == 401 || fallbackRes.statusCode == 403) {
+            if (shouldIncludeAuth) {
+                if (isHomeV3) isHomeV3AuthRejected = true
+                else if (isSearchV3) isSearchV3AuthRejected = true
+            }
+            return null
+        }
+        return fallbackRes.body
     }
 
     private fun rememberTitle(title: String) {
@@ -309,6 +453,7 @@ object KukuTvApiClient {
         val showObj = obj.optJSONObject("show") ?: obj
         val showType = showObj.optString("show_type", "").trim()
         if (showType.isNotBlank() && !showType.equals("reel", ignoreCase = true)) return null
+        if (showObj.has("is_reel") && !showObj.optBoolean("is_reel", true)) return null
 
         val uri = obj.optString("uri", "").ifBlank { showObj.optString("uri", "") }.trim()
         val slugFromUri = Regex("""kukufm/show/([^/?#]+)""").find(uri)?.groupValues?.get(1).orEmpty()
@@ -892,7 +1037,9 @@ object KukuTvApiClient {
     ): KukuTvHomeFeed = withContext(Dispatchers.IO) {
         val cleanTab = tabSlug.ifBlank { "popular" }
         val cacheKey = "${cleanTab}_$page"
-        if (!forceRefresh && page == 1) {
+        if (forceRefresh) {
+            resetSessionForRefresh()
+        } else if (page == 1) {
             val cached = homeFeedCache[cacheKey]
             if (cached != null &&
                 (System.currentTimeMillis() - cached.timestampMs) < HOME_CACHE_TTL_MS &&
@@ -1379,9 +1526,14 @@ object KukuTvApiClient {
         if (v3Body != null) {
             return@withContext parseSearchResponse(v3Body, requestedLanguageId = effectiveLangId)
         }
-        val v22Body = executeGet("/api/v2.2/search/?q=$encoded&page=$page", requireAuth = false)
+        val v22Body = executeGet("/api/v2.2/search/?q=$encoded$langParam&page=$page", requireAuth = false)
             ?: return@withContext KukuTvSearchResult()
-        parseSearchResponse(v22Body, requestedLanguageId = effectiveLangId)
+        val parsed = parseSearchResponse(v22Body, requestedLanguageId = effectiveLangId)
+        if (parsed.languages.isEmpty()) {
+            parsed.copy(languages = DEFAULT_SEARCH_LANGUAGES, selectedLanguageId = effectiveLangId)
+        } else {
+            parsed
+        }
     }
 
     suspend fun searchShows(query: String, page: Int = 1): List<MovieItem> {

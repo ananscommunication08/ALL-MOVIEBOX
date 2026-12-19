@@ -1245,7 +1245,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             loadFreeReelsFeed()
         }
         if (server == AppServer.SERVER_7 && _uiState.value.kukuTvSections.isEmpty() && _uiState.value.kukuTvItems.isEmpty()) {
-            loadKukuTvFeed()
+            loadKukuTvFeed(isRefresh = true)
         }
     }
 

@@ -107,10 +107,12 @@ class KukuTvApiService {
 
   static final http.Client _http = http.Client();
   static const String baseUrl = 'https://kukurlx.ixadrama.in';
+  static const String fallbackBaseUrl = 'https://kukufm.com';
   static const String userAgent = 'kukufm-android-reels/6.0.6';
 
-  static const String _authHeader =
-      'jwt eyJhbGciOiJIUzUxMiIsInR5cCI6IkpXVCJ9.eyJ1c2VyX2lkIjo0MjY3NjU4MTYsImV4cCI6MTc5NzY1MTc4Mywic3ViX3Byb2ZpbGVfaWQiOjEyMzg2MDU4MSwidW5pcXVlX2lkIjoiMWJhNWZhM2YtOGU4OS00MzhhLWJiYzEtZmQ4ODQ5N2Q3OGUxIn0.pJkol-X0vxWiqYKBpAvlPiRDksO-DTS5E2YVeDjXlbPUi-8N7XL8dIQ6yjeL0HTOASY8Zbw5ePngqqGOzKH_EA';
+  static String _activeAuthHeader = '';
+  static DateTime? _primaryHostDownUntil;
+  static const Duration _primaryHostCooldown = Duration(minutes: 2);
 
   static const Map<String, String> streamHeaders = {
     'User-Agent': userAgent,
@@ -259,13 +261,84 @@ class KukuTvApiService {
     return rawTitle.trim();
   }
 
+  /// Returns true if the given JWT header is empty, malformed, or expired
+  /// (within a 60-second safety buffer).
+  @visibleForTesting
+  static bool isJwtExpired(String authHeader) {
+    final trimmed = authHeader.trim();
+    if (trimmed.isEmpty) return true;
+    final token = trimmed
+        .replaceFirst(RegExp(r'^(jwt|bearer)\s+', caseSensitive: false), '')
+        .trim();
+    final parts = token.split('.');
+    if (parts.length != 3) return true;
+    try {
+      final normalized = base64Url.normalize(parts[1]);
+      final decoded = utf8.decode(base64Url.decode(normalized));
+      final payload = jsonDecode(decoded);
+      if (payload is! Map<String, dynamic>) return true;
+      final exp = _parseInt(payload['exp']);
+      if (exp <= 0) return true;
+      final nowSec = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+      return nowSec >= (exp - 60);
+    } catch (_) {
+      return true;
+    }
+  }
+
+  /// Stores a fresh JWT only if it is valid and not expired.
+  static void setAuthToken(String rawToken) {
+    final trimmed = rawToken.trim();
+    if (trimmed.isEmpty) return;
+    final formatted = RegExp(r'^(jwt|bearer)\s+', caseSensitive: false)
+            .hasMatch(trimmed)
+        ? trimmed
+        : 'jwt $trimmed';
+    if (!isJwtExpired(formatted)) {
+      _activeAuthHeader = formatted;
+      _isHomeV3AuthRejected = false;
+      _isSearchV3AuthRejected = false;
+    }
+  }
+
+  static bool get _hasValidAuthToken =>
+      _activeAuthHeader.isNotEmpty && !isJwtExpired(_activeAuthHeader);
+
+  /// Resets auth-rejection flags, host failover cooldown, and page-1 cache so
+  /// app open and pull-to-refresh always probe fresh state and latest data.
+  static void resetSessionForRefresh() {
+    _isHomeV3AuthRejected = false;
+    _isSearchV3AuthRejected = false;
+    _primaryHostDownUntil = null;
+    if (isJwtExpired(_activeAuthHeader)) {
+      _activeAuthHeader = '';
+    }
+    _homeFeedCache.removeWhere((key, _) => key.endsWith('_1'));
+  }
+
+  static void _captureRefreshedToken(Map<String, String> responseHeaders) {
+    for (final key in const [
+      'x-auth-token',
+      'x-jwt-token',
+      'x-access-token',
+      'authorization',
+    ]) {
+      final value = responseHeaders[key];
+      if (value != null && value.trim().isNotEmpty) {
+        setAuthToken(value);
+        return;
+      }
+    }
+  }
+
   static Map<String, String> _headers({bool includeAuth = false}) {
+    final attachAuth = includeAuth && _hasValidAuthToken;
     return {
       'User-Agent': userAgent,
-      'cache-control': 'max-age=5',
+      'cache-control': 'no-cache',
       'content-type': 'application/json',
       'client-country': 'IN',
-      if (includeAuth) 'authorization': _authHeader,
+      if (attachAuth) 'authorization': _activeAuthHeader,
       'install-source': 'google_play',
       'lang': 'english',
       'app-version': '60006',
@@ -276,48 +349,144 @@ class KukuTvApiService {
     };
   }
 
+  static String? _extractRelativePath(String pathOrUrl) {
+    final trimmed = pathOrUrl.trim();
+    if (trimmed.isEmpty) return null;
+    if (!trimmed.startsWith('http://') && !trimmed.startsWith('https://')) {
+      return trimmed.startsWith('/') ? trimmed : '/$trimmed';
+    }
+    final uri = Uri.tryParse(trimmed);
+    if (uri == null) return null;
+    final host = uri.host.toLowerCase();
+    if (host == 'kukurlx.ixadrama.in' ||
+        host == 'kukufm.com' ||
+        host.endsWith('.kukufm.com')) {
+      final query = uri.hasQuery ? '?${uri.query}' : '';
+      return '${uri.path}$query';
+    }
+    return null;
+  }
+
+  static Future<({String? body, int statusCode, bool networkFailed})>
+      _getSingleHost(
+    String fullUrl, {
+    required bool includeAuth,
+    required Duration timeout,
+  }) async {
+    try {
+      final resp = await _http
+          .get(
+            Uri.parse(fullUrl),
+            headers: _headers(includeAuth: includeAuth),
+          )
+          .timeout(timeout);
+      _captureRefreshedToken(resp.headers);
+      if (resp.statusCode >= 200 &&
+          resp.statusCode < 300 &&
+          resp.bodyBytes.isNotEmpty) {
+        return (
+          body: utf8.decode(resp.bodyBytes, allowMalformed: true),
+          statusCode: resp.statusCode,
+          networkFailed: false,
+        );
+      }
+      return (
+        body: null,
+        statusCode: resp.statusCode,
+        networkFailed: resp.statusCode >= 500,
+      );
+    } catch (_) {
+      return (body: null, statusCode: 0, networkFailed: true);
+    }
+  }
+
   static Future<String?> _executeGet(
     String pathOrUrl, {
     bool requireAuth = false,
     Duration timeout = const Duration(seconds: 10),
   }) async {
-    final fullUrl =
-        (pathOrUrl.startsWith('http://') || pathOrUrl.startsWith('https://'))
-            ? pathOrUrl
-            : '$baseUrl${pathOrUrl.startsWith('/') ? pathOrUrl : '/$pathOrUrl'}';
-    final isHomeV3 = fullUrl.contains('/api/v3/home/');
-    final isSearchV3 = fullUrl.contains('/api/v3/search/');
-    final isV3 = fullUrl.contains('/api/v3/');
+    final trimmed = pathOrUrl.trim();
+    if (trimmed.isEmpty) return null;
+
+    final relativePath = _extractRelativePath(trimmed);
+    final checkPath = relativePath ?? trimmed;
+    final isHomeV3 = checkPath.contains('/api/v3/home/');
+    final isSearchV3 = checkPath.contains('/api/v3/search/');
+    final isV3 = checkPath.contains('/api/v3/');
 
     if (isHomeV3 && _isHomeV3AuthRejected) return null;
     if (isSearchV3 && _isSearchV3AuthRejected) return null;
 
     final shouldIncludeAuth = requireAuth || isV3;
 
-    try {
-      final resp = await _http
-          .get(
-            Uri.parse(fullUrl),
-            headers: _headers(includeAuth: shouldIncludeAuth),
-          )
-          .timeout(timeout);
-      if (resp.statusCode == 401 || resp.statusCode == 403) {
-        if (shouldIncludeAuth) {
+    // External absolute URL outside kukurlx/kukufm hosts.
+    if (relativePath == null) {
+      final res = await _getSingleHost(
+        trimmed,
+        includeAuth: shouldIncludeAuth,
+        timeout: timeout,
+      );
+      return res.body;
+    }
+
+    final now = DateTime.now();
+    final primaryInCooldown = _primaryHostDownUntil != null &&
+        now.isBefore(_primaryHostDownUntil!);
+
+    // 1. Try primary proxy host first (snappy probe so downtime doesn't stall).
+    if (!primaryInCooldown) {
+      final primaryTimeout = timeout > const Duration(milliseconds: 3500)
+          ? const Duration(milliseconds: 3500)
+          : timeout;
+      final primaryRes = await _getSingleHost(
+        '$baseUrl$relativePath',
+        includeAuth: shouldIncludeAuth,
+        timeout: primaryTimeout,
+      );
+      if (primaryRes.body != null) return primaryRes.body;
+      if (primaryRes.statusCode == 401 || primaryRes.statusCode == 403) {
+        if (shouldIncludeAuth && _hasValidAuthToken) {
           if (isHomeV3) {
             _isHomeV3AuthRejected = true;
           } else if (isSearchV3) {
             _isSearchV3AuthRejected = true;
           }
         }
+        if (isV3 && !_hasValidAuthToken) return null;
+      }
+      if (primaryRes.networkFailed) {
+        _primaryHostDownUntil = DateTime.now().add(_primaryHostCooldown);
+      }
+      if (!primaryRes.networkFailed &&
+          primaryRes.statusCode != 401 &&
+          primaryRes.statusCode != 403 &&
+          primaryRes.statusCode != 404) {
         return null;
       }
-      if (resp.statusCode >= 200 &&
-          resp.statusCode < 300 &&
-          resp.bodyBytes.isNotEmpty) {
-        return utf8.decode(resp.bodyBytes, allowMalformed: true);
+    }
+
+    // 2. Skip guaranteed-401 v3 requests on direct kukufm.com without a valid JWT
+    // so callers immediately use the fast public no-auth v2.2/v1.2/v2.3 endpoints.
+    if (isV3 && !_hasValidAuthToken) {
+      return null;
+    }
+
+    final fallbackRes = await _getSingleHost(
+      '$fallbackBaseUrl$relativePath',
+      includeAuth: shouldIncludeAuth,
+      timeout: timeout,
+    );
+    if (fallbackRes.statusCode == 401 || fallbackRes.statusCode == 403) {
+      if (shouldIncludeAuth) {
+        if (isHomeV3) {
+          _isHomeV3AuthRejected = true;
+        } else if (isSearchV3) {
+          _isSearchV3AuthRejected = true;
+        }
       }
-    } catch (_) {}
-    return null;
+      return null;
+    }
+    return fallbackRes.body;
   }
 
   static void _rememberTitle(String title) {
@@ -369,6 +538,7 @@ class KukuTvApiService {
         : obj;
     final showType = (showObj['show_type'] ?? '').toString().trim();
     if (showType.isNotEmpty && showType.toLowerCase() != 'reel') return null;
+    if (showObj['is_reel'] == false) return null;
 
     final uri = _firstNonEmpty([obj['uri'], showObj['uri']]);
     final slugFromUri =
@@ -1016,7 +1186,9 @@ class KukuTvApiService {
   }) async {
     final cleanTab = tabSlug.trim().isNotEmpty ? tabSlug.trim() : 'popular';
     final cacheKey = '${cleanTab}_$page';
-    if (!forceRefresh && page == 1) {
+    if (forceRefresh) {
+      resetSessionForRefresh();
+    } else if (page == 1) {
       final cached = _homeFeedCache[cacheKey];
       if (cached != null &&
           DateTime.now().difference(cached.cachedAt) < _homeCacheTtl &&
@@ -1613,7 +1785,17 @@ class KukuTvApiService {
       '/api/v2.2/search/?q=$encoded$langParam&page=$page',
     );
     if (v22Body == null) return const KukuTvSearchResult();
-    return parseSearchResponse(v22Body, requestedLanguageId: effectiveLangId);
+    final parsed =
+        parseSearchResponse(v22Body, requestedLanguageId: effectiveLangId);
+    if (parsed.languages.isEmpty) {
+      return KukuTvSearchResult(
+        items: parsed.items,
+        languages: defaultSearchLanguages,
+        selectedLanguageId: effectiveLangId,
+        hasMore: parsed.hasMore,
+      );
+    }
+    return parsed;
   }
 
   static Future<List<MovieItem>> searchShows(

@@ -1292,7 +1292,7 @@ class _HomeScreenState extends State<HomeScreen> {
         if (_kukuTvHeroItems.isEmpty &&
             _kukuTvSections.isEmpty &&
             _kukuTvItems.isEmpty) {
-          _loadKukuTvHome();
+          _loadKukuTvHome(forceRefresh: true);
         }
     }
   }
