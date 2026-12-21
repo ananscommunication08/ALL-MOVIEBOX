@@ -65,11 +65,20 @@ enum class AppServer(
         logoUrl = "https://play-lh.googleusercontent.com/kl-7LqnjbT0onFUgWNrcz06oRXovfvO_GVYZoLW1jNwl8NlpFx8NCwKgXuvp1hbWdZI",
         clayLogoUrl = "https://play-lh.googleusercontent.com/kl-7LqnjbT0onFUgWNrcz06oRXovfvO_GVYZoLW1jNwl8NlpFx8NCwKgXuvp1hbWdZI",
         clayAccentHex = 0xFF10B981L
+    ),
+    SERVER_7(
+        id = "server_7",
+        title = "Kuku TV",
+        badge = "Shorts",
+        description = "Kuku TV Short Dramas",
+        logoUrl = "https://play-lh.googleusercontent.com/dWUBy6t6HcyHv3ThwCMVWvj80HG_lndyVHQf66Q34IPDN27QFB-sAKBTXT_5WV7Atrmlynpj5oc9syOycSZ6dA",
+        clayLogoUrl = "https://play-lh.googleusercontent.com/dWUBy6t6HcyHv3ThwCMVWvj80HG_lndyVHQf66Q34IPDN27QFB-sAKBTXT_5WV7Atrmlynpj5oc9syOycSZ6dA",
+        clayAccentHex = 0xFFFF6B35L
     );
 
     companion object {
         val clayServers: List<AppServer>
-            get() = listOf(SERVER_1, SERVER_3, SERVER_4, SERVER_5, SERVER_6)
+            get() = listOf(SERVER_1, SERVER_3, SERVER_4, SERVER_5, SERVER_6, SERVER_7)
     }
 }
 
@@ -135,6 +144,7 @@ data class MovieItem(
     val isVskitServer: Boolean = false,
     val isStoryTvServer: Boolean = false,
     val isFreeReelsServer: Boolean = false,
+    val isKukuTvServer: Boolean = false,
     val subjectType: Int = 1,
     val deepLink: String = "",
     val appointmentDate: String = "",
@@ -156,12 +166,14 @@ data class MovieItem(
     val isShortsContent: Boolean
         get() = isStoryTvServer ||
                 isFreeReelsServer ||
+                isKukuTvServer ||
                 isVskitServer ||
                 subjectType == 7
 
     val isMovieContent: Boolean
         get() = !isStoryTvServer &&
                 !isFreeReelsServer &&
+                !isKukuTvServer &&
                 !isVskitServer &&
                 !isSeries &&
                 !isShortsContent &&
@@ -171,6 +183,7 @@ data class MovieItem(
         get() {
             if (isStoryTvServer ||
                 isFreeReelsServer ||
+                isKukuTvServer ||
                 isVskitServer ||
                 source.equals("jiosaavn", ignoreCase = true) ||
                 subjectType == 6

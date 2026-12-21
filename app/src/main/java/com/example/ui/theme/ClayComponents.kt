@@ -642,12 +642,26 @@ fun ClayPortraitMovieCard(
     }
     val decodeW = if (isCompact) 180 else 260
     val decodeH = if (isCompact) 270 else 390
-    val imageRequest = remember(imageUrl, appContext, decodeW, decodeH) {
-        if (imageUrl.isBlank()) {
+    var useFallbackUrl by remember(imageUrl) { mutableStateOf(false) }
+    val resolvedUrl = remember(imageUrl, useFallbackUrl) {
+        if (useFallbackUrl) {
+            com.example.data.api.KukuTvApiClient.fallbackRawImageUrl(imageUrl)
+        } else {
+            imageUrl
+        }
+    }
+    val imageRequest = remember(resolvedUrl, appContext, decodeW, decodeH, movie.customHeaders) {
+        if (resolvedUrl.isBlank()) {
             null
         } else {
+            val extraHeaders = movie.customHeaders.ifEmpty {
+                com.example.data.api.KukuTvApiClient.imageHeadersForUrl(resolvedUrl)
+            }
             ImageRequest.Builder(appContext)
-                .data(imageUrl)
+                .data(resolvedUrl)
+                .apply {
+                    extraHeaders.forEach { (k, v) -> addHeader(k, v) }
+                }
                 .size(decodeW, decodeH)
                 .scale(Scale.FILL)
                 .precision(Precision.INEXACT)
@@ -661,7 +675,12 @@ fun ClayPortraitMovieCard(
     val painter = if (imageRequest != null) {
         rememberAsyncImagePainter(
             model = imageRequest,
-            contentScale = ContentScale.FillBounds
+            contentScale = ContentScale.FillBounds,
+            onError = {
+                if (!useFallbackUrl && imageUrl.contains("images.cdn.kukufm.com")) {
+                    useFallbackUrl = true
+                }
+            }
         )
     } else {
         null

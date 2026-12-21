@@ -192,7 +192,7 @@ fun HomeScreen(
                                 viewModel.openBannerDetail(banner)
                             },
                             onMovieClick = { movie, playlist, _ ->
-                                if (movie.subjectType == 7 || uiState.activeServer == AppServer.SERVER_2 || uiState.activeServer == AppServer.SERVER_4 || uiState.activeServer == AppServer.SERVER_5 || movie.isStoryTvServer || movie.isFreeReelsServer || movie.isVskitServer) {
+                                if (movie.subjectType == 7 || uiState.activeServer == AppServer.SERVER_2 || uiState.activeServer == AppServer.SERVER_4 || uiState.activeServer == AppServer.SERVER_5 || uiState.activeServer == AppServer.SERVER_7 || movie.isStoryTvServer || movie.isFreeReelsServer || movie.isKukuTvServer || movie.isVskitServer) {
                                     viewModel.openShortsPlayer(movie, playlist)
                                 } else {
                                     viewModel.openMovieDetail(movie, playlist = playlist, isFromShortsPage = false)
@@ -237,7 +237,7 @@ fun HomeScreen(
                                 viewModel.openBannerDetail(banner)
                             },
                             onMovieClick = { movie, playlist, _ ->
-                                if (movie.subjectType == 7 || uiState.activeServer == AppServer.SERVER_2 || uiState.activeServer == AppServer.SERVER_4 || uiState.activeServer == AppServer.SERVER_5 || movie.isStoryTvServer || movie.isFreeReelsServer || movie.isVskitServer) {
+                                if (movie.subjectType == 7 || uiState.activeServer == AppServer.SERVER_2 || uiState.activeServer == AppServer.SERVER_4 || uiState.activeServer == AppServer.SERVER_5 || uiState.activeServer == AppServer.SERVER_7 || movie.isStoryTvServer || movie.isFreeReelsServer || movie.isKukuTvServer || movie.isVskitServer) {
                                     viewModel.openShortsPlayer(movie, playlist)
                                 } else {
                                     viewModel.openMovieDetail(movie, playlist = playlist, isFromShortsPage = false)
@@ -262,6 +262,9 @@ fun HomeScreen(
                             onRefreshStoryTv = { viewModel.loadStoryTvFeed(isRefresh = true) },
                             onLoadMoreFreeReels = { viewModel.loadMoreFreeReelsItems() },
                             onRefreshFreeReels = { viewModel.loadFreeReelsFeed(isRefresh = true) },
+                            onSelectKukuTvTab = { viewModel.selectKukuTvTab(it) },
+                            onLoadMoreKukuTv = { viewModel.loadMoreKukuTvItems() },
+                            onRefreshKukuTv = { viewModel.loadKukuTvFeed(isRefresh = true) },
                             onSelectMobileTab = { viewModel.selectMobileTab(it) },
                             onRefreshMobileTab = { viewModel.refreshMobileBffTab() },
                             onSwitchToClassicFallback = { viewModel.switchToClassicFallback() },
@@ -341,7 +344,7 @@ fun HomeScreen(
                                         name = movie.title,
                                         avatarUrl = movie.coverUrl
                                     )
-                                } else if (movie.subjectType == 7 || uiState.activeServer == AppServer.SERVER_2 || uiState.activeServer == AppServer.SERVER_4 || uiState.activeServer == AppServer.SERVER_5 || movie.isStoryTvServer || movie.isFreeReelsServer || movie.isVskitServer) {
+                                } else if (movie.subjectType == 7 || uiState.activeServer == AppServer.SERVER_2 || uiState.activeServer == AppServer.SERVER_4 || uiState.activeServer == AppServer.SERVER_5 || uiState.activeServer == AppServer.SERVER_7 || movie.isStoryTvServer || movie.isFreeReelsServer || movie.isKukuTvServer || movie.isVskitServer) {
                                     viewModel.openShortsPlayer(movie, playlist = uiState.searchResults)
                                 } else {
                                     viewModel.openMovieDetail(movie, playlist = uiState.searchResults, isFromShortsPage = false)
@@ -360,6 +363,12 @@ fun HomeScreen(
                             selectedMovieBoxSearchTab = uiState.selectedMovieBoxSearchTab,
                             onSelectMovieBoxSearchTab = { tab ->
                                 viewModel.selectMovieBoxSearchTab(tab)
+                            },
+                            isKukuTvServer = uiState.activeServer == AppServer.SERVER_7,
+                            kukuTvLanguages = uiState.kukuTvSearchLanguages,
+                            selectedKukuTvLanguageId = uiState.selectedKukuTvSearchLanguageId,
+                            onSelectKukuTvLanguage = { langId ->
+                                viewModel.selectKukuTvSearchLanguage(langId)
                             },
                             serverTitle = uiState.activeServer.title
                         )
@@ -423,7 +432,7 @@ fun HomeScreen(
                                         viewModel.openSearchWithQuery(movie.title)
                                     }
                                 }
-                            } else if (movie.subjectType == 7 || uiState.activeServer == AppServer.SERVER_2 || uiState.activeServer == AppServer.SERVER_4 || uiState.activeServer == AppServer.SERVER_5 || movie.isStoryTvServer || movie.isFreeReelsServer || movie.isVskitServer) {
+                            } else if (movie.subjectType == 7 || uiState.activeServer == AppServer.SERVER_2 || uiState.activeServer == AppServer.SERVER_4 || uiState.activeServer == AppServer.SERVER_5 || uiState.activeServer == AppServer.SERVER_7 || movie.isStoryTvServer || movie.isFreeReelsServer || movie.isKukuTvServer || movie.isVskitServer) {
                                 viewModel.openShortsPlayer(movie, playlist)
                             } else {
                                 viewModel.openMovieDetail(movie, playlist = playlist, isFromShortsPage = false)
@@ -501,7 +510,7 @@ fun HomeScreen(
                         hasMore = uiState.mobileRankingHasMore,
                         onSelectCategory = { catType -> viewModel.selectRankingCategory(catType) },
                         onMovieClick = { movie, list, _ ->
-                            if (movie.subjectType == 7 || movie.isStoryTvServer || movie.isFreeReelsServer || movie.isVskitServer) {
+                            if (movie.subjectType == 7 || movie.isStoryTvServer || movie.isFreeReelsServer || movie.isKukuTvServer || movie.isVskitServer) {
                                 viewModel.openShortsPlayer(movie, list)
                             } else {
                                 viewModel.openMovieDetail(movie, playlist = list)
@@ -521,7 +530,7 @@ fun HomeScreen(
                         isLoadingMore = uiState.isMobileCategoryLoadingMore,
                         hasMore = uiState.mobileCategoryHasMore,
                         onMovieClick = { movie, list, _ ->
-                            if (movie.subjectType == 7 || movie.isStoryTvServer || movie.isFreeReelsServer || movie.isVskitServer) {
+                            if (movie.subjectType == 7 || movie.isStoryTvServer || movie.isFreeReelsServer || movie.isKukuTvServer || movie.isVskitServer) {
                                 viewModel.openShortsPlayer(movie, list)
                             } else {
                                 viewModel.openMovieDetail(movie, playlist = list)
@@ -541,7 +550,7 @@ fun HomeScreen(
                         isLoadingMore = uiState.isStarProfileLoadingMore,
                         hasMore = uiState.starProfileHasMore,
                         onMovieClick = { movie, list, _ ->
-                            if (movie.subjectType == 7 || movie.isStoryTvServer || movie.isFreeReelsServer || movie.isVskitServer) {
+                            if (movie.subjectType == 7 || movie.isStoryTvServer || movie.isFreeReelsServer || movie.isKukuTvServer || movie.isVskitServer) {
                                 viewModel.openShortsPlayer(movie, list)
                             } else {
                                 viewModel.openMovieDetail(movie, playlist = list)
@@ -614,6 +623,9 @@ private fun HomeMainFeedView(
     onRefreshStoryTv: () -> Unit,
     onLoadMoreFreeReels: () -> Unit,
     onRefreshFreeReels: () -> Unit,
+    onSelectKukuTvTab: (com.example.data.api.KukuTvTab) -> Unit,
+    onLoadMoreKukuTv: () -> Unit,
+    onRefreshKukuTv: () -> Unit,
     onSelectMobileTab: (MovieBoxBffTab) -> Unit,
     onRefreshMobileTab: () -> Unit,
     onSwitchToClassicFallback: () -> Unit,
@@ -704,6 +716,38 @@ private fun HomeMainFeedView(
                         onViewMoreClick = { sec -> onViewMoreClick(sec, true, false) },
                         onLoadMore = onLoadMoreStoryTv,
                         onRefresh = onRefreshStoryTv
+                    )
+                }
+
+                AppServer.SERVER_7 -> {
+                    com.example.ui.home.components.KukuTvServerView(
+                        tabs = uiState.kukuTvTabs,
+                        selectedTabSlug = uiState.selectedKukuTvTabSlug,
+                        heroItems = uiState.kukuTvHeroItems,
+                        sections = uiState.kukuTvSections,
+                        items = uiState.kukuTvItems,
+                        isLoading = uiState.isKukuTvLoading,
+                        isLoadingMore = uiState.isKukuTvLoadingMore,
+                        hasMore = uiState.kukuTvHasMore,
+                        onSelectTab = onSelectKukuTvTab,
+                        onGenreCardClick = { card ->
+                            onViewMoreClick(
+                                CategorySection(
+                                    id = card.id,
+                                    title = card.title,
+                                    type = "KUKUTV_SECTION",
+                                    items = emptyList(),
+                                    genreTopId = card.detailPath,
+                                    isVskitSection = true
+                                ),
+                                true,
+                                false
+                            )
+                        },
+                        onMovieClick = onMovieClick,
+                        onViewMoreClick = { sec -> onViewMoreClick(sec, true, false) },
+                        onLoadMore = onLoadMoreKukuTv,
+                        onRefresh = onRefreshKukuTv
                     )
                 }
 

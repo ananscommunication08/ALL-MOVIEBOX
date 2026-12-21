@@ -680,6 +680,12 @@ class DownloadForegroundService : Service() {
                 "User-Agent" to "okhttp/4.12.0",
                 "Accept" to "*/*"
             )
+            "server7", "server_7" -> mapOf(
+                "User-Agent" to "kukufm-android-reels/6.0.6",
+                "package-name" to "com.vlv.aravali.reels",
+                "x-rlx-tag" to "RLX_SK",
+                "Accept" to "*/*"
+            )
             else -> mapOf(
                 "User-Agent" to "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36"
             )

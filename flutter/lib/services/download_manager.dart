@@ -7,6 +7,7 @@ import 'package:path_provider/path_provider.dart';
 import '../models/movie_models.dart';
 import 'freereels_api_service.dart';
 import 'jiosaavn_api_service.dart';
+import 'kukutv_api_service.dart';
 import 'lookr_api_service.dart';
 import 'moviebox_api_service.dart';
 import 'storytv_api_service.dart';
@@ -407,7 +408,8 @@ class DownloadManager extends ChangeNotifier {
     var resolvedBytes = stream.size;
     final shortFlag = isShort ||
         server == AppServer.server4 ||
-        server == AppServer.server5;
+        server == AppServer.server5 ||
+        server == AppServer.server7;
 
     final seedTask = DownloadTask(
       id: id,
@@ -534,7 +536,8 @@ class DownloadManager extends ChangeNotifier {
         .toList();
     final shortFlag = isShort ||
         server == AppServer.server4 ||
-        server == AppServer.server5;
+        server == AppServer.server5 ||
+        server == AppServer.server7;
     final task = DownloadTask(
       id: id,
       title: cleanTitle,
@@ -959,6 +962,14 @@ class DownloadManager extends ChangeNotifier {
           return _sanitizeRemoteUrl(ep.url);
         }
       }
+    } else if (task.server == AppServer.server7) {
+      final slug = task.detailPath.trim().isNotEmpty
+          ? task.detailPath.trim()
+          : task.subjectId.trim();
+      streams = await KukuTvApiService.fetchEpisodeStreamQualities(
+        slug,
+        episode,
+      );
     } else {
       final res = await MovieBoxApiService.fetchPlayStreams(
         subjectId: task.subjectId,
@@ -988,6 +999,7 @@ class DownloadManager extends ChangeNotifier {
           'User-Agent': 'okhttp/4.12.0',
           'Accept': '*/*',
         },
+      AppServer.server7 => KukuTvApiService.defaultStreamHeaders(),
       _ => const {},
     };
   }

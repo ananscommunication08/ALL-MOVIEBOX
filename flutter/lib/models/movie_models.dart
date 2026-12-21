@@ -46,6 +46,15 @@ enum AppServer {
     logoUrl:
         'https://play-lh.googleusercontent.com/kl-7LqnjbT0onFUgWNrcz06oRXovfvO_GVYZoLW1jNwl8NlpFx8NCwKgXuvp1hbWdZI',
     accentColor: ClayPalette.emerald,
+  ),
+  server7(
+    id: 'server_7',
+    title: 'KukuTV',
+    badge: 'Shorts',
+    description: 'KukuTV Short Dramas',
+    logoUrl:
+        'https://play-lh.googleusercontent.com/dWUBy6t6HcyHv3ThwCMVWvj80HG_lndyVHQf66Q34IPDN27QFB-sAKBTXT_5WV7Atrmlynpj5oc9syOycSZ6dA',
+    accentColor: ClayPalette.kukuOrange,
   );
 
   const AppServer({
@@ -515,6 +524,7 @@ class MovieItem {
     this.isSeries = false,
     this.isStoryTvServer = false,
     this.isFreeReelsServer = false,
+    this.isKukuTvServer = false,
     this.subjectType = 1,
     this.dubs = const [],
     this.customHeaders = const {},
@@ -549,6 +559,7 @@ class MovieItem {
   final bool isSeries;
   final bool isStoryTvServer;
   final bool isFreeReelsServer;
+  final bool isKukuTvServer;
   final int subjectType;
   final List<DubLanguage> dubs;
   final Map<String, String> customHeaders;
@@ -565,6 +576,7 @@ class MovieItem {
   bool get isShortsContent =>
       isStoryTvServer ||
       isFreeReelsServer ||
+      isKukuTvServer ||
       subjectType == 7;
 
   bool get isLookrServer => source.toLowerCase() == 'lookr';
@@ -572,16 +584,18 @@ class MovieItem {
   bool get isMovieContent =>
       !isStoryTvServer &&
       !isFreeReelsServer &&
+      !isKukuTvServer &&
       !isSeries &&
       !isShortsContent &&
       subjectType == 1;
 
   /// Language badge shown on MovieBox / Lookr cards whenever the API
   /// supplies language, dubs, or corner-tag language metadata (and movie country fallback).
-  /// Never returns a badge for Story TV, FreeReels, or JioSaavn items.
+  /// Never returns a badge for Story TV, FreeReels, KukuTV, or JioSaavn items.
   String? get movieLanguageBadge {
     if (isStoryTvServer ||
         isFreeReelsServer ||
+        isKukuTvServer ||
         source.toLowerCase() == 'jiosaavn' ||
         subjectType == 6) {
       return null;

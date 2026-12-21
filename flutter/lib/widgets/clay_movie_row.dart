@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import '../models/movie_models.dart';
+import '../services/kukutv_api_service.dart';
 import '../theme/clay_theme.dart';
 import 'clay_widgets.dart';
 
@@ -320,10 +321,15 @@ class ClayPortraitMovieCard extends StatelessWidget {
         rawTitleImg.isNotEmpty && !isCollectionTile && !isStaff;
     final imageUrl =
         movie.coverUrl.isNotEmpty ? movie.coverUrl : movie.backdropUrl;
-    final fallbackUrl =
-        (movie.backdropUrl.isNotEmpty && movie.backdropUrl != imageUrl)
+    final kukuRawFallback = KukuTvApiService.fallbackRawImageUrl(imageUrl);
+    final fallbackUrl = kukuRawFallback.isNotEmpty
+        ? kukuRawFallback
+        : (movie.backdropUrl.isNotEmpty && movie.backdropUrl != imageUrl)
             ? movie.backdropUrl
             : '';
+    final effectiveHeaders = movie.customHeaders.isNotEmpty
+        ? movie.customHeaders
+        : KukuTvApiService.imageHeadersForUrl(imageUrl);
     final decodeW = (width != null && width! <= 105) ? 180 : 260;
 
     Widget? overlayWidget;
@@ -347,7 +353,7 @@ class ClayPortraitMovieCard extends StatelessWidget {
                 imageUrl: rawTitleImg,
                 httpHeaders: movie.customHeaders.isNotEmpty
                     ? movie.customHeaders
-                    : null,
+                    : KukuTvApiService.imageHeadersForUrl(rawTitleImg),
                 memCacheWidth: decodeW,
                 fadeInDuration: Duration.zero,
                 fadeOutDuration: Duration.zero,
@@ -389,7 +395,7 @@ class ClayPortraitMovieCard extends StatelessWidget {
     return _TransparentPosterFrame(
       imageUrl: imageUrl,
       fallbackImageUrl: fallbackUrl,
-      httpHeaders: movie.customHeaders,
+      httpHeaders: effectiveHeaders,
       memCacheWidth: decodeW,
       radius: 6,
       fallbackIcon: Icon(

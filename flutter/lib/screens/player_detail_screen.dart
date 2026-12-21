@@ -9,6 +9,7 @@ import '../services/app_storage_service.dart';
 import '../services/device_controls_bridge.dart';
 import '../services/download_manager.dart';
 import '../services/freereels_api_service.dart';
+import '../services/kukutv_api_service.dart';
 import '../services/lookr_api_service.dart';
 import '../services/moviebox_api_service.dart';
 import '../services/music_playback_controller.dart';
@@ -68,7 +69,8 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
   bool get _allowShortsFromProps {
     final wantsShorts = widget.movie.isShortsContent ||
         widget.server == AppServer.server4 ||
-        widget.server == AppServer.server5;
+        widget.server == AppServer.server5 ||
+        widget.server == AppServer.server7;
     return !(wantsShorts && !widget.startFullscreen);
   }
 
@@ -94,7 +96,8 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
   late VideoAspectMode _aspectMode = (!widget.startFullscreen &&
           (widget.movie.isShortsContent ||
               widget.server == AppServer.server4 ||
-              widget.server == AppServer.server5))
+              widget.server == AppServer.server5 ||
+              widget.server == AppServer.server7))
       ? VideoAspectMode.fit
       : VideoAspectMode.stretch;
 
@@ -118,7 +121,8 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
   late bool _isShortsMode = !widget.startFullscreen &&
       (widget.movie.isShortsContent ||
           widget.server == AppServer.server4 ||
-          widget.server == AppServer.server5);
+          widget.server == AppServer.server5 ||
+          widget.server == AppServer.server7);
   bool _isSeries = false;
   late List<SeasonInfo> _seasons = widget.initialSeasons;
   List<DubLanguage> _dubs = [];
@@ -179,6 +183,7 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
       final isEpisodicShort = _isOfflineMode ||
           _currentMovie.isStoryTvServer ||
           _currentMovie.isFreeReelsServer ||
+          _currentMovie.isKukuTvServer ||
           _currentMovie.totalEpisodes > 1 ||
           _currentMovie.isSeries ||
           _seasons.isNotEmpty;
@@ -222,6 +227,7 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
       isShort: _isShortsMode,
       isStoryTvServer: _isStoryTv,
       isFreeReelsServer: _isFreeReels,
+      isKukuTvServer: _isKukuTv,
       source: _currentMovie.source,
     );
     AppStorageService.instance.recordVideoHistory(
@@ -635,7 +641,12 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
   bool get _isFreeReels =>
       _currentMovie.isFreeReelsServer || widget.server == AppServer.server5;
 
-  bool get _isDramaServer => _isStoryTv || _isFreeReels;
+  bool get _isKukuTv =>
+      _currentMovie.isKukuTvServer ||
+      widget.server == AppServer.server7 ||
+      _currentMovie.source.toLowerCase() == 'kukutv';
+
+  bool get _isDramaServer => _isStoryTv || _isFreeReels || _isKukuTv;
 
   bool get _usePlaylistForReels =>
       !_isOfflineMode &&
@@ -812,6 +823,7 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
   Map<String, String> get _playbackHeaders {
     if (_isLookr) return LookrApiService.videoHeaders;
     if (_isStoryTv) return StoryTvApiService.playbackHeaders;
+    if (_isKukuTv) return KukuTvApiService.defaultStreamHeaders();
     if (!_isFreeReels) {
       return MovieBoxApiService.streamPlaybackHeaders;
     }
@@ -1054,6 +1066,10 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
       await _loadFreeReelsDetailAndPlay(gen: gen);
       return;
     }
+    if (_isKukuTv) {
+      await _loadKukuTvDetailAndPlay(gen: gen);
+      return;
+    }
 
     final initialIsSeries = _isSeries || _isShortsMode;
     final initialSe = initialIsSeries ? _selectedSeason : 0;
@@ -1280,6 +1296,81 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
     );
   }
 
+  Future<void> _loadKukuTvDetailAndPlay({int? generation, int? gen}) async {
+    final activeGen = gen ?? generation ?? ++_streamLoadGeneration;
+    final slug = _activeDetailPath.trim().isNotEmpty
+        ? _activeDetailPath.trim()
+        : _activeSubjectId.trim();
+    if (slug.isEmpty) {
+      setState(() {
+        _isLoadingStream = false;
+        _streamError = 'Invalid KukuTV show ID';
+      });
+      return;
+    }
+
+    final initialPage = ((_selectedEpisode - 1) ~/ 10) + 1;
+    final detailFuture = KukuTvApiService.fetchShowDetail(slug);
+    final epPageFuture = KukuTvApiService.fetchEpisodesPage(
+      slug,
+      page: initialPage > 0 ? initialPage : 1,
+    );
+
+    final results = await Future.wait<dynamic>([detailFuture, epPageFuture]);
+    if (!mounted || activeGen != _streamLoadGeneration) return;
+
+    final detail = results[0] as SubjectDetailResult?;
+    final firstPage = results[1] as KukuTvEpisodesResult;
+
+    final knownTotal = (detail?.totalEpisodes ?? 0) > firstPage.totalEpisodes
+        ? (detail?.totalEpisodes ?? 0)
+        : (firstPage.totalEpisodes > _currentMovie.totalEpisodes
+            ? firstPage.totalEpisodes
+            : _currentMovie.totalEpisodes);
+    final displayTotal = knownTotal > 0 ? knownTotal : firstPage.episodes.length;
+
+    final epByIndex = <int, DramaEpisodeItem>{
+      for (final ep in firstPage.episodes) ep.index: ep,
+    };
+    final seededList = List<DramaEpisodeItem>.generate(
+      displayTotal > 0 ? displayTotal : 1,
+      (i) =>
+          epByIndex[i + 1] ??
+          DramaEpisodeItem(index: i + 1, title: 'Episode ${i + 1}'),
+    );
+
+    setState(() {
+      _isSeries = true;
+      if (detail != null) {
+        if (detail.title.isNotEmpty) _activeTitle = detail.title;
+        if (detail.description.isNotEmpty) {
+          _activeDescription = detail.description;
+        }
+        if (detail.coverUrl.isNotEmpty) _activeCoverUrl = detail.coverUrl;
+        if (detail.backdropUrl.isNotEmpty) {
+          _activeBackdrop = detail.backdropUrl;
+        }
+        if (detail.genre.isNotEmpty) _activeGenre = detail.genre;
+        if (detail.rating.isNotEmpty) _activeRating = detail.rating;
+      }
+      _dramaEpisodes = seededList;
+      if (_selectedEpisode < 1 || _selectedEpisode > seededList.length) {
+        _selectedEpisode = 1;
+      }
+    });
+    _notifyLiveMetadata();
+    _syncReelPageToSelection();
+
+    final targetEp = epByIndex[_selectedEpisode] ?? firstPage.episodes.firstOrNull;
+    final qualities = await KukuTvApiService.fetchEpisodeStreamQualities(
+      slug,
+      _selectedEpisode,
+      knownMasterUrl: targetEp?.url,
+    );
+    if (!mounted || activeGen != _streamLoadGeneration) return;
+    await _applyStreamsAndPlay(qualities, generation: activeGen);
+  }
+
   Future<void> _loadFreeReelsDetailAndPlay({int? generation, int? gen}) async {
     final activeGen = gen ?? generation ?? ++_streamLoadGeneration;
     final seriesId =
@@ -1387,6 +1478,20 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
       return;
     }
 
+    if (_isKukuTv) {
+      final slug = _activeDetailPath.trim().isNotEmpty
+          ? _activeDetailPath.trim()
+          : _activeSubjectId.trim();
+      final cachedEp = _dramaEpisodes.where((e) => e.index == epIndex).firstOrNull;
+      final qualities = await KukuTvApiService.fetchEpisodeStreamQualities(
+        slug,
+        epIndex,
+        knownMasterUrl: cachedEp?.url.isNotEmpty == true ? cachedEp!.url : null,
+      );
+      if (!mounted || activeGen != _streamLoadGeneration) return;
+      await _applyStreamsAndPlay(qualities, generation: activeGen);
+      return;
+    }
 
     final showId = _activeSubjectId.isNotEmpty
         ? _activeSubjectId
@@ -1471,7 +1576,14 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
     final nextEp = _selectedEpisode + 1;
     final total = _totalEpisodesCount;
     if (total > 0 && nextEp > total) return;
-    if (_isLookr) {
+    if (_isKukuTv) {
+      final slug = _activeDetailPath.trim().isNotEmpty
+          ? _activeDetailPath.trim()
+          : _activeSubjectId.trim();
+      if (slug.isNotEmpty) {
+        KukuTvApiService.prefetchEpisodePage(slug, nextEp);
+      }
+    } else if (_isLookr) {
       LookrApiService.prefetchStreams(
         subjectId: _activeSubjectId,
         detailPath: _activeDetailPath,
@@ -2339,7 +2451,7 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
                   imageUrl: _activeBackdrop,
                   httpHeaders: widget.movie.customHeaders.isNotEmpty
                       ? widget.movie.customHeaders
-                      : null,
+                      : KukuTvApiService.imageHeadersForUrl(_activeBackdrop),
                   fit: BoxFit.fill,
                   errorWidget: (_, __, ___) => const SizedBox.shrink(),
                 ),
@@ -2593,7 +2705,9 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
                                     httpHeaders:
                                         widget.movie.customHeaders.isNotEmpty
                                             ? widget.movie.customHeaders
-                                            : null,
+                                            : KukuTvApiService.imageHeadersForUrl(
+                                                _activeBackdrop,
+                                              ),
                                     fit: BoxFit.fill,
                                     errorWidget: (_, __, ___) =>
                                         const SizedBox.shrink(),
@@ -2718,7 +2832,9 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
                                   httpHeaders:
                                       widget.movie.customHeaders.isNotEmpty
                                           ? widget.movie.customHeaders
-                                          : null,
+                                          : KukuTvApiService.imageHeadersForUrl(
+                                              posterUrl,
+                                            ),
                                   memCacheWidth: 320,
                                   fit: BoxFit.fill,
                                   placeholder: (_, __) =>

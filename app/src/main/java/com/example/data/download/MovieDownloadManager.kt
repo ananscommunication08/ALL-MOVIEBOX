@@ -10,6 +10,7 @@ import android.os.Environment
 import android.provider.MediaStore
 import android.util.Log
 import com.example.data.api.FreeReelsApiClient
+import com.example.data.api.KukuTvApiClient
 import com.example.data.api.LookrApiClient
 import com.example.data.api.MovieBoxApiClient
 import com.example.data.api.StoryTvApiClient
@@ -1107,8 +1108,23 @@ class MovieDownloadManager private constructor(private val context: Context) {
                 }
             }
 
+            // 4b. Kuku TV drama/short
+            val isKukuTv = movieId.startsWith("kukutv_") || source.equals("kukutv", ignoreCase = true)
+            if (isKukuTv) {
+                val streamUrl = KukuTvApiClient.fetchEpisodeStream(movieId, episodeNumber)
+                if (!streamUrl.isNullOrBlank()) {
+                    if (streamUrl.contains(".m3u8", ignoreCase = true)) {
+                        val qualities = KukuTvApiClient.fetchHlsStreamQualities(streamUrl)
+                        val matched = qualities.find { extractHeightDigits(it.resolution) == targetDigits }
+                            ?: qualities.firstOrNull()
+                        return matched?.url?.ifBlank { null } ?: streamUrl
+                    }
+                    return streamUrl
+                }
+            }
+
             // 5. MovieBox movie, series episode, or short
-            val isShortItem = isShortFlag || ((!isStoryTv && !movieId.startsWith("vskit_")) && (seasonNumber > 0 || title.contains("Short", ignoreCase = true)))
+            val isShortItem = isShortFlag || ((!isStoryTv && !isKukuTv && !movieId.startsWith("vskit_")) && (seasonNumber > 0 || title.contains("Short", ignoreCase = true)))
             val result = MovieBoxApiClient.fetchPlayStreams(
                 context = context,
                 subjectId = movieId,
@@ -1596,18 +1612,40 @@ class MovieDownloadManager private constructor(private val context: Context) {
         val isMovieBox = url.contains("moviebox") || url.contains("box") || url.contains("freshext")
         val isStoryTvOrCdn = !isMovieBox && !isVskitOnly
 
+        val isKukuTvUrl = url.contains("kukurlx", ignoreCase = true) ||
+            url.contains("kukufm", ignoreCase = true) ||
+            url.contains("ixadrama", ignoreCase = true)
+        val mergedExtraHeaders = if (isKukuTvUrl) {
+            KukuTvApiClient.defaultStreamHeaders() + extraHeaders
+        } else {
+            extraHeaders
+        }
+
         fun buildRequest(referer: String?, origin: String?, includeRange: Boolean): Request {
             val b = Request.Builder()
                 .url(url)
-                .addHeader("User-Agent", DOWNLOAD_USER_AGENT)
+                .addHeader("User-Agent", mergedExtraHeaders["User-Agent"] ?: DOWNLOAD_USER_AGENT)
                 .addHeader("Accept", "*/*")
-            extraHeaders.forEach { (k, v) -> b.header(k, v) }
+            mergedExtraHeaders.forEach { (k, v) -> b.header(k, v) }
             if (referer != null) b.header("Referer", referer)
             if (origin != null) b.header("Origin", origin)
             if (includeRange && existingBytes > 0) {
                 b.addHeader("Range", "bytes=$existingBytes-")
             }
             return b.build()
+        }
+
+        if (isKukuTvUrl) {
+            val resp = okHttpClient.newCall(buildRequest(null, null, existingBytes > 0)).execute()
+            if (resp.isSuccessful) return resp
+            if (existingBytes > 0 && (resp.code == 416 || resp.code == 400)) {
+                resp.close()
+                val respNoRange = okHttpClient.newCall(buildRequest(null, null, false)).execute()
+                if (respNoRange.isSuccessful) return respNoRange
+                respNoRange.close()
+            } else {
+                resp.close()
+            }
         }
 
         // For Story TV or general CDN URLs, attempt direct request without referer/origin first

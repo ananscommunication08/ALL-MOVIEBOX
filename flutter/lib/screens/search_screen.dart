@@ -5,6 +5,7 @@ import '../models/moviebox_bff_models.dart';
 import '../services/app_storage_service.dart';
 import '../services/freereels_api_service.dart';
 import '../services/jiosaavn_api_service.dart';
+import '../services/kukutv_api_service.dart';
 import '../services/lookr_api_service.dart';
 import '../services/moviebox_api_service.dart';
 import '../services/moviebox_bff_service.dart';
@@ -78,6 +79,9 @@ class _SearchScreenState extends State<SearchScreen> {
 
   MovieBoxSearchTab _selectedMovieBoxTab = MovieBoxSearchTab.all;
   int _selectedSaavnFilter = 0;
+  List<KukuTvSearchLanguage> _kukuTvLanguages =
+      KukuTvApiService.defaultSearchLanguages;
+  String _selectedKukuTvLangId = '1';
 
   List<String> _suggestions = [];
   List<MovieItem> _videoResults = [];
@@ -142,6 +146,8 @@ class _SearchScreenState extends State<SearchScreen> {
           list = await FreeReelsApiService.fetchSearchKeywords(trimmed);
         case AppServer.server6:
           list = [];
+        case AppServer.server7:
+          list = await KukuTvApiService.fetchSearchSuggestions(trimmed);
       }
       if (!mounted) return;
       if (_queryController.text.trim() == trimmed) {
@@ -452,6 +458,17 @@ class _SearchScreenState extends State<SearchScreen> {
         hasMore = more && cursor != null && cursor.isNotEmpty;
       case AppServer.server6:
         break;
+      case AppServer.server7:
+        final kukuRes = await KukuTvApiService.searchShowsWithLanguages(
+          trimmed,
+          languageId: _selectedKukuTvLangId,
+          page: 1,
+        );
+        results = kukuRes.items;
+        hasMore = kukuRes.hasMore;
+        if (kukuRes.languages.isNotEmpty) {
+          _kukuTvLanguages = kukuRes.languages;
+        }
     }
 
     if (!mounted || requestGen != _searchGeneration || _activeQuery != trimmed) {
@@ -545,6 +562,14 @@ class _SearchScreenState extends State<SearchScreen> {
         }
       case AppServer.server6:
         break;
+      case AppServer.server7:
+        final kukuRes = await KukuTvApiService.searchShowsWithLanguages(
+          requestQuery,
+          languageId: _selectedKukuTvLangId,
+          page: nextPage,
+        );
+        fetched = kukuRes.items;
+        more = kukuRes.hasMore;
     }
 
     if (!mounted ||
@@ -573,7 +598,8 @@ class _SearchScreenState extends State<SearchScreen> {
     final showFilterTabs = _hasSearched &&
         _suggestions.isEmpty &&
         (_selectedServer == AppServer.server1 ||
-            _selectedServer == AppServer.server6);
+            _selectedServer == AppServer.server6 ||
+            _selectedServer == AppServer.server7);
 
     return Scaffold(
       backgroundColor: clay.canvas,
@@ -684,7 +710,64 @@ class _SearchScreenState extends State<SearchScreen> {
     );
   }
 
+  Future<void> _executeKukuTvLanguageSearch(String langId) async {
+    if (_selectedKukuTvLangId == langId) return;
+    final q = _activeQuery.trim();
+    setState(() {
+      _selectedKukuTvLangId = langId;
+      if (q.isNotEmpty) {
+        _isSearching = true;
+        _videoResults = [];
+        _page = 1;
+        _hasMore = false;
+      }
+    });
+    if (q.isEmpty) return;
+    final gen = ++_searchGeneration;
+    final res = await KukuTvApiService.searchShowsWithLanguages(
+      q,
+      languageId: langId,
+      page: 1,
+    );
+    if (!mounted || gen != _searchGeneration || _activeQuery != q) return;
+    setState(() {
+      _videoResults = res.items;
+      if (res.languages.isNotEmpty) {
+        _kukuTvLanguages = res.languages;
+      }
+      _hasMore = res.hasMore;
+      _isSearching = false;
+    });
+  }
+
   Widget _buildFilterTabs() {
+    if (_selectedServer == AppServer.server7) {
+      return SizedBox(
+        height: 48,
+        child: ListView.separated(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
+          itemCount: _kukuTvLanguages.length,
+          separatorBuilder: (_, __) => const SizedBox(width: 8),
+          itemBuilder: (context, index) {
+            final lang = _kukuTvLanguages[index];
+            final color = Color(
+              lang.colorHex != 0
+                  ? lang.colorHex
+                  : KukuTvApiService.languageColorFor(lang.slug, index),
+            );
+            return ClayPillChip(
+              label: lang.title,
+              selected: _selectedKukuTvLangId == lang.id,
+              accentColor: color,
+              borderRadius: 10,
+              onTap: () => _executeKukuTvLanguageSearch(lang.id),
+            );
+          },
+        ),
+      );
+    }
+
     if (_selectedServer == AppServer.server6) {
       return Padding(
         padding: const EdgeInsets.fromLTRB(14, 0, 14, 8),

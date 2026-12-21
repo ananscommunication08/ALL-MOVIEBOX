@@ -111,12 +111,14 @@ fun DownloadPickerScreen(
     val isFreeReels = movie.id.startsWith("freereels_") || movie.source.equals("freereels", ignoreCase = true)
     val isVskit = movie.id.startsWith("vskit_") || movie.source.equals("vskit", ignoreCase = true)
     val isStoryTv = movie.id.startsWith("storytv_") || movie.id.startsWith("story_") || movie.source.equals("storytv", ignoreCase = true)
+    val isKukuTv = movie.id.startsWith("kukutv_") || movie.source.equals("kukutv", ignoreCase = true) || movie.isKukuTvServer
     val isLookr = movie.id.startsWith("lookr_") || movie.source.equals("lookr", ignoreCase = true)
 
     val sourceName = when {
         isFreeReels -> "freereels"
         isVskit -> "vskit"
         isStoryTv -> "storytv"
+        isKukuTv -> "kukutv"
         isLookr -> "lookr"
         else -> movie.source.ifBlank { "moviebox" }
     }
@@ -208,6 +210,18 @@ fun DownloadPickerScreen(
                             }
                         } else {
                             listOf(MovieStream("st_$ep", "720p", "MP4", url))
+                        }
+                    } else emptyList()
+                }
+                isKukuTv -> {
+                    val url = com.example.data.api.KukuTvApiClient.fetchEpisodeStream(subjectId, ep).orEmpty()
+                    if (url.isNotBlank()) {
+                        if (url.contains(".m3u8", ignoreCase = true)) {
+                            com.example.data.api.KukuTvApiClient.fetchHlsStreamQualities(url).ifEmpty {
+                                listOf(MovieStream("kt_$ep", "720p", "HLS", url))
+                            }
+                        } else {
+                            listOf(MovieStream("kt_$ep", "720p", "MP4", url))
                         }
                     } else emptyList()
                 }

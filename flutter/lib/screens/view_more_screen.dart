@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../models/movie_models.dart';
 import '../models/moviebox_bff_models.dart';
 import '../services/jiosaavn_api_service.dart';
+import '../services/kukutv_api_service.dart';
 import '../services/moviebox_api_service.dart';
 import '../services/moviebox_bff_service.dart';
 import '../services/storytv_api_service.dart';
@@ -38,6 +39,9 @@ class _ViewMoreScreenState extends State<ViewMoreScreen> {
   bool _hasMore = false;
 
   bool get _isSaavnSection => widget.server == AppServer.server6;
+  bool get _isKukuTvSection =>
+      widget.section.type == 'KUKUTV_SECTION' &&
+      widget.section.genreTopId.trim().isNotEmpty;
   bool get _isStoryTvSection =>
       widget.section.type == 'STORYTV_SECTION' &&
       widget.section.genreTopId.trim().isNotEmpty;
@@ -52,13 +56,20 @@ class _ViewMoreScreenState extends State<ViewMoreScreen> {
     _items = List<MovieItem>.of(widget.section.items);
     _hasMore = _isSaavnSection ||
         _isMobileTrendingSection ||
+        _isKukuTvSection ||
         (_isStoryTvSection && (_items.isEmpty || _items.length >= 20)) ||
-        (!_isStoryTvSection && widget.section.genreTopId.trim().isNotEmpty);
+        (!_isStoryTvSection &&
+            !_isKukuTvSection &&
+            widget.section.genreTopId.trim().isNotEmpty);
     if (_isSaavnSection || _isStoryTvSection) {
       _page = 0;
     }
     _scrollController.addListener(_onScroll);
-    if (_isStoryTvSection) {
+    if (_isKukuTvSection) {
+      if (_items.isEmpty) {
+        _loadInitialKukuTvSection();
+      }
+    } else if (_isStoryTvSection) {
       if (_items.isEmpty) {
         _loadInitialStoryTvSection();
       }
@@ -73,6 +84,23 @@ class _ViewMoreScreenState extends State<ViewMoreScreen> {
     } else if (_isSaavnSection && _items.isEmpty) {
       _loadMore();
     }
+  }
+
+  Future<void> _loadInitialKukuTvSection() async {
+    final uri = widget.section.genreTopId.trim();
+    if (uri.isEmpty) return;
+    setState(() => _isLoadingInitial = _items.isEmpty);
+    final (fetched, hasMore) =
+        await KukuTvApiService.fetchMoreShows(uri, page: 1);
+    if (!mounted) return;
+    setState(() {
+      if (fetched.isNotEmpty) {
+        _items = fetched;
+      }
+      _page = 1;
+      _hasMore = hasMore;
+      _isLoadingInitial = false;
+    });
   }
 
   Future<void> _loadInitialStoryTvSection() async {
@@ -197,6 +225,25 @@ class _ViewMoreScreenState extends State<ViewMoreScreen> {
     }
 
 
+    if (_isKukuTvSection) {
+      setState(() => _isLoadingMore = true);
+      final nextPage = _page + 1;
+      final (fetched, hasMore) = await KukuTvApiService.fetchMoreShows(
+        widget.section.genreTopId.trim(),
+        page: nextPage,
+      );
+      if (!mounted) return;
+      setState(() {
+        final existing = _items.map((e) => e.id).toSet();
+        final unique = fetched.where((e) => !existing.contains(e.id)).toList();
+        _items = [..._items, ...unique];
+        _page = nextPage;
+        _hasMore = hasMore && unique.isNotEmpty;
+        _isLoadingMore = false;
+      });
+      return;
+    }
+
     if (_isMobileTrendingSection) {
       setState(() => _isLoadingMore = true);
       final nextPage = _page + 1;
@@ -281,7 +328,9 @@ class _ViewMoreScreenState extends State<ViewMoreScreen> {
   }
 
   Future<void> _handleRefresh() async {
-    if (_isStoryTvSection) {
+    if (_isKukuTvSection) {
+      await _loadInitialKukuTvSection();
+    } else if (_isStoryTvSection) {
       await _loadInitialStoryTvSection();
     } else if (_isMobileTrendingSection) {
       await _loadInitialMobileTrending();

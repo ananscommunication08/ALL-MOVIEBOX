@@ -18,6 +18,7 @@ object ClayPalette {
     val Blue = Color(0xFF3B82F6)
     val Amber = Color(0xFFF59E0B)
     val Rose = Color(0xFFFF4757)
+    val KukuOrange = Color(0xFFFF6B35)
 
     // Claymorphism Player Coral Pink & Pastel Lavender Tokens
     val CoralPinkLight = Color(0xFFFFB4C6)

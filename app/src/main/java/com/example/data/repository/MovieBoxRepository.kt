@@ -292,6 +292,59 @@ class MovieBoxRepository(private val context: Context) {
     }
 
     /**
+     * Server 7: Kuku TV methods
+     */
+    suspend fun fetchKukuTvHomepageFeed(
+        tabSlug: String = "popular",
+        page: Int = 1,
+        forceRefresh: Boolean = false
+    ): com.example.data.api.KukuTvHomeFeed {
+        return com.example.data.api.KukuTvApiClient.fetchHomepageFeed(tabSlug, page, forceRefresh)
+    }
+
+    suspend fun fetchKukuTvCategoryShows(
+        uriOrQuery: String,
+        page: Int = 1
+    ): Pair<List<MovieItem>, Boolean> {
+        return com.example.data.api.KukuTvApiClient.fetchCategoryShows(uriOrQuery, page)
+    }
+
+    suspend fun fetchKukuTvShowDetail(idOrSlug: String): MovieItem? {
+        return com.example.data.api.KukuTvApiClient.fetchShowDetail(idOrSlug)
+    }
+
+    suspend fun fetchKukuTvEpisodes(
+        idOrSlug: String,
+        forceRefresh: Boolean = false
+    ): List<com.example.data.api.KukuTvEpisodeItem> {
+        return com.example.data.api.KukuTvApiClient.fetchEpisodes(idOrSlug, forceRefresh)
+    }
+
+    suspend fun fetchKukuTvEpisodeStream(
+        idOrSlug: String,
+        episodeIndex: Int,
+        knownHlsUrl: String = ""
+    ): String? {
+        return com.example.data.api.KukuTvApiClient.fetchEpisodeStream(idOrSlug, episodeIndex, knownHlsUrl)
+    }
+
+    suspend fun fetchKukuTvStreamQualities(masterUrl: String): List<com.example.data.model.MovieStream> {
+        return com.example.data.api.KukuTvApiClient.fetchHlsStreamQualities(masterUrl)
+    }
+
+    suspend fun searchKukuTv(
+        query: String,
+        languageId: String = "",
+        page: Int = 1
+    ): com.example.data.api.KukuTvSearchResult {
+        return com.example.data.api.KukuTvApiClient.searchShows(query, languageId, page)
+    }
+
+    suspend fun fetchKukuTvSearchSuggestions(query: String): List<String> {
+        return com.example.data.api.KukuTvApiClient.fetchSearchSuggestions(query)
+    }
+
+    /**
      * Server 1 Primary: MovieBox Mobile BFF APIs (https://api6.aoneroom.com/wefeed-mobile-bff/)
      */
     suspend fun fetchMobileBffTabOperatingPage(

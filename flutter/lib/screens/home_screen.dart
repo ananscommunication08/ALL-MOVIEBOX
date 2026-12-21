@@ -8,6 +8,7 @@ import '../services/app_storage_service.dart';
 import '../services/device_controls_bridge.dart';
 import '../services/freereels_api_service.dart';
 import '../services/jiosaavn_api_service.dart';
+import '../services/kukutv_api_service.dart';
 import '../services/lookr_api_service.dart';
 import '../services/moviebox_api_service.dart';
 import '../services/moviebox_bff_service.dart';
@@ -99,6 +100,18 @@ class _HomeScreenState extends State<HomeScreen> {
   SaavnHomeData _saavnData = const SaavnHomeData();
   bool _isSaavnLoading = false;
 
+  // Server 7: KukuTV
+  List<KukuTvTab> _kukuTvTabs = KukuTvApiService.defaultTabs;
+  String _selectedKukuTvTabSlug = 'popular';
+  String? _selectedKukuTvFilterUri;
+  List<MovieItem> _kukuTvHeroItems = [];
+  List<CategorySection> _kukuTvSections = [];
+  List<MovieItem> _kukuTvItems = [];
+  int _kukuTvPage = 1;
+  bool _kukuTvHasMore = true;
+  bool _isKukuTvLoading = false;
+  bool _isKukuTvLoadingMore = false;
+
   @override
   void initState() {
     super.initState();
@@ -142,6 +155,8 @@ class _HomeScreenState extends State<HomeScreen> {
         _loadMoreFreeReels();
       case AppServer.server6:
         break;
+      case AppServer.server7:
+        _loadMoreKukuTv();
     }
   }
 
@@ -573,7 +588,10 @@ class _HomeScreenState extends State<HomeScreen> {
           ResizeImage.resizeIfNeeded(
             memW,
             null,
-            CachedNetworkImageProvider(url),
+            CachedNetworkImageProvider(
+              url,
+              headers: KukuTvApiService.imageHeadersForUrl(url),
+            ),
           ),
           context,
           onError: (_, __) {},
@@ -1238,6 +1256,110 @@ class _HomeScreenState extends State<HomeScreen> {
     });
   }
 
+  Future<void> _loadKukuTvHome({
+    bool forceRefresh = false,
+    String? tabSlug,
+    String? filterUri,
+  }) async {
+    final targetTab = (tabSlug ?? _selectedKukuTvTabSlug).trim().isNotEmpty
+        ? (tabSlug ?? _selectedKukuTvTabSlug).trim()
+        : 'popular';
+    final hasExisting = _kukuTvHeroItems.isNotEmpty ||
+        _kukuTvSections.isNotEmpty ||
+        _kukuTvItems.isNotEmpty;
+    setState(() {
+      _selectedKukuTvTabSlug = targetTab;
+      _selectedKukuTvFilterUri = filterUri;
+      _kukuTvPage = 1;
+      _isKukuTvLoading = forceRefresh || !hasExisting;
+    });
+
+    if (filterUri != null && filterUri.trim().isNotEmpty) {
+      final (items, hasMore) = await KukuTvApiService.fetchMoreShows(
+        filterUri,
+        page: 1,
+      );
+      if (!mounted) return;
+      setState(() {
+        _kukuTvItems = items;
+        _kukuTvHasMore = hasMore && items.isNotEmpty;
+        _kukuTvPage = 1;
+        _isKukuTvLoading = false;
+        _isKukuTvLoadingMore = false;
+      });
+      return;
+    }
+
+    final feed = await KukuTvApiService.fetchHomepageFeed(
+      tabSlug: targetTab,
+      page: 1,
+      forceRefresh: forceRefresh,
+    );
+    if (!mounted) return;
+    setState(() {
+      if (feed.tabs.isNotEmpty) _kukuTvTabs = feed.tabs;
+      _kukuTvHeroItems = feed.heroItems;
+      _kukuTvSections = feed.sections;
+      _kukuTvItems = feed.gridShows;
+      _kukuTvHasMore = feed.hasMore;
+      _kukuTvPage = 1;
+      _isKukuTvLoading = false;
+      _isKukuTvLoadingMore = false;
+    });
+  }
+
+  Future<void> _loadMoreKukuTv() async {
+    if (_isKukuTvLoading || _isKukuTvLoadingMore || !_kukuTvHasMore) return;
+    setState(() => _isKukuTvLoadingMore = true);
+    final nextPage = _kukuTvPage + 1;
+    final reqTab = _selectedKukuTvTabSlug;
+    final reqFilter = _selectedKukuTvFilterUri;
+
+    if (reqFilter != null && reqFilter.trim().isNotEmpty) {
+      final (items, hasMore) = await KukuTvApiService.fetchMoreShows(
+        reqFilter,
+        page: nextPage,
+      );
+      if (!mounted ||
+          _selectedKukuTvTabSlug != reqTab ||
+          _selectedKukuTvFilterUri != reqFilter) {
+        return;
+      }
+      setState(() {
+        final seen = _kukuTvItems.map((e) => e.id).toSet();
+        final fresh = items.where((e) => !seen.contains(e.id)).toList();
+        _kukuTvItems = [..._kukuTvItems, ...fresh];
+        _kukuTvPage = nextPage;
+        _kukuTvHasMore = hasMore && fresh.isNotEmpty;
+        _isKukuTvLoadingMore = false;
+      });
+      return;
+    }
+
+    final feed = await KukuTvApiService.fetchHomepageFeed(
+      tabSlug: reqTab,
+      page: nextPage,
+    );
+    if (!mounted ||
+        _selectedKukuTvTabSlug != reqTab ||
+        _selectedKukuTvFilterUri != reqFilter) {
+      return;
+    }
+    setState(() {
+      final seenSec = _kukuTvSections.map((s) => s.id).toSet();
+      final newSecs =
+          feed.sections.where((s) => !seenSec.contains(s.id)).toList();
+      final seenGrid = _kukuTvItems.map((e) => e.id).toSet();
+      final newGrid =
+          feed.gridShows.where((e) => !seenGrid.contains(e.id)).toList();
+      _kukuTvSections = [..._kukuTvSections, ...newSecs];
+      _kukuTvItems = [..._kukuTvItems, ...newGrid];
+      _kukuTvPage = nextPage;
+      _kukuTvHasMore = feed.hasMore && (newSecs.isNotEmpty || newGrid.isNotEmpty);
+      _isKukuTvLoadingMore = false;
+    });
+  }
+
   void _switchServer(AppServer server) {
     if (_activeServer == server) return;
     MusicPlaybackController.instance.stopAndDismiss();
@@ -1265,6 +1387,10 @@ class _HomeScreenState extends State<HomeScreen> {
         if (_freeReelsItems.isEmpty) _loadFreeReelsHome();
       case AppServer.server6:
         if (_saavnData.isEmpty) _loadSaavnHome();
+      case AppServer.server7:
+        if (_kukuTvSections.isEmpty && _kukuTvItems.isEmpty) {
+          _loadKukuTvHome(forceRefresh: true);
+        }
     }
   }
 
@@ -1653,6 +1779,8 @@ class _HomeScreenState extends State<HomeScreen> {
         return _buildFreeReelsView(context, clay);
       case AppServer.server6:
         return _buildSaavnView(context, clay);
+      case AppServer.server7:
+        return _buildKukuTvView(context, clay);
     }
   }
 
@@ -2657,6 +2785,157 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
 
+  Widget _buildKukuTvView(BuildContext context, ClayColors clay) {
+    final hasAny = _kukuTvHeroItems.isNotEmpty ||
+        _kukuTvSections.isNotEmpty ||
+        _kukuTvItems.isNotEmpty;
+
+    return RefreshIndicator(
+      color: ClayPalette.kukuOrange,
+      backgroundColor: clay.surfaceElevated,
+      onRefresh: () => _loadKukuTvHome(
+        forceRefresh: true,
+        tabSlug: _selectedKukuTvTabSlug,
+        filterUri: _selectedKukuTvFilterUri,
+      ),
+      child: CustomScrollView(
+        controller: _scrollController,
+        cacheExtent: 700,
+        physics: const AlwaysScrollableScrollPhysics(),
+        slivers: [
+          SliverToBoxAdapter(
+            child: SizedBox(
+              height: 48,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 6),
+                itemCount: _kukuTvTabs.length,
+                separatorBuilder: (_, __) => const SizedBox(width: 8),
+                itemBuilder: (context, idx) {
+                  final tab = _kukuTvTabs[idx];
+                  final selected = _selectedKukuTvTabSlug == tab.slug &&
+                      (_selectedKukuTvFilterUri == null ||
+                          _selectedKukuTvFilterUri!.isEmpty);
+                  return ClayPillChip(
+                    label: tab.title,
+                    selected: selected,
+                    accentColor: ClayPalette.kukuOrange,
+                    borderRadius: 10,
+                    onTap: () {
+                      if (selected) return;
+                      _loadKukuTvHome(
+                        forceRefresh: false,
+                        tabSlug: tab.slug,
+                        filterUri: null,
+                      );
+                    },
+                  );
+                },
+              ),
+            ),
+          ),
+          if (_isKukuTvLoading && !hasAny)
+            _buildGridSkeletonSliver()
+          else if (!hasAny)
+            _buildServerEmptyRetrySliver(
+              clay,
+              icon: Icons.ondemand_video_rounded,
+              accentColor: ClayPalette.kukuOrange,
+              message: 'Could not load KukuTV dramas right now.',
+              onRetry: () => _loadKukuTvHome(
+                forceRefresh: true,
+                tabSlug: _selectedKukuTvTabSlug,
+              ),
+            )
+          else ...[
+            if (_kukuTvHeroItems.isNotEmpty &&
+                (_selectedKukuTvFilterUri == null ||
+                    _selectedKukuTvFilterUri!.isEmpty))
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 6, bottom: 8),
+                  child: ClayShortsHeroCarousel(
+                    items: _kukuTvHeroItems,
+                    onItemTap: (m) =>
+                        _openPlayerScreen(m, playlist: _kukuTvHeroItems),
+                  ),
+                ),
+              ),
+            if (_selectedKukuTvFilterUri == null ||
+                _selectedKukuTvFilterUri!.isEmpty)
+              for (final sec in _kukuTvSections) ...[
+                if (sec.type == 'KUKUTV_GENRE_CARDS') ...[
+                  SliverToBoxAdapter(
+                    child: ClaySectionHeader(title: sec.title),
+                  ),
+                  SliverToBoxAdapter(
+                    child: SizedBox(
+                      height: 82,
+                      child: ListView.separated(
+                        scrollDirection: Axis.horizontal,
+                        padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
+                        itemCount: sec.items.length,
+                        separatorBuilder: (_, __) => const SizedBox(width: 10),
+                        itemBuilder: (context, idx) {
+                          final card = sec.items[idx];
+                          final colorVal = card.coverWidth != 0
+                              ? card.coverWidth
+                              : KukuTvApiService.languagePalette[
+                                  idx % KukuTvApiService.languagePalette.length];
+                          return _KukuTvGenreCard(
+                            title: card.title,
+                            color: Color(colorVal),
+                            onTap: () {
+                              _openViewMoreScreen(
+                                CategorySection(
+                                  id: card.id,
+                                  title: card.title,
+                                  type: 'KUKUTV_SECTION',
+                                  items: const [],
+                                  genreTopId: card.detailPath,
+                                ),
+                              );
+                            },
+                          );
+                        },
+                      ),
+                    ),
+                  ),
+                ] else
+                  SliverToBoxAdapter(
+                    child: ClayMovieRow(
+                      section: sec,
+                      onMovieTap: (m) =>
+                          _openPlayerScreen(m, playlist: sec.items),
+                      onViewMoreTap: sec.genreTopId.trim().isNotEmpty
+                          ? (s) => _openViewMoreScreen(s)
+                          : null,
+                    ),
+                  ),
+              ],
+            if (_kukuTvItems.isNotEmpty) ...[
+              const SliverToBoxAdapter(
+                child: ClaySectionHeader(title: 'More KukuTV Dramas'),
+              ),
+              ClayMovieSliverGrid(
+                items: _kukuTvItems,
+                onMovieTap: (m) =>
+                    _openPlayerScreen(m, playlist: _kukuTvItems),
+              ),
+              ClayGridLoadMoreSliver(
+                isLoadingMore: _isKukuTvLoadingMore,
+                hasMore: _kukuTvHasMore,
+                accentColor: ClayPalette.kukuOrange,
+                onLoadMore: _loadMoreKukuTv,
+              ),
+            ],
+          ],
+          const SliverToBoxAdapter(child: SizedBox(height: 92)),
+        ],
+      ),
+    );
+  }
+
   Widget _buildServerEmptyRetrySliver(
     ClayColors clay, {
     required IconData icon,
@@ -2737,6 +3016,59 @@ class _HomeScreenState extends State<HomeScreen> {
         delegate: SliverChildBuilderDelegate(
           (_, __) => const ClayShimmerBox(radius: 6),
           childCount: 9,
+        ),
+      ),
+    );
+  }
+}
+
+class _KukuTvGenreCard extends StatelessWidget {
+  const _KukuTvGenreCard({
+    required this.title,
+    required this.color,
+    required this.onTap,
+  });
+
+  final String title;
+  final Color color;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final deeper = Color.lerp(color, Colors.black, 0.25) ?? color;
+    return ClayTapScale(
+      onTap: onTap,
+      child: Container(
+        width: 118,
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(14),
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [color, deeper],
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: color.withValues(alpha: 0.32),
+              blurRadius: 10,
+              offset: const Offset(0, 4),
+            ),
+          ],
+        ),
+        child: Align(
+          alignment: Alignment.bottomLeft,
+          child: Text(
+            title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 13.5,
+              fontWeight: FontWeight.w800,
+              letterSpacing: -0.2,
+            ),
+          ),
         ),
       ),
     );

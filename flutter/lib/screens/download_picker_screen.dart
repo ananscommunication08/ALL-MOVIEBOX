@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../models/movie_models.dart';
 import '../services/download_manager.dart';
 import '../services/freereels_api_service.dart';
+import '../services/kukutv_api_service.dart';
 import '../services/lookr_api_service.dart';
 import '../services/moviebox_api_service.dart';
 import '../services/storytv_api_service.dart';
@@ -99,7 +100,8 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
   late bool _activeIsSeries = widget.isSeries;
   late bool _activeIsShort = widget.isShort ||
       widget.server == AppServer.server4 ||
-      widget.server == AppServer.server5;
+      widget.server == AppServer.server5 ||
+      widget.server == AppServer.server7;
   late List<SeasonInfo> _activeSeasons = List<SeasonInfo>.of(widget.seasons);
   late int _activeTotalEpisodes = widget.totalEpisodes;
   late List<DramaEpisodeItem> _activeDramaEpisodes =
@@ -159,7 +161,8 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
       _activeIsSeries = widget.isSeries;
       _activeIsShort = widget.isShort ||
           widget.server == AppServer.server4 ||
-          widget.server == AppServer.server5;
+          widget.server == AppServer.server5 ||
+          widget.server == AppServer.server7;
       _activeSeasons = List<SeasonInfo>.of(widget.seasons);
       _activeTotalEpisodes = widget.totalEpisodes;
       _activeDramaEpisodes = List<DramaEpisodeItem>.of(widget.dramaEpisodes);
@@ -363,6 +366,70 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
 
     final eps = List<int>.of(_episodeNumbers);
     if (eps.isEmpty) return;
+
+    // KukuTV episodes resolve via HLS master playlists (highest quality first)
+    if (widget.server == AppServer.server7) {
+      final slug = path.isNotEmpty ? path : sid;
+      var epsList = List<DramaEpisodeItem>.of(_activeDramaEpisodes);
+      if (epsList.isEmpty) {
+        final fetched = await KukuTvApiService.fetchEpisodes(slug);
+        if (!mounted || gen != _fetchGeneration || season != _selectedSeason) {
+          return;
+        }
+        epsList = fetched.episodes;
+        if (epsList.isNotEmpty) {
+          setState(() {
+            _activeDramaEpisodes = epsList;
+            _activeTotalEpisodes = fetched.totalEpisodes > epsList.length
+                ? fetched.totalEpisodes
+                : epsList.length;
+          });
+        }
+      }
+      if (epsList.isEmpty) return;
+      const kBatchSize = 3;
+      for (var i = 0; i < epsList.length; i += kBatchSize) {
+        if (!mounted || gen != _fetchGeneration || season != _selectedSeason) {
+          return;
+        }
+        final batch = epsList.sublist(
+          i,
+          (i + kBatchSize).clamp(0, epsList.length),
+        );
+        setState(() {
+          for (final ep in batch) {
+            _loadingEpisodes.add(_epKey(season, ep.index));
+          }
+        });
+        final resolved = await Future.wait(
+          batch.map(
+            (ep) => KukuTvApiService.fetchEpisodeStreamQualities(
+              slug,
+              ep.index,
+              knownMasterUrl: ep.url,
+            ),
+          ),
+        );
+        if (!mounted || gen != _fetchGeneration || season != _selectedSeason) {
+          return;
+        }
+        setState(() {
+          for (var j = 0; j < batch.length; j++) {
+            final ep = batch[j];
+            final key = _epKey(season, ep.index);
+            _loadingEpisodes.remove(key);
+            final list = List<MovieStream>.of(resolved[j])
+              ..sort((a, b) => b.numericResolution.compareTo(a.numericResolution));
+            _episodeStreamsCache[key] = list;
+            if (_streams.isEmpty && list.isNotEmpty) {
+              _streams = list;
+              _selectedQualityIndex = 0;
+            }
+          }
+        });
+      }
+      return;
+    }
 
     // FreeReels episodes use HLS master playlists; expand them like Story TV
     if (widget.server == AppServer.server5) {
@@ -901,10 +968,11 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
         )
         .toList();
     if (matches.isEmpty) {
-      // Short-drama servers (Story TV & FreeReels) can vary slightly per episode;
+      // Short-drama servers (Story TV, FreeReels & KukuTV) can vary slightly per episode;
       // fall back to nearest available stream instead of failing the episode.
       if (widget.server == AppServer.server4 ||
-          widget.server == AppServer.server5) {
+          widget.server == AppServer.server5 ||
+          widget.server == AppServer.server7) {
         final nearest = List<MovieStream>.of(list)
           ..sort((a, b) {
             final diffA = (a.numericResolution - targetRes).abs();

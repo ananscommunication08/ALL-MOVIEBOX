@@ -538,6 +538,23 @@ fun TvHomeMainFeedView(
             AppServer.SERVER_6 -> {
                 // Handled above
             }
+            AppServer.SERVER_7 -> {
+                item(key = "tv_kukutv_items") {
+                    val sec = CategorySection(
+                        id = "kukutv_all",
+                        title = "🔥 Kuku TV Short Dramas",
+                        type = "KUKUTV_SECTION",
+                        items = uiState.kukuTvItems,
+                        isVskitSection = true
+                    )
+                    TvCategoryRow(
+                        section = sec,
+                        movies = uiState.kukuTvItems,
+                        onMovieClick = { movie -> onMovieClick(movie, uiState.kukuTvItems, true) },
+                        onViewMoreClick = { onViewMoreClick(sec, true, false) }
+                    )
+                }
+            }
         }
     }
 }
@@ -694,6 +711,25 @@ private fun TvTopNavBar(
                                 .crossfade(true)
                                 .build(),
                             contentDescription = "JioSaavn Logo",
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                        )
+                    }
+                }
+                AppServer.SERVER_7 -> {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = Color.Transparent,
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        AsyncImage(
+                            model = ImageRequest.Builder(LocalContext.current)
+                                .data(AppServer.SERVER_7.logoUrl)
+                                .crossfade(true)
+                                .build(),
+                            contentDescription = "Kuku TV Logo",
                             contentScale = ContentScale.Fit,
                             modifier = Modifier
                                 .size(36.dp)

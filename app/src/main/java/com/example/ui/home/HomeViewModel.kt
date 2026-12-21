@@ -163,6 +163,18 @@ data class HomeUiState(
     val isFreeReelsLoadingMore: Boolean = false,
     val freeReelsHasMore: Boolean = true,
     val freeReelsNextCursor: String = "",
+    // Server 7: Kuku TV
+    val kukuTvTabs: List<com.example.data.api.KukuTvTab> = com.example.data.api.KukuTvApiClient.DEFAULT_TABS,
+    val selectedKukuTvTabSlug: String = "popular",
+    val kukuTvHeroItems: List<MovieItem> = emptyList(),
+    val kukuTvSections: List<CategorySection> = emptyList(),
+    val kukuTvItems: List<MovieItem> = emptyList(),
+    val isKukuTvLoading: Boolean = false,
+    val isKukuTvLoadingMore: Boolean = false,
+    val kukuTvHasMore: Boolean = true,
+    val kukuTvPage: Int = 1,
+    val kukuTvSearchLanguages: List<com.example.data.api.KukuTvSearchLanguage> = com.example.data.api.KukuTvApiClient.DEFAULT_SEARCH_LANGUAGES,
+    val selectedKukuTvSearchLanguageId: String = "",
     // MovieBox Mobile BFF Primary Homepage + Sub-pages
     val isMobileBffActive: Boolean = true,
     val useMobileBffFallback: Boolean = false,
@@ -230,6 +242,9 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     private var vskitSearchPage = 1
     private var vskitSearchHasMore = false
     private var isVskitSearchLoadingNextPage = false
+    private var kukuTvSearchPage = 1
+    private var kukuTvSearchHasMore = false
+    private var isKukuTvSearchLoadingNextPage = false
 
     private val favoriteStarsPrefs by lazy {
         application.applicationContext.getSharedPreferences(
@@ -310,6 +325,11 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
             AppServer.SERVER_6 -> Unit
+            AppServer.SERVER_7 -> {
+                if (force || (state.kukuTvItems.isEmpty() && state.kukuTvSections.isEmpty() && !state.isKukuTvLoading)) {
+                    loadKukuTvFeed(isRefresh = true)
+                }
+            }
         }
     }
 
@@ -1222,6 +1242,9 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         if (server == AppServer.SERVER_5 && _uiState.value.freeReelsItems.isEmpty()) {
             loadFreeReelsFeed()
         }
+        if (server == AppServer.SERVER_7 && _uiState.value.kukuTvItems.isEmpty() && _uiState.value.kukuTvSections.isEmpty()) {
+            loadKukuTvFeed(isRefresh = true)
+        }
     }
 
     fun selectLookrCategory(category: LookrCategory) {
@@ -1364,7 +1387,8 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             AppServer.SERVER_3 -> AppServer.SERVER_4
             AppServer.SERVER_4 -> AppServer.SERVER_5
             AppServer.SERVER_5 -> AppServer.SERVER_6
-            AppServer.SERVER_6 -> AppServer.SERVER_1
+            AppServer.SERVER_6 -> AppServer.SERVER_7
+            AppServer.SERVER_7 -> AppServer.SERVER_1
         }
         switchServer(nextServer)
     }
@@ -1517,6 +1541,113 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                 Log.e("HomeViewModel", "Error selecting Story TV language", e)
             }
             loadStoryTvFeed(isRefresh = true)
+        }
+    }
+
+    /**
+     * Server 7: Kuku TV Feed Loader & Pagination
+     */
+    fun loadKukuTvFeed(isRefresh: Boolean = false) {
+        viewModelScope.launch {
+            val activeTab = _uiState.value.selectedKukuTvTabSlug.ifBlank { "popular" }
+            if (isRefresh) {
+                _uiState.update { it.copy(isKukuTvLoading = true, kukuTvPage = 1, kukuTvHasMore = true) }
+            } else {
+                _uiState.update {
+                    it.copy(
+                        isKukuTvLoading = it.kukuTvItems.isEmpty() &&
+                            it.kukuTvHeroItems.isEmpty() &&
+                            it.kukuTvSections.isEmpty()
+                    )
+                }
+            }
+            try {
+                val feed = repository.fetchKukuTvHomepageFeed(
+                    tabSlug = activeTab,
+                    page = 1,
+                    forceRefresh = isRefresh
+                )
+                _uiState.update {
+                    it.copy(
+                        kukuTvTabs = feed.tabs.ifEmpty { com.example.data.api.KukuTvApiClient.DEFAULT_TABS },
+                        kukuTvHeroItems = feed.heroItems,
+                        kukuTvSections = feed.sections,
+                        kukuTvItems = feed.gridShows,
+                        kukuTvHasMore = feed.hasMore,
+                        kukuTvPage = 1,
+                        isKukuTvLoading = false
+                    )
+                }
+            } catch (e: Exception) {
+                Log.e("HomeViewModel", "Error loading KukuTV feed", e)
+                _uiState.update { it.copy(isKukuTvLoading = false) }
+            }
+        }
+    }
+
+    fun selectKukuTvTab(tab: com.example.data.api.KukuTvTab) {
+        if (_uiState.value.selectedKukuTvTabSlug == tab.slug) return
+        _uiState.update {
+            it.copy(
+                selectedKukuTvTabSlug = tab.slug,
+                isKukuTvLoading = true,
+                kukuTvHeroItems = emptyList(),
+                kukuTvSections = emptyList(),
+                kukuTvItems = emptyList(),
+                kukuTvPage = 1,
+                kukuTvHasMore = true
+            )
+        }
+        loadKukuTvFeed(isRefresh = true)
+    }
+
+    fun loadMoreKukuTvItems() {
+        val state = _uiState.value
+        if (state.isKukuTvLoading || state.isKukuTvLoadingMore || !state.kukuTvHasMore) return
+        val nextPage = state.kukuTvPage + 1
+        val activeTab = state.selectedKukuTvTabSlug.ifBlank { "popular" }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isKukuTvLoadingMore = true) }
+            try {
+                val feed = repository.fetchKukuTvHomepageFeed(
+                    tabSlug = activeTab,
+                    page = nextPage,
+                    forceRefresh = false
+                )
+                _uiState.update { cur ->
+                    val existingIds = cur.kukuTvItems.map { it.id }.toSet()
+                    val fresh = feed.gridShows.filter { it.id !in existingIds }
+                    cur.copy(
+                        kukuTvItems = cur.kukuTvItems + fresh,
+                        kukuTvHasMore = feed.hasMore && fresh.isNotEmpty(),
+                        kukuTvPage = nextPage,
+                        isKukuTvLoadingMore = false
+                    )
+                }
+            } catch (e: Exception) {
+                Log.e("HomeViewModel", "Error loading more KukuTV items", e)
+                _uiState.update { it.copy(isKukuTvLoadingMore = false) }
+            }
+        }
+    }
+
+    fun selectKukuTvSearchLanguage(languageId: String) {
+        val newLangId = if (_uiState.value.selectedKukuTvSearchLanguageId == languageId) "" else languageId
+        _uiState.update {
+            it.copy(
+                selectedKukuTvSearchLanguageId = newLangId,
+                kukuTvSearchLanguages = it.kukuTvSearchLanguages.map { l ->
+                    l.copy(isSelected = l.id == newLangId)
+                }
+            )
+        }
+        val q = _uiState.value.committedSearchQuery.trim()
+        if (q.isNotBlank()) {
+            submitSearch(q)
+        } else {
+            // Execute quick language browse
+            val langTitle = _uiState.value.kukuTvSearchLanguages.firstOrNull { it.id == newLangId }?.title ?: "love"
+            submitSearch(langTitle)
         }
     }
 
@@ -1793,6 +1924,17 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             delay(150) // fast debounce typing
             _uiState.update { it.copy(isSearchingSuggestions = true) }
             val suggestions = when (_uiState.value.activeServer) {
+                AppServer.SERVER_7 -> {
+                    val remoteSuggestions = try {
+                        repository.fetchKukuTvSearchSuggestions(trimmed)
+                    } catch (_: Exception) {
+                        emptyList()
+                    }
+                    val localSuggestions = _uiState.value.kukuTvItems.map { it.title }
+                        .filter { it.contains(trimmed, ignoreCase = true) }
+                        .distinct()
+                    (remoteSuggestions + localSuggestions).distinct()
+                }
                 AppServer.SERVER_5 -> {
                     val remoteSuggestions = try {
                         com.example.data.api.FreeReelsApiClient.fetchSearchKeywords(trimmed)
@@ -1896,7 +2038,30 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         searchJob = viewModelScope.launch {
-            if (_uiState.value.activeServer == AppServer.SERVER_5) {
+            if (_uiState.value.activeServer == AppServer.SERVER_7) {
+                kukuTvSearchPage = 1
+                kukuTvSearchHasMore = false
+                isKukuTvSearchLoadingNextPage = false
+                val langId = _uiState.value.selectedKukuTvSearchLanguageId
+                val res = try {
+                    repository.searchKukuTv(q, languageId = langId, page = 1)
+                } catch (_: Exception) {
+                    com.example.data.api.KukuTvSearchResult(
+                        languages = com.example.data.api.KukuTvApiClient.DEFAULT_SEARCH_LANGUAGES,
+                        selectedLanguageId = langId
+                    )
+                }
+                kukuTvSearchHasMore = res.hasMore && res.items.isNotEmpty()
+                _uiState.update {
+                    it.copy(
+                        searchResults = res.items,
+                        kukuTvSearchLanguages = res.languages.ifEmpty { it.kukuTvSearchLanguages },
+                        isSearchingMovies = false,
+                        hasMoreSearchResults = kukuTvSearchHasMore,
+                        isMovieBoxSearchAutoLoading = false
+                    )
+                }
+            } else if (_uiState.value.activeServer == AppServer.SERVER_5) {
                 // Server 5 (FreeReels) search
                 val freeReelsMatches = try {
                     repository.searchFreeReels(q)
@@ -2047,6 +2212,37 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         val q = _uiState.value.committedSearchQuery.trim()
         if (q.isBlank()) return
 
+        if (activeSrv == AppServer.SERVER_7) {
+            if (!kukuTvSearchHasMore || isKukuTvSearchLoadingNextPage) return
+            viewModelScope.launch {
+                if (!kukuTvSearchHasMore || isKukuTvSearchLoadingNextPage) return@launch
+                isKukuTvSearchLoadingNextPage = true
+                _uiState.update { it.copy(isMovieBoxSearchAutoLoading = true) }
+
+                val nextPage = kukuTvSearchPage + 1
+                val langId = _uiState.value.selectedKukuTvSearchLanguageId
+                val res = try {
+                    repository.searchKukuTv(q, languageId = langId, page = nextPage)
+                } catch (_: Exception) {
+                    com.example.data.api.KukuTvSearchResult()
+                }
+                kukuTvSearchPage = nextPage
+                val existingIds = _uiState.value.searchResults.map { it.id }.toSet()
+                val newUnique = res.items.filter { it.id !in existingIds }
+                kukuTvSearchHasMore = res.hasMore && newUnique.isNotEmpty()
+                isKukuTvSearchLoadingNextPage = false
+
+                _uiState.update { state ->
+                    state.copy(
+                        searchResults = if (newUnique.isNotEmpty()) state.searchResults + newUnique else state.searchResults,
+                        hasMoreSearchResults = kukuTvSearchHasMore,
+                        isMovieBoxSearchAutoLoading = false
+                    )
+                }
+            }
+            return
+        }
+
         if (activeSrv == AppServer.SERVER_2) {
             if (!vskitSearchHasMore || isVskitSearchLoadingNextPage) return
             viewModelScope.launch {
@@ -2136,6 +2332,9 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         vskitSearchPage = 1
         vskitSearchHasMore = false
         isVskitSearchLoadingNextPage = false
+        kukuTvSearchPage = 1
+        kukuTvSearchHasMore = false
+        isKukuTvSearchLoadingNextPage = false
         _uiState.update {
             it.copy(
                 searchQuery = "",
@@ -2209,15 +2408,17 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
     fun playHistoryItem(item: com.example.data.model.WatchHistoryItem) {
         val isStorySource = item.source.equals("storytv", ignoreCase = true)
+        val isKukuSource = item.source.equals("kukutv", ignoreCase = true) || item.movieId.startsWith("kukutv_")
         val isFreeReelsSource = item.source.equals("freereels", ignoreCase = true)
         val isVskitSource = item.source.equals("vskit", ignoreCase = true)
         val shouldPlayInShorts = isVskitSource ||
             isStorySource ||
+            isKukuSource ||
             isFreeReelsSource ||
             item.subjectType == 7
 
         val resolvedSubjectType = when {
-            (isVskitSource || isStorySource || isFreeReelsSource) && item.subjectType <= 1 -> 7
+            (isVskitSource || isStorySource || isKukuSource || isFreeReelsSource) && item.subjectType <= 1 -> 7
             item.isSeries && !shouldPlayInShorts && item.subjectType <= 1 -> 2
             else -> item.subjectType
         }
@@ -2241,6 +2442,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             isSeries = item.isSeries,
             isVskitServer = isVskitSource,
             isStoryTvServer = isStorySource,
+            isKukuTvServer = isKukuSource,
             isFreeReelsServer = isFreeReelsSource
         )
 
@@ -2423,11 +2625,50 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         isShortsSection: Boolean = false,
         isLandscape: Boolean = false
     ) {
-        val effectiveIsShorts = isShortsSection || section.isHotShortTvSection || section.type == "MOBILE_SHORTS_TRENDING" || section.type == "STORYTV_SECTION"
+        val effectiveIsShorts = isShortsSection || section.isHotShortTvSection || section.type == "MOBILE_SHORTS_TRENDING" || section.type == "STORYTV_SECTION" || section.type == "KUKUTV_SECTION"
         val effectiveIsLandscape = isLandscape || section.isLandscapeDetected
         val isMobileTrending = section.type == "MOBILE_TRENDING" || section.type == "MOBILE_SHORTS_TRENDING"
         val isStoryTvSection = section.type == "STORYTV_SECTION"
+        val isKukuTvSection = section.type == "KUKUTV_SECTION"
         val isCustomCollection = section.type == "CUSTOM_COLLECTION"
+
+        if (isKukuTvSection) {
+            val uriOrQuery = section.genreTopId.ifBlank { section.title }
+            _uiState.update {
+                it.copy(
+                    selectedSectionPage = section,
+                    isGenrePageShorts = true,
+                    isGenrePageLandscape = false,
+                    genrePageMovies = section.items,
+                    genrePageCurrentPage = 1,
+                    genrePageHasMore = uriOrQuery.isNotBlank(),
+                    isGenrePageLoading = section.items.isEmpty() && uriOrQuery.isNotBlank(),
+                    screenStack = it.screenStack + AppScreen.Genre(section, isShortsPage = true, isLandscape = false)
+                )
+            }
+            if (section.items.isEmpty() && uriOrQuery.isNotBlank()) {
+                viewModelScope.launch {
+                    val (fetched, hasMore) = try {
+                        repository.fetchKukuTvCategoryShows(uriOrQuery, page = 1)
+                    } catch (_: Exception) {
+                        Pair(emptyList(), false)
+                    }
+                    _uiState.update { state ->
+                        if (state.selectedSectionPage?.id == section.id) {
+                            state.copy(
+                                genrePageMovies = fetched,
+                                genrePageHasMore = hasMore,
+                                genrePageCurrentPage = 1,
+                                isGenrePageLoading = false
+                            )
+                        } else {
+                            state
+                        }
+                    }
+                }
+            }
+            return
+        }
 
         if (isStoryTvSection) {
             val sectionId = section.genreTopId.ifBlank { section.opId }
@@ -2542,18 +2783,22 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         val section = state.selectedSectionPage ?: return
         val isMobileTrending = section.type == "MOBILE_TRENDING" || section.type == "MOBILE_SHORTS_TRENDING"
         val isStoryTvSection = section.type == "STORYTV_SECTION"
+        val isKukuTvSection = section.type == "KUKUTV_SECTION"
         val isMusicSection = section.type == "MUSIC"
         val isCustomCollection = section.type == "CUSTOM_COLLECTION"
 
         if (!state.genrePageHasMore || state.isGenrePageLoadingMore) return
-        if (!isMobileTrending && !isStoryTvSection && !isMusicSection && (isCustomCollection || section.genreTopId.isBlank())) return
+        if (!isMobileTrending && !isStoryTvSection && !isKukuTvSection && !isMusicSection && (isCustomCollection || section.genreTopId.isBlank())) return
 
         val nextPage = state.genrePageCurrentPage + 1
         _uiState.update { it.copy(isGenrePageLoadingMore = true) }
 
         viewModelScope.launch {
             val (newMovies, hasMore) = try {
-                if (isMusicSection) {
+                if (isKukuTvSection) {
+                    val uriOrQuery = section.genreTopId.ifBlank { section.title }
+                    repository.fetchKukuTvCategoryShows(uriOrQuery, page = nextPage)
+                } else if (isMusicSection) {
                     val fetched = com.example.data.api.JioSaavnApiClient.fetchSectionPage(
                         sectionTitle = section.title,
                         page = nextPage,
@@ -2611,10 +2856,13 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         if (_uiState.value.activeServer == AppServer.SERVER_2 ||
             _uiState.value.activeServer == AppServer.SERVER_4 ||
             _uiState.value.activeServer == AppServer.SERVER_5 ||
+            _uiState.value.activeServer == AppServer.SERVER_7 ||
             movie.isStoryTvServer ||
             movie.isFreeReelsServer ||
+            movie.isKukuTvServer ||
             movie.source.equals("storytv", ignoreCase = true) ||
-            movie.source.equals("freereels", ignoreCase = true)
+            movie.source.equals("freereels", ignoreCase = true) ||
+            movie.source.equals("kukutv", ignoreCase = true)
         ) {
             openShortsPlayer(movie, playlist)
             return
@@ -2649,8 +2897,10 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             if (state.activeServer == AppServer.SERVER_2 ||
                 state.activeServer == AppServer.SERVER_4 ||
                 state.activeServer == AppServer.SERVER_5 ||
+                state.activeServer == AppServer.SERVER_7 ||
                 target.isStoryTvServer ||
                 target.isFreeReelsServer ||
+                target.isKukuTvServer ||
                 target.isVskitServer ||
                 target.subjectType == 7
             ) {

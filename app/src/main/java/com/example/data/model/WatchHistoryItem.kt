@@ -68,6 +68,7 @@ data class WatchHistoryItem(
                 src.equals("vskit", true) ||
                 src.equals("storytv", true) ||
                 src.equals("freereels", true) ||
+                src.equals("kukutv", true) ||
                 idStr.endsWith("_shorts") ||
                 (isSeriesFlag && seasonNum == 0 && epNum > 0)
             val isShorts = if (json.has("isShortsPlayer")) {
