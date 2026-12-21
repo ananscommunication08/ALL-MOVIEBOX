@@ -586,25 +586,32 @@ fun ShortsReelPlayer(
             storyTvEpisodes.map { String.format("%02d", it.index) }
         } else if (vskitEpisodes.isNotEmpty()) {
             vskitEpisodes.map { String.format("%02d", it.ep) }
-        } else if (episodes.size > 1) {
+        } else if (episodes.size > 1 || (episodes.size == 1 && (episodes.first().toIntOrNull() ?: 0) > 1)) {
             episodes
         } else {
-            val fromDetail = detailedInfo?.seasons?.find { it.seasonNumber == selectedSeason }?.maxEp
-                ?: detailedInfo?.seasons?.maxOfOrNull { it.maxEp }
-                ?: detailedInfo?.seasons?.firstOrNull()?.maxEp
-            if (fromDetail != null && fromDetail > 1) {
-                val maxEp = maxOf(fromDetail, targetEpNumber)
-                (1..maxEp).map { String.format("%02d", it) }
-            } else if (movie.totalEpisodes > 1) {
-                val maxEp = maxOf(movie.totalEpisodes, targetEpNumber)
-                (1..maxEp).map { String.format("%02d", it) }
+            val seasonMatch = detailedInfo?.seasons?.find { it.seasonNumber == selectedSeason }
+                ?: detailedInfo?.seasons?.firstOrNull()
+            val explicitEps = seasonMatch?.episodeNumbers?.filter { it > 0 }?.distinct()?.sorted().orEmpty()
+            if (explicitEps.isNotEmpty()) {
+                explicitEps.map { String.format("%02d", it) }
             } else {
-                val cornerEp = Regex("""(\d+)\s*(?:EP|ep|Episodes|Ep)""").find(movie.corner)?.groupValues?.get(1)?.toIntOrNull()
-                    ?: Regex("""(\d+)""").find(movie.corner)?.groupValues?.get(1)?.toIntOrNull()
-                    ?: Regex("""(\d+)""").find(detailedInfo?.corner ?: "")?.groupValues?.get(1)?.toIntOrNull()
-                val baseEpCount = if (cornerEp != null && cornerEp in 2..500) cornerEp else 60
-                val epCount = maxOf(baseEpCount, targetEpNumber)
-                (1..epCount).map { String.format("%02d", it) }
+                val fromDetail = seasonMatch?.maxEp
+                    ?: detailedInfo?.seasons?.maxOfOrNull { it.maxEp }
+                    ?: detailedInfo?.seasons?.firstOrNull()?.maxEp
+                if (fromDetail != null && fromDetail > 1) {
+                    val maxEp = maxOf(fromDetail, targetEpNumber)
+                    (1..maxEp).map { String.format("%02d", it) }
+                } else if (movie.totalEpisodes > 1) {
+                    val maxEp = maxOf(movie.totalEpisodes, targetEpNumber)
+                    (1..maxEp).map { String.format("%02d", it) }
+                } else {
+                    val cornerEp = Regex("""(\d+)\s*(?:EP|ep|Episodes|Ep)""").find(movie.corner)?.groupValues?.get(1)?.toIntOrNull()
+                        ?: Regex("""(\d+)""").find(movie.corner)?.groupValues?.get(1)?.toIntOrNull()
+                        ?: Regex("""(\d+)""").find(detailedInfo?.corner ?: "")?.groupValues?.get(1)?.toIntOrNull()
+                    val baseEpCount = if (cornerEp != null && cornerEp in 2..500) cornerEp else 60
+                    val epCount = maxOf(baseEpCount, targetEpNumber)
+                    (1..epCount).map { String.format("%02d", it) }
+                }
             }
         }
     }
@@ -2172,8 +2179,16 @@ fun ShortsReelPlayer(
                                             val epSeason = (currentItem?.season ?: selectedSeason).coerceAtLeast(1)
                                             val epNums = safeList.map { it.episode }.distinct().ifEmpty { listOf(currentItem?.episode ?: 1) }
                                             val activeDub = availableAudioTracks.firstOrNull { it.id == currentAudioTrackId }?.dub
+                                            val existingSeason = detailedInfo?.seasons?.find { it.seasonNumber == epSeason }
                                             val seasonsArg = listOf(
-                                                com.example.data.model.SeasonInfo(seasonNumber = epSeason, maxEp = epNums.size)
+                                                existingSeason?.copy(
+                                                    maxEp = maxOf(existingSeason.maxEp, epNums.maxOrNull() ?: 1),
+                                                    episodeNumbers = if (existingSeason.episodeNumbers.isNotEmpty()) existingSeason.episodeNumbers else epNums
+                                                ) ?: com.example.data.model.SeasonInfo(
+                                                    seasonNumber = epSeason,
+                                                    maxEp = epNums.maxOrNull() ?: epNums.size,
+                                                    episodeNumbers = epNums
+                                                )
                                             )
                                             onOpenDownloadPicker(activeItemMovie, seasonsArg, epNums, epSeason, activeDub)
                                         } else {
@@ -2713,7 +2728,7 @@ fun ShortsReelPlayer(
                 availableStreams = currentEpisodeStreams,
                 isSeriesOrShorts = true,
                 availableSeasons = listOf(epSeason),
-                seasonEpisodesMap = mapOf(epSeason to safeList.map { it.episode }),
+                seasonEpisodesMap = mapOf(epSeason to safeList.map { it.episode }.distinct()),
                 currentSeason = epSeason,
                 currentEpisode = epNumber,
                 isShortsPlayer = true,

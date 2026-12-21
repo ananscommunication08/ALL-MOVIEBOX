@@ -1156,6 +1156,14 @@ class _ClayEpisodesPickerContentState extends State<ClayEpisodesPickerContent> {
     }
 
     final isDenseRow = widget.crossAxisCount >= 20;
+    final rangeSuffix = () {
+      if (widget.episodeNumbers.isEmpty) return '';
+      final first = widget.episodeNumbers.first;
+      final last = widget.episodeNumbers.last;
+      final isCustom = first != 1 || last != widget.episodeNumbers.length;
+      if (!isCustom) return '';
+      return first == last ? ' • Ep $first' : ' • Ep $first-$last';
+    }();
 
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -1163,7 +1171,7 @@ class _ClayEpisodesPickerContentState extends State<ClayEpisodesPickerContent> {
       children: [
         Center(
           child: Text(
-            'Episodes',
+            'Episodes$rangeSuffix',
             style: TextStyle(
               color: titleColor,
               fontSize: 15.5,

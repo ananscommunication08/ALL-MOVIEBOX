@@ -675,10 +675,24 @@ class LookrApiService {
         final rawSeasons = <SeasonInfo>[];
         var hasExplicitSeasons = false;
         if (resource['seasons'] is List) {
-          for (final sRaw in resource['seasons'] as List) {
+          final seasonsList = resource['seasons'] as List;
+          for (final sRaw in seasonsList) {
             if (sRaw is! Map<String, dynamic>) continue;
-            final se = sRaw['se'] is int ? sRaw['se'] as int : 0;
-            final maxEp = sRaw['maxEp'] is int ? sRaw['maxEp'] as int : 0;
+            final se = sRaw['se'] is int
+                ? sRaw['se'] as int
+                : (int.tryParse('${sRaw['se'] ?? ''}'.trim()) ?? 0);
+            final rawMaxEp = sRaw['maxEp'] is int
+                ? sRaw['maxEp'] as int
+                : (int.tryParse('${sRaw['maxEp'] ?? ''}'.trim()) ?? 0);
+            final parsedEps = SeasonInfo.parseFromSeasonJson(
+              sRaw,
+              maxEp: rawMaxEp,
+              resourceJson: resource,
+              allowResourceFallback: seasonsList.length == 1,
+            );
+            final maxEp = parsedEps.isNotEmpty && parsedEps.last > rawMaxEp
+                ? parsedEps.last
+                : rawMaxEp;
             final resList = <int>[];
             if (sRaw['resolutions'] is List) {
               for (final r in sRaw['resolutions'] as List) {
@@ -687,13 +701,19 @@ class LookrApiService {
                 }
               }
             }
-            if (se > 0 || maxEp > 1) {
-              hasExplicitSeasons = true;
+            if (se > 0 || maxEp > 0 || parsedEps.isNotEmpty) {
+              if (se > 0 ||
+                  maxEp > 1 ||
+                  parsedEps.length > 1 ||
+                  (parsedEps.isNotEmpty && parsedEps.first > 1)) {
+                hasExplicitSeasons = true;
+              }
               rawSeasons.add(
                 SeasonInfo(
                   seasonNumber: se > 0 ? se : 1,
                   maxEp: maxEp > 0 ? maxEp : 1,
                   resolutions: resList,
+                  episodeNumbers: parsedEps,
                 ),
               );
             }
@@ -729,8 +749,24 @@ class LookrApiService {
             rawSeasons.sort((a, b) => a.seasonNumber.compareTo(b.seasonNumber));
             finalSeasons.addAll(rawSeasons);
           } else {
-            final maxEp = int.tryParse(epMatch?.group(1) ?? '') ?? 12;
-            finalSeasons.add(SeasonInfo(seasonNumber: 1, maxEp: maxEp));
+            final fallbackEps = SeasonInfo.parseFromSeasonJson(
+              resource,
+              maxEp: resource['maxEp'] is int
+                  ? resource['maxEp'] as int
+                  : (int.tryParse('${resource['maxEp'] ?? ''}'.trim()) ?? 0),
+              resourceJson: data,
+              allowResourceFallback: true,
+            );
+            final maxEp = fallbackEps.isNotEmpty
+                ? fallbackEps.last
+                : (int.tryParse(epMatch?.group(1) ?? '') ?? 12);
+            finalSeasons.add(
+              SeasonInfo(
+                seasonNumber: 1,
+                maxEp: maxEp,
+                episodeNumbers: fallbackEps,
+              ),
+            );
           }
         }
 
@@ -750,7 +786,7 @@ class LookrApiService {
           corner: corner,
           isSeries: isSeries,
           totalEpisodes: isSeries
-              ? finalSeasons.fold<int>(0, (sum, s) => sum + s.maxEp)
+              ? finalSeasons.fold<int>(0, (sum, s) => sum + s.episodeCount)
               : 0,
           seasons: finalSeasons,
           cast: castList,

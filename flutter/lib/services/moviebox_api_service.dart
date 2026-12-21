@@ -338,7 +338,16 @@ class MovieBoxApiService {
           for (final sRaw in seasonsArr) {
             if (sRaw is! Map<String, dynamic>) continue;
             final se = _int(sRaw['se']);
-            final maxEp = _int(sRaw['maxEp']);
+            final rawMaxEp = _int(sRaw['maxEp']);
+            final parsedEps = SeasonInfo.parseFromSeasonJson(
+              sRaw,
+              maxEp: rawMaxEp,
+              resourceJson: resourceObj,
+              allowResourceFallback: seasonsArr.length == 1,
+            );
+            final maxEp = parsedEps.isNotEmpty && parsedEps.last > rawMaxEp
+                ? parsedEps.last
+                : rawMaxEp;
             final resList = <int>[];
             final resArr = sRaw['resolutions'];
             if (resArr is List) {
@@ -349,13 +358,19 @@ class MovieBoxApiService {
                 }
               }
             }
-            if (se > 0 || maxEp > 1) {
-              hasExplicitSeasons = true;
+            if (se > 0 || maxEp > 0 || parsedEps.isNotEmpty) {
+              if (se > 0 ||
+                  maxEp > 1 ||
+                  parsedEps.length > 1 ||
+                  (parsedEps.isNotEmpty && parsedEps.first > 1)) {
+                hasExplicitSeasons = true;
+              }
               rawSeasons.add(
                 SeasonInfo(
                   seasonNumber: se > 0 ? se : 1,
                   maxEp: maxEp > 0 ? maxEp : 1,
                   resolutions: resList,
+                  episodeNumbers: parsedEps,
                 ),
               );
             }
@@ -434,16 +449,32 @@ class MovieBoxApiService {
             rawSeasons.sort((a, b) => a.seasonNumber.compareTo(b.seasonNumber));
             finalSeasons.addAll(rawSeasons);
           } else {
-            final fallbackMax = _firstPositive([
-                  _int(resourceObj?['maxEp']),
-                  _int(dataObj['maxEp']),
-                  _int(subj['maxEp']),
-                  _int(subj['episodeCount']),
-                  _int(subj['totalEpisodes']),
-                  int.tryParse(epMatch?.group(1) ?? '') ?? 0,
-                ]) ??
-                12;
-            finalSeasons.add(SeasonInfo(seasonNumber: 1, maxEp: fallbackMax));
+            final fallbackEps = resourceObj != null
+                ? SeasonInfo.parseFromSeasonJson(
+                    resourceObj,
+                    maxEp: _int(resourceObj['maxEp']),
+                    resourceJson: dataObj,
+                    allowResourceFallback: true,
+                  )
+                : const <int>[];
+            final fallbackMax = fallbackEps.isNotEmpty
+                ? fallbackEps.last
+                : (_firstPositive([
+                      _int(resourceObj?['maxEp']),
+                      _int(dataObj['maxEp']),
+                      _int(subj['maxEp']),
+                      _int(subj['episodeCount']),
+                      _int(subj['totalEpisodes']),
+                      int.tryParse(epMatch?.group(1) ?? '') ?? 0,
+                    ]) ??
+                    12);
+            finalSeasons.add(
+              SeasonInfo(
+                seasonNumber: 1,
+                maxEp: fallbackMax,
+                episodeNumbers: fallbackEps,
+              ),
+            );
           }
         }
 
@@ -469,7 +500,7 @@ class MovieBoxApiService {
           corner: corner,
           isSeries: isSeries,
           totalEpisodes: isSeries
-              ? finalSeasons.fold<int>(0, (sum, s) => sum + s.maxEp)
+              ? finalSeasons.fold<int>(0, (sum, s) => sum + s.episodeCount)
               : 0,
           seasons: finalSeasons,
           cast: castList,

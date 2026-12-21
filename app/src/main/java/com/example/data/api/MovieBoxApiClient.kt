@@ -975,8 +975,19 @@ object MovieBoxApiClient {
 
                 for (sIdx in 0 until seasonsArray.length()) {
                     val sObj = seasonsArray.optJSONObject(sIdx) ?: continue
-                    val se = sObj.optInt("se", 0)
-                    val maxEp = sObj.optInt("maxEp", 0)
+                    val se = sObj.optInt("se", 0).takeIf { it > 0 }
+                        ?: sObj.optString("se").trim().toIntOrNull()?.takeIf { it > 0 }
+                        ?: 0
+                    val rawMaxEp = sObj.optInt("maxEp", 0).takeIf { it > 0 }
+                        ?: sObj.optString("maxEp").trim().toIntOrNull()?.takeIf { it > 0 }
+                        ?: 0
+                    val parsedEps = parseSeasonEpisodeNumbers(
+                        seasonObj = sObj,
+                        maxEp = rawMaxEp,
+                        resourceObj = resourceObj,
+                        allowResourceFallback = seasonsArray.length() == 1
+                    )
+                    val maxEp = maxOf(rawMaxEp, parsedEps.lastOrNull() ?: 0)
                     val resArr = sObj.optJSONArray("resolutions") ?: JSONArray()
                     val resList = mutableListOf<Int>()
                     for (rIdx in 0 until resArr.length()) {
@@ -984,13 +995,16 @@ object MovieBoxApiClient {
                         val resVal = rObj.optInt("resolution", 0)
                         if (resVal > 0) resList.add(resVal)
                     }
-                    if (se > 0 || maxEp > 1) {
-                        hasExplicitMultiEpisodesOrSeasons = true
+                    if (se > 0 || maxEp > 0 || parsedEps.isNotEmpty()) {
+                        if (se > 0 || maxEp > 1 || parsedEps.size > 1 || (parsedEps.firstOrNull() ?: 0) > 1) {
+                            hasExplicitMultiEpisodesOrSeasons = true
+                        }
                         rawSeasonsList.add(
                             SeasonInfo(
                                 seasonNumber = if (se > 0) se else 1,
                                 maxEp = if (maxEp > 0) maxEp else 1,
-                                resolutions = resList
+                                resolutions = resList,
+                                episodeNumbers = parsedEps
                             )
                         )
                     }
@@ -1079,7 +1093,16 @@ object MovieBoxApiClient {
                     if (rawSeasonsList.isNotEmpty()) {
                         rawSeasonsList.sortedBy { it.seasonNumber }
                     } else {
-                        val directMaxEp = resourceObj?.optInt("maxEp", 0)?.takeIf { it > 0 }
+                        val fallbackParsedEps = resourceObj?.let {
+                            parseSeasonEpisodeNumbers(
+                                seasonObj = it,
+                                maxEp = it.optInt("maxEp", 0),
+                                resourceObj = dataObj,
+                                allowResourceFallback = true
+                            )
+                        }.orEmpty()
+                        val directMaxEp = fallbackParsedEps.lastOrNull()
+                            ?: resourceObj?.optInt("maxEp", 0)?.takeIf { it > 0 }
                             ?: dataObj.optInt("maxEp", 0).takeIf { it > 0 }
                             ?: subj.optInt("maxEp", 0).takeIf { it > 0 }
                             ?: subj.optInt("episodeCount", 0).takeIf { it > 0 }
@@ -1091,7 +1114,8 @@ object MovieBoxApiClient {
                             SeasonInfo(
                                 seasonNumber = 1,
                                 maxEp = directMaxEp,
-                                resolutions = emptyList()
+                                resolutions = emptyList(),
+                                episodeNumbers = fallbackParsedEps
                             )
                         )
                     }
@@ -1120,7 +1144,7 @@ object MovieBoxApiClient {
                         corner = corner,
                         subtitles = subtitles,
                         isSeries = isSeries,
-                        totalEpisodes = if (isSeries) finalSeasonsList.sumOf { it.maxEp } else 0,
+                        totalEpisodes = if (isSeries) finalSeasonsList.sumOf { it.episodeCount } else 0,
                         seasons = finalSeasonsList,
                         cast = castList,
                         detailPath = parsedDetailPath,
@@ -1427,3 +1451,95 @@ object MovieBoxApiClient {
         return lastResult
     }
 }
+
+/**
+ * Extracts exact available episode numbers for a season JSON object returned by
+ * MovieBox / Lookr (`wefeed-h5api-bff/detail`). Supports:
+ * - `allEp` / `all_ep` / `allEps` (string like "18,19,20,21" or "15-25", array, or int)
+ * - `epList` / `episodes` / `availableEps` / `availableEpisodes` / `epNums` / `epIndexes`
+ * - `minEp` / `startEp` / `firstEp` / `fromEp` / `beginEp` combined with `maxEp` / `endEp` / `toEp`
+ */
+internal fun parseSeasonEpisodeNumbers(
+    seasonObj: JSONObject,
+    maxEp: Int,
+    resourceObj: JSONObject? = null,
+    allowResourceFallback: Boolean = false
+): List<Int> {
+    fun extractFromValue(value: Any?): List<Int> {
+        if (value == null || value === JSONObject.NULL) return emptyList()
+        return when (value) {
+            is String -> SeasonInfo.parseEpisodeNumbersSpec(value)
+            is Number -> value.toInt().takeIf { it > 0 }?.let { listOf(it) }.orEmpty()
+            is JSONArray -> {
+                val out = mutableSetOf<Int>()
+                for (idx in 0 until value.length()) {
+                    val elem = value.opt(idx) ?: continue
+                    when (elem) {
+                        is Number -> elem.toInt().takeIf { it > 0 }?.let { out.add(it) }
+                        is String -> out.addAll(SeasonInfo.parseEpisodeNumbersSpec(elem))
+                        is JSONObject -> {
+                            val epVal = elem.optInt("ep", 0).takeIf { it > 0 }
+                                ?: elem.optInt("episode", 0).takeIf { it > 0 }
+                                ?: elem.optInt("epNum", 0).takeIf { it > 0 }
+                                ?: elem.optInt("epNo", 0).takeIf { it > 0 }
+                                ?: elem.optInt("index", 0).takeIf { it > 0 }
+                                ?: elem.optInt("number", 0).takeIf { it > 0 }
+                                ?: elem.optInt("num", 0).takeIf { it > 0 }
+                                ?: 0
+                            if (epVal > 0) out.add(epVal)
+                        }
+                    }
+                }
+                out.sorted()
+            }
+            else -> emptyList()
+        }
+    }
+
+    fun extractFromObj(obj: JSONObject): List<Int> {
+        val directKeys = listOf(
+            "allEp", "all_ep", "allEps", "epList", "ep_list",
+            "episodes", "episode_list", "availableEps", "availableEpisodes",
+            "epNums", "epIndexes"
+        )
+        for (key in directKeys) {
+            if (!obj.has(key)) continue
+            val parsed = extractFromValue(obj.opt(key))
+            if (parsed.isNotEmpty()) return parsed
+        }
+
+        val startKeys = listOf("minEp", "startEp", "firstEp", "fromEp", "beginEp", "min_ep", "start_ep", "first_ep")
+        val endKeys = listOf("maxEp", "endEp", "toEp", "lastEp", "max_ep", "end_ep")
+        var startEp = 0
+        for (key in startKeys) {
+            val v = obj.optInt(key, 0).takeIf { it > 0 }
+                ?: obj.optString(key).trim().toIntOrNull()?.takeIf { it > 0 }
+                ?: 0
+            if (v > 0) {
+                startEp = v
+                break
+            }
+        }
+        if (startEp > 0) {
+            var endEp = maxEp
+            for (key in endKeys) {
+                val v = obj.optInt(key, 0).takeIf { it > 0 }
+                    ?: obj.optString(key).trim().toIntOrNull()?.takeIf { it > 0 }
+                    ?: 0
+                if (v > endEp) endEp = v
+            }
+            if (endEp >= startEp && (endEp - startEp) <= 2000) {
+                return (startEp..endEp).toList()
+            }
+        }
+        return emptyList()
+    }
+
+    val fromSeason = extractFromObj(seasonObj)
+    if (fromSeason.isNotEmpty()) return fromSeason
+    if (allowResourceFallback && resourceObj != null) {
+        return extractFromObj(resourceObj)
+    }
+    return emptyList()
+}
+

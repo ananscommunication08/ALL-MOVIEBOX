@@ -340,31 +340,41 @@ fun MovieDetailScreen(
         } else {
             val seasonMatch = detailedInfo?.seasons?.find { it.seasonNumber == selectedSeason }
                 ?: detailedInfo?.seasons?.firstOrNull { it.seasonNumber > 0 }
-            val cornerStr = detailedInfo?.corner?.ifBlank { null } ?: activeMovie.corner
-            val cornerEp: Int? = Regex("""(\d+)\s*(?:EP|ep|Episodes|Ep)""").find(cornerStr)?.groupValues?.get(1)?.toIntOrNull()
-            val totalEp: Int? = detailedInfo?.totalEpisodes?.takeIf { it > 1 } ?: activeMovie.totalEpisodes.takeIf { it > 1 }
-            val candidateMax: Int = seasonMatch?.maxEp?.takeIf { it > 0 } ?: 0
-
-            val effectiveMaxEp: Int = when {
-                candidateMax > 1 -> candidateMax
-                cornerEp != null && cornerEp > 1 -> cornerEp
-                totalEp != null && totalEp > 1 -> totalEp
-                candidateMax == 1 -> 1
-                else -> 12
-            }
-            val baseMaxEp: Int = if (effectiveMaxEp <= 1 && isSeries) {
-                cornerEp ?: totalEp ?: 24
+            val explicitEps = seasonMatch?.episodeNumbers?.filter { it > 0 }?.distinct()?.sorted().orEmpty()
+            if (explicitEps.isNotEmpty()) {
+                val merged = if (downloadedEpisode > 0 && !explicitEps.contains(downloadedEpisode)) {
+                    (explicitEps + downloadedEpisode).sorted()
+                } else {
+                    explicitEps
+                }
+                merged.map { String.format("%02d", it) }
             } else {
-                effectiveMaxEp
+                val cornerStr = detailedInfo?.corner?.ifBlank { null } ?: activeMovie.corner
+                val cornerEp: Int? = Regex("""(\d+)\s*(?:EP|ep|Episodes|Ep)""").find(cornerStr)?.groupValues?.get(1)?.toIntOrNull()
+                val totalEp: Int? = detailedInfo?.totalEpisodes?.takeIf { it > 1 } ?: activeMovie.totalEpisodes.takeIf { it > 1 }
+                val candidateMax: Int = seasonMatch?.maxEp?.takeIf { it > 0 } ?: 0
+
+                val effectiveMaxEp: Int = when {
+                    candidateMax > 1 -> candidateMax
+                    cornerEp != null && cornerEp > 1 -> cornerEp
+                    totalEp != null && totalEp > 1 -> totalEp
+                    candidateMax == 1 -> 1
+                    else -> 12
+                }
+                val baseMaxEp: Int = if (effectiveMaxEp <= 1 && isSeries) {
+                    cornerEp ?: totalEp ?: 24
+                } else {
+                    effectiveMaxEp
+                }
+                val finalMaxEp = maxOf(baseMaxEp, downloadedEpisode)
+                (1..finalMaxEp).map { String.format("%02d", it) }
             }
-            val finalMaxEp = maxOf(baseMaxEp, downloadedEpisode)
-            (1..finalMaxEp).map { String.format("%02d", it) }
         }
     }
     var selectedEpisode by remember(movie.id, downloadedEpisode) {
         mutableStateOf(
             if (downloadedEpisode > 0) String.format("%02d", downloadedEpisode)
-            else if (isSeries) "01" else "00"
+            else if (isSeries) episodes.firstOrNull() ?: "01" else "00"
         )
     }
 
@@ -399,8 +409,8 @@ fun MovieDetailScreen(
                 selectedEpisode = String.format("%02d", downloadedEpisode)
                 hasAppliedInitialEpisode = true
             } else if (selectedEpisode == "00" || selectedEpisode.isBlank()) {
-                selectedEpisode = if (downloadedEpisode > 0) String.format("%02d", downloadedEpisode) else "01"
-            } else if (episodes.isNotEmpty() && !episodes.contains(selectedEpisode) && hasAppliedInitialEpisode) {
+                selectedEpisode = if (downloadedEpisode > 0) String.format("%02d", downloadedEpisode) else episodes.firstOrNull() ?: "01"
+            } else if (episodes.isNotEmpty() && !episodes.contains(selectedEpisode)) {
                 selectedEpisode = episodes.first()
             }
         } else {
@@ -490,19 +500,20 @@ fun MovieDetailScreen(
             val hasPrevEpisode = remember(isSeries, selectedSeason, selectedEpisode, episodes, availableSeasons) {
                 if (!isSeries) false
                 else {
-                    val epNum = selectedEpisode.toIntOrNull() ?: 1
+                    val epNum = selectedEpisode.toIntOrNull() ?: 0
+                    val epIdx = episodes.indexOfFirst { (it.toIntOrNull() ?: 0) == epNum }
                     val sIdx = availableSeasons.indexOf(selectedSeason)
-                    epNum > 1 || sIdx > 0
+                    epIdx > 0 || sIdx > 0
                 }
             }
 
-            val playNextEpisode = remember(isSeries, episodes, selectedEpisode, availableSeasons, selectedSeason) {
+            val playNextEpisode = remember(isSeries, episodes, selectedEpisode, availableSeasons, selectedSeason, detailedInfo) {
                 {
                     if (isSeries) {
                         hasAppliedInitialSeason = true
                         hasAppliedInitialEpisode = true
                         activeInitialSeekMs = 0L
-                        val currentEpNum = selectedEpisode.toIntOrNull() ?: 1
+                        val currentEpNum = selectedEpisode.toIntOrNull() ?: 0
                         val currentIndex = episodes.indexOfFirst { (it.toIntOrNull() ?: 0) == currentEpNum }
                         if (currentIndex != -1 && currentIndex + 1 < episodes.size) {
                             selectedEpisode = episodes[currentIndex + 1]
@@ -519,7 +530,8 @@ fun MovieDetailScreen(
                                 }
                                 if (nextSeason != null) {
                                     selectedSeason = nextSeason
-                                    selectedEpisode = "01"
+                                    val nextFirst = detailedInfo?.seasons?.find { it.seasonNumber == nextSeason }?.startEp?.takeIf { it > 0 } ?: 1
+                                    selectedEpisode = String.format("%02d", nextFirst)
                                 }
                             }
                         }
@@ -527,23 +539,23 @@ fun MovieDetailScreen(
                 }
             }
 
-            val playPrevEpisode = remember(isSeries, episodes, selectedEpisode, availableSeasons, selectedSeason) {
+            val playPrevEpisode = remember(isSeries, episodes, selectedEpisode, availableSeasons, selectedSeason, detailedInfo) {
                 {
                     if (isSeries) {
                         hasAppliedInitialSeason = true
                         hasAppliedInitialEpisode = true
                         activeInitialSeekMs = 0L
-                        val currentEpNum = selectedEpisode.toIntOrNull() ?: 1
+                        val currentEpNum = selectedEpisode.toIntOrNull() ?: 0
                         val currentIndex = episodes.indexOfFirst { (it.toIntOrNull() ?: 0) == currentEpNum }
                         if (currentIndex > 0) {
                             selectedEpisode = episodes[currentIndex - 1]
-                        } else if (currentEpNum > 1) {
-                            selectedEpisode = String.format("%02d", currentEpNum - 1)
                         } else {
                             val currentSeasonIndex = availableSeasons.indexOf(selectedSeason)
                             if (currentSeasonIndex > 0) {
-                                selectedSeason = availableSeasons[currentSeasonIndex - 1]
-                                selectedEpisode = "01"
+                                val prevSeason = availableSeasons[currentSeasonIndex - 1]
+                                selectedSeason = prevSeason
+                                val prevLast = detailedInfo?.seasons?.find { it.seasonNumber == prevSeason }?.endEp?.takeIf { it > 0 } ?: 1
+                                selectedEpisode = String.format("%02d", prevLast)
                             }
                         }
                     }
@@ -591,8 +603,8 @@ fun MovieDetailScreen(
                 onPlayPrev = playPrevEpisode,
                 externalOpenDownloadTrigger = downloadTriggerCount,
                 externalOpenEpisodesClick = if (isSeries && (!isDownloaded || episodes.size > 1)) ({
-                    val currentEpNum = selectedEpisode.toIntOrNull() ?: 1
-                    selectedChunkIndex = ((currentEpNum - 1) / chunkSize).coerceIn(0, (episodeChunks.size - 1).coerceAtLeast(0))
+                    val currentIdx = episodes.indexOf(selectedEpisode).coerceAtLeast(0)
+                    selectedChunkIndex = (currentIdx / chunkSize).coerceIn(0, (episodeChunks.size - 1).coerceAtLeast(0))
                     showAllEpisodesSheet = true
                 }) else null,
                 onOpenDownloadPicker = onOpenDownloadPicker,
@@ -650,13 +662,25 @@ fun MovieDetailScreen(
                         .map { it.trim() }
                         .filter { it.isNotEmpty() }
                 }
-                val metaParts = remember(displayRating, displayYear, effectiveMovie.duration, displayCountry, isSeries, selectedSeason, selectedEpisode) {
+                val activeSeasonObj = detailedInfo?.seasons?.find { it.seasonNumber == selectedSeason }
+                val epRangeBadge = remember(isSeries, activeSeasonObj, episodes) {
+                    if (!isSeries) ""
+                    else if (activeSeasonObj?.isCustomRange == true) {
+                        "Ep ${activeSeasonObj.episodeRangeLabel}"
+                    } else if (episodes.size > 1) {
+                        val first = episodes.firstOrNull()?.toIntOrNull()
+                        val last = episodes.lastOrNull()?.toIntOrNull()
+                        if (first != null && last != null && first > 1) "Ep $first-$last" else ""
+                    } else ""
+                }
+                val metaParts = remember(displayRating, displayYear, effectiveMovie.duration, displayCountry, isSeries, selectedSeason, selectedEpisode, epRangeBadge) {
                     buildList {
                         if (displayRating.isNotBlank() && displayRating != "0") add("★ $displayRating")
                         if (displayYear.isNotBlank()) add(displayYear)
                         if (effectiveMovie.duration.isNotBlank()) add(effectiveMovie.duration)
                         if (displayCountry.isNotBlank()) add(displayCountry)
                         if (isSeries) add("S$selectedSeason • Ep ${selectedEpisode.toIntOrNull() ?: selectedEpisode}")
+                        if (epRangeBadge.isNotBlank()) add(epRangeBadge)
                     }
                 }
                 val isStoryTv = effectiveMovie.isStoryTvServer || effectiveMovie.source.equals("storytv", ignoreCase = true) || effectiveMovie.isKukuTvServer || effectiveMovie.source.equals("kukutv", ignoreCase = true)
@@ -784,8 +808,8 @@ fun MovieDetailScreen(
                                                     depth = 0.7f
                                                 )
                                                 .clickable {
-                                                    val currentEpNum = selectedEpisode.toIntOrNull() ?: 1
-                                                    selectedChunkIndex = ((currentEpNum - 1) / chunkSize).coerceIn(0, (episodeChunks.size - 1).coerceAtLeast(0))
+                                                    val currentIdx = episodes.indexOf(selectedEpisode).coerceAtLeast(0)
+                                                    selectedChunkIndex = (currentIdx / chunkSize).coerceIn(0, (episodeChunks.size - 1).coerceAtLeast(0))
                                                     showAllEpisodesSheet = true
                                                 }
                                                 .padding(horizontal = 10.dp, vertical = 8.dp)
@@ -825,15 +849,19 @@ fun MovieDetailScreen(
                                                 )
                                                 .clickable {
                                                     if (!isTv && onOpenDownloadPicker != null) {
+                                                        val epNums = episodes.mapNotNull { it.toIntOrNull() }
                                                         val pickerSeasons = if (!isSeries) {
                                                             emptyList()
                                                         } else {
                                                             availableSeasons.map { sNum ->
                                                                 detailedInfo?.seasons?.find { it.seasonNumber == sNum }
-                                                                    ?: SeasonInfo(seasonNumber = sNum, maxEp = episodes.size)
+                                                                    ?: SeasonInfo(
+                                                                        seasonNumber = sNum,
+                                                                        maxEp = epNums.maxOrNull() ?: episodes.size,
+                                                                        episodeNumbers = if (sNum == selectedSeason) epNums else emptyList()
+                                                                    )
                                                             }
                                                         }
-                                                        val epNums = episodes.mapNotNull { it.toIntOrNull() }
                                                         onOpenDownloadPicker(
                                                             effectiveMovie,
                                                             pickerSeasons,
@@ -1116,15 +1144,19 @@ fun MovieDetailScreen(
         ) {
             val sheetBg = if (clay.isDark) clay.surfaceElevated else ClayPalette.PlayerLavender
             val handleColor = if (clay.isDark) clay.textMuted.copy(alpha = 0.45f) else Color(0xFFB7AEDF)
-            val pickerSeasons = remember(availableSeasons, detailedInfo, isSeries, episodes.size) {
+            val episodeNumbers = remember(episodes) {
+                episodes.mapNotNull { it.toIntOrNull() }.ifEmpty { listOf(1) }
+            }
+            val pickerSeasons = remember(availableSeasons, detailedInfo, isSeries, episodeNumbers, selectedSeason) {
                 if (!isSeries) emptyList()
                 else availableSeasons.map { sNum ->
                     detailedInfo?.seasons?.find { it.seasonNumber == sNum }
-                        ?: SeasonInfo(seasonNumber = sNum, maxEp = episodes.size)
+                        ?: SeasonInfo(
+                            seasonNumber = sNum,
+                            maxEp = episodeNumbers.maxOrNull() ?: episodeNumbers.size,
+                            episodeNumbers = if (sNum == selectedSeason) episodeNumbers else emptyList()
+                        )
                 }
-            }
-            val episodeNumbers = remember(episodes) {
-                episodes.mapNotNull { it.toIntOrNull() }.ifEmpty { listOf(1) }
             }
 
             Surface(
@@ -1162,7 +1194,8 @@ fun MovieDetailScreen(
                                 hasAppliedInitialEpisode = true
                                 activeInitialSeekMs = 0L
                                 selectedSeason = sNum
-                                selectedEpisode = "01"
+                                val firstEp = pickerSeasons.find { it.seasonNumber == sNum }?.startEp?.takeIf { it > 0 } ?: 1
+                                selectedEpisode = String.format("%02d", firstEp)
                             }
                         },
                         episodeNumbers = episodeNumbers,

@@ -577,8 +577,79 @@ data class HomeFeedData(
 data class SeasonInfo(
     val seasonNumber: Int,
     val maxEp: Int,
-    val resolutions: List<Int> = emptyList()
-)
+    val resolutions: List<Int> = emptyList(),
+    val episodeNumbers: List<Int> = emptyList()
+) {
+    val resolvedEpisodeNumbers: List<Int>
+        get() = if (episodeNumbers.isNotEmpty()) {
+            episodeNumbers.filter { it > 0 }.distinct().sorted()
+        } else if (maxEp > 0) {
+            (1..maxEp).toList()
+        } else {
+            emptyList()
+        }
+
+    val startEp: Int
+        get() = resolvedEpisodeNumbers.firstOrNull() ?: 0
+
+    val endEp: Int
+        get() = resolvedEpisodeNumbers.lastOrNull() ?: maxEp
+
+    val episodeCount: Int
+        get() = resolvedEpisodeNumbers.size
+
+    val isCustomRange: Boolean
+        get() {
+            val eps = resolvedEpisodeNumbers
+            return eps.isNotEmpty() && (eps.first() != 1 || eps.last() != eps.size)
+        }
+
+    val episodeRangeLabel: String
+        get() {
+            val eps = resolvedEpisodeNumbers
+            if (eps.isEmpty()) return ""
+            return if (eps.first() == eps.last()) "${eps.first()}" else "${eps.first()}-${eps.last()}"
+        }
+
+    companion object {
+        private const val MAX_EXPANDED_RANGE = 2000
+
+        /**
+         * Parses episode specs such as "18,19,20,21", "18-21", "15–25", "1, 2, 5-8",
+         * or space/semicolon-separated numbers into a sorted distinct positive list.
+         */
+        fun parseEpisodeNumbersSpec(raw: String): List<Int> {
+            val cleaned = raw
+                .trim()
+                .replace(Regex("""[–—]"""), "-")
+                .replace(Regex("""(?i)\b(?:eps?|episodes?)\b"""), " ")
+            if (cleaned.isEmpty() || cleaned.equals("null", ignoreCase = true)) return emptyList()
+
+            val result = mutableSetOf<Int>()
+            val tokens = cleaned.split(Regex("""[,;|/\s]+"""))
+            for (token in tokens) {
+                val t = token.trim()
+                if (t.isEmpty()) continue
+                val rangeMatch = Regex("""^(\d+)-(\d+)$""").matchEntire(t)
+                if (rangeMatch != null) {
+                    val start = rangeMatch.groupValues[1].toIntOrNull() ?: continue
+                    val end = rangeMatch.groupValues[2].toIntOrNull() ?: continue
+                    if (start > 0 && end >= start && (end - start) <= MAX_EXPANDED_RANGE) {
+                        for (n in start..end) result.add(n)
+                    } else if (start > 0 && end > 0 && start > end && (start - end) <= MAX_EXPANDED_RANGE) {
+                        for (n in end..start) result.add(n)
+                    }
+                    continue
+                }
+                val single = Regex("""^\d+$""").matchEntire(t)?.value?.toIntOrNull()
+                if (single != null && single > 0) {
+                    result.add(single)
+                }
+            }
+            return result.sorted()
+        }
+    }
+}
 
 @Immutable
 data class CastActor(

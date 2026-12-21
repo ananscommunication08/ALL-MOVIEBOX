@@ -197,7 +197,9 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
 
   void _applyLiveSnapshot(PlayerDownloadSnapshot snap, {required bool notify}) {
     final prevEpLen = _activeDramaEpisodes.length;
-    final prevSeasonLen = _activeSeasons.length;
+    final prevSeasonSig = _activeSeasons
+        .map((s) => '${s.seasonNumber}:${s.maxEp}:${s.resolvedEpisodeNumbers.join(",")}')
+        .join('|');
     final prevDubLen = _activeDubs.length;
     final prevStreamsLen = _streams.length;
     final prevIsSeries = _activeIsSeries;
@@ -213,6 +215,18 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
       _activeSeasons = List<SeasonInfo>.of(snap.seasons);
       if (!_activeSeasons.any((s) => s.seasonNumber == _selectedSeason)) {
         _selectedSeason = _activeSeasons.first.seasonNumber;
+      }
+      final validEps = _episodeNumbers;
+      if (validEps.isNotEmpty) {
+        final curSel = _selectedBySeason[_selectedSeason];
+        if (curSel != null && curSel.isNotEmpty) {
+          final filtered = curSel.where((e) => validEps.contains(e)).toSet();
+          if (filtered.length != curSel.length) {
+            curSel
+              ..clear()
+              ..addAll(filtered.isNotEmpty ? filtered : [validEps.first]);
+          }
+        }
       }
     }
     if (snap.totalEpisodes > _activeTotalEpisodes) {
@@ -236,8 +250,11 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
 
     _seedInitialCaches();
 
+    final newSeasonSig = _activeSeasons
+        .map((s) => '${s.seasonNumber}:${s.maxEp}:${s.resolvedEpisodeNumbers.join(",")}')
+        .join('|');
     final expandedEpisodes = _activeDramaEpisodes.length != prevEpLen ||
-        _activeSeasons.length != prevSeasonLen ||
+        newSeasonSig != prevSeasonSig ||
         _activeTotalEpisodes != prevTotalEps ||
         _activeIsSeries != prevIsSeries;
     final expandedStreams = _streams.length != prevStreamsLen;
@@ -873,22 +890,23 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
     return _streams[_selectedQualityIndex.clamp(0, _streams.length - 1)];
   }
 
-  int get _effectiveTotalEpisodes {
-    if (_activeDramaEpisodes.isNotEmpty) return _activeDramaEpisodes.length;
-    if (_activeSeasons.isNotEmpty) {
-      final s = _activeSeasons
-          .where((e) => e.seasonNumber == _selectedSeason)
-          .firstOrNull;
-      if (s != null && s.maxEp > 0) return s.maxEp;
-    }
-    return _activeTotalEpisodes > 0 ? _activeTotalEpisodes : 1;
-  }
+  int get _effectiveTotalEpisodes => _episodeNumbers.length;
 
   List<int> get _episodeNumbers {
     if (_activeDramaEpisodes.isNotEmpty) {
       return _activeDramaEpisodes.map((e) => e.index).toList();
     }
-    return List.generate(_effectiveTotalEpisodes, (i) => i + 1);
+    if (_activeSeasons.isNotEmpty) {
+      final s = _activeSeasons
+          .where((e) => e.seasonNumber == _selectedSeason)
+          .firstOrNull;
+      if (s != null) {
+        final eps = s.resolvedEpisodeNumbers;
+        if (eps.isNotEmpty) return eps;
+      }
+    }
+    final count = _activeTotalEpisodes > 0 ? _activeTotalEpisodes : 1;
+    return List.generate(count, (i) => i + 1);
   }
 
   Set<int> get _currentSeasonSelected =>

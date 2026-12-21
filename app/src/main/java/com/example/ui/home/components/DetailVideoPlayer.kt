@@ -797,8 +797,13 @@ fun DetailVideoPlayer(
                 else -> emptyList()
             }
             resolvedSeasons.associateWith { sNum ->
-                val maxEp = sInfoList.find { it.seasonNumber == sNum }?.maxEp?.takeIf { it > 0 } ?: 12
-                (1..maxEp).toList()
+                val sObj = sInfoList.find { it.seasonNumber == sNum }
+                if (sObj != null) {
+                    val eps = sObj.resolvedEpisodeNumbers
+                    if (eps.isNotEmpty()) eps else (1..12).toList()
+                } else {
+                    (1..12).toList()
+                }
             }
         }
     }
@@ -2698,7 +2703,8 @@ fun DetailVideoPlayer(
                                                             selectedSeason = selectedSeason,
                                                             onSelectSeason = { se ->
                                                                 if (onSeasonEpisodeSelected != null) {
-                                                                    onSeasonEpisodeSelected(se, 1)
+                                                                    val firstEp = resolvedSeasonEpisodesMap[se]?.firstOrNull() ?: 1
+                                                                    onSeasonEpisodeSelected(se, firstEp)
                                                                 }
                                                             },
                                                             episodeNumbers = epNums,
@@ -2798,7 +2804,8 @@ fun DetailVideoPlayer(
                                                                 ?: internalDetailedInfo?.seasons?.find { it.seasonNumber == sNum }
                                                                 ?: SeasonInfo(
                                                                     seasonNumber = sNum,
-                                                                    maxEp = resolvedSeasonEpisodesMap[sNum]?.size ?: 1
+                                                                    maxEp = resolvedSeasonEpisodesMap[sNum]?.maxOrNull() ?: 1,
+                                                                    episodeNumbers = resolvedSeasonEpisodesMap[sNum].orEmpty()
                                                                 )
                                                         }
                                                     }

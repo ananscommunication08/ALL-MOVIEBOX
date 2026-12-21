@@ -142,19 +142,22 @@ fun DownloadPickerScreen(
             (movie.subjectType != 1 && movie.subjectType != 6)
     }
 
-    val episodeNumbers = remember(isSeries, activeSeasons, selectedSeason, initialEpisodes, movie.totalEpisodes) {
+    val episodeNumbers = remember(isSeries, activeSeasons, selectedSeason, initialEpisodes, initialSeason, movie.totalEpisodes) {
         if (!isSeries) {
             emptyList()
         } else {
             val seasonObj = activeSeasons.firstOrNull { it.seasonNumber == selectedSeason }
-            val count = seasonObj?.maxEp?.takeIf { it > 0 }
-                ?: initialEpisodes.size.takeIf { it > 0 }
-                ?: movie.totalEpisodes.takeIf { it > 0 }
-                ?: 1
-            if (initialEpisodes.size == count && count > 0 && (seasons.isEmpty() || selectedSeason == initialSeason)) {
-                initialEpisodes
-            } else {
-                (1..count).toList()
+            val explicitSeasonEps = seasonObj?.episodeNumbers?.filter { it > 0 }?.distinct()?.sorted().orEmpty()
+            when {
+                explicitSeasonEps.isNotEmpty() -> explicitSeasonEps
+                initialEpisodes.isNotEmpty() && (activeSeasons.isEmpty() || selectedSeason == initialSeason) ->
+                    initialEpisodes.filter { it > 0 }.distinct().sorted()
+                seasonObj != null && seasonObj.resolvedEpisodeNumbers.isNotEmpty() ->
+                    seasonObj.resolvedEpisodeNumbers
+                else -> {
+                    val count = movie.totalEpisodes.takeIf { it > 0 } ?: 1
+                    (1..count).toList()
+                }
             }
         }
     }
@@ -887,9 +890,10 @@ fun DownloadPickerScreen(
     }
 
     if (showRangeDialog && isSeries) {
-        val maxEp = episodeNumbers.maxOrNull() ?: 1
-        var fromText by remember { mutableStateOf("1") }
-        var toText by remember { mutableStateOf(maxEp.toString()) }
+        val minEp = episodeNumbers.minOrNull() ?: 1
+        val maxEp = episodeNumbers.maxOrNull() ?: minEp
+        var fromText by remember(minEp) { mutableStateOf(minEp.toString()) }
+        var toText by remember(maxEp) { mutableStateOf(maxEp.toString()) }
         var rangeError by remember { mutableStateOf<String?>(null) }
 
         AlertDialog(
@@ -907,7 +911,7 @@ fun DownloadPickerScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = "Enter episode numbers between 1 and $maxEp:",
+                        text = "Enter episode numbers between $minEp and $maxEp:",
                         fontSize = 13.sp,
                         color = clay.textSecondary
                     )
@@ -950,10 +954,10 @@ fun DownloadPickerScreen(
                     onClick = {
                         val f = fromText.toIntOrNull()
                         val t = toText.toIntOrNull()
-                        if (f == null || t == null || f < 1 || t > maxEp || f > t) {
-                            rangeError = "Enter a valid range from 1 to $maxEp."
+                        if (f == null || t == null || f < minEp || t > maxEp || f > t) {
+                            rangeError = "Enter a valid range from $minEp to $maxEp."
                         } else {
-                            val filtered = (f..t).filter { availableEpisodeNumbers.contains(it) }.toSet()
+                            val filtered = episodeNumbers.filter { it in f..t && availableEpisodeNumbers.contains(it) }.toSet()
                             selectedEpisodes = filtered
                             showRangeDialog = false
                         }

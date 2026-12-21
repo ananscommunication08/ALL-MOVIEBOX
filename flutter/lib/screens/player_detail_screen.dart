@@ -675,9 +675,10 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
       final idx = _dramaEpisodes.indexWhere((e) => e.index == _selectedEpisode);
       return idx >= 0 ? idx : 0;
     }
-    final eps = _totalEpisodesCount;
-    if (eps <= 1) return 0;
-    return (_selectedEpisode - 1).clamp(0, eps - 1);
+    final eps = _currentEpisodeNumbers;
+    if (eps.length <= 1) return 0;
+    final idx = eps.indexOf(_selectedEpisode);
+    return idx >= 0 ? idx : 0;
   }
 
   void _cancelPendingVideoInit() {
@@ -809,7 +810,9 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
       return;
     }
 
-    final targetEp = index + 1;
+    final eps = _currentEpisodeNumbers;
+    final targetEp =
+        (index >= 0 && index < eps.length) ? eps[index] : (index + 1);
     setState(() {
       _selectedEpisode = targetEp;
       _isLoadingStream = true;
@@ -1235,14 +1238,16 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
     if (_seasons.isNotEmpty) {
       if (resetSeasonSelection ||
           !_seasons.any((s) => s.seasonNumber == _selectedSeason)) {
-        _selectedSeason = _seasons.first.seasonNumber;
-        _selectedEpisode = 1;
+        final firstSeason = _seasons.first;
+        _selectedSeason = firstSeason.seasonNumber;
+        final firstEps = firstSeason.resolvedEpisodeNumbers;
+        _selectedEpisode = firstEps.isNotEmpty ? firstEps.first : 1;
       } else {
-        final maxEp = _seasons
+        final activeEps = _seasons
             .firstWhere((s) => s.seasonNumber == _selectedSeason)
-            .maxEp;
-        if (maxEp > 0 && _selectedEpisode > maxEp) {
-          _selectedEpisode = 1;
+            .resolvedEpisodeNumbers;
+        if (activeEps.isNotEmpty && !activeEps.contains(_selectedEpisode)) {
+          _selectedEpisode = activeEps.first;
         }
       }
     }
@@ -1987,13 +1992,27 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
     }
   }
 
+  List<int> _episodeNumbersForSeason(int season) {
+    if (_isDramaServer) {
+      return _dramaEpisodes.map((e) => e.index).toList();
+    }
+    final activeSeasonObj =
+        _seasons.where((s) => s.seasonNumber == season).firstOrNull;
+    if (activeSeasonObj != null) {
+      return activeSeasonObj.resolvedEpisodeNumbers;
+    }
+    return const [];
+  }
+
+  List<int> get _currentEpisodeNumbers {
+    if (_isOfflineMode) return const [];
+    return _episodeNumbersForSeason(_selectedSeason);
+  }
+
   int get _totalEpisodesCount {
     if (_isOfflineMode) return widget.localFilePaths.length;
     if (_isDramaServer) return _dramaEpisodes.length;
-    final activeSeasonObj = _seasons
-        .where((s) => s.seasonNumber == _selectedSeason)
-        .firstOrNull;
-    return activeSeasonObj?.maxEp ?? 0;
+    return _currentEpisodeNumbers.length;
   }
 
   bool get _hasPrevEpisode {
@@ -2003,7 +2022,9 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
       final idx = _dramaEpisodes.indexWhere((e) => e.index == _selectedEpisode);
       return idx > 0;
     }
-    if (_selectedEpisode > 1) return true;
+    final eps = _currentEpisodeNumbers;
+    final epIdx = eps.indexOf(_selectedEpisode);
+    if (epIdx > 0) return true;
     final sIdx = _seasons.indexWhere((s) => s.seasonNumber == _selectedSeason);
     return sIdx > 0;
   }
@@ -2017,8 +2038,10 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
       final idx = _dramaEpisodes.indexWhere((e) => e.index == _selectedEpisode);
       return idx >= 0 && idx + 1 < _dramaEpisodes.length;
     }
-    final maxEp = _totalEpisodesCount;
-    if (_selectedEpisode < maxEp) return true;
+    final eps = _currentEpisodeNumbers;
+    final epIdx = eps.indexOf(_selectedEpisode);
+    if (epIdx >= 0 && epIdx + 1 < eps.length) return true;
+    if (epIdx < 0 && eps.isNotEmpty && _selectedEpisode < eps.last) return true;
     final sIdx = _seasons.indexWhere((s) => s.seasonNumber == _selectedSeason);
     return sIdx >= 0 && sIdx + 1 < _seasons.length;
   }
@@ -2037,8 +2060,10 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
       }
       return;
     }
-    if (_selectedEpisode > 1) {
-      setState(() => _selectedEpisode--);
+    final eps = _currentEpisodeNumbers;
+    final epIdx = eps.indexOf(_selectedEpisode);
+    if (epIdx > 0) {
+      setState(() => _selectedEpisode = eps[epIdx - 1]);
       _syncReelPageToSelection();
       _loadVideoStreamsForCurrentSelection();
     } else {
@@ -2047,7 +2072,7 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
         final prevSeason = _seasons[sIdx - 1];
         setState(() {
           _selectedSeason = prevSeason.seasonNumber;
-          _selectedEpisode = prevSeason.maxEp > 0 ? prevSeason.maxEp : 1;
+          _selectedEpisode = prevSeason.endEp > 0 ? prevSeason.endEp : 1;
         });
         _syncReelPageToSelection();
         _loadVideoStreamsForCurrentSelection();
@@ -2069,17 +2094,26 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
       }
       return;
     }
-    final maxEp = _totalEpisodesCount;
-    if (_selectedEpisode < maxEp) {
-      setState(() => _selectedEpisode++);
+    final eps = _currentEpisodeNumbers;
+    final epIdx = eps.indexOf(_selectedEpisode);
+    if (epIdx >= 0 && epIdx + 1 < eps.length) {
+      setState(() => _selectedEpisode = eps[epIdx + 1]);
       _syncReelPageToSelection();
       _loadVideoStreamsForCurrentSelection();
+    } else if (epIdx < 0 && eps.isNotEmpty) {
+      final next = eps.where((e) => e > _selectedEpisode).firstOrNull;
+      if (next != null) {
+        setState(() => _selectedEpisode = next);
+        _syncReelPageToSelection();
+        _loadVideoStreamsForCurrentSelection();
+      }
     } else {
       final sIdx = _seasons.indexWhere((s) => s.seasonNumber == _selectedSeason);
       if (sIdx >= 0 && sIdx + 1 < _seasons.length) {
+        final nextSeason = _seasons[sIdx + 1];
         setState(() {
-          _selectedSeason = _seasons[sIdx + 1].seasonNumber;
-          _selectedEpisode = 1;
+          _selectedSeason = nextSeason.seasonNumber;
+          _selectedEpisode = nextSeason.startEp > 0 ? nextSeason.startEp : 1;
         });
         _syncReelPageToSelection();
         _loadVideoStreamsForCurrentSelection();
@@ -2252,10 +2286,9 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
                 ? offlineSeasonEntries.map((e) => e.episode).toList()
                 : (_dramaEpisodes.isNotEmpty
                     ? _dramaEpisodes.map((e) => e.index).toList()
-                    : List.generate(
-                        _totalEpisodesCount > 0 ? _totalEpisodesCount : 1,
-                        (i) => i + 1,
-                      ));
+                    : (_currentEpisodeNumbers.isNotEmpty
+                        ? _currentEpisodeNumbers
+                        : const [1]));
             final clay = ctx.clay;
             final sheetBg = clay.isDark
                 ? clay.surfaceElevated
@@ -2298,9 +2331,11 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
                                 setSheetState(() => sheetBrowseSeason = se);
                                 return;
                               }
+                              final nextEps = _episodeNumbersForSeason(se);
                               setState(() {
                                 _selectedSeason = se;
-                                _selectedEpisode = 1;
+                                _selectedEpisode =
+                                    nextEps.isNotEmpty ? nextEps.first : 1;
                               });
                               _notifyLiveMetadata();
                               setSheetState(() {});
@@ -2678,12 +2713,16 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
     required bool isPlaying,
   }) {
     final clay = context.clay;
+    final activeSeasonObj =
+        _seasons.where((s) => s.seasonNumber == _selectedSeason).firstOrNull;
     final metaParts = <String>[
       if (_activeRating.isNotEmpty && _activeRating != '0') '★ $_activeRating',
       if (_activeYear.isNotEmpty) _activeYear,
       if (_activeDuration.isNotEmpty) _activeDuration,
       if (_activeCountry.isNotEmpty) _activeCountry,
       if (_isSeries) 'S$_selectedSeason • Ep $_selectedEpisode',
+      if (_isSeries && activeSeasonObj != null && activeSeasonObj.isCustomRange)
+        'Ep ${activeSeasonObj.episodeRangeLabel}',
     ];
     final genreTags = _activeGenre
         .split(RegExp(r'[,/|•]+'))
@@ -3416,12 +3455,16 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
   }) {
     if (!_showControls) return const SizedBox.shrink();
     final totalEps = _totalEpisodesCount;
+    final activeSeasonObj =
+        _seasons.where((s) => s.seasonNumber == _selectedSeason).firstOrNull;
     final offlineTag = _isOfflineMode ? ' • Offline' : '';
     final epSubtitle = (_isOfflineMode && _offlineSeasons.length > 1)
         ? 'S$_selectedSeason • Ep $_selectedEpisode$offlineTag'
-        : (totalEps > 0
-            ? 'Episode $_selectedEpisode of $totalEps$offlineTag'
-            : 'Episode $_selectedEpisode$offlineTag');
+        : (activeSeasonObj != null && activeSeasonObj.isCustomRange
+            ? 'Episode $_selectedEpisode (${activeSeasonObj.episodeRangeLabel})$offlineTag'
+            : (totalEps > 0
+                ? 'Episode $_selectedEpisode of $totalEps$offlineTag'
+                : 'Episode $_selectedEpisode$offlineTag'));
 
     // 100% full-height overlay (covers punch-hole cutout area, no SafeArea clipping or dark gradient filter)
     return SizedBox.expand(
@@ -3846,10 +3889,9 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
     } else if (_dramaEpisodes.isNotEmpty) {
       epNums = _dramaEpisodes.map((e) => e.index).toList();
     } else {
-      epNums = List.generate(
-        _totalEpisodesCount > 0 ? _totalEpisodesCount : 1,
-        (i) => i + 1,
-      );
+      epNums = _currentEpisodeNumbers.isNotEmpty
+          ? _currentEpisodeNumbers
+          : const [1];
     }
 
     final clay = context.clay;
@@ -3944,9 +3986,11 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
                         setState(() => _offlineBrowseSeason = se);
                         return;
                       }
+                      final nextEps = _episodeNumbersForSeason(se);
                       setState(() {
                         _selectedSeason = se;
-                        _selectedEpisode = 1;
+                        _selectedEpisode =
+                            nextEps.isNotEmpty ? nextEps.first : 1;
                       });
                       _loadVideoStreamsForCurrentSelection();
                     },

@@ -227,11 +227,236 @@ class SeasonInfo {
     required this.seasonNumber,
     required this.maxEp,
     this.resolutions = const [],
+    this.episodeNumbers = const [],
   });
 
   final int seasonNumber;
   final int maxEp;
   final List<int> resolutions;
+  final List<int> episodeNumbers;
+
+  List<int> get resolvedEpisodeNumbers {
+    if (episodeNumbers.isNotEmpty) {
+      final cleaned = episodeNumbers.where((e) => e > 0).toSet().toList()
+        ..sort();
+      if (cleaned.isNotEmpty) return cleaned;
+    }
+    if (maxEp > 0) {
+      return List<int>.generate(maxEp, (i) => i + 1);
+    }
+    return const [];
+  }
+
+  int get startEp {
+    final eps = resolvedEpisodeNumbers;
+    return eps.isNotEmpty ? eps.first : 0;
+  }
+
+  int get endEp {
+    final eps = resolvedEpisodeNumbers;
+    return eps.isNotEmpty ? eps.last : maxEp;
+  }
+
+  int get episodeCount => resolvedEpisodeNumbers.length;
+
+  bool get isCustomRange {
+    final eps = resolvedEpisodeNumbers;
+    return eps.isNotEmpty && (eps.first != 1 || eps.last != eps.length);
+  }
+
+  String get episodeRangeLabel {
+    final eps = resolvedEpisodeNumbers;
+    if (eps.isEmpty) return '';
+    return eps.first == eps.last ? '${eps.first}' : '${eps.first}-${eps.last}';
+  }
+
+  SeasonInfo copyWith({
+    int? seasonNumber,
+    int? maxEp,
+    List<int>? resolutions,
+    List<int>? episodeNumbers,
+  }) {
+    return SeasonInfo(
+      seasonNumber: seasonNumber ?? this.seasonNumber,
+      maxEp: maxEp ?? this.maxEp,
+      resolutions: resolutions ?? this.resolutions,
+      episodeNumbers: episodeNumbers ?? this.episodeNumbers,
+    );
+  }
+
+  static const int _maxExpandedRange = 2000;
+
+  static int _asPositiveInt(dynamic raw) {
+    if (raw is int) return raw > 0 ? raw : 0;
+    if (raw is num) {
+      final v = raw.toInt();
+      return v > 0 ? v : 0;
+    }
+    if (raw is String) {
+      final v = int.tryParse(raw.trim());
+      return (v != null && v > 0) ? v : 0;
+    }
+    return 0;
+  }
+
+  /// Parses episode specs such as "18,19,20,21", "18-21", "15–25", "1, 2, 5-8",
+  /// or space/semicolon-separated numbers into a sorted distinct positive list.
+  static List<int> parseEpisodeNumbersSpec(String raw) {
+    final cleaned = raw
+        .trim()
+        .replaceAll(RegExp(r'[–—]'), '-')
+        .replaceAll(RegExp(r'\b(?:eps?|episodes?)\b', caseSensitive: false), ' ');
+    if (cleaned.isEmpty || cleaned.toLowerCase() == 'null') {
+      return const [];
+    }
+
+    final result = <int>{};
+    final tokens = cleaned.split(RegExp(r'[,;|/\s]+'));
+    final rangeRegex = RegExp(r'^(\d+)-(\d+)$');
+    final digitsRegex = RegExp(r'^\d+$');
+
+    for (final rawToken in tokens) {
+      final t = rawToken.trim();
+      if (t.isEmpty) continue;
+      final rangeMatch = rangeRegex.firstMatch(t);
+      if (rangeMatch != null) {
+        final start = int.tryParse(rangeMatch.group(1) ?? '');
+        final end = int.tryParse(rangeMatch.group(2) ?? '');
+        if (start != null && end != null && start > 0 && end > 0) {
+          final low = start <= end ? start : end;
+          final high = start <= end ? end : start;
+          if ((high - low) <= _maxExpandedRange) {
+            for (var n = low; n <= high; n++) {
+              result.add(n);
+            }
+          }
+        }
+        continue;
+      }
+      if (digitsRegex.hasMatch(t)) {
+        final single = int.tryParse(t);
+        if (single != null && single > 0) {
+          result.add(single);
+        }
+      }
+    }
+
+    final sorted = result.toList()..sort();
+    return sorted;
+  }
+
+  static List<int> _extractFromValue(dynamic value) {
+    if (value == null) return const [];
+    if (value is String) return parseEpisodeNumbersSpec(value);
+    if (value is num) {
+      final v = value.toInt();
+      return v > 0 ? [v] : const [];
+    }
+    if (value is List) {
+      final out = <int>{};
+      for (final elem in value) {
+        if (elem is num) {
+          final v = elem.toInt();
+          if (v > 0) out.add(v);
+        } else if (elem is String) {
+          out.addAll(parseEpisodeNumbersSpec(elem));
+        } else if (elem is Map) {
+          for (final k in const [
+            'ep',
+            'episode',
+            'epNum',
+            'epNo',
+            'index',
+            'number',
+            'num',
+          ]) {
+            final v = _asPositiveInt(elem[k]);
+            if (v > 0) {
+              out.add(v);
+              break;
+            }
+          }
+        }
+      }
+      final sorted = out.toList()..sort();
+      return sorted;
+    }
+    return const [];
+  }
+
+  static List<int> _extractFromMap(Map<String, dynamic> map, int maxEpHint) {
+    const directKeys = [
+      'allEp',
+      'all_ep',
+      'allEps',
+      'epList',
+      'ep_list',
+      'episodes',
+      'episode_list',
+      'availableEps',
+      'availableEpisodes',
+      'epNums',
+      'epIndexes',
+    ];
+    for (final key in directKeys) {
+      if (!map.containsKey(key)) continue;
+      final parsed = _extractFromValue(map[key]);
+      if (parsed.isNotEmpty) return parsed;
+    }
+
+    const startKeys = [
+      'minEp',
+      'startEp',
+      'firstEp',
+      'fromEp',
+      'beginEp',
+      'min_ep',
+      'start_ep',
+      'first_ep',
+    ];
+    const endKeys = [
+      'maxEp',
+      'endEp',
+      'toEp',
+      'lastEp',
+      'max_ep',
+      'end_ep',
+    ];
+    var startEp = 0;
+    for (final key in startKeys) {
+      final v = _asPositiveInt(map[key]);
+      if (v > 0) {
+        startEp = v;
+        break;
+      }
+    }
+    if (startEp > 0) {
+      var endEp = maxEpHint;
+      for (final key in endKeys) {
+        final v = _asPositiveInt(map[key]);
+        if (v > endEp) endEp = v;
+      }
+      if (endEp >= startEp && (endEp - startEp) <= _maxExpandedRange) {
+        return List<int>.generate(endEp - startEp + 1, (i) => startEp + i);
+      }
+    }
+    return const [];
+  }
+
+  /// Extracts exact episode numbers for a season JSON map from MovieBox / Lookr.
+  static List<int> parseFromSeasonJson(
+    Map<String, dynamic> seasonJson, {
+    int maxEp = 0,
+    Map<String, dynamic>? resourceJson,
+    bool allowResourceFallback = false,
+  }) {
+    final fromSeason = _extractFromMap(seasonJson, maxEp);
+    if (fromSeason.isNotEmpty) return fromSeason;
+    if (allowResourceFallback && resourceJson != null) {
+      return _extractFromMap(resourceJson, maxEp);
+    }
+    return const [];
+  }
 }
 
 class CastActor {

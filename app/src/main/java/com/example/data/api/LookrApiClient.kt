@@ -456,8 +456,19 @@ object LookrApiClient {
                 if (seasonsArray != null) {
                     for (i in 0 until seasonsArray.length()) {
                         val sObj = seasonsArray.optJSONObject(i) ?: continue
-                        val seNum = sObj.optInt("se", 0)
-                        val maxEp = sObj.optInt("maxEp", 0)
+                        val seNum = sObj.optInt("se", 0).takeIf { it > 0 }
+                            ?: sObj.optString("se").trim().toIntOrNull()?.takeIf { it > 0 }
+                            ?: 0
+                        val rawMaxEp = sObj.optInt("maxEp", 0).takeIf { it > 0 }
+                            ?: sObj.optString("maxEp").trim().toIntOrNull()?.takeIf { it > 0 }
+                            ?: 0
+                        val parsedEps = parseSeasonEpisodeNumbers(
+                            seasonObj = sObj,
+                            maxEp = rawMaxEp,
+                            resourceObj = resourceObj,
+                            allowResourceFallback = seasonsArray.length() == 1
+                        )
+                        val maxEp = maxOf(rawMaxEp, parsedEps.lastOrNull() ?: 0)
                         val resolutions = mutableListOf<Int>()
                         val resArr = sObj.optJSONArray("resolutions")
                         if (resArr != null) {
@@ -467,13 +478,16 @@ object LookrApiClient {
                                 if (resVal > 0) resolutions.add(resVal)
                             }
                         }
-                        if (seNum > 0 || maxEp > 1) {
-                            hasExplicitMultiEpisodesOrSeasons = true
+                        if (seNum > 0 || maxEp > 0 || parsedEps.isNotEmpty()) {
+                            if (seNum > 0 || maxEp > 1 || parsedEps.size > 1 || (parsedEps.firstOrNull() ?: 0) > 1) {
+                                hasExplicitMultiEpisodesOrSeasons = true
+                            }
                             rawSeasonsList.add(
                                 SeasonInfo(
                                     seasonNumber = if (seNum > 0) seNum else 1,
                                     maxEp = if (maxEp > 0) maxEp else 1,
-                                    resolutions = resolutions
+                                    resolutions = resolutions,
+                                    episodeNumbers = parsedEps
                                 )
                             )
                         }
@@ -517,7 +531,14 @@ object LookrApiClient {
                     if (rawSeasonsList.isNotEmpty()) {
                         rawSeasonsList.sortedBy { it.seasonNumber }
                     } else {
-                        val fallbackCornerMaxEp = Regex("""\b(\d+)\s*(?:EP|ep|Episodes|Ep)\b""").find(corner)?.groupValues?.get(1)?.toIntOrNull()
+                        val fallbackParsedEps = parseSeasonEpisodeNumbers(
+                            seasonObj = resourceObj,
+                            maxEp = resourceObj.optInt("maxEp", 0),
+                            resourceObj = dataObj,
+                            allowResourceFallback = true
+                        )
+                        val fallbackCornerMaxEp = fallbackParsedEps.lastOrNull()
+                            ?: Regex("""\b(\d+)\s*(?:EP|ep|Episodes|Ep)\b""").find(corner)?.groupValues?.get(1)?.toIntOrNull()
                             ?: subjObj.optInt("episodeCount", 0).takeIf { it > 0 }
                             ?: subjObj.optInt("totalEpisodes", 0).takeIf { it > 0 }
                             ?: dataObj.optInt("episodeCount", 0).takeIf { it > 0 }
@@ -527,7 +548,8 @@ object LookrApiClient {
                             SeasonInfo(
                                 seasonNumber = 1,
                                 maxEp = fallbackCornerMaxEp,
-                                resolutions = emptyList()
+                                resolutions = emptyList(),
+                                episodeNumbers = fallbackParsedEps
                             )
                         )
                     }
@@ -552,7 +574,7 @@ object LookrApiClient {
                     corner = corner,
                     subtitles = subtitles,
                     isSeries = isSeries,
-                    totalEpisodes = if (isSeries) finalSeasonsList.sumOf { it.maxEp } else 0,
+                    totalEpisodes = if (isSeries) finalSeasonsList.sumOf { it.episodeCount } else 0,
                     seasons = finalSeasonsList,
                     detailPath = realDetailPath,
                     hasResource = subjObj.optBoolean("hasResource", true),
