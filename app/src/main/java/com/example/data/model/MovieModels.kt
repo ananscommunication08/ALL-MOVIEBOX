@@ -68,12 +68,12 @@ enum class AppServer(
     ),
     SERVER_7(
         id = "server_7",
-        title = "Kuku TV",
+        title = "KukuTV",
         badge = "Shorts",
-        description = "Kuku TV Short Dramas",
+        description = "KukuTV Short Dramas",
         logoUrl = "https://play-lh.googleusercontent.com/dWUBy6t6HcyHv3ThwCMVWvj80HG_lndyVHQf66Q34IPDN27QFB-sAKBTXT_5WV7Atrmlynpj5oc9syOycSZ6dA",
         clayLogoUrl = "https://play-lh.googleusercontent.com/dWUBy6t6HcyHv3ThwCMVWvj80HG_lndyVHQf66Q34IPDN27QFB-sAKBTXT_5WV7Atrmlynpj5oc9syOycSZ6dA",
-        clayAccentHex = 0xFFFF6B35L
+        clayAccentHex = 0xFFFF5722L
     );
 
     companion object {

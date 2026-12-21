@@ -495,9 +495,10 @@ class _ClayShortsHeroCarouselState extends State<ClayShortsHeroCarousel> {
                   if (img.isNotEmpty)
                     CachedNetworkImage(
                       imageUrl: img,
-                      httpHeaders: item.customHeaders.isNotEmpty
-                          ? item.customHeaders
-                          : KukuTvApiService.imageHeadersForUrl(img),
+                      httpHeaders: KukuTvApiService.imageHeadersForUrl(
+                        img,
+                        customHeaders: item.customHeaders,
+                      ),
                       memCacheWidth: 380,
                       fadeInDuration: Duration.zero,
                       fadeOutDuration: Duration.zero,
@@ -531,11 +532,10 @@ class _ClayShortsHeroCarouselState extends State<ClayShortsHeroCarousel> {
                       height: 84,
                       child: CachedNetworkImage(
                         imageUrl: item.titleImageUrl.trim(),
-                        httpHeaders: item.customHeaders.isNotEmpty
-                            ? item.customHeaders
-                            : KukuTvApiService.imageHeadersForUrl(
-                                item.titleImageUrl.trim(),
-                              ),
+                        httpHeaders: KukuTvApiService.imageHeadersForUrl(
+                          item.titleImageUrl.trim(),
+                          customHeaders: item.customHeaders,
+                        ),
                         memCacheWidth: 360,
                         fadeInDuration: Duration.zero,
                         fadeOutDuration: Duration.zero,

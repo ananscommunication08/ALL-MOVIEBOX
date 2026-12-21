@@ -111,7 +111,7 @@ fun DownloadPickerScreen(
     val isFreeReels = movie.id.startsWith("freereels_") || movie.source.equals("freereels", ignoreCase = true)
     val isVskit = movie.id.startsWith("vskit_") || movie.source.equals("vskit", ignoreCase = true)
     val isStoryTv = movie.id.startsWith("storytv_") || movie.id.startsWith("story_") || movie.source.equals("storytv", ignoreCase = true)
-    val isKukuTv = movie.id.startsWith("kukutv_") || movie.source.equals("kukutv", ignoreCase = true) || movie.isKukuTvServer
+    val isKukuTv = movie.isKukuTvServer || movie.id.startsWith("kukutv_") || movie.source.equals("kukutv", ignoreCase = true)
     val isLookr = movie.id.startsWith("lookr_") || movie.source.equals("lookr", ignoreCase = true)
 
     val sourceName = when {
@@ -214,7 +214,10 @@ fun DownloadPickerScreen(
                     } else emptyList()
                 }
                 isKukuTv -> {
-                    val url = com.example.data.api.KukuTvApiClient.fetchEpisodeStream(subjectId, ep).orEmpty()
+                    val slug = com.example.data.api.KukuTvApiClient.cleanShowSlug(
+                        detailPath.ifBlank { subjectId }
+                    )
+                    val url = com.example.data.api.KukuTvApiClient.fetchEpisodeStream(slug, ep).orEmpty()
                     if (url.isNotBlank()) {
                         if (url.contains(".m3u8", ignoreCase = true)) {
                             com.example.data.api.KukuTvApiClient.fetchHlsStreamQualities(url).ifEmpty {
@@ -291,7 +294,7 @@ fun DownloadPickerScreen(
     // Reload dub detail if user switches dub
     LaunchedEffect(activeDub?.subjectId) {
         val dubId = activeDub?.subjectId?.ifBlank { null } ?: return@LaunchedEffect
-        if (dubId != movie.id && isSeries && !isFreeReels && !isVskit && !isStoryTv) {
+        if (dubId != movie.id && isSeries && !isFreeReels && !isVskit && !isStoryTv && !isKukuTv) {
             val detail = if (isLookr) {
                 LookrApiClient.fetchSubjectDetail(dubId.removePrefix("lookr_"), activeDetailPath)
             } else {

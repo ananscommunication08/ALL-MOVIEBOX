@@ -39,11 +39,11 @@ class _ViewMoreScreenState extends State<ViewMoreScreen> {
   bool _hasMore = false;
 
   bool get _isSaavnSection => widget.server == AppServer.server6;
-  bool get _isKukuTvSection =>
-      widget.section.type == 'KUKUTV_SECTION' &&
-      widget.section.genreTopId.trim().isNotEmpty;
   bool get _isStoryTvSection =>
       widget.section.type == 'STORYTV_SECTION' &&
+      widget.section.genreTopId.trim().isNotEmpty;
+  bool get _isKukuTvSection =>
+      widget.section.type == 'KUKUTV_SECTION' &&
       widget.section.genreTopId.trim().isNotEmpty;
   bool get _isMobileTrendingSection =>
       widget.section.type == 'MOBILE_TRENDING' ||
@@ -56,22 +56,24 @@ class _ViewMoreScreenState extends State<ViewMoreScreen> {
     _items = List<MovieItem>.of(widget.section.items);
     _hasMore = _isSaavnSection ||
         _isMobileTrendingSection ||
-        _isKukuTvSection ||
         (_isStoryTvSection && (_items.isEmpty || _items.length >= 20)) ||
+        (_isKukuTvSection && (_items.isEmpty || _items.length >= 10)) ||
         (!_isStoryTvSection &&
             !_isKukuTvSection &&
             widget.section.genreTopId.trim().isNotEmpty);
     if (_isSaavnSection || _isStoryTvSection) {
       _page = 0;
+    } else if (_isKukuTvSection) {
+      _page = 1;
     }
     _scrollController.addListener(_onScroll);
-    if (_isKukuTvSection) {
-      if (_items.isEmpty) {
-        _loadInitialKukuTvSection();
-      }
-    } else if (_isStoryTvSection) {
+    if (_isStoryTvSection) {
       if (_items.isEmpty) {
         _loadInitialStoryTvSection();
+      }
+    } else if (_isKukuTvSection) {
+      if (_items.isEmpty) {
+        _loadInitialKukuTvSection();
       }
     } else if (_isMobileTrendingSection) {
       if (_items.isEmpty) {
@@ -98,7 +100,7 @@ class _ViewMoreScreenState extends State<ViewMoreScreen> {
         _items = fetched;
       }
       _page = 1;
-      _hasMore = hasMore;
+      _hasMore = hasMore && fetched.isNotEmpty;
       _isLoadingInitial = false;
     });
   }
@@ -224,23 +226,30 @@ class _ViewMoreScreenState extends State<ViewMoreScreen> {
       return;
     }
 
-
     if (_isKukuTvSection) {
       setState(() => _isLoadingMore = true);
       final nextPage = _page + 1;
-      final (fetched, hasMore) = await KukuTvApiService.fetchMoreShows(
-        widget.section.genreTopId.trim(),
-        page: nextPage,
-      );
-      if (!mounted) return;
-      setState(() {
-        final existing = _items.map((e) => e.id).toSet();
-        final unique = fetched.where((e) => !existing.contains(e.id)).toList();
-        _items = [..._items, ...unique];
-        _page = nextPage;
-        _hasMore = hasMore && unique.isNotEmpty;
-        _isLoadingMore = false;
-      });
+      try {
+        final (fetched, hasMore) = await KukuTvApiService.fetchMoreShows(
+          widget.section.genreTopId.trim(),
+          page: nextPage,
+        ).timeout(const Duration(seconds: 10));
+        if (!mounted) return;
+        setState(() {
+          final existing = _items.map((e) => e.id).toSet();
+          final unique =
+              fetched.where((e) => !existing.contains(e.id)).toList();
+          if (unique.isNotEmpty) {
+            _items = [..._items, ...unique];
+          }
+          _page = nextPage;
+          _hasMore = hasMore && unique.isNotEmpty;
+          _isLoadingMore = false;
+        });
+      } catch (_) {
+        if (!mounted) return;
+        setState(() => _isLoadingMore = false);
+      }
       return;
     }
 
@@ -328,10 +337,10 @@ class _ViewMoreScreenState extends State<ViewMoreScreen> {
   }
 
   Future<void> _handleRefresh() async {
-    if (_isKukuTvSection) {
-      await _loadInitialKukuTvSection();
-    } else if (_isStoryTvSection) {
+    if (_isStoryTvSection) {
       await _loadInitialStoryTvSection();
+    } else if (_isKukuTvSection) {
+      await _loadInitialKukuTvSection();
     } else if (_isMobileTrendingSection) {
       await _loadInitialMobileTrending();
     } else if (widget.section.genreTopId.trim().isNotEmpty) {
@@ -357,6 +366,8 @@ class _ViewMoreScreenState extends State<ViewMoreScreen> {
   Future<void> _retryLoad() async {
     if (_isStoryTvSection) {
       await _loadInitialStoryTvSection();
+    } else if (_isKukuTvSection) {
+      await _loadInitialKukuTvSection();
     } else if (_isMobileTrendingSection) {
       await _loadInitialMobileTrending();
     } else if (widget.section.genreTopId.trim().isNotEmpty) {

@@ -26,6 +26,7 @@ class SearchScreen extends StatefulWidget {
     this.movieBoxSearchOverride,
     this.lookrSearchOverride,
     this.storyTvSearchOverride,
+    this.kukuTvSearchOverride,
     this.saavnSearchOverride,
     this.saavnMediaSearchOverride,
   });
@@ -41,6 +42,11 @@ class SearchScreen extends StatefulWidget {
       lookrSearchOverride;
   final Future<(List<MovieItem>, bool)> Function(String query, int page)?
       storyTvSearchOverride;
+  final Future<KukuTvSearchResult> Function(
+    String query,
+    String languageId,
+    int page,
+  )? kukuTvSearchOverride;
   final Future<List<SaavnSongTrack>> Function(String query, int page)?
       saavnSearchOverride;
   final Future<List<SaavnMediaItem>> Function(
@@ -81,7 +87,7 @@ class _SearchScreenState extends State<SearchScreen> {
   int _selectedSaavnFilter = 0;
   List<KukuTvSearchLanguage> _kukuTvLanguages =
       KukuTvApiService.defaultSearchLanguages;
-  String _selectedKukuTvLangId = '1';
+  String _selectedKukuTvLanguageId = '1';
 
   List<String> _suggestions = [];
   List<MovieItem> _videoResults = [];
@@ -387,6 +393,69 @@ class _SearchScreenState extends State<SearchScreen> {
     });
   }
 
+  Future<void> _executeKukuTvLanguageSearch(
+    String query, {
+    required String languageId,
+    required int page,
+    int? generation,
+  }) async {
+    final requestGen =
+        generation ?? (page == 1 ? ++_searchGeneration : _searchGeneration);
+    final effectiveLangId =
+        languageId.trim().isNotEmpty ? languageId.trim() : '1';
+
+    if (page == 1) {
+      setState(() {
+        _isSearching = true;
+        _isLoadingMore = false;
+        _page = 1;
+        _hasMore = false;
+        _videoResults = [];
+      });
+    }
+
+    KukuTvSearchResult result;
+    try {
+      result = widget.kukuTvSearchOverride != null
+          ? await widget.kukuTvSearchOverride!(query, effectiveLangId, page)
+          : await KukuTvApiService.searchShowsWithLanguages(
+              query,
+              languageId: effectiveLangId,
+              page: page,
+            ).timeout(const Duration(seconds: 10));
+    } catch (_) {
+      result = const KukuTvSearchResult();
+    }
+
+    if (!mounted ||
+        requestGen != _searchGeneration ||
+        _activeQuery != query ||
+        _selectedKukuTvLanguageId != effectiveLangId) {
+      return;
+    }
+
+    setState(() {
+      if (result.languages.isNotEmpty) {
+        _kukuTvLanguages = result.languages;
+      }
+      if (page == 1) {
+        _videoResults = result.items;
+        _hasMore = result.hasMore && result.items.length >= 20;
+      } else {
+        final existing = _videoResults.map((e) => e.id).toSet();
+        final fresh =
+            result.items.where((e) => !existing.contains(e.id)).toList();
+        if (fresh.isNotEmpty) {
+          _videoResults = [..._videoResults, ...fresh];
+        }
+        _hasMore =
+            result.hasMore && result.items.length >= 20 && fresh.isNotEmpty;
+      }
+      _page = page;
+      _isSearching = false;
+      _isLoadingMore = false;
+    });
+  }
 
   Future<void> _executeSearch(String rawQuery) async {
     final trimmed = rawQuery.trim();
@@ -431,6 +500,16 @@ class _SearchScreenState extends State<SearchScreen> {
       return;
     }
 
+    if (_selectedServer == AppServer.server7) {
+      await _executeKukuTvLanguageSearch(
+        trimmed,
+        languageId: _selectedKukuTvLanguageId,
+        page: 1,
+        generation: requestGen,
+      );
+      return;
+    }
+
     var results = <MovieItem>[];
     var hasMore = false;
     String? frCursor;
@@ -457,18 +536,8 @@ class _SearchScreenState extends State<SearchScreen> {
         frCursor = cursor;
         hasMore = more && cursor != null && cursor.isNotEmpty;
       case AppServer.server6:
-        break;
       case AppServer.server7:
-        final kukuRes = await KukuTvApiService.searchShowsWithLanguages(
-          trimmed,
-          languageId: _selectedKukuTvLangId,
-          page: 1,
-        );
-        results = kukuRes.items;
-        hasMore = kukuRes.hasMore;
-        if (kukuRes.languages.isNotEmpty) {
-          _kukuTvLanguages = kukuRes.languages;
-        }
+        break;
     }
 
     if (!mounted || requestGen != _searchGeneration || _activeQuery != trimmed) {
@@ -523,6 +592,16 @@ class _SearchScreenState extends State<SearchScreen> {
       return;
     }
 
+    if (_selectedServer == AppServer.server7) {
+      await _executeKukuTvLanguageSearch(
+        requestQuery,
+        languageId: _selectedKukuTvLanguageId,
+        page: nextPage,
+        generation: requestGen,
+      );
+      return;
+    }
+
     var fetched = <MovieItem>[];
     var more = false;
     String? nextFrCursor = _freeReelsCursor;
@@ -561,15 +640,8 @@ class _SearchScreenState extends State<SearchScreen> {
           more = m && newCursor != null && newCursor.isNotEmpty;
         }
       case AppServer.server6:
-        break;
       case AppServer.server7:
-        final kukuRes = await KukuTvApiService.searchShowsWithLanguages(
-          requestQuery,
-          languageId: _selectedKukuTvLangId,
-          page: nextPage,
-        );
-        fetched = kukuRes.items;
-        more = kukuRes.hasMore;
+        break;
     }
 
     if (!mounted ||
@@ -672,6 +744,7 @@ class _SearchScreenState extends State<SearchScreen> {
                           _freeReelsCursor = null;
                           _hasMore = false;
                           _selectedMovieBoxTab = MovieBoxSearchTab.all;
+                          _selectedKukuTvLanguageId = '1';
                         });
                       },
                       child: Padding(
@@ -710,64 +783,7 @@ class _SearchScreenState extends State<SearchScreen> {
     );
   }
 
-  Future<void> _executeKukuTvLanguageSearch(String langId) async {
-    if (_selectedKukuTvLangId == langId) return;
-    final q = _activeQuery.trim();
-    setState(() {
-      _selectedKukuTvLangId = langId;
-      if (q.isNotEmpty) {
-        _isSearching = true;
-        _videoResults = [];
-        _page = 1;
-        _hasMore = false;
-      }
-    });
-    if (q.isEmpty) return;
-    final gen = ++_searchGeneration;
-    final res = await KukuTvApiService.searchShowsWithLanguages(
-      q,
-      languageId: langId,
-      page: 1,
-    );
-    if (!mounted || gen != _searchGeneration || _activeQuery != q) return;
-    setState(() {
-      _videoResults = res.items;
-      if (res.languages.isNotEmpty) {
-        _kukuTvLanguages = res.languages;
-      }
-      _hasMore = res.hasMore;
-      _isSearching = false;
-    });
-  }
-
   Widget _buildFilterTabs() {
-    if (_selectedServer == AppServer.server7) {
-      return SizedBox(
-        height: 48,
-        child: ListView.separated(
-          scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
-          itemCount: _kukuTvLanguages.length,
-          separatorBuilder: (_, __) => const SizedBox(width: 8),
-          itemBuilder: (context, index) {
-            final lang = _kukuTvLanguages[index];
-            final color = Color(
-              lang.colorHex != 0
-                  ? lang.colorHex
-                  : KukuTvApiService.languageColorFor(lang.slug, index),
-            );
-            return ClayPillChip(
-              label: lang.title,
-              selected: _selectedKukuTvLangId == lang.id,
-              accentColor: color,
-              borderRadius: 10,
-              onTap: () => _executeKukuTvLanguageSearch(lang.id),
-            );
-          },
-        ),
-      );
-    }
-
     if (_selectedServer == AppServer.server6) {
       return Padding(
         padding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
@@ -793,6 +809,42 @@ class _SearchScreenState extends State<SearchScreen> {
               ),
             ],
           ],
+        ),
+      );
+    }
+
+    if (_selectedServer == AppServer.server7) {
+      return SizedBox(
+        height: 48,
+        child: ListView.separated(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
+          itemCount: _kukuTvLanguages.length,
+          separatorBuilder: (_, __) => const SizedBox(width: 8),
+          itemBuilder: (context, index) {
+            final lang = _kukuTvLanguages[index];
+            final cleanLabel = KukuTvApiService.cleanSearchLanguageTitle(
+              lang.title,
+              slug: lang.slug,
+            );
+            return ClayPillChip(
+              label: cleanLabel,
+              selected: _selectedKukuTvLanguageId == lang.id,
+              accentColor: _selectedServer.accentColor,
+              borderRadius: 8,
+              onTap: () {
+                if (_selectedKukuTvLanguageId == lang.id) return;
+                setState(() => _selectedKukuTvLanguageId = lang.id);
+                if (_activeQuery.isNotEmpty) {
+                  _executeKukuTvLanguageSearch(
+                    _activeQuery,
+                    languageId: lang.id,
+                    page: 1,
+                  );
+                }
+              },
+            );
+          },
         ),
       );
     }

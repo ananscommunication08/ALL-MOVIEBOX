@@ -5,43 +5,40 @@ import androidx.compose.runtime.Immutable
 import com.example.data.model.CategorySection
 import com.example.data.model.MovieItem
 import com.example.data.model.MovieStream
+import com.example.data.model.SeasonInfo
+import com.example.data.model.SubjectDetailResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.asResponseBody
+import okio.GzipSource
+import okio.buffer
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URLEncoder
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicInteger
 
 @Immutable
 data class KukuTvTab(
     val slug: String,
     val title: String,
-    val uri: String = ""
+    val isSelected: Boolean = false
 )
 
 @Immutable
 data class KukuTvGenreFilter(
     val slug: String,
     val title: String,
-    val uri: String = "",
-    val imageUrl: String = "",
-    val colorHex: Long = 0xFFFF6B35L
-)
-
-@Immutable
-data class KukuTvSearchLanguage(
-    val id: String,
-    val title: String,
-    val slug: String,
-    val isSelected: Boolean = false,
-    val colorHex: Long = 0xFFFF6B35L
+    val uri: String,
+    val imageUrl: String = ""
 )
 
 @Immutable
@@ -50,18 +47,36 @@ data class KukuTvEpisodeItem(
     val id: String = "",
     val title: String = "",
     val hlsUrl: String = "",
-    val thumb: String = "",
+    val subtitleUrl: String = "",
     val durationSec: Int = 0,
-    val subtitlesUrl: String = ""
+    val thumbUrl: String = "",
+    val seasonNo: Int = 1
+)
+
+@Immutable
+data class KukuTvHomeFeed(
+    val tabs: List<KukuTvTab> = emptyList(),
+    val filters: List<KukuTvGenreFilter> = emptyList(),
+    val heroItems: List<MovieItem> = emptyList(),
+    val sections: List<CategorySection> = emptyList(),
+    val gridShows: List<MovieItem> = emptyList(),
+    val hasMore: Boolean = false,
+    val nextPageNum: Int = 2
 )
 
 @Immutable
 data class KukuTvEpisodesResult(
-    val episodes: List<KukuTvEpisodeItem> = emptyList(),
     val totalEpisodes: Int = 0,
-    val hasMore: Boolean = false,
-    val page: Int = 1,
-    val totalPages: Int = 1
+    val totalPages: Int = 1,
+    val episodes: List<KukuTvEpisodeItem> = emptyList()
+)
+
+@Immutable
+data class KukuTvSearchLanguage(
+    val id: String,
+    val title: String,
+    val slug: String = "",
+    val isSelected: Boolean = false
 )
 
 @Immutable
@@ -72,281 +87,802 @@ data class KukuTvSearchResult(
     val hasMore: Boolean = false
 )
 
-@Immutable
-data class KukuTvHomeFeed(
-    val tabs: List<KukuTvTab> = emptyList(),
-    val filters: List<KukuTvGenreFilter> = emptyList(),
-    val heroItems: List<MovieItem> = emptyList(),
-    val sections: List<CategorySection> = emptyList(),
-    val gridShows: List<MovieItem> = emptyList(),
-    val hasMore: Boolean = false
-)
-
 object KukuTvApiClient {
     private const val TAG = "KukuTvApiClient"
     const val BASE_URL = "https://kukurlx.ixadrama.in"
+
     const val USER_AGENT = "kukufm-android-reels/6.0.6"
-    const val PACKAGE_NAME = "com.vlv.aravali.reels"
-    const val RLX_TAG = "RLX_SK"
+    private const val AUTH_HEADER =
+        "jwt eyJhbGciOiJIUzUxMiIsInR5cCI6IkpXVCJ9.eyJ1c2VyX2lkIjo0MjY3NjU4MTYsImV4cCI6MTc5NzY1MTc4Mywic3ViX3Byb2ZpbGVfaWQiOjEyMzg2MDU4MSwidW5pcXVlX2lkIjoiMWJhNWZhM2YtOGU4OS00MzhhLWJiYzEtZmQ4ODQ5N2Q3OGUxIn0.pJkol-X0vxWiqYKBpAvlPiRDksO-DTS5E2YVeDjXlbPUi-8N7XL8dIQ6yjeL0HTOASY8Zbw5ePngqqGOzKH_EA"
 
-    private val AUTH_TOKENS = listOf(
-        "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1aWQiOjkwOTk3NTkyODM3MjU2NTIwMDAsImV4cCI6MTgwNDIzNzIyNywiaWF0IjoxNzk2NDYwOTI3fQ.qzJxuNkASVwl1iBesAP33XGgsrPc5HWrRc-Xbj_SLFI",
-        "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1aWQiOjU2NTI1NDEwNzg2NjMyMTg4MDAsImV4cCI6MTgwNDkxMjExOCwiaWF0IjoxNzk3MTM1ODE4fQ.gI67LOcYWFp3CtHOp0XtWvYl6IhWwZou4B1GpOY5cTs",
-        "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1aWQiOjY2MjE1MzIxNTUwMDcwOTI5ODQsImV4cCI6MTc5ODc4MTQzMCwiaWF0IjoxNzkxMDA1MTMwfQ.6BQxSttGKMYAS06mbEnDP-YuiShZN8rMqPogwbQFebY",
-        "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1aWQiOjEzNzc5NDUxNDIxODgwNDAwNDgsImF0cCI6MywiZXh0IjoiMTc4OTkwNTk2NyIsImV4cCI6MTc5NzY4MTk2NywiaWF0IjoxNzg5OTA1NjY3fQ.nu-oeO3EcNKS1WUqxDeH2MKM7-v9-l1EPTvSmlQNiio",
-        "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1aWQiOjc5MTY5NjY1MDE2OTIyMDQ4NDgsImF0cCI6MywiZXh0IjoiMTc4OTAxNDE4OSIsImV4cCI6MTc5Njc5MDE4OSwiaWF0IjoxNzg5MDEzODg5fQ.9-OmrTY-your3sdzcSvH-YjFc-WgmhJL7YmtiaDY42k",
-        "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1aWQiOjY2MjE1MzIxNTUwMDcwOTI5ODQsImV4cCI6MTc5MjA4NTQyNywiaWF0IjoxNzg0MzA5MTI3fQ.tnk6Dd4Zf0AGywV95jtSEblaRusY7Hm2XY9btBpmGBg"
+    val STREAM_HEADERS: Map<String, String> = mapOf(
+        "User-Agent" to USER_AGENT,
+        "Accept" to "*/*"
     )
 
-    private val activeTokenIndex = AtomicInteger(0)
-
-    val DEFAULT_TABS = listOf(
-        KukuTvTab(slug = "popular", title = "Popular"),
-        KukuTvTab(slug = "love", title = "Romance"),
-        KukuTvTab(slug = "billionaire", title = "Billionaire"),
-        KukuTvTab(slug = "revenge", title = "Revenge"),
-        KukuTvTab(slug = "k-drama", title = "K-Drama"),
-        KukuTvTab(slug = "thriller", title = "Thriller")
+    val DEFAULT_TABS: List<KukuTvTab> = listOf(
+        KukuTvTab("popular", "Popular", true),
+        KukuTvTab("ai-drama", "AI Drama", false),
+        KukuTvTab("originals", "Originals", false),
+        KukuTvTab("k-drama", "K Drama", false),
+        KukuTvTab("ranking", "Ranking", false)
     )
 
-    val LANGUAGE_PALETTE = listOf(
-        0xFFFF6B35L, // Hindi
-        0xFF3B82F6L, // English
-        0xFFE11D48L, // Tamil
-        0xFF0EA5E9L, // Telugu
-        0xFF10B981L, // Bengali
-        0xFF8B5CF6L, // Marathi
-        0xFFF59E0BL, // Malayalam
-        0xFFEC4899L, // Kannada
-        0xFF14B8A6L, // Gujarati
-        0xFF6366F1L  // Punjabi
+    val DEFAULT_LANGUAGE_CARDS: List<Pair<String, String>> = listOf(
+        "Hindi" to "hindi",
+        "English" to "english",
+        "Telugu" to "telugu",
+        "Bangla" to "bangla",
+        "Tamil" to "tamil",
+        "Malayalam" to "malayalam",
+        "Kannada" to "kannada"
     )
 
-    fun languageColorFor(keyOrSlug: String, index: Int = 0): Long {
-        val lower = keyOrSlug.trim().lowercase()
-        return when {
-            lower.contains("hindi") || lower == "1" -> 0xFFFF6B35L
-            lower.contains("english") || lower == "2" -> 0xFF3B82F6L
-            lower.contains("tamil") || lower == "8" -> 0xFFE11D48L
-            lower.contains("telugu") || lower == "3" -> 0xFF0EA5E9L
-            lower.contains("bengali") || lower.contains("bangla") || lower == "5" -> 0xFF10B981L
-            lower.contains("marathi") || lower == "4" -> 0xFF8B5CF6L
-            lower.contains("malayalam") || lower == "7" -> 0xFFF59E0BL
-            lower.contains("kannada") || lower == "6" -> 0xFFEC4899L
-            lower.contains("gujarati") || lower == "9" -> 0xFF14B8A6L
-            lower.contains("punjabi") || lower == "10" -> 0xFF6366F1L
-            else -> LANGUAGE_PALETTE[kotlin.math.abs(index) % LANGUAGE_PALETTE.size]
+    val DEFAULT_SEARCH_LANGUAGES: List<KukuTvSearchLanguage> = listOf(
+        KukuTvSearchLanguage(id = "1", title = "Hindi", slug = "hindi", isSelected = true),
+        KukuTvSearchLanguage(id = "2", title = "English", slug = "english", isSelected = false),
+        KukuTvSearchLanguage(id = "8", title = "Tamil", slug = "tamil", isSelected = false),
+        KukuTvSearchLanguage(id = "3", title = "Telugu", slug = "telugu", isSelected = false),
+        KukuTvSearchLanguage(id = "13", title = "Kannada", slug = "kannada", isSelected = false),
+        KukuTvSearchLanguage(id = "9", title = "Malayalam", slug = "malayalam", isSelected = false),
+        KukuTvSearchLanguage(id = "5", title = "Bengali", slug = "bengali", isSelected = false),
+        KukuTvSearchLanguage(id = "7", title = "Punjabi", slug = "punjabi", isSelected = false),
+        KukuTvSearchLanguage(id = "23", title = "Haryanvi", slug = "haryanvi", isSelected = false)
+    )
+
+    val DEFAULT_GENRE_CARDS: List<Pair<String, String>> = listOf(
+        "Action" to "action",
+        "Rebirth" to "rebirth",
+        "Fantasy" to "fantasy",
+        "Sports" to "sports",
+        "Mythology" to "mythology",
+        "Supernatural" to "supernatural",
+        "Drama" to "drama",
+        "Billionaire" to "billionaire",
+        "Period drama" to "period-drama",
+        "Politics" to "politics",
+        "Crime" to "crime",
+        "Romance" to "romance",
+        "Horror" to "horror",
+        "Revenge" to "revenge",
+        "Mystery" to "mystery",
+        "Thriller" to "thriller",
+        "Reality" to "reality"
+    )
+
+    private val cachedSuggestionTitles = CopyOnWriteArrayList<String>()
+    private val episodeStreamCache = ConcurrentHashMap<String, String>()
+    private val showTotalEpisodesCache = ConcurrentHashMap<String, Int>()
+    private val episodePageCache = ConcurrentHashMap<String, KukuTvEpisodesResult>()
+    private val episodePageMutexes = ConcurrentHashMap<String, kotlinx.coroutines.sync.Mutex>()
+    private val hlsQualitiesCache = ConcurrentHashMap<String, List<MovieStream>>()
+
+    /**
+     * Rewrites raw KukuFM CDN URLs (which often serve 2+ MB uncompressed PNGs)
+     * to lightweight WebP thumbnails (~25 KB, ~89x smaller) for fast scrolling.
+     */
+    internal fun optimizeImageUrl(rawUrl: String, width: Int = 360, quality: Int = 70): String {
+        val trimmed = rawUrl.trim()
+        if (trimmed.isBlank()) return ""
+        val prefix = "https://images.cdn.kukufm.com/"
+        if (trimmed.startsWith(prefix, ignoreCase = true)) {
+            val rest = trimmed.substring(prefix.length)
+            if (!rest.startsWith("http://", ignoreCase = true) && !rest.startsWith("https://", ignoreCase = true)) {
+                return trimmed
+            }
+            return "${prefix}f:webp/w:$width/q:$quality/$rest"
         }
+        val lower = trimmed.lowercase()
+        val isRawKukuS3 = lower.contains("kukufm.s3.amazonaws.com") ||
+            lower.contains("kukufm.s3.ap-south-1.amazonaws.com") ||
+            lower.contains("s3.ap-south-1.amazonaws.com/kukufm") ||
+            lower.contains("s3.amazonaws.com/kukufm")
+        if (isRawKukuS3) {
+            return "${prefix}f:webp/w:$width/q:$quality/$trimmed"
+        }
+        return trimmed
     }
 
-    val DEFAULT_SEARCH_LANGUAGES = listOf(
-        KukuTvSearchLanguage(id = "1", title = "Hindi", slug = "hindi", isSelected = true, colorHex = 0xFFFF6B35L),
-        KukuTvSearchLanguage(id = "2", title = "English", slug = "english", colorHex = 0xFF3B82F6L),
-        KukuTvSearchLanguage(id = "8", title = "Tamil", slug = "tamil", colorHex = 0xFFE11D48L),
-        KukuTvSearchLanguage(id = "3", title = "Telugu", slug = "telugu", colorHex = 0xFF0EA5E9L),
-        KukuTvSearchLanguage(id = "5", title = "Bengali", slug = "bengali", colorHex = 0xFF10B981L),
-        KukuTvSearchLanguage(id = "4", title = "Marathi", slug = "marathi", colorHex = 0xFF8B5CF6L),
-        KukuTvSearchLanguage(id = "7", title = "Malayalam", slug = "malayalam", colorHex = 0xFFF59E0BL),
-        KukuTvSearchLanguage(id = "6", title = "Kannada", slug = "kannada", colorHex = 0xFFEC4899L)
-    )
+    internal fun cleanSearchLanguageTitle(rawTitle: String, slug: String = ""): String {
+        val beforeBullet = rawTitle.substringBefore("•").substringBefore("·").trim()
+        val englishOnly = beforeBullet.takeIf { it.isNotBlank() && it.any { ch -> ch in 'A'..'Z' || ch in 'a'..'z' } }
+        return englishOnly ?: slug.replace("-", " ").trim().replaceFirstChar { it.uppercase() }.ifBlank { rawTitle.trim() }
+    }
 
-    val DEFAULT_GENRE_CARDS = listOf(
-        KukuTvGenreFilter(slug = "love", title = "Romance", uri = "kukutv_query:love", colorHex = 0xFFE11D48L),
-        KukuTvGenreFilter(slug = "billionaire", title = "Billionaire", uri = "kukutv_query:billionaire", colorHex = 0xFFF59E0BL),
-        KukuTvGenreFilter(slug = "revenge", title = "Revenge", uri = "kukutv_query:revenge", colorHex = 0xFF7C3AEDL),
-        KukuTvGenreFilter(slug = "k-drama", title = "K-Drama", uri = "kukutv_query:k drama", colorHex = 0xFFEC4899L),
-        KukuTvGenreFilter(slug = "thriller", title = "Thriller", uri = "kukutv_query:thriller", colorHex = 0xFF0EA5E9L),
-        KukuTvGenreFilter(slug = "marriage", title = "Marriage", uri = "kukutv_query:marriage", colorHex = 0xFF10B981L),
-        KukuTvGenreFilter(slug = "mafia", title = "Mafia", uri = "kukutv_query:mafia", colorHex = 0xFF6366F1L),
-        KukuTvGenreFilter(slug = "horror", title = "Horror", uri = "kukutv_query:horror", colorHex = 0xFF14B8A6L)
-    )
+    @Volatile
+    private var isAuthTokenRejected: Boolean = false
 
     private data class CachedHomeEntry(val feed: KukuTvHomeFeed, val timestampMs: Long)
-    private val homeCache = ConcurrentHashMap<String, CachedHomeEntry>()
+    private val homeFeedCache = ConcurrentHashMap<String, CachedHomeEntry>()
     private const val HOME_CACHE_TTL_MS = 4 * 60 * 1000L
 
-    private val episodeListCache = ConcurrentHashMap<String, List<KukuTvEpisodeItem>>()
-    private val showDetailCache = ConcurrentHashMap<String, MovieItem>()
-    private val hlsQualitiesCache = ConcurrentHashMap<String, List<MovieStream>>()
+    private class GzipDecompressingInterceptor : Interceptor {
+        override fun intercept(chain: Interceptor.Chain): Response {
+            val response = chain.proceed(chain.request())
+            val encoding = response.header("Content-Encoding")
+            return if (encoding != null && encoding.equals("gzip", ignoreCase = true)) {
+                val body = response.body ?: return response
+                val gzipSource = GzipSource(body.source())
+                val strippedHeaders = response.headers.newBuilder()
+                    .removeAll("Content-Encoding")
+                    .removeAll("Content-Length")
+                    .build()
+                response.newBuilder()
+                    .headers(strippedHeaders)
+                    .body(gzipSource.buffer().asResponseBody(body.contentType(), -1))
+                    .build()
+            } else {
+                response
+            }
+        }
+    }
 
     private val httpClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
             .dispatcher(okhttp3.Dispatcher().apply {
-                maxRequests = 16
-                maxRequestsPerHost = 6
+                maxRequests = 48
+                maxRequestsPerHost = 12
             })
-            .connectionPool(okhttp3.ConnectionPool(8, 5, TimeUnit.MINUTES))
-            .connectTimeout(12, TimeUnit.SECONDS)
-            .readTimeout(15, TimeUnit.SECONDS)
-            .writeTimeout(12, TimeUnit.SECONDS)
+            .connectionPool(okhttp3.ConnectionPool(10, 5, TimeUnit.MINUTES))
+            .connectTimeout(8, TimeUnit.SECONDS)
+            .readTimeout(10, TimeUnit.SECONDS)
+            .writeTimeout(10, TimeUnit.SECONDS)
+            .addInterceptor(GzipDecompressingInterceptor())
             .retryOnConnectionFailure(true)
             .build()
     }
 
-    fun defaultStreamHeaders(): Map<String, String> = mapOf(
-        "User-Agent" to USER_AGENT,
-        "package-name" to PACKAGE_NAME,
-        "x-rlx-tag" to RLX_TAG,
-        "Authorization" to AUTH_TOKENS[activeTokenIndex.get() % AUTH_TOKENS.size],
-        "Accept" to "*/*"
-    )
-
-    fun imageHeadersForUrl(url: String): Map<String, String> {
-        val lower = url.trim().lowercase()
-        if (lower.contains("kukufm") || lower.contains("kukurlx") || lower.contains("ixadrama")) {
-            return mapOf(
-                "User-Agent" to USER_AGENT,
-                "package-name" to PACKAGE_NAME,
-                "x-rlx-tag" to RLX_TAG,
-                "Referer" to "https://kukufm.com/"
-            )
-        }
-        return emptyMap()
-    }
-
-    fun fallbackRawImageUrl(url: String): String {
-        val clean = url.trim()
-        if (clean.contains("images.cdn.kukufm.com")) {
-            return clean
-                .replace("https://images.cdn.kukufm.com/", "https://kukufm.s3.amazonaws.com/")
-                .replace("http://images.cdn.kukufm.com/", "https://kukufm.s3.amazonaws.com/")
-                .substringBefore("?")
-        }
-        return clean
-    }
-
-    private fun extractSlug(rawIdOrPath: String): String {
-        var clean = rawIdOrPath.trim()
-        if (clean.startsWith("kukutv_")) {
-            clean = clean.removePrefix("kukutv_")
-        }
-        if (clean.startsWith("http")) {
-            val idx = clean.indexOf("/channels/")
-            if (idx >= 0) {
-                clean = clean.substring(idx + "/channels/".length)
-            }
-        }
-        return clean.trim('/').substringBefore('/').substringBefore('?')
-    }
-
-    private fun normalizeImageUrl(raw: String): String {
-        val clean = raw.trim()
-        if (clean.isEmpty() || clean.equals("null", true)) return ""
-        if (clean.startsWith("//")) return "https:$clean"
-        if (clean.startsWith("http://") || clean.startsWith("https://")) return clean
-        if (clean.startsWith("/")) return "$BASE_URL$clean"
-        return clean
-    }
-
-    private suspend fun httpGet(
-        pathOrUrl: String,
-        includeAuth: Boolean = true,
-        retryOn429: Boolean = true
-    ): String? = withContext(Dispatchers.IO) {
-        val fullUrl = if (pathOrUrl.startsWith("http")) pathOrUrl else "$BASE_URL$pathOrUrl"
-        val attempts = if (includeAuth) minOf(3, AUTH_TOKENS.size) else 1
-        var delayMs = 350L
-
-        for (i in 0 until attempts) {
-            val tokenIdx = (activeTokenIndex.get() + i) % AUTH_TOKENS.size
-            val reqBuilder = Request.Builder()
-                .url(fullUrl)
-                .header("User-Agent", USER_AGENT)
-                .header("package-name", PACKAGE_NAME)
-                .header("x-rlx-tag", RLX_TAG)
-                .header("Accept", "application/json, text/plain, */*")
-            if (includeAuth) {
-                reqBuilder.header("Authorization", AUTH_TOKENS[tokenIdx])
-            }
-            try {
-                httpClient.newCall(reqBuilder.build()).execute().use { resp ->
-                    val code = resp.code
-                    if (code in 200..299) {
-                        if (includeAuth && i > 0) activeTokenIndex.set(tokenIdx)
-                        return@withContext resp.body?.string()
-                    }
-                    if (code == 429 && retryOn429) {
-                        delay(delayMs)
-                        delayMs *= 2
-                    } else if (code == 401 && includeAuth && i < attempts - 1) {
-                        // Rotate token
-                    } else if (code == 404) {
-                        return@withContext null
-                    }
+    private fun buildRequest(url: String, includeAuth: Boolean = false): Request {
+        return Request.Builder()
+            .url(url)
+            .header("User-Agent", USER_AGENT)
+            .header("Accept-Encoding", "gzip")
+            .header("cache-control", "max-age=5")
+            .header("content-type", "application/json")
+            .header("client-country", "IN")
+            .apply {
+                if (includeAuth && !isAuthTokenRejected) {
+                    header("authorization", AUTH_HEADER)
                 }
-            } catch (e: Exception) {
-                Log.w(TAG, "GET failed for $fullUrl: ${e.message}")
-                if (i == attempts - 1) return@withContext null
             }
-        }
-        null
+            .header("install-source", "google_play")
+            .header("lang", "english")
+            .header("app-version", "60006")
+            .header("package-name", "com.vlv.aravali.reels")
+            .header("build-number", "6000600")
+            .header("os-version", "34")
+            .header("play-store-country", "IN")
+            .get()
+            .build()
     }
 
-    private fun parseShowEntry(obj: JSONObject): MovieItem? {
-        val slug = obj.optString("slug").trim()
-        val idRaw = obj.optString("id").trim()
-        val effectiveSlug = slug.ifBlank { idRaw }
-        val title = obj.optString("title").ifBlank { obj.optString("name") }.trim()
-        if (effectiveSlug.isBlank() || title.isBlank()) return null
+    private fun executeGet(pathOrUrl: String, requireAuth: Boolean = false): String? {
+        val fullUrl = if (pathOrUrl.startsWith("http://") || pathOrUrl.startsWith("https://")) {
+            pathOrUrl
+        } else {
+            val cleanPath = if (pathOrUrl.startsWith("/")) pathOrUrl else "/$pathOrUrl"
+            "$BASE_URL$cleanPath"
+        }
+        val isV3 = fullUrl.contains("/api/v3/")
+        val shouldIncludeAuth = (requireAuth || isV3) && !isAuthTokenRejected
+        if (isV3 && isAuthTokenRejected) return null
 
-        val imageCandidates = listOf(
-            obj.optString("image"),
-            obj.optString("poster_image"),
-            obj.optString("cover_image"),
-            obj.optString("thumbnail"),
-            obj.optString("banner_image")
-        ).map(::normalizeImageUrl).filter { it.isNotBlank() }
+        return try {
+            httpClient.newCall(buildRequest(fullUrl, includeAuth = shouldIncludeAuth)).execute().use { resp ->
+                if (resp.code == 401 || resp.code == 403) {
+                    if (shouldIncludeAuth) {
+                        isAuthTokenRejected = true
+                        Log.w(TAG, "KukuTV v3 auth token expired/rejected (HTTP ${resp.code}); switching to public no-auth API")
+                    }
+                    return null
+                }
+                if (!resp.isSuccessful) {
+                    Log.w(TAG, "GET $fullUrl HTTP ${resp.code}")
+                    return null
+                }
+                resp.body?.string()?.takeIf { it.isNotBlank() }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "GET failed $fullUrl: ${e.message}")
+            null
+        }
+    }
 
-        val cover = imageCandidates.firstOrNull().orEmpty()
-        val backdrop = normalizeImageUrl(obj.optString("banner_image")).ifBlank { cover }
-        val titleImage = normalizeImageUrl(obj.optString("title_image"))
+    private fun rememberTitle(title: String) {
+        val t = title.trim()
+        if (t.isNotBlank() && !cachedSuggestionTitles.contains(t) && cachedSuggestionTitles.size < 400) {
+            cachedSuggestionTitles.add(t)
+        }
+    }
 
-        val desc = obj.optString("description")
-            .ifBlank { obj.optString("short_description") }
-            .ifBlank { obj.optString("synopsis") }
-            .trim()
+    fun cleanShowSlug(rawIdOrSlug: String): String {
+        val trimmed = rawIdOrSlug.trim().removePrefix("kukutv_")
+        val uriMatch = Regex("""kukufm/show/([^/?#]+)""").find(trimmed)
+        if (uriMatch != null) return uriMatch.groupValues[1].trim('/')
+        return trimmed.trim('/')
+    }
 
-        val epCount = obj.optInt("n_episodes", 0)
-            .takeIf { it > 0 } ?: obj.optInt("total_episodes", 0)
+    internal fun parseShowEntry(obj: JSONObject, fallbackIndex: Int = 0): MovieItem? {
+        val entryType = obj.optString("view_type", "").trim()
+        if (entryType.equals("feedback", ignoreCase = true)) return null
 
-        val genreStr = parseNameField(obj.opt("genre"))
-            .ifBlank { parseNameField(obj.opt("content_type")) }
-            .ifBlank { parseNameField(obj.opt("category")) }
+        val showObj = obj.optJSONObject("show") ?: obj
+        val showType = showObj.optString("show_type", "").trim()
+        if (showType.isNotBlank() && !showType.equals("reel", ignoreCase = true)) return null
 
-        val langStr = parseNameField(obj.opt("language"))
-        val ratingStr = obj.optString("avg_rating").ifBlank { obj.optString("rating") }.takeIf {
-            it.isNotBlank() && it != "null" && it != "0" && it != "0.0"
-        }.orEmpty()
+        val uri = obj.optString("uri", "").ifBlank { showObj.optString("uri", "") }.trim()
+        val slugFromUri = Regex("""kukufm/show/([^/?#]+)""").find(uri)?.groupValues?.get(1).orEmpty()
 
-        val cleanId = if (effectiveSlug.startsWith("kukutv_")) effectiveSlug else "kukutv_$effectiveSlug"
+        val slug = showObj.optString("slug", "").trim()
+            .ifBlank { obj.optString("slug", "").trim() }
+            .ifBlank { slugFromUri }
+        val rawNumericId = showObj.opt("id")?.toString()?.takeIf { it != "null" && it.isNotBlank() }.orEmpty()
+        val resolvedId = slug.ifBlank { rawNumericId }
+        if (resolvedId.isBlank()) return null
+
+        val title = showObj.optString("title", "").trim()
+            .ifBlank { obj.optString("title", "").trim() }
+            .ifBlank { slug.replace("-", " ").replaceFirstChar { it.uppercase() } }
+        rememberTitle(title)
+
+        val description = showObj.optString("description", "").trim()
+        val otherImages = showObj.optJSONObject("other_images")
+        val thumbData = showObj.optJSONObject("thumbnail_data")
+            ?: otherImages?.optJSONObject("thumbnail_data")
+        val titleImgSizes = otherImages?.optJSONObject("title_image_sizes")
+
+        val rawPortraitUrl = listOf(
+            thumbData?.optString("dvd_portrait", ""),
+            otherImages?.optString("dvd_portrait", ""),
+            otherImages?.optString("reel_image", ""),
+            otherImages?.optString("vertical_thumbnail", ""),
+            showObj.optString("image", ""),
+            obj.optString("image", ""),
+            thumbData?.optString("key_art", ""),
+            otherImages?.optString("landscape_image", "")
+        ).firstOrNull { !it.isNullOrBlank() && it != "null" }.orEmpty().trim()
+        val portraitUrl = optimizeImageUrl(rawPortraitUrl, width = 360, quality = 70)
+
+        val rawLandscapeUrl = listOf(
+            thumbData?.optString("key_art", ""),
+            otherImages?.optString("landscape_image", ""),
+            obj.optString("image", ""),
+            showObj.optString("image", ""),
+            rawPortraitUrl
+        ).firstOrNull { !it.isNullOrBlank() && it != "null" }.orEmpty().trim()
+        val landscapeUrl = optimizeImageUrl(rawLandscapeUrl, width = 720, quality = 75)
+
+        val rawTitleImageUrl = listOf(
+            thumbData?.optString("title_image", ""),
+            otherImages?.optJSONObject("thumbnail_data")?.optString("title_image", ""),
+            titleImgSizes?.optString("360", ""),
+            otherImages?.optString("title_image", "")
+        ).firstOrNull { !it.isNullOrBlank() && it != "null" }.orEmpty().trim()
+        val titleImageUrl = optimizeImageUrl(rawTitleImageUrl, width = 360, quality = 85)
+
+        val metaObj = obj.optJSONObject("metadata")
+        val showMetaObj = showObj.optJSONObject("metadata")
+
+        val tags = mutableListOf<String>()
+        val genreArr = showMetaObj?.optJSONArray("genres")
+        if (genreArr != null) {
+            for (i in 0 until genreArr.length()) {
+                val g = genreArr.optString(i, "").trim()
+                if (g.isNotBlank()) tags.add(g)
+            }
+        }
+        val styledTropes = metaObj?.optJSONArray("styled_tropes")
+        if (styledTropes != null) {
+            for (i in 0 until styledTropes.length()) {
+                val stObj = styledTropes.optJSONObject(i) ?: continue
+                val tArr = stObj.optJSONArray("tropes") ?: continue
+                for (j in 0 until tArr.length()) {
+                    val t = tArr.optJSONObject(j)?.optString("text", "")?.trim().orEmpty()
+                    if (t.isNotBlank() && !tags.contains(t)) tags.add(t)
+                }
+            }
+        }
+        val metaTags = metaObj?.optJSONArray("tags")
+        if (metaTags != null) {
+            for (i in 0 until metaTags.length()) {
+                val t = metaTags.optJSONObject(i)?.optString("tag_text", "")?.trim().orEmpty()
+                if (t.isNotBlank() && !tags.contains(t)) tags.add(t)
+            }
+        }
+
+        val epiInfoText = metaObj?.optString("epi_info_text", "")?.trim().orEmpty()
+        val parsedEpFromText = Regex("""(\d+)""").find(epiInfoText)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+        val rawNEpisodes = if (showObj.isNull("n_episodes")) 0 else showObj.optInt("n_episodes", 0)
+        val totalEpisodes = if (rawNEpisodes > 0) rawNEpisodes else parsedEpFromText
+        if (totalEpisodes > 0) {
+            showTotalEpisodesCache[resolvedId] = totalEpisodes
+        }
+
+        val topLabel = metaObj?.optString("top_label_text", "")?.trim()
+            ?.takeIf { it.isNotBlank() && it != "null" }
+            ?: showMetaObj?.optString("top_label", "")?.trim()
+                ?.takeIf { it.isNotBlank() && it != "null" }
+            ?: ""
+
+        val genreStr = tags.take(2).joinToString(" • ").ifBlank { "Short Drama" }
+        val cornerText = epiInfoText.ifBlank {
+            if (totalEpisodes > 0) "$totalEpisodes Eps" else topLabel
+        }
+
         return MovieItem(
-            id = cleanId,
+            id = resolvedId.ifBlank { "kukutv_$fallbackIndex" },
             title = title,
-            description = desc,
-            coverUrl = cover,
-            backdropUrl = backdrop,
-            rating = ratingStr,
-            genre = genreStr.ifBlank { "Short Drama" },
-            language = langStr,
-            detailPath = effectiveSlug,
-            source = "kukutv",
+            description = description.ifBlank { tags.joinToString(" • ") },
+            coverUrl = portraitUrl,
+            backdropUrl = landscapeUrl.ifBlank { portraitUrl },
+            rating = "",
+            genre = genreStr,
+            country = "KukuTV",
+            corner = cornerText,
+            duration = "",
             isShort = true,
+            detailPath = resolvedId,
+            directUrl = "",
+            source = "kukutv",
+            uploadBy = "KukuTV",
+            customHeaders = STREAM_HEADERS,
+            totalEpisodes = totalEpisodes,
             isSeries = true,
+            isVskitServer = false,
+            isStoryTvServer = false,
+            isFreeReelsServer = false,
             isKukuTvServer = true,
             subjectType = 7,
-            totalEpisodes = epCount,
-            titleImageUrl = titleImage,
-            customHeaders = imageHeadersForUrl(cover)
+            titleImageUrl = titleImageUrl
         )
     }
 
-    private fun parseNameField(raw: Any?): String = when (raw) {
-        is String -> raw.trim().takeUnless { it.equals("null", true) }.orEmpty()
-        is JSONObject -> raw.optString("title")
-            .ifBlank { raw.optString("name") }
-            .ifBlank { raw.optString("slug") }
-            .trim()
-        else -> ""
+    internal fun parseHomepageFeed(body: String, tabSlug: String, page: Int): KukuTvHomeFeed {
+        return try {
+            val root = JSONObject(body)
+            val navArr = root.optJSONArray("nav_bar_items")
+            val tabs = mutableListOf<KukuTvTab>()
+            if (navArr != null) {
+                for (i in 0 until navArr.length()) {
+                    val tObj = navArr.optJSONObject(i) ?: continue
+                    val slug = tObj.optString("slug", "").trim()
+                    val title = tObj.optString("title", "").trim()
+                    if (slug.isNotBlank() && title.isNotBlank()) {
+                        tabs.add(KukuTvTab(slug = slug, title = title, isSelected = tObj.optBoolean("is_selected", slug == tabSlug)))
+                    }
+                }
+            }
+
+            val itemsArr = root.optJSONArray("items") ?: JSONArray()
+            val heroItems = mutableListOf<MovieItem>()
+            val sections = mutableListOf<CategorySection>()
+            val gridShows = mutableListOf<MovieItem>()
+            val filters = mutableListOf<KukuTvGenreFilter>()
+
+            for (i in 0 until itemsArr.length()) {
+                val secObj = itemsArr.optJSONObject(i) ?: continue
+                val viewType = secObj.optString("view_type", "").trim()
+                val secTitle = secObj.optString("title", "").trim()
+                val secSlug = secObj.optString("slug", "").trim().ifBlank { "kuku_sec_${page}_$i" }
+                val secUri = if (secObj.isNull("uri")) "" else secObj.optString("uri", "").trim()
+                val innerArr = secObj.optJSONArray("items") ?: JSONArray()
+
+                when (viewType) {
+                    "banner" -> {
+                        for (j in 0 until innerArr.length()) {
+                            val bObj = innerArr.optJSONObject(j) ?: continue
+                            parseShowEntry(bObj, j)?.let { heroItems.add(it) }
+                        }
+                    }
+
+                    "filters" -> {
+                        for (j in 0 until innerArr.length()) {
+                            val fWrap = innerArr.optJSONObject(j) ?: continue
+                            val fObj = fWrap.optJSONObject("filter") ?: fWrap
+                            val fTitle = fObj.optString("title", "").trim()
+                            val fSlug = fObj.optString("slug", "").trim().ifBlank { "filter_$j" }
+                            val fUri = fObj.optString("uri", "").trim().ifBlank { fWrap.optString("uri", "").trim() }
+                            if (fTitle.isNotBlank() && fUri.isNotBlank()) {
+                                filters.add(KukuTvGenreFilter(slug = fSlug, title = fTitle, uri = fUri))
+                            }
+                        }
+                    }
+
+                    "grid_genres_tray", "grid_genres" -> {
+                        val genreCards = mutableListOf<MovieItem>()
+                        for (j in 0 until innerArr.length()) {
+                            val gWrap = innerArr.optJSONObject(j) ?: continue
+                            val gObj = gWrap.optJSONObject("genre") ?: gWrap
+                            val gTitle = gObj.optString("title", "").trim()
+                            val gSlug = gObj.optString("slug", "").trim().ifBlank { gWrap.optString("slug", "genre_$j") }
+                            val gUri = gObj.optString("uri", "").trim().ifBlank { gWrap.optString("uri", "").trim() }
+                            val rawGImg = gObj.optString("image", "").trim().takeIf { it.isNotBlank() && it != "null" }.orEmpty()
+                            val gImg = optimizeImageUrl(rawGImg, width = 360, quality = 70)
+                            if (gImg.isNotBlank() && gUri.isNotBlank()) {
+                                genreCards.add(
+                                    MovieItem(
+                                        id = "kukutv_cat_${gSlug}",
+                                        title = "",
+                                        description = gTitle,
+                                        coverUrl = gImg,
+                                        backdropUrl = gImg,
+                                        genre = gTitle,
+                                        country = "KukuTV",
+                                        detailPath = gUri,
+                                        source = "kukutv_category",
+                                        customHeaders = STREAM_HEADERS,
+                                        coverWidth = 352,
+                                        coverHeight = 122,
+                                        isShort = false,
+                                        isSeries = false,
+                                        isKukuTvServer = true,
+                                        subjectType = 0
+                                    )
+                                )
+                            }
+                        }
+                        if (genreCards.isNotEmpty()) {
+                            sections.add(
+                                CategorySection(
+                                    id = "${tabSlug}_${secSlug}_$i",
+                                    title = secTitle.ifBlank { "Popular Genres" },
+                                    type = "KUKUTV_GENRE_CARDS",
+                                    items = genreCards,
+                                    genreTopId = "",
+                                    detailPath = secSlug,
+                                    isVskitSection = false
+                                )
+                            )
+                        }
+                    }
+
+                    "grid_single_show", "grid_ranking_single_show" -> {
+                        for (j in 0 until innerArr.length()) {
+                            val sObj = innerArr.optJSONObject(j) ?: continue
+                            parseShowEntry(sObj, i * 100 + j)?.let { gridShows.add(it) }
+                        }
+                    }
+
+                    else -> {
+                        val shows = mutableListOf<MovieItem>()
+                        for (j in 0 until innerArr.length()) {
+                            val sObj = innerArr.optJSONObject(j) ?: continue
+                            parseShowEntry(sObj, i * 100 + j)?.let { shows.add(it) }
+                        }
+                        if (shows.isNotEmpty()) {
+                            if (page > 1 && secUri.isBlank()) {
+                                gridShows.addAll(shows)
+                            } else {
+                                sections.add(
+                                    CategorySection(
+                                        id = "${tabSlug}_${secSlug}_$i",
+                                        title = secTitle.ifBlank { "Featured Dramas" },
+                                        type = "KUKUTV_SECTION",
+                                        items = shows,
+                                        genreTopId = secUri,
+                                        detailPath = secSlug,
+                                        isVskitSection = true
+                                    )
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            val hasMore = root.optBoolean("has_more", false)
+            val nextPage = root.optInt("next_page_num", page + 1)
+
+            KukuTvHomeFeed(
+                tabs = if (tabs.isNotEmpty()) tabs else DEFAULT_TABS,
+                filters = filters.distinctBy { it.slug },
+                heroItems = heroItems.distinctBy { it.id },
+                sections = sections,
+                gridShows = gridShows.distinctBy { it.id },
+                hasMore = hasMore,
+                nextPageNum = nextPage
+            )
+        } catch (e: Exception) {
+            Log.e(TAG, "Error parsing homepage feed tab=$tabSlug page=$page", e)
+            KukuTvHomeFeed(tabs = DEFAULT_TABS)
+        }
+    }
+
+    private fun buildDefaultLanguageSection(tabSlug: String): CategorySection {
+        val cards = DEFAULT_LANGUAGE_CARDS.map { (title, iconSlug) ->
+            val imgUrl = optimizeImageUrl(
+                "https://images.cdn.kukufm.com/https://kukufm.s3.ap-south-1.amazonaws.com/lang_icons/home-section/${iconSlug}_v2.webp",
+                width = 360,
+                quality = 70
+            )
+            val enc = URLEncoder.encode(title, "UTF-8")
+            MovieItem(
+                id = "kukutv_lang_$iconSlug",
+                title = "",
+                description = title,
+                coverUrl = imgUrl,
+                backdropUrl = imgUrl,
+                genre = title,
+                country = "KukuTV",
+                detailPath = "/api/v3/home/category_more_shows?size=10&show_category=$enc&selected_tab=popular&item_type=language",
+                source = "kukutv_category",
+                customHeaders = STREAM_HEADERS,
+                coverWidth = 352,
+                coverHeight = 122,
+                isShort = false,
+                isSeries = false,
+                isKukuTvServer = true,
+                subjectType = 0
+            )
+        }
+        return CategorySection(
+            id = "${tabSlug}_browse_by_language",
+            title = "Browse by Language",
+            type = "KUKUTV_GENRE_CARDS",
+            items = cards,
+            genreTopId = "",
+            detailPath = "ml_popular_language_3_9",
+            isVskitSection = false
+        )
+    }
+
+    private fun buildDefaultGenreSection(tabSlug: String): CategorySection {
+        val cards = DEFAULT_GENRE_CARDS.map { (title, iconSlug) ->
+            val imgUrl = optimizeImageUrl(
+                "https://images.cdn.kukufm.com/https://kukufm.s3.ap-south-1.amazonaws.com/genre_icons/${iconSlug}-col.webp",
+                width = 360,
+                quality = 70
+            )
+            val enc = URLEncoder.encode(title, "UTF-8")
+            MovieItem(
+                id = "kukutv_cat_$iconSlug",
+                title = "",
+                description = title,
+                coverUrl = imgUrl,
+                backdropUrl = imgUrl,
+                genre = title,
+                country = "KukuTV",
+                detailPath = "/api/v3/home/category_more_shows?size=10&show_category=$enc&selected_tab=popular&item_type=genre",
+                source = "kukutv_category",
+                customHeaders = STREAM_HEADERS,
+                coverWidth = 352,
+                coverHeight = 122,
+                isShort = false,
+                isSeries = false,
+                isKukuTvServer = true,
+                subjectType = 0
+            )
+        }
+        return CategorySection(
+            id = "${tabSlug}_popular_genres",
+            title = "Popular Genres",
+            type = "KUKUTV_GENRE_CARDS",
+            items = cards,
+            genreTopId = "",
+            detailPath = "popular_genres",
+            isVskitSection = false
+        )
+    }
+
+    internal fun extractSearchQueryFromUri(uriOrPath: String): String {
+        val catMatch = Regex("""[?&]show_category=([^&]+)""").find(uriOrPath)
+        if (catMatch != null) {
+            return try {
+                java.net.URLDecoder.decode(catMatch.groupValues[1], "UTF-8")
+                    .replace("_", " ")
+                    .trim()
+                    .ifBlank { "drama" }
+            } catch (_: Exception) {
+                catMatch.groupValues[1].replace("+", " ").replace("_", " ").trim()
+            }
+        }
+        val qMatch = Regex("""[?&]q=([^&]+)""").find(uriOrPath)
+        if (qMatch != null) {
+            return try {
+                java.net.URLDecoder.decode(qMatch.groupValues[1], "UTF-8").trim().ifBlank { "drama" }
+            } catch (_: Exception) {
+                qMatch.groupValues[1].replace("+", " ").trim()
+            }
+        }
+        val lower = uriOrPath.lowercase()
+        return when {
+            lower.contains("top_10") || lower.contains("most_searched") -> "love"
+            lower.contains("new_on_kuku") || lower.contains("new_releases") -> "drama"
+            lower.contains("most_watched") -> "revenge"
+            lower.contains("trending") -> "billionaire"
+            lower.contains("top_shows") -> "thriller"
+            else -> "drama"
+        }
+    }
+
+    private suspend fun fetchPublicReelsQuery(query: String, page: Int = 1): List<MovieItem> = withContext(Dispatchers.IO) {
+        val trimmed = query.trim().ifBlank { "drama" }
+        val encoded = URLEncoder.encode(trimmed, "UTF-8")
+        val body = executeGet("/api/v2.2/search/?q=$encoded&page=$page", requireAuth = false)
+            ?: return@withContext emptyList()
+        parseShowListPage(body).first
+    }
+
+    private suspend fun fetchPublicHomepageFeed(tabSlug: String, page: Int): KukuTvHomeFeed = coroutineScope {
+        val rankingFilters = listOf(
+            KukuTvGenreFilter("trending", "Trending", "/api/v2.2/search/?q=love"),
+            KukuTvGenreFilter("most_searched", "Most Searched", "/api/v2.2/search/?q=billionaire"),
+            KukuTvGenreFilter("most_watched", "Most Watched", "/api/v2.2/search/?q=revenge"),
+            KukuTvGenreFilter("new_releases", "New Releases", "/api/v2.2/search/?q=thriller")
+        )
+
+        if (page > 1) {
+            val pageQuery = when (tabSlug) {
+                "ai-drama" -> "fantasy"
+                "originals" -> "hindi"
+                "k-drama" -> "romance"
+                "ranking" -> "thriller"
+                else -> "drama"
+            }
+            val gridShows = fetchPublicReelsQuery(pageQuery, page = page)
+            return@coroutineScope KukuTvHomeFeed(
+                tabs = DEFAULT_TABS,
+                filters = if (tabSlug == "ranking") rankingFilters else emptyList(),
+                gridShows = gridShows,
+                hasMore = gridShows.size >= 10,
+                nextPageNum = page + 1
+            )
+        }
+
+        when (tabSlug) {
+            "ai-drama" -> {
+                val hotDeferred = async { fetchPublicReelsQuery("ai", page = 1) }
+                val gridDeferred = async { fetchPublicReelsQuery("fantasy", page = 1) }
+                val hot = hotDeferred.await()
+                val grid = gridDeferred.await()
+                val sections = if (hot.isNotEmpty()) {
+                    listOf(
+                        CategorySection(
+                            id = "ai_drama_hottest",
+                            title = "Hottest AI Dramas",
+                            type = "KUKUTV_SECTION",
+                            items = hot,
+                            genreTopId = "/api/v2.2/search/?q=ai",
+                            detailPath = "ai_drama_hottest",
+                            isVskitSection = true
+                        )
+                    )
+                } else emptyList()
+                KukuTvHomeFeed(
+                    tabs = DEFAULT_TABS,
+                    sections = sections,
+                    gridShows = grid.ifEmpty { hot },
+                    hasMore = grid.size >= 10,
+                    nextPageNum = 2
+                )
+            }
+            "originals" -> {
+                val origDeferred = async { fetchPublicReelsQuery("original", page = 1) }
+                val gridDeferred = async { fetchPublicReelsQuery("hindi", page = 1) }
+                val orig = origDeferred.await()
+                val grid = gridDeferred.await()
+                val sections = if (orig.isNotEmpty()) {
+                    listOf(
+                        CategorySection(
+                            id = "originals_featured",
+                            title = "KukuTV Originals",
+                            type = "KUKUTV_SECTION",
+                            items = orig,
+                            genreTopId = "/api/v2.2/search/?q=original",
+                            detailPath = "originals_featured",
+                            isVskitSection = true
+                        )
+                    )
+                } else emptyList()
+                KukuTvHomeFeed(
+                    tabs = DEFAULT_TABS,
+                    sections = sections,
+                    gridShows = grid.ifEmpty { orig },
+                    hasMore = grid.size >= 10,
+                    nextPageNum = 2
+                )
+            }
+            "k-drama" -> {
+                val kDeferred = async { fetchPublicReelsQuery("k drama", page = 1) }
+                val romDeferred = async { fetchPublicReelsQuery("romance", page = 1) }
+                val kList = kDeferred.await()
+                val rom = romDeferred.await()
+                val sections = if (kList.isNotEmpty()) {
+                    listOf(
+                        CategorySection(
+                            id = "kdrama_hottest",
+                            title = "Hottest K-Dramas",
+                            type = "KUKUTV_SECTION",
+                            items = kList,
+                            genreTopId = "/api/v2.2/search/?q=k+drama",
+                            detailPath = "kdrama_hottest",
+                            isVskitSection = true
+                        )
+                    )
+                } else emptyList()
+                KukuTvHomeFeed(
+                    tabs = DEFAULT_TABS,
+                    sections = sections,
+                    gridShows = rom.ifEmpty { kList },
+                    hasMore = rom.size >= 10,
+                    nextPageNum = 2
+                )
+            }
+            "ranking" -> {
+                val top = fetchPublicReelsQuery("love", page = 1)
+                KukuTvHomeFeed(
+                    tabs = DEFAULT_TABS,
+                    filters = rankingFilters,
+                    gridShows = top,
+                    hasMore = top.size >= 10,
+                    nextPageNum = 2
+                )
+            }
+            else -> {
+                val loveDef = async { fetchPublicReelsQuery("love", page = 1) }
+                val picksDef = async { fetchPublicReelsQuery("billionaire", page = 1) }
+                val newDef = async { fetchPublicReelsQuery("revenge", page = 1) }
+                val gridDef = async { fetchPublicReelsQuery("drama", page = 1) }
+
+                val love = loveDef.await()
+                val picks = picksDef.await()
+                val newly = newDef.await()
+                val grid = gridDef.await()
+
+                val hero = love.take(10)
+                val sections = buildList {
+                    if (picks.isNotEmpty()) {
+                        add(
+                            CategorySection(
+                                id = "popular_top_picks",
+                                title = "Top Picks For You",
+                                type = "KUKUTV_SECTION",
+                                items = picks,
+                                genreTopId = "/api/v2.2/search/?q=billionaire",
+                                detailPath = "top_picks",
+                                isVskitSection = true
+                            )
+                        )
+                    }
+                    add(buildDefaultLanguageSection(tabSlug))
+                    if (love.size > 4) {
+                        add(
+                            CategorySection(
+                                id = "popular_top_10",
+                                title = "Top 10 in India",
+                                type = "KUKUTV_SECTION",
+                                items = love.drop(2).take(12),
+                                genreTopId = "/api/v2.2/search/?q=love",
+                                detailPath = "top_10_in_india",
+                                isVskitSection = true
+                            )
+                        )
+                    }
+                    if (newly.isNotEmpty()) {
+                        add(
+                            CategorySection(
+                                id = "popular_new_on_kuku",
+                                title = "New on Kuku",
+                                type = "KUKUTV_SECTION",
+                                items = newly,
+                                genreTopId = "/api/v2.2/search/?q=revenge",
+                                detailPath = "new_on_kuku",
+                                isVskitSection = true
+                            )
+                        )
+                    }
+                    add(buildDefaultGenreSection(tabSlug))
+                }
+                KukuTvHomeFeed(
+                    tabs = DEFAULT_TABS,
+                    heroItems = hero,
+                    sections = sections,
+                    gridShows = grid.ifEmpty { love },
+                    hasMore = grid.size >= 10 || love.size >= 10,
+                    nextPageNum = 2
+                )
+            }
+        }
     }
 
     suspend fun fetchHomepageFeed(
@@ -354,550 +890,540 @@ object KukuTvApiClient {
         page: Int = 1,
         forceRefresh: Boolean = false
     ): KukuTvHomeFeed = withContext(Dispatchers.IO) {
-        val cleanTab = tabSlug.trim().ifBlank { "popular" }
-        val cacheKey = "$cleanTab#$page"
-        val nowMs = System.currentTimeMillis()
-        if (!forceRefresh) {
-            homeCache[cacheKey]?.let { cached ->
-                if (nowMs - cached.timestampMs < HOME_CACHE_TTL_MS) {
-                    return@withContext cached.feed
-                }
+        val cleanTab = tabSlug.ifBlank { "popular" }
+        val cacheKey = "${cleanTab}_$page"
+        if (!forceRefresh && page == 1) {
+            val cached = homeFeedCache[cacheKey]
+            if (cached != null &&
+                (System.currentTimeMillis() - cached.timestampMs) < HOME_CACHE_TTL_MS &&
+                (cached.feed.heroItems.isNotEmpty() || cached.feed.sections.isNotEmpty() || cached.feed.gridShows.isNotEmpty())
+            ) {
+                return@withContext cached.feed
             }
         }
 
-        // Primary attempt: v3 home endpoint
-        if (cleanTab == "popular") {
-            val v3Body = httpGet("/api/v3/home/all/?page=$page", retryOn429 = false)
-            if (!v3Body.isNullOrBlank()) {
-                val parsed = parseV3HomeResponse(v3Body, page)
-                if (parsed.heroItems.isNotEmpty() || parsed.sections.isNotEmpty() || parsed.gridShows.isNotEmpty()) {
-                    homeCache[cacheKey] = CachedHomeEntry(parsed, nowMs)
-                    return@withContext parsed
-                }
+        val v3Path = "/api/v3/home/all/?page=$page&selected_tab=${URLEncoder.encode(cleanTab, "UTF-8")}"
+        val v3Body = executeGet(v3Path, requireAuth = true)
+        val feed = if (v3Body != null) {
+            val parsed = parseHomepageFeed(v3Body, cleanTab, page)
+            if (parsed.heroItems.isNotEmpty() || parsed.sections.isNotEmpty() || parsed.gridShows.isNotEmpty()) {
+                parsed
+            } else {
+                fetchPublicHomepageFeed(cleanTab, page)
             }
+        } else {
+            fetchPublicHomepageFeed(cleanTab, page)
         }
 
-        // Reliable fallback built from live KukuTV public search endpoints
-        val fallback = fetchPublicHomepageFeed(cleanTab, page)
-        if (fallback.heroItems.isNotEmpty() || fallback.sections.isNotEmpty() || fallback.gridShows.isNotEmpty()) {
-            homeCache[cacheKey] = CachedHomeEntry(fallback, nowMs)
+        if (page == 1 && (feed.heroItems.isNotEmpty() || feed.sections.isNotEmpty() || feed.gridShows.isNotEmpty())) {
+            homeFeedCache[cacheKey] = CachedHomeEntry(feed, System.currentTimeMillis())
         }
-        fallback
+        feed
     }
 
-    private fun parseV3HomeResponse(body: String, page: Int): KukuTvHomeFeed {
+    internal fun parseShowListPage(body: String): Pair<List<MovieItem>, Boolean> {
         return try {
-            val json = JSONObject(body)
-            val itemsArr = json.optJSONArray("items") ?: JSONArray()
-            val hero = mutableListOf<MovieItem>()
-            val sections = mutableListOf<CategorySection>()
-            val grid = mutableListOf<MovieItem>()
-
+            val root = JSONObject(body)
+            val itemsArr = root.optJSONArray("items") ?: JSONArray()
+            val out = mutableListOf<MovieItem>()
             for (i in 0 until itemsArr.length()) {
-                val entry = itemsArr.optJSONObject(i) ?: continue
-                val nested = entry.optJSONArray("items") ?: entry.optJSONArray("shows")
-                if (nested != null && nested.length() > 0) {
-                    val secTitle = entry.optString("title").ifBlank { entry.optString("label", "Dramas") }.trim()
-                    val secShows = mutableListOf<MovieItem>()
-                    for (j in 0 until nested.length()) {
-                        nested.optJSONObject(j)?.let { parseShowEntry(it) }?.let { secShows.add(it) }
-                    }
-                    if (secShows.isNotEmpty()) {
-                        sections.add(
-                            CategorySection(
-                                id = "kukutv_sec_${page}_$i",
-                                title = secTitle,
-                                type = "KUKUTV_SECTION",
-                                items = secShows,
-                                genreTopId = entry.optString("uri").ifBlank { entry.optString("more_uri") },
-                                isVskitSection = true
-                            )
-                        )
-                        if (hero.isEmpty()) hero.addAll(secShows.take(6))
+                val itemObj = itemsArr.optJSONObject(i) ?: continue
+                val innerArr = itemObj.optJSONArray("items")
+                if (innerArr != null && innerArr.length() > 0) {
+                    for (j in 0 until innerArr.length()) {
+                        val sObj = innerArr.optJSONObject(j) ?: continue
+                        parseShowEntry(sObj, i * 100 + j)?.let { out.add(it) }
                     }
                 } else {
-                    parseShowEntry(entry)?.let { grid.add(it) }
+                    parseShowEntry(itemObj, i)?.let { out.add(it) }
                 }
             }
-
-            val hasMore = json.optBoolean("has_more", false) || grid.size >= 10 || sections.isNotEmpty()
-            KukuTvHomeFeed(
-                tabs = DEFAULT_TABS,
-                filters = DEFAULT_GENRE_CARDS,
-                heroItems = hero.ifEmpty { grid.take(6) },
-                sections = buildList {
-                    if (page == 1) add(buildGenreCardsSection())
-                    addAll(sections)
-                },
-                gridShows = grid,
-                hasMore = hasMore
-            )
-        } catch (_: Exception) {
-            KukuTvHomeFeed()
+            val distinct = out.distinctBy { it.id }
+            val hasMore = if (root.has("has_more")) {
+                root.optBoolean("has_more", false)
+            } else {
+                distinct.size >= 10
+            }
+            Pair(distinct, hasMore)
+        } catch (e: Exception) {
+            Log.e(TAG, "Error parsing show list page", e)
+            Pair(emptyList(), false)
         }
     }
 
-    private fun buildGenreCardsSection(): CategorySection {
-        val cards = DEFAULT_GENRE_CARDS.map { g ->
-            MovieItem(
-                id = "kukutv_cat_${g.slug}",
-                title = g.title,
-                genre = g.title,
-                description = g.title,
-                detailPath = g.uri,
-                source = "kukutv_category",
-                isKukuTvServer = true,
-                isShort = true,
-                subjectType = 7,
-                coverWidth = (g.colorHex and 0xFFFFFFFFL).toInt()
-            )
-        }
-        return CategorySection(
-            id = "kukutv_genre_cards",
-            title = "Browse Genres",
-            type = "KUKUTV_GENRE_CARDS",
-            items = cards,
-            isVskitSection = true
-        )
-    }
-
-    private suspend fun fetchPublicHomepageFeed(tabSlug: String, page: Int): KukuTvHomeFeed = coroutineScope {
-        val queryForTab = when (tabSlug.lowercase()) {
-            "love", "romance" -> "love"
-            "billionaire", "ceo" -> "billionaire"
-            "revenge" -> "revenge"
-            "k-drama", "kdrama" -> "k drama"
-            "thriller" -> "thriller"
-            "popular" -> "love"
-            else -> tabSlug.replace("-", " ").trim().ifBlank { "love" }
-        }
-
-        if (page > 1 || tabSlug.lowercase() != "popular") {
-            val shows = fetchPublicQuery(queryForTab, page = page)
-            val seen = HashSet<String>()
-            val unique = shows.filter { seen.add(it.id) }
-            val hero = if (page == 1) unique.take(6) else emptyList()
-            val rest = if (page == 1 && unique.size > 6) unique else unique
-            val label = DEFAULT_TABS.firstOrNull { it.slug == tabSlug }?.title ?: tabSlug.replaceFirstChar { it.uppercase() }
-            return@coroutineScope KukuTvHomeFeed(
-                tabs = DEFAULT_TABS,
-                filters = DEFAULT_GENRE_CARDS,
-                heroItems = hero,
-                sections = if (page == 1 && unique.isNotEmpty()) {
-                    listOf(
-                        CategorySection(
-                            id = "kukutv_tab_$tabSlug",
-                            title = "Top $label Dramas",
-                            type = "KUKUTV_SECTION",
-                            items = unique.take(18),
-                            genreTopId = "kukutv_query:$queryForTab",
-                            isVskitSection = true
-                        )
-                    )
-                } else {
-                    emptyList()
-                },
-                gridShows = rest,
-                hasMore = shows.size >= 10
-            )
-        }
-
-        // Popular homepage: gentle pairs of 2 to avoid HTTP 429 bursts
-        val loveDef = async { fetchPublicQuery("love", page = 1) }
-        val billDef = async { fetchPublicQuery("billionaire", page = 1) }
-        val loveList = loveDef.await()
-        val billList = billDef.await()
-
-        val revDef = async { fetchPublicQuery("revenge", page = 1) }
-        val kdDef = async { fetchPublicQuery("k drama", page = 1) }
-        val revList = revDef.await()
-        val kdList = kdDef.await()
-
-        val sections = mutableListOf<CategorySection>()
-        if (loveList.isNotEmpty()) {
-            sections.add(
-                CategorySection(
-                    id = "kukutv_sec_love",
-                    title = "Trending Romance",
-                    type = "KUKUTV_SECTION",
-                    items = loveList.take(18),
-                    genreTopId = "kukutv_query:love",
-                    isVskitSection = true
-                )
-            )
-        }
-        sections.add(buildGenreCardsSection())
-        if (billList.isNotEmpty()) {
-            sections.add(
-                CategorySection(
-                    id = "kukutv_sec_billionaire",
-                    title = "Billionaire & CEO Hits",
-                    type = "KUKUTV_SECTION",
-                    items = billList.take(18),
-                    genreTopId = "kukutv_query:billionaire",
-                    isVskitSection = true
-                )
-            )
-        }
-        if (revList.isNotEmpty()) {
-            sections.add(
-                CategorySection(
-                    id = "kukutv_sec_revenge",
-                    title = "Revenge & Suspense",
-                    type = "KUKUTV_SECTION",
-                    items = revList.take(18),
-                    genreTopId = "kukutv_query:revenge",
-                    isVskitSection = true
-                )
-            )
-        }
-        if (kdList.isNotEmpty()) {
-            sections.add(
-                CategorySection(
-                    id = "kukutv_sec_kdrama",
-                    title = "Popular K-Dramas",
-                    type = "KUKUTV_SECTION",
-                    items = kdList.take(18),
-                    genreTopId = "kukutv_query:k drama",
-                    isVskitSection = true
-                )
-            )
-        }
-
-        val seen = HashSet<String>()
-        val pool = (loveList + billList + revList + kdList).filter { seen.add(it.id) }
-        KukuTvHomeFeed(
-            tabs = DEFAULT_TABS,
-            filters = DEFAULT_GENRE_CARDS,
-            heroItems = pool.take(7),
-            sections = sections,
-            gridShows = pool,
-            hasMore = true
-        )
-    }
-
-    suspend fun fetchCategoryShows(
-        uriOrQuery: String,
+    suspend fun fetchMoreShows(
+        uriOrPath: String,
         page: Int = 1
     ): Pair<List<MovieItem>, Boolean> = withContext(Dispatchers.IO) {
-        val clean = uriOrQuery.trim()
-        val query = when {
-            clean.startsWith("kukutv_query:") -> clean.removePrefix("kukutv_query:").trim()
-            clean.isNotBlank() && !clean.startsWith("/") && !clean.startsWith("http") -> clean
-            else -> "love"
+        val raw = uriOrPath.trim()
+        if (raw.isBlank()) return@withContext Pair(emptyList(), false)
+        val withoutPage = raw.replace(Regex("""([?&])page=\d+&?""")) { match ->
+            if (match.value.startsWith("?")) "?" else "&"
+        }.trimEnd('&', '?')
+        val sep = if (withoutPage.contains("?")) "&" else "?"
+        val pagedUri = "$withoutPage${sep}page=$page"
+
+        val body = executeGet(pagedUri, requireAuth = pagedUri.contains("/api/v3/"))
+        if (body != null) {
+            val parsed = parseShowListPage(body)
+            if (parsed.first.isNotEmpty() || !pagedUri.contains("/api/v3/")) {
+                return@withContext parsed
+            }
         }
-        val items = fetchPublicQuery(query, page = page)
-        items to (items.size >= 10)
+
+        // Seamless no-auth fallback using /api/v2.2/search/ with extracted category/collection query
+        val fallbackQuery = extractSearchQueryFromUri(raw)
+        val encoded = URLEncoder.encode(fallbackQuery, "UTF-8")
+        val fallbackBody = executeGet("/api/v2.2/search/?q=$encoded&page=$page", requireAuth = false)
+            ?: return@withContext Pair(emptyList(), false)
+        parseShowListPage(fallbackBody)
     }
 
-    private suspend fun fetchPublicQuery(query: String, page: Int = 1): List<MovieItem> {
-        val encoded = URLEncoder.encode(query.trim().ifBlank { "love" }, "UTF-8")
-        // Try v3 search first, then v2.2 search
-        val body = httpGet("/api/v3/search/?q=$encoded&page=$page")
-            ?: httpGet("/api/v2.2/search/?q=$encoded&page=$page")
-            ?: return emptyList()
-        return parseSearchItems(body)
-    }
-
-    private fun parseSearchItems(body: String): List<MovieItem> {
+    internal fun parseShowDetail(body: String): SubjectDetailResult? {
         return try {
-            val json = JSONObject(body)
-            val arr = json.optJSONArray("items")
-                ?: json.optJSONArray("results")
-                ?: json.optJSONObject("data")?.optJSONArray("items")
-                ?: return emptyList()
-            val out = mutableListOf<MovieItem>()
-            for (i in 0 until arr.length()) {
-                val obj = arr.optJSONObject(i) ?: continue
-                val nested = obj.optJSONArray("items")
-                if (nested != null && nested.length() > 0 && !obj.has("slug")) {
-                    for (j in 0 until nested.length()) {
-                        nested.optJSONObject(j)?.let(::parseShowEntry)?.let(out::add)
-                    }
-                } else {
-                    val showObj = obj.optJSONObject("channel") ?: obj
-                    parseShowEntry(showObj)?.let(out::add)
+            val root = JSONObject(body)
+            val showObj = root.optJSONObject("show") ?: root
+            val slug = showObj.optString("slug", "").trim()
+            val numericId = showObj.opt("id")?.toString()?.takeIf { it != "null" && it.isNotBlank() }.orEmpty()
+            val resolvedSlug = slug.ifBlank { numericId }
+            if (resolvedSlug.isBlank()) return null
+
+            val title = showObj.optString("title", "").trim()
+                .ifBlank { resolvedSlug.replace("-", " ").replaceFirstChar { it.uppercase() } }
+            val description = showObj.optString("description", "").trim()
+
+            val otherImages = showObj.optJSONObject("other_images")
+            val thumbData = showObj.optJSONObject("thumbnail_data")
+                ?: otherImages?.optJSONObject("thumbnail_data")
+            val rawPortraitUrl = listOf(
+                thumbData?.optString("dvd_portrait", ""),
+                otherImages?.optString("dvd_portrait", ""),
+                otherImages?.optString("reel_image", ""),
+                otherImages?.optString("vertical_thumbnail", ""),
+                showObj.optString("image", "")
+            ).firstOrNull { !it.isNullOrBlank() && it != "null" }.orEmpty().trim()
+            val portraitUrl = optimizeImageUrl(rawPortraitUrl, width = 540, quality = 75)
+            val rawLandscapeUrl = listOf(
+                thumbData?.optString("key_art", ""),
+                otherImages?.optString("landscape_image", ""),
+                showObj.optString("image", ""),
+                rawPortraitUrl
+            ).firstOrNull { !it.isNullOrBlank() && it != "null" }.orEmpty().trim()
+            val landscapeUrl = optimizeImageUrl(rawLandscapeUrl, width = 720, quality = 75)
+
+            val nEpisodes = showObj.optInt("n_episodes", 0)
+                .takeIf { it > 0 }
+                ?: showObj.optInt("total_episodes", 0)
+            if (nEpisodes > 0) {
+                showTotalEpisodesCache[resolvedSlug] = nEpisodes
+                if (numericId.isNotBlank()) showTotalEpisodesCache[numericId] = nEpisodes
+            }
+
+            val previewHls = showObj.optString("banner_preview_url", "").trim()
+                .takeIf { it.isNotBlank() && it != "null" && it.contains(".m3u8", ignoreCase = true) }
+                .orEmpty()
+            if (previewHls.isNotBlank()) {
+                episodeStreamCache.putIfAbsent("${resolvedSlug}_1", previewHls)
+                if (numericId.isNotBlank()) {
+                    episodeStreamCache.putIfAbsent("${numericId}_1", previewHls)
                 }
             }
-            out.distinctBy { it.id }
-        } catch (_: Exception) {
-            emptyList()
-        }
-    }
 
-    suspend fun searchShows(
-        query: String,
-        languageId: String = "",
-        page: Int = 1
-    ): KukuTvSearchResult = withContext(Dispatchers.IO) {
-        val q = query.trim()
-        val encoded = URLEncoder.encode(q.ifBlank { "love" }, "UTF-8")
-        val langParam = if (languageId.isNotBlank()) "&language_id=${URLEncoder.encode(languageId, "UTF-8")}" else ""
-        val body = httpGet("/api/v3/search/?q=$encoded&page=$page$langParam")
-            ?: httpGet("/api/v2.2/search/?q=$encoded&page=$page$langParam")
-        if (body.isNullOrBlank()) {
-            return@withContext KukuTvSearchResult(
-                languages = DEFAULT_SEARCH_LANGUAGES,
-                selectedLanguageId = languageId
-            )
-        }
-        val items = parseSearchItems(body)
-        val parsedLanguages = mutableListOf<KukuTvSearchLanguage>()
-        try {
-            val json = JSONObject(body)
-            val langArr = json.optJSONArray("languages")
-            if (langArr != null) {
-                for (i in 0 until langArr.length()) {
-                    val lObj = langArr.optJSONObject(i) ?: continue
-                    val lid = lObj.optString("id").trim()
-                    val lTitle = lObj.optString("title").ifBlank { lObj.optString("name") }.trim()
-                    val lSlug = lObj.optString("slug").ifBlank { lTitle.lowercase() }.trim()
-                    if (lid.isBlank() || lTitle.isBlank()) continue
-                    parsedLanguages.add(
-                        KukuTvSearchLanguage(
-                            id = lid,
-                            title = lTitle,
-                            slug = lSlug,
-                            isSelected = (languageId.isNotBlank() && lid == languageId) || lObj.optBoolean("is_selected", false),
-                            colorHex = languageColorFor(lSlug.ifBlank { lid }, i)
-                        )
+            val metaData = showObj.optJSONObject("meta_data")
+            val genres = mutableListOf<String>()
+            val gArr = metaData?.optJSONArray("genres")
+            if (gArr != null) {
+                for (i in 0 until gArr.length()) {
+                    val g = gArr.optString(i, "").trim()
+                    if (g.isNotBlank()) genres.add(g)
+                }
+            }
+            val lang = showObj.optString("language_label", "").trim()
+                .ifBlank { showObj.optString("language", "").trim().replaceFirstChar { it.uppercase() } }
+            val cornerText = if (nEpisodes > 0) "$nEpisodes Eps" else ""
+
+            SubjectDetailResult(
+                subjectId = numericId.ifBlank { resolvedSlug },
+                subjectType = 7,
+                title = title,
+                description = description,
+                coverUrl = portraitUrl,
+                backdropUrl = landscapeUrl,
+                releaseDate = showObj.optString("published_on", "").take(10),
+                genre = genres.take(3).joinToString(" • ").ifBlank { "Short Drama" },
+                country = lang.ifBlank { "KukuTV" },
+                rating = "",
+                durationFormatted = "",
+                corner = cornerText,
+                isSeries = true,
+                totalEpisodes = nEpisodes,
+                seasons = listOf(
+                    SeasonInfo(
+                        seasonNumber = 1,
+                        maxEp = nEpisodes.coerceAtLeast(1)
                     )
-                }
-            }
-        } catch (_: Exception) {
-        }
-
-        val finalLangs = if (parsedLanguages.isNotEmpty()) parsedLanguages else DEFAULT_SEARCH_LANGUAGES.mapIndexed { idx, l ->
-            l.copy(
-                isSelected = if (languageId.isNotBlank()) l.id == languageId else idx == 0,
-                colorHex = languageColorFor(l.slug.ifBlank { l.id }, idx)
+                ),
+                cast = emptyList(),
+                detailPath = resolvedSlug,
+                source = "kukutv",
+                uploadBy = "KukuTV",
+                dubs = emptyList()
             )
-        }
-        KukuTvSearchResult(
-            items = items,
-            languages = finalLangs,
-            selectedLanguageId = languageId,
-            hasMore = items.size >= 10
-        )
-    }
-
-    suspend fun fetchSearchSuggestions(query: String): List<String> = withContext(Dispatchers.IO) {
-        val clean = query.trim()
-        if (clean.length < 2) return@withContext emptyList()
-        val encoded = URLEncoder.encode(clean, "UTF-8")
-        val body = httpGet("/api/v1/search/suggestions/?q=$encoded", retryOn429 = false) ?: return@withContext emptyList()
-        try {
-            val json = JSONObject(body)
-            val arr = json.optJSONArray("suggestions") ?: json.optJSONArray("items") ?: JSONArray()
-            val out = mutableListOf<String>()
-            for (i in 0 until arr.length()) {
-                val item = arr.opt(i)
-                val s = when (item) {
-                    is String -> item.trim()
-                    is JSONObject -> item.optString("title").ifBlank { item.optString("text") }.trim()
-                    else -> ""
-                }
-                if (s.isNotBlank()) out.add(s)
-            }
-            out.distinct().take(10)
-        } catch (_: Exception) {
-            emptyList()
-        }
-    }
-
-    suspend fun fetchShowDetail(idOrSlug: String): MovieItem? = withContext(Dispatchers.IO) {
-        val slug = extractSlug(idOrSlug)
-        if (slug.isBlank()) return@withContext null
-        showDetailCache[slug]?.let { return@withContext it }
-
-        val body = httpGet("/api/v1.2/channels/$slug/") ?: return@withContext null
-        try {
-            val json = JSONObject(body)
-            val channelObj = json.optJSONObject("channel") ?: json
-            parseShowEntry(channelObj)?.also { showDetailCache[slug] = it }
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            Log.e(TAG, "Error parsing KukuTV show detail", e)
             null
         }
     }
 
-    suspend fun fetchEpisodesPage(
-        idOrSlug: String,
-        page: Int = 1
-    ): KukuTvEpisodesResult = withContext(Dispatchers.IO) {
-        val slug = extractSlug(idOrSlug)
-        if (slug.isBlank()) return@withContext KukuTvEpisodesResult()
+    suspend fun fetchShowDetail(showSlugOrId: String): SubjectDetailResult? = withContext(Dispatchers.IO) {
+        val cleanId = cleanShowSlug(showSlugOrId)
+        if (cleanId.isBlank()) return@withContext null
+        val encoded = URLEncoder.encode(cleanId, "UTF-8")
+        val path = "/api/v1.2/channels/$encoded/details/?play_store_country_code=IN&is_store_visited=false&lang=english&is_coin_based_monetization=false"
+        val body = executeGet(path) ?: return@withContext null
+        parseShowDetail(body)
+    }
 
-        val body = httpGet("/api/v2.3/channels/$slug/episodes/?page=$page")
-            ?: httpGet("/api/v2/channels/$slug/episodes/?page=$page")
-            ?: return@withContext KukuTvEpisodesResult()
+    internal fun parseEpisodesResponse(showSlug: String, body: String): KukuTvEpisodesResult {
+        return try {
+            val root = JSONObject(body)
+            val showObj = root.optJSONObject("show")
+            val nEpisodes = root.optInt("n_episodes", 0).takeIf { it > 0 }
+                ?: showObj?.optInt("n_episodes", 0)
+                ?: 0
+            val nPages = root.optInt("n_pages", 1).coerceAtLeast(1)
+            val epArr = root.optJSONArray("episodes") ?: JSONArray()
+            val list = mutableListOf<KukuTvEpisodeItem>()
 
-        try {
-            val json = JSONObject(body)
-            val arr = json.optJSONArray("episodes") ?: json.optJSONArray("items") ?: JSONArray()
-            val parsed = mutableListOf<KukuTvEpisodeItem>()
-            for (i in 0 until arr.length()) {
-                val obj = arr.optJSONObject(i) ?: continue
-                val content = obj.optJSONObject("content")
-                val epIndex = obj.optInt("index", 0)
-                    .takeIf { it > 0 } ?: obj.optInt("episode_number", (page - 1) * 10 + i + 1)
-                val hls = content?.optString("hls_url")?.takeIf { it.isNotBlank() && it != "null" }
-                    ?: content?.optString("video_hls_url")?.takeIf { it.isNotBlank() && it != "null" }
-                    ?: obj.optString("hls_url").takeIf { it.isNotBlank() && it != "null" }
-                    ?: obj.optString("video_hls_url").takeIf { it.isNotBlank() && it != "null" }
-                    ?: content?.optString("url")?.takeIf { it.isNotBlank() && it != "null" }
-                    .orEmpty()
-                val thumb = normalizeImageUrl(obj.optString("image").ifBlank { obj.optString("thumbnail") })
-                val subUrl = content?.optString("subtitle_url")?.takeIf { it.isNotBlank() && it != "null" }.orEmpty()
-                val dur = content?.optInt("duration_in_sec", 0)
-                    ?.takeIf { it > 0 } ?: obj.optInt("duration_in_sec", 0)
-                parsed.add(
+            for (i in 0 until epArr.length()) {
+                val epObj = epArr.optJSONObject(i) ?: continue
+                val epId = epObj.opt("id")?.toString()?.takeIf { it != "null" }.orEmpty()
+                val index = epObj.optInt("index", i + 1).coerceAtLeast(1)
+                val title = epObj.optString("title", "").trim().ifBlank { "Episode $index" }
+                val durationSec = epObj.optInt("duration_s", 0)
+                val seasonNo = epObj.optInt("season_no", 1).coerceAtLeast(1)
+                val thumbUrl = epObj.optString("video_thumbnail", "")
+                    .ifBlank { epObj.optString("image", "") }
+                    .ifBlank { epObj.optString("original_image", "") }
+                    .trim()
+
+                val contentObj = epObj.optJSONObject("content")
+                val hlsUrl = listOf(
+                    contentObj?.optString("hls_url", ""),
+                    contentObj?.optString("video_hls_url", ""),
+                    contentObj?.optString("url", "")
+                ).firstOrNull { !it.isNullOrBlank() && it != "null" }.orEmpty().trim()
+                val subtitleUrl = contentObj?.optString("subtitle_url", "")?.takeIf { it != "null" }.orEmpty().trim()
+
+                if (hlsUrl.isNotBlank()) {
+                    episodeStreamCache["${cleanShowSlug(showSlug)}_$index"] = hlsUrl
+                }
+
+                list.add(
                     KukuTvEpisodeItem(
-                        index = epIndex,
-                        id = obj.optString("id").trim().ifBlank { "$slug#$epIndex" },
-                        title = obj.optString("title").trim().ifBlank { "Episode $epIndex" },
-                        hlsUrl = normalizeImageUrl(hls),
-                        thumb = thumb,
-                        durationSec = dur,
-                        subtitlesUrl = normalizeImageUrl(subUrl)
+                        index = index,
+                        id = epId,
+                        title = title,
+                        hlsUrl = hlsUrl,
+                        subtitleUrl = subtitleUrl,
+                        durationSec = durationSec,
+                        thumbUrl = thumbUrl,
+                        seasonNo = seasonNo
                     )
                 )
             }
-            val totalEps = json.optInt("n_episodes", 0).takeIf { it > 0 }
-                ?: json.optInt("total_episodes", 0)
-            val totalPages = json.optInt("total_pages", 0).takeIf { it > 0 } ?: 1
-            val hasMore = json.optBoolean("has_more", false) ||
-                json.optString("next").let { it.isNotBlank() && it != "null" } ||
-                page < totalPages
 
+            val finalTotal = maxOf(nEpisodes, list.maxOfOrNull { it.index } ?: 0)
+            if (finalTotal > 0) {
+                showTotalEpisodesCache[cleanShowSlug(showSlug)] = finalTotal
+            }
             KukuTvEpisodesResult(
-                episodes = parsed,
-                totalEpisodes = maxOf(totalEps, parsed.size),
-                hasMore = hasMore,
-                page = page,
-                totalPages = totalPages
+                totalEpisodes = finalTotal,
+                totalPages = nPages,
+                episodes = list.sortedBy { it.index }
             )
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            Log.e(TAG, "Error parsing episodes for $showSlug", e)
             KukuTvEpisodesResult()
         }
     }
 
-    suspend fun fetchEpisodes(idOrSlug: String, forceRefresh: Boolean = false): List<KukuTvEpisodeItem> =
-        withContext(Dispatchers.IO) {
-            val slug = extractSlug(idOrSlug)
-            if (slug.isBlank()) return@withContext emptyList()
-            if (!forceRefresh) {
-                episodeListCache[slug]?.let { return@withContext it }
-            }
+    suspend fun fetchEpisodesPage(showSlugOrId: String, page: Int = 1): KukuTvEpisodesResult = withContext(Dispatchers.IO) {
+        val slug = cleanShowSlug(showSlugOrId)
+        if (slug.isBlank()) return@withContext KukuTvEpisodesResult()
+        val cacheKey = "${slug}_p$page"
+        episodePageCache[cacheKey]?.let { if (it.episodes.isNotEmpty()) return@withContext it }
 
-            val all = mutableListOf<KukuTvEpisodeItem>()
-            var page = 1
-            var maxPages = 15
-            while (page <= maxPages) {
-                val res = fetchEpisodesPage(slug, page)
-                if (res.episodes.isEmpty()) break
-                all.addAll(res.episodes)
-                if (res.totalPages > 1) {
-                    maxPages = minOf(res.totalPages, 25)
-                }
-                if (!res.hasMore) break
-                page++
+        val mutex = episodePageMutexes.getOrPut(cacheKey) { kotlinx.coroutines.sync.Mutex() }
+        mutex.lock()
+        try {
+            episodePageCache[cacheKey]?.let { if (it.episodes.isNotEmpty()) return@withContext it }
+            val encodedSlug = URLEncoder.encode(slug, "UTF-8")
+            val body = executeGet("/api/v2.3/channels/$encodedSlug/episodes/?page=$page")
+                ?: return@withContext KukuTvEpisodesResult()
+            val parsed = parseEpisodesResponse(slug, body)
+            if (parsed.episodes.isNotEmpty()) {
+                episodePageCache[cacheKey] = parsed
             }
-            val unique = all.distinctBy { it.index }.sortedBy { it.index }
-            if (unique.isNotEmpty()) {
-                episodeListCache[slug] = unique
-            }
-            unique
+            parsed
+        } finally {
+            mutex.unlock()
         }
+    }
 
-    suspend fun fetchEpisodeStream(
-        idOrSlug: String,
-        episodeIndex: Int,
-        knownHlsUrl: String = ""
-    ): String? = withContext(Dispatchers.IO) {
-        if (knownHlsUrl.isNotBlank()) return@withContext knownHlsUrl
-        val slug = extractSlug(idOrSlug)
-        if (slug.isBlank()) return@withContext null
-
-        val cached = episodeListCache[slug]?.firstOrNull { it.index == episodeIndex }?.hlsUrl
-        if (!cached.isNullOrBlank()) return@withContext cached
-
+    suspend fun prefetchEpisodePage(showSlugOrId: String, episodeIndex: Int = 1) {
         val targetPage = ((episodeIndex - 1).coerceAtLeast(0) / 10) + 1
-        val pageRes = fetchEpisodesPage(slug, targetPage)
-        pageRes.episodes.firstOrNull { it.index == episodeIndex && it.hlsUrl.isNotBlank() }?.let {
-            return@withContext it.hlsUrl
-        }
-        val fullList = fetchEpisodes(slug)
-        fullList.firstOrNull { it.index == episodeIndex && it.hlsUrl.isNotBlank() }?.hlsUrl
+        fetchEpisodesPage(showSlugOrId, page = targetPage)
     }
 
     /**
-     * Parses HLS master playlist into sorted quality options (highest first).
-     * Never injects an "Auto" option.
+     * Fetches page 1 immediately and prefetches pages 2..maxInitialPages concurrently so shows
+     * start playing instantaneously even when a drama has 1000+ episodes.
      */
-    suspend fun fetchHlsStreamQualities(masterUrl: String): List<MovieStream> = withContext(Dispatchers.IO) {
-        val cleanUrl = masterUrl.trim()
-        if (cleanUrl.isBlank()) return@withContext emptyList()
-        hlsQualitiesCache[cleanUrl]?.let { return@withContext it }
+    suspend fun fetchEpisodes(
+        showSlugOrId: String,
+        maxInitialPages: Int = 3
+    ): KukuTvEpisodesResult = withContext(Dispatchers.IO) {
+        val slug = cleanShowSlug(showSlugOrId)
+        if (slug.isBlank()) return@withContext KukuTvEpisodesResult()
 
-        val variants = mutableListOf<Pair<Int, MovieStream>>()
+        val firstPage = fetchEpisodesPage(slug, page = 1)
+        if (firstPage.episodes.isEmpty()) return@withContext firstPage
+
+        val totalPagesToLoad = firstPage.totalPages.coerceAtMost(maxInitialPages)
+        if (totalPagesToLoad <= 1) return@withContext firstPage
+
+        val extraPages = coroutineScope {
+            (2..totalPagesToLoad).map { p ->
+                async { fetchEpisodesPage(slug, page = p) }
+            }.awaitAll()
+        }
+        val combined = (firstPage.episodes + extraPages.flatMap { it.episodes })
+            .distinctBy { it.index }
+            .sortedBy { it.index }
+
+        firstPage.copy(episodes = combined)
+    }
+
+    /**
+     * Resolves a stream URL for any episode index (including high episode numbers > 50 by computing page).
+     */
+    suspend fun fetchEpisodeStream(
+        showSlugOrId: String,
+        episodeIndex: Int,
+        forceRefresh: Boolean = false
+    ): String? = withContext(Dispatchers.IO) {
+        val slug = cleanShowSlug(showSlugOrId)
+        if (slug.isBlank()) return@withContext null
+        val cacheKey = "${slug}_$episodeIndex"
+        if (!forceRefresh) {
+            episodeStreamCache[cacheKey]?.takeIf { it.isNotBlank() }?.let { return@withContext it }
+        }
+
+        val pageSize = 10
+        val estimatedPage = ((episodeIndex - 1).coerceAtLeast(0) / pageSize) + 1
+        val pageRes = fetchEpisodesPage(slug, page = estimatedPage)
+        val match = pageRes.episodes.find { it.index == episodeIndex && it.hlsUrl.isNotBlank() }
+        if (match != null) {
+            episodeStreamCache[cacheKey] = match.hlsUrl
+            return@withContext match.hlsUrl
+        }
+
+        if (estimatedPage > 1) {
+            val prevRes = fetchEpisodesPage(slug, page = estimatedPage - 1)
+            val prevMatch = prevRes.episodes.find { it.index == episodeIndex && it.hlsUrl.isNotBlank() }
+            if (prevMatch != null) {
+                episodeStreamCache[cacheKey] = prevMatch.hlsUrl
+                return@withContext prevMatch.hlsUrl
+            }
+        }
+        null
+    }
+
+    suspend fun fetchHlsStreamQualities(masterUrl: String): List<MovieStream> = withContext(Dispatchers.IO) {
+        if (!masterUrl.contains(".m3u8", ignoreCase = true)) return@withContext emptyList()
+        hlsQualitiesCache[masterUrl]?.let { if (it.isNotEmpty()) return@withContext it }
         try {
-            val body = httpGet(cleanUrl, includeAuth = true, retryOn429 = false)
-            if (!body.isNullOrBlank() && body.contains("#EXTM3U")) {
-                val lines = body.lines().map { it.trim() }.filter { it.isNotEmpty() }
-                val baseUri = java.net.URI(cleanUrl)
-                var i = 0
-                while (i < lines.size) {
-                    val line = lines[i]
-                    if (line.startsWith("#EXT-X-STREAM-INF:")) {
-                        val resMatch = Regex("""RESOLUTION=(\d+)x(\d+)""").find(line)
-                        val bwMatch = Regex("""BANDWIDTH=(\d+)""").find(line)
-                        val w = resMatch?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
-                        val h = resMatch?.groupValues?.getOrNull(2)?.toIntOrNull() ?: 0
-                        val shortSide = if (w > 0 && h > 0) minOf(w, h) else maxOf(w, h)
-                        val bw = bwMatch?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
-                        val nextUrlLine = lines.getOrNull(i + 1).orEmpty()
-                        if (nextUrlLine.isNotBlank() && !nextUrlLine.startsWith("#")) {
-                            val resolvedUrl = try {
-                                if (nextUrlLine.startsWith("http")) nextUrlLine else baseUri.resolve(nextUrlLine).toString()
-                            } catch (_: Exception) {
-                                nextUrlLine
-                            }
-                            val label = if (shortSide > 0) "${shortSide}p" else if (bw > 0) "${bw / 1000}kbps" else "HD"
-                            variants.add(
-                                (if (shortSide > 0) shortSide else bw / 1000) to MovieStream(
-                                    id = "kukutv_${label}_$bw",
-                                    resolution = label,
-                                    format = "HLS",
-                                    url = resolvedUrl
-                                )
-                            )
-                        }
+            val body = httpClient.newCall(
+                Request.Builder()
+                    .url(masterUrl)
+                    .header("User-Agent", USER_AGENT)
+                    .get()
+                    .build()
+            ).execute().use { resp ->
+                if (!resp.isSuccessful) return@withContext emptyList()
+                resp.body?.string() ?: return@withContext emptyList()
+            }
+            if (!body.contains("#EXT-X-STREAM-INF")) return@withContext emptyList()
+
+            val baseDir = masterUrl.substringBeforeLast("/") + "/"
+            val streams = mutableListOf<MovieStream>()
+            var currentRes = ""
+            var currentBandwidth = 0L
+
+            for (line in body.lines()) {
+                val trimmed = line.trim()
+                if (trimmed.startsWith("#EXT-X-STREAM-INF:")) {
+                    val resMatch = Regex("""RESOLUTION=(\d+)[xX](\d+)""").find(trimmed)
+                    currentRes = if (resMatch != null) {
+                        "${resMatch.groupValues[1]} × ${resMatch.groupValues[2]}"
+                    } else {
+                        ""
                     }
-                    i++
+                    val bwMatch = Regex("""BANDWIDTH=(\d+)""").find(trimmed)
+                    currentBandwidth = bwMatch?.groupValues?.get(1)?.toLongOrNull() ?: 0L
+                } else if (trimmed.isNotBlank() && !trimmed.startsWith("#")) {
+                    if (currentRes.isNotBlank()) {
+                        val fullUrl = if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
+                            trimmed
+                        } else {
+                            baseDir + trimmed.removePrefix("/")
+                        }
+                        streams.add(
+                            MovieStream(
+                                id = "kukutv_hls_${currentRes.replace(" ", "")}",
+                                resolution = currentRes,
+                                format = "HLS",
+                                url = fullUrl,
+                                size = currentBandwidth
+                            )
+                        )
+                    }
+                    currentRes = ""
+                    currentBandwidth = 0L
                 }
             }
-        } catch (e: Exception) {
-            Log.w(TAG, "HLS parse failed for $cleanUrl: ${e.message}")
-        }
 
-        val sorted = variants
-            .sortedByDescending { it.first }
-            .map { it.second }
-            .distinctBy { it.resolution }
-
-        val finalList = if (sorted.isNotEmpty()) {
+            val sorted = streams.sortedByDescending { stream ->
+                val parts = stream.resolution.split("×").mapNotNull { it.trim().toIntOrNull() }
+                parts.minOrNull() ?: parts.maxOrNull() ?: 0
+            }
+            if (sorted.isNotEmpty()) {
+                hlsQualitiesCache[masterUrl] = sorted
+            }
             sorted
-        } else {
-            listOf(
-                MovieStream(
-                    id = "kukutv_hd",
-                    resolution = "720p",
-                    format = "HLS",
-                    url = cleanUrl
-                )
-            )
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to parse HLS qualities for $masterUrl", e)
+            emptyList()
         }
-        hlsQualitiesCache[cleanUrl] = finalList
-        finalList
+    }
+
+    internal fun parseSearchResponse(body: String, requestedLanguageId: String = ""): KukuTvSearchResult {
+        return try {
+            val root = JSONObject(body)
+            val langArr = root.optJSONArray("languages") ?: JSONArray()
+            val languages = mutableListOf<KukuTvSearchLanguage>()
+            var serverSelectedId = ""
+            for (i in 0 until langArr.length()) {
+                val lObj = langArr.optJSONObject(i) ?: continue
+                val id = lObj.opt("id")?.toString()?.takeIf { it != "null" && it.isNotBlank() }.orEmpty()
+                val rawTitle = lObj.optString("title", "").trim()
+                val slug = lObj.optString("slug", "").trim()
+                val title = cleanSearchLanguageTitle(rawTitle, slug)
+                val isSelected = lObj.optBoolean("is_selected", false)
+                if (id.isNotBlank() && title.isNotBlank()) {
+                    if (isSelected && serverSelectedId.isBlank()) {
+                        serverSelectedId = id
+                    }
+                    languages.add(
+                        KukuTvSearchLanguage(
+                            id = id,
+                            title = title,
+                            slug = slug,
+                            isSelected = isSelected
+                        )
+                    )
+                }
+            }
+
+            val itemsArr = root.optJSONArray("items") ?: JSONArray()
+            val list = mutableListOf<MovieItem>()
+            for (i in 0 until itemsArr.length()) {
+                val obj = itemsArr.optJSONObject(i) ?: continue
+                parseShowEntry(obj, i)?.let { list.add(it) }
+            }
+            val distinct = list.distinctBy { it.id }
+            val hasMore = if (root.has("has_more")) {
+                root.optBoolean("has_more", false)
+            } else {
+                distinct.size >= 20
+            }
+            val resolvedSelectedId = requestedLanguageId.ifBlank { serverSelectedId }
+            KukuTvSearchResult(
+                items = distinct,
+                languages = languages,
+                selectedLanguageId = resolvedSelectedId,
+                hasMore = hasMore
+            )
+        } catch (e: Exception) {
+            Log.e(TAG, "Error parsing KukuTV search response", e)
+            KukuTvSearchResult()
+        }
+    }
+
+    suspend fun searchShowsWithLanguages(
+        query: String,
+        languageId: String = "",
+        page: Int = 1
+    ): KukuTvSearchResult = withContext(Dispatchers.IO) {
+        val trimmed = query.trim()
+        if (trimmed.isBlank()) return@withContext KukuTvSearchResult()
+        val encoded = URLEncoder.encode(trimmed, "UTF-8")
+        // KukuTV /api/v3/search/ treats omitted language_ids as ALL languages (mixed/duplicate results)
+        // even when it marks Hindi (id=1) as selected. Always pass an explicit language_ids value.
+        val effectiveLangId = languageId.ifBlank { "1" }
+        val langParam = "&language_ids=${URLEncoder.encode(effectiveLangId, "UTF-8")}"
+        val pageParam = if (page > 1) "&page=$page" else ""
+        val v3Url = "/api/v3/search/?q=$encoded$langParam&is_kid_profile=false&click_analytics=true&lang=english&user_set=6&has_premium=false$pageParam"
+        val v3Body = executeGet(v3Url, requireAuth = true)
+        if (v3Body != null) {
+            return@withContext parseSearchResponse(v3Body, requestedLanguageId = effectiveLangId)
+        }
+        val v22Body = executeGet("/api/v2.2/search/?q=$encoded&page=$page", requireAuth = false)
+            ?: return@withContext KukuTvSearchResult()
+        parseSearchResponse(v22Body, requestedLanguageId = effectiveLangId)
+    }
+
+    suspend fun searchShows(query: String, page: Int = 1): List<MovieItem> {
+        return searchShowsWithLanguages(query = query, languageId = "1", page = page).items
+    }
+
+    suspend fun fetchSearchSuggestions(query: String): List<String> = withContext(Dispatchers.IO) {
+        val trimmed = query.trim()
+        if (trimmed.isBlank()) return@withContext emptyList()
+        val lower = trimmed.lowercase()
+        val out = mutableListOf<String>()
+
+        for (title in cachedSuggestionTitles) {
+            if (title.lowercase().contains(lower) && !out.contains(title)) {
+                out.add(title)
+                if (out.size >= 10) return@withContext out
+            }
+        }
+
+        val encoded = URLEncoder.encode(trimmed, "UTF-8")
+        val sugBody = executeGet("/api/v1/search/suggestions/?q=$encoded", requireAuth = false)
+        if (sugBody != null) {
+            try {
+                val sugArr = JSONObject(sugBody).optJSONArray("suggestions") ?: JSONArray()
+                for (i in 0 until sugArr.length()) {
+                    val t = sugArr.optString(i, "").trim()
+                    if (t.isNotBlank() && !out.contains(t)) {
+                        out.add(t)
+                        if (out.size >= 10) return@withContext out
+                    }
+                }
+            } catch (_: Exception) {}
+        }
+
+        val remote = searchShows(trimmed, page = 1)
+        for (item in remote) {
+            val t = item.title.trim()
+            if (t.isNotBlank() && !out.contains(t)) {
+                out.add(t)
+                if (out.size >= 10) break
+            }
+        }
+        out
     }
 }

@@ -963,13 +963,17 @@ class DownloadManager extends ChangeNotifier {
         }
       }
     } else if (task.server == AppServer.server7) {
-      final slug = task.detailPath.trim().isNotEmpty
-          ? task.detailPath.trim()
-          : task.subjectId.trim();
-      streams = await KukuTvApiService.fetchEpisodeStreamQualities(
-        slug,
-        episode,
-      );
+      final slug =
+          task.detailPath.isNotEmpty ? task.detailPath : task.subjectId;
+      final rawUrl = await KukuTvApiService.fetchEpisodeStream(slug, episode);
+      if (rawUrl != null && rawUrl.isNotEmpty) {
+        final hls = await KukuTvApiService.fetchHlsStreamQualities(rawUrl);
+        if (hls.isNotEmpty) {
+          streams = hls;
+        } else {
+          return _sanitizeRemoteUrl(rawUrl);
+        }
+      }
     } else {
       final res = await MovieBoxApiService.fetchPlayStreams(
         subjectId: task.subjectId,
@@ -999,7 +1003,7 @@ class DownloadManager extends ChangeNotifier {
           'User-Agent': 'okhttp/4.12.0',
           'Accept': '*/*',
         },
-      AppServer.server7 => KukuTvApiService.defaultStreamHeaders(),
+      AppServer.server7 => KukuTvApiService.streamHeaders,
       _ => const {},
     };
   }

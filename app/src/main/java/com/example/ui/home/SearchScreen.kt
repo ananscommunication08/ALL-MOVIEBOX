@@ -2,7 +2,6 @@ package com.example.ui.home
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
@@ -65,6 +64,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import com.example.data.api.KukuTvSearchLanguage
 import com.example.data.model.AppServer
 import com.example.data.model.MovieBoxSearchTab
 import com.example.data.model.MovieItem
@@ -104,9 +104,9 @@ fun SearchScreen(
     selectedMovieBoxSearchTab: MovieBoxSearchTab = MovieBoxSearchTab.ALL,
     onSelectMovieBoxSearchTab: (MovieBoxSearchTab) -> Unit = {},
     isKukuTvServer: Boolean = false,
-    kukuTvLanguages: List<com.example.data.api.KukuTvSearchLanguage> = emptyList(),
-    selectedKukuTvLanguageId: String = "",
-    onSelectKukuTvLanguage: (String) -> Unit = {},
+    kukuTvSearchLanguages: List<KukuTvSearchLanguage> = emptyList(),
+    selectedKukuTvSearchLanguageId: String = "",
+    onSelectKukuTvSearchLanguage: (String) -> Unit = {},
     serverTitle: String = "",
     modifier: Modifier = Modifier
 ) {
@@ -263,48 +263,6 @@ fun SearchScreen(
             }
         }
 
-        // KukuTV Colorful Language Filter Cards (every language always colored!)
-        if (isKukuTvServer && kukuTvLanguages.isNotEmpty() && searchSuggestions.isEmpty()) {
-            LazyRow(
-                contentPadding = PaddingValues(start = 14.dp, end = 14.dp, bottom = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("kukutv_search_languages_row")
-            ) {
-                items(kukuTvLanguages.size, key = { idx -> "${kukuTvLanguages[idx].id}_$idx" }) { idx ->
-                    val lang = kukuTvLanguages[idx]
-                    val isSelected = selectedKukuTvLanguageId == lang.id
-                    val langColor = Color(lang.colorHex)
-                    Box(
-                        modifier = Modifier
-                            .height(36.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(
-                                if (isSelected) langColor else langColor.copy(alpha = 0.22f)
-                            )
-                            .border(
-                                width = if (isSelected) 1.5.dp else 1.dp,
-                                color = if (isSelected) Color.White.copy(alpha = 0.65f) else langColor.copy(alpha = 0.55f),
-                                shape = RoundedCornerShape(10.dp)
-                            )
-                            .clickable { onSelectKukuTvLanguage(lang.id) }
-                            .padding(horizontal = 14.dp)
-                            .testTag("kukutv_lang_${lang.slug}"),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = lang.title,
-                            color = if (isSelected) Color.White else langColor,
-                            fontSize = 12.5.sp,
-                            fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.Bold
-                        )
-                    }
-                }
-            }
-        }
-
         // MovieBox Search Filter Tabs
         if (isMovieBoxServer && committedSearchQuery.isNotBlank() && searchSuggestions.isEmpty()) {
             LazyRow(
@@ -325,6 +283,37 @@ fun SearchScreen(
                         modifier = Modifier
                             .focusable()
                             .testTag("search_tab_${tab.apiTabId.lowercase()}")
+                    )
+                }
+            }
+        }
+
+        // KukuTV Search Language Filter Tabs
+        if (isKukuTvServer && committedSearchQuery.isNotBlank() && searchSuggestions.isEmpty() && kukuTvSearchLanguages.isNotEmpty()) {
+            val kukuAccent = remember { Color(AppServer.SERVER_7.clayAccentHex) }
+            LazyRow(
+                contentPadding = PaddingValues(start = 14.dp, end = 14.dp, bottom = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("kukutv_search_language_tabs_row")
+            ) {
+                items(kukuTvSearchLanguages, key = { it.id }) { lang ->
+                    val isSelected = if (selectedKukuTvSearchLanguageId.isNotBlank()) {
+                        selectedKukuTvSearchLanguageId == lang.id
+                    } else {
+                        lang.isSelected
+                    }
+                    ClayPillChip(
+                        label = lang.title,
+                        selected = isSelected,
+                        accentColor = kukuAccent,
+                        borderRadius = 8.dp,
+                        onClick = { onSelectKukuTvSearchLanguage(lang.id) },
+                        modifier = Modifier
+                            .focusable()
+                            .testTag("kukutv_search_lang_${lang.slug.ifBlank { lang.id }}")
                     )
                 }
             }

@@ -10,7 +10,6 @@ import android.os.Environment
 import android.provider.MediaStore
 import android.util.Log
 import com.example.data.api.FreeReelsApiClient
-import com.example.data.api.KukuTvApiClient
 import com.example.data.api.LookrApiClient
 import com.example.data.api.MovieBoxApiClient
 import com.example.data.api.StoryTvApiClient
@@ -1108,13 +1107,16 @@ class MovieDownloadManager private constructor(private val context: Context) {
                 }
             }
 
-            // 4b. Kuku TV drama/short
+            // 4b. KukuTV short drama
             val isKukuTv = movieId.startsWith("kukutv_") || source.equals("kukutv", ignoreCase = true)
             if (isKukuTv) {
-                val streamUrl = KukuTvApiClient.fetchEpisodeStream(movieId, episodeNumber)
+                val slug = com.example.data.api.KukuTvApiClient.cleanShowSlug(
+                    detailPath.ifBlank { movieId }
+                )
+                val streamUrl = com.example.data.api.KukuTvApiClient.fetchEpisodeStream(slug, episodeNumber)
                 if (!streamUrl.isNullOrBlank()) {
                     if (streamUrl.contains(".m3u8", ignoreCase = true)) {
-                        val qualities = KukuTvApiClient.fetchHlsStreamQualities(streamUrl)
+                        val qualities = com.example.data.api.KukuTvApiClient.fetchHlsStreamQualities(streamUrl)
                         val matched = qualities.find { extractHeightDigits(it.resolution) == targetDigits }
                             ?: qualities.firstOrNull()
                         return matched?.url?.ifBlank { null } ?: streamUrl
@@ -1610,23 +1612,16 @@ class MovieDownloadManager private constructor(private val context: Context) {
     ): Response {
         val isVskitOnly = url.contains("vskit.online") || url.contains("msacdn")
         val isMovieBox = url.contains("moviebox") || url.contains("box") || url.contains("freshext")
+        val isKukuTvUrl = url.contains("kukurlx.ixadrama.in", ignoreCase = true)
         val isStoryTvOrCdn = !isMovieBox && !isVskitOnly
 
-        val isKukuTvUrl = url.contains("kukurlx", ignoreCase = true) ||
-            url.contains("kukufm", ignoreCase = true) ||
-            url.contains("ixadrama", ignoreCase = true)
-        val mergedExtraHeaders = if (isKukuTvUrl) {
-            KukuTvApiClient.defaultStreamHeaders() + extraHeaders
-        } else {
-            extraHeaders
-        }
-
         fun buildRequest(referer: String?, origin: String?, includeRange: Boolean): Request {
+            val ua = if (isKukuTvUrl) com.example.data.api.KukuTvApiClient.USER_AGENT else DOWNLOAD_USER_AGENT
             val b = Request.Builder()
                 .url(url)
-                .addHeader("User-Agent", mergedExtraHeaders["User-Agent"] ?: DOWNLOAD_USER_AGENT)
+                .addHeader("User-Agent", ua)
                 .addHeader("Accept", "*/*")
-            mergedExtraHeaders.forEach { (k, v) -> b.header(k, v) }
+            extraHeaders.forEach { (k, v) -> b.header(k, v) }
             if (referer != null) b.header("Referer", referer)
             if (origin != null) b.header("Origin", origin)
             if (includeRange && existingBytes > 0) {
@@ -1635,20 +1630,7 @@ class MovieDownloadManager private constructor(private val context: Context) {
             return b.build()
         }
 
-        if (isKukuTvUrl) {
-            val resp = okHttpClient.newCall(buildRequest(null, null, existingBytes > 0)).execute()
-            if (resp.isSuccessful) return resp
-            if (existingBytes > 0 && (resp.code == 416 || resp.code == 400)) {
-                resp.close()
-                val respNoRange = okHttpClient.newCall(buildRequest(null, null, false)).execute()
-                if (respNoRange.isSuccessful) return respNoRange
-                respNoRange.close()
-            } else {
-                resp.close()
-            }
-        }
-
-        // For Story TV or general CDN URLs, attempt direct request without referer/origin first
+        // For Story TV, KukuTV, or general CDN URLs, attempt direct request without referer/origin first
         if (isStoryTvOrCdn) {
             val respDirect = okHttpClient.newCall(buildRequest(null, null, existingBytes > 0)).execute()
             if (respDirect.isSuccessful) return respDirect

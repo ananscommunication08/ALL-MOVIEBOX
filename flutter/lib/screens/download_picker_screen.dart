@@ -367,70 +367,6 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
     final eps = List<int>.of(_episodeNumbers);
     if (eps.isEmpty) return;
 
-    // KukuTV episodes resolve via HLS master playlists (highest quality first)
-    if (widget.server == AppServer.server7) {
-      final slug = path.isNotEmpty ? path : sid;
-      var epsList = List<DramaEpisodeItem>.of(_activeDramaEpisodes);
-      if (epsList.isEmpty) {
-        final fetched = await KukuTvApiService.fetchEpisodes(slug);
-        if (!mounted || gen != _fetchGeneration || season != _selectedSeason) {
-          return;
-        }
-        epsList = fetched.episodes;
-        if (epsList.isNotEmpty) {
-          setState(() {
-            _activeDramaEpisodes = epsList;
-            _activeTotalEpisodes = fetched.totalEpisodes > epsList.length
-                ? fetched.totalEpisodes
-                : epsList.length;
-          });
-        }
-      }
-      if (epsList.isEmpty) return;
-      const kBatchSize = 3;
-      for (var i = 0; i < epsList.length; i += kBatchSize) {
-        if (!mounted || gen != _fetchGeneration || season != _selectedSeason) {
-          return;
-        }
-        final batch = epsList.sublist(
-          i,
-          (i + kBatchSize).clamp(0, epsList.length),
-        );
-        setState(() {
-          for (final ep in batch) {
-            _loadingEpisodes.add(_epKey(season, ep.index));
-          }
-        });
-        final resolved = await Future.wait(
-          batch.map(
-            (ep) => KukuTvApiService.fetchEpisodeStreamQualities(
-              slug,
-              ep.index,
-              knownMasterUrl: ep.url,
-            ),
-          ),
-        );
-        if (!mounted || gen != _fetchGeneration || season != _selectedSeason) {
-          return;
-        }
-        setState(() {
-          for (var j = 0; j < batch.length; j++) {
-            final ep = batch[j];
-            final key = _epKey(season, ep.index);
-            _loadingEpisodes.remove(key);
-            final list = List<MovieStream>.of(resolved[j])
-              ..sort((a, b) => b.numericResolution.compareTo(a.numericResolution));
-            _episodeStreamsCache[key] = list;
-            if (_streams.isEmpty && list.isNotEmpty) {
-              _streams = list;
-              _selectedQualityIndex = 0;
-            }
-          }
-        });
-      }
-      return;
-    }
-
     // FreeReels episodes use HLS master playlists; expand them like Story TV
     if (widget.server == AppServer.server5) {
       var epsList = List<DramaEpisodeItem>.of(_activeDramaEpisodes);
@@ -618,6 +554,24 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
             : [
                 MovieStream(
                   id: 'st_$episode',
+                  resolution: '720',
+                  format: rawUrl.toLowerCase().contains('.m3u8') ? 'HLS' : 'MP4',
+                  url: rawUrl,
+                  downloadUrl: rawUrl,
+                ),
+              ];
+      }
+
+      if (widget.server == AppServer.server7) {
+        final slug = path.isNotEmpty ? path : sid;
+        final rawUrl = await KukuTvApiService.fetchEpisodeStream(slug, episode);
+        if (rawUrl == null || rawUrl.isEmpty) return null;
+        final hls = await KukuTvApiService.fetchHlsStreamQualities(rawUrl);
+        return hls.isNotEmpty
+            ? hls
+            : [
+                MovieStream(
+                  id: 'kuku_$episode',
                   resolution: '720',
                   format: rawUrl.toLowerCase().contains('.m3u8') ? 'HLS' : 'MP4',
                   url: rawUrl,
@@ -968,7 +922,7 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
         )
         .toList();
     if (matches.isEmpty) {
-      // Short-drama servers (Story TV, FreeReels & KukuTV) can vary slightly per episode;
+      // Short-drama servers (Story TV & FreeReels) can vary slightly per episode;
       // fall back to nearest available stream instead of failing the episode.
       if (widget.server == AppServer.server4 ||
           widget.server == AppServer.server5 ||

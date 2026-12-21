@@ -363,26 +363,12 @@ fun ClayShortsHeroCarousel(
                 val tiltY = -diff * 6.8f
                 val appContext = LocalContext.current.applicationContext
                 val imageUrl = item.coverUrl.ifBlank { item.backdropUrl }.trim()
-                var useFallbackUrl by remember(imageUrl) { mutableStateOf(false) }
-                val resolvedUrl = remember(imageUrl, useFallbackUrl) {
-                    if (useFallbackUrl) {
-                        com.example.data.api.KukuTvApiClient.fallbackRawImageUrl(imageUrl)
-                    } else {
-                        imageUrl
-                    }
-                }
-                val imageRequest = remember(resolvedUrl, appContext, item.customHeaders) {
-                    if (resolvedUrl.isBlank()) {
+                val imageRequest = remember(imageUrl, appContext) {
+                    if (imageUrl.isBlank()) {
                         null
                     } else {
-                        val extraHeaders = item.customHeaders.ifEmpty {
-                            com.example.data.api.KukuTvApiClient.imageHeadersForUrl(resolvedUrl)
-                        }
                         ImageRequest.Builder(appContext)
-                            .data(resolvedUrl)
-                            .apply {
-                                extraHeaders.forEach { (k, v) -> addHeader(k, v) }
-                            }
+                            .data(imageUrl)
                             .size(380, 520)
                             .scale(Scale.FILL)
                             .precision(Precision.INEXACT)
@@ -396,12 +382,7 @@ fun ClayShortsHeroCarousel(
                 val painter = if (imageRequest != null) {
                     rememberAsyncImagePainter(
                         model = imageRequest,
-                        contentScale = ContentScale.FillBounds,
-                        onError = {
-                            if (!useFallbackUrl && imageUrl.contains("images.cdn.kukufm.com")) {
-                                useFallbackUrl = true
-                            }
-                        }
+                        contentScale = ContentScale.FillBounds
                     )
                 } else {
                     null
