@@ -890,8 +890,6 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
     return _streams[_selectedQualityIndex.clamp(0, _streams.length - 1)];
   }
 
-  int get _effectiveTotalEpisodes => _episodeNumbers.length;
-
   List<int> get _episodeNumbers {
     if (_activeDramaEpisodes.isNotEmpty) {
       return _activeDramaEpisodes.map((e) => e.index).toList();
