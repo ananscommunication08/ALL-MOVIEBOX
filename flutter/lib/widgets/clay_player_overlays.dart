@@ -1135,6 +1135,15 @@ class _ClayEpisodesPickerContentState extends State<ClayEpisodesPickerContent> {
     return '$firstEp-$lastEp';
   }
 
+  String get _rangeSuffix {
+    if (widget.episodeNumbers.isEmpty) return '';
+    final first = widget.episodeNumbers.first;
+    final last = widget.episodeNumbers.last;
+    final isCustom = first != 1 || last != widget.episodeNumbers.length;
+    if (!isCustom) return '';
+    return first == last ? ' • Ep $first' : ' • Ep $first-$last';
+  }
+
   @override
   Widget build(BuildContext context) {
     final clay = context.clay;
@@ -1156,14 +1165,6 @@ class _ClayEpisodesPickerContentState extends State<ClayEpisodesPickerContent> {
     }
 
     final isDenseRow = widget.crossAxisCount >= 20;
-    final rangeSuffix = () {
-      if (widget.episodeNumbers.isEmpty) return '';
-      final first = widget.episodeNumbers.first;
-      final last = widget.episodeNumbers.last;
-      final isCustom = first != 1 || last != widget.episodeNumbers.length;
-      if (!isCustom) return '';
-      return first == last ? ' • Ep $first' : ' • Ep $first-$last';
-    }();
 
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -1171,7 +1172,7 @@ class _ClayEpisodesPickerContentState extends State<ClayEpisodesPickerContent> {
       children: [
         Center(
           child: Text(
-            'Episodes$rangeSuffix',
+            'Episodes$_rangeSuffix',
             style: TextStyle(
               color: titleColor,
               fontSize: 15.5,
@@ -1273,6 +1274,21 @@ class _ClayEpisodesPickerContentState extends State<ClayEpisodesPickerContent> {
           ),
         ],
         const SizedBox(height: 8),
+        if (visibleEpisodes.isEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 22),
+            child: Center(
+              child: Text(
+                'No episodes available',
+                style: TextStyle(
+                  color: titleColor.withValues(alpha: 0.72),
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          )
+        else
         Flexible(
           fit: FlexFit.loose,
           child: LayoutBuilder(

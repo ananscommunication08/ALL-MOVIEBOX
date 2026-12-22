@@ -543,15 +543,19 @@ object LookrApiClient {
                             ?: subjObj.optInt("totalEpisodes", 0).takeIf { it > 0 }
                             ?: dataObj.optInt("episodeCount", 0).takeIf { it > 0 }
                             ?: resourceObj.optInt("maxEp", 0).takeIf { it > 0 }
-                            ?: 12
-                        listOf(
-                            SeasonInfo(
-                                seasonNumber = 1,
-                                maxEp = fallbackCornerMaxEp,
-                                resolutions = emptyList(),
-                                episodeNumbers = fallbackParsedEps
+                            ?: 0
+                        if (fallbackParsedEps.isNotEmpty() || fallbackCornerMaxEp > 0) {
+                            listOf(
+                                SeasonInfo(
+                                    seasonNumber = 1,
+                                    maxEp = fallbackCornerMaxEp,
+                                    resolutions = emptyList(),
+                                    episodeNumbers = fallbackParsedEps
+                                )
                             )
-                        )
+                        } else {
+                            emptyList()
+                        }
                     }
                 } else {
                     emptyList()

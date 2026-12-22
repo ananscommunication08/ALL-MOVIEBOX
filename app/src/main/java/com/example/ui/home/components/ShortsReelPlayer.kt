@@ -608,9 +608,14 @@ fun ShortsReelPlayer(
                     val cornerEp = Regex("""(\d+)\s*(?:EP|ep|Episodes|Ep)""").find(movie.corner)?.groupValues?.get(1)?.toIntOrNull()
                         ?: Regex("""(\d+)""").find(movie.corner)?.groupValues?.get(1)?.toIntOrNull()
                         ?: Regex("""(\d+)""").find(detailedInfo?.corner ?: "")?.groupValues?.get(1)?.toIntOrNull()
-                    val baseEpCount = if (cornerEp != null && cornerEp in 2..500) cornerEp else 60
-                    val epCount = maxOf(baseEpCount, targetEpNumber)
-                    (1..epCount).map { String.format("%02d", it) }
+                    if (cornerEp != null && cornerEp in 2..500) {
+                        val epCount = maxOf(cornerEp, targetEpNumber)
+                        (1..epCount).map { String.format("%02d", it) }
+                    } else if (targetEpNumber > 0) {
+                        listOf(String.format("%02d", targetEpNumber))
+                    } else {
+                        listOf("01")
+                    }
                 }
             }
         }

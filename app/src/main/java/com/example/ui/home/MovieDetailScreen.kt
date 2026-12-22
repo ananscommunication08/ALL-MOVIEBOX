@@ -359,15 +359,14 @@ fun MovieDetailScreen(
                     cornerEp != null && cornerEp > 1 -> cornerEp
                     totalEp != null && totalEp > 1 -> totalEp
                     candidateMax == 1 -> 1
-                    else -> 12
+                    else -> 0
                 }
-                val baseMaxEp: Int = if (effectiveMaxEp <= 1 && isSeries) {
-                    cornerEp ?: totalEp ?: 24
+                val finalMaxEp = maxOf(effectiveMaxEp, downloadedEpisode)
+                if (finalMaxEp > 0) {
+                    (1..finalMaxEp).map { String.format("%02d", it) }
                 } else {
-                    effectiveMaxEp
+                    emptyList()
                 }
-                val finalMaxEp = maxOf(baseMaxEp, downloadedEpisode)
-                (1..finalMaxEp).map { String.format("%02d", it) }
             }
         }
     }
@@ -1145,7 +1144,7 @@ fun MovieDetailScreen(
             val sheetBg = if (clay.isDark) clay.surfaceElevated else ClayPalette.PlayerLavender
             val handleColor = if (clay.isDark) clay.textMuted.copy(alpha = 0.45f) else Color(0xFFB7AEDF)
             val episodeNumbers = remember(episodes) {
-                episodes.mapNotNull { it.toIntOrNull() }.ifEmpty { listOf(1) }
+                episodes.mapNotNull { it.toIntOrNull() }
             }
             val pickerSeasons = remember(availableSeasons, detailedInfo, isSeries, episodeNumbers, selectedSeason) {
                 if (!isSeries) emptyList()

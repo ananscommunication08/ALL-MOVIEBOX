@@ -1109,15 +1109,19 @@ object MovieBoxApiClient {
                             ?: subj.optInt("totalEpisodes", 0).takeIf { it > 0 }
                             ?: resourceObj?.optInt("episodeCount", 0)?.takeIf { it > 0 }
                             ?: Regex("""\b(\d+)\s*(?:EP|ep|Episodes|Ep)\b""").find(corner)?.groupValues?.get(1)?.toIntOrNull()
-                            ?: 12
-                        listOf(
-                            SeasonInfo(
-                                seasonNumber = 1,
-                                maxEp = directMaxEp,
-                                resolutions = emptyList(),
-                                episodeNumbers = fallbackParsedEps
+                            ?: 0
+                        if (fallbackParsedEps.isNotEmpty() || directMaxEp > 0) {
+                            listOf(
+                                SeasonInfo(
+                                    seasonNumber = 1,
+                                    maxEp = directMaxEp,
+                                    resolutions = emptyList(),
+                                    episodeNumbers = fallbackParsedEps
+                                )
                             )
-                        )
+                        } else {
+                            emptyList()
+                        }
                     }
                 } else {
                     emptyList()

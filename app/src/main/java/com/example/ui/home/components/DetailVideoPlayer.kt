@@ -798,12 +798,7 @@ fun DetailVideoPlayer(
             }
             resolvedSeasons.associateWith { sNum ->
                 val sObj = sInfoList.find { it.seasonNumber == sNum }
-                if (sObj != null) {
-                    val eps = sObj.resolvedEpisodeNumbers
-                    if (eps.isNotEmpty()) eps else (1..12).toList()
-                } else {
-                    (1..12).toList()
-                }
+                sObj?.resolvedEpisodeNumbers ?: emptyList()
             }
         }
     }
@@ -2683,11 +2678,11 @@ fun DetailVideoPlayer(
                                                         val sInfo = seasonsInfo.ifEmpty { internalDetailedInfo?.seasons.orEmpty() }
                                                         resolvedSeasons.map { sNum ->
                                                             sInfo.find { it.seasonNumber == sNum }
-                                                                ?: SeasonInfo(seasonNumber = sNum, maxEp = 12)
+                                                                ?: SeasonInfo(seasonNumber = sNum, maxEp = 0)
                                                         }
                                                     }
                                                     val epNums = remember(resolvedSeasonEpisodesMap, selectedSeason) {
-                                                        resolvedSeasonEpisodesMap[selectedSeason] ?: (1..12).toList()
+                                                        resolvedSeasonEpisodesMap[selectedSeason] ?: emptyList()
                                                     }
                                                     Box(
                                                         modifier = Modifier

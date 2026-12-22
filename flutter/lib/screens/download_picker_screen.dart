@@ -905,8 +905,8 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
         if (eps.isNotEmpty) return eps;
       }
     }
-    final count = _activeTotalEpisodes > 0 ? _activeTotalEpisodes : 1;
-    return List.generate(count, (i) => i + 1);
+    if (_activeTotalEpisodes <= 0) return const [];
+    return List.generate(_activeTotalEpisodes, (i) => i + 1);
   }
 
   Set<int> get _currentSeasonSelected =>
@@ -1507,6 +1507,18 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
   }
 
   Widget _buildCustomEpisodesGrid(ClayColors clay, List<int> epNumbers) {
+    if (epNumbers.isEmpty) {
+      return Center(
+        child: Text(
+          'No episodes available',
+          style: TextStyle(
+            color: clay.textSecondary,
+            fontSize: 14,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      );
+    }
     final currentSelected = _currentSeasonSelected;
     return GridView.builder(
       padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),

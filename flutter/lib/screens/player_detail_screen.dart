@@ -2286,9 +2286,7 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
                 ? offlineSeasonEntries.map((e) => e.episode).toList()
                 : (_dramaEpisodes.isNotEmpty
                     ? _dramaEpisodes.map((e) => e.index).toList()
-                    : (_currentEpisodeNumbers.isNotEmpty
-                        ? _currentEpisodeNumbers
-                        : const [1]));
+                    : _currentEpisodeNumbers);
             final clay = ctx.clay;
             final sheetBg = clay.isDark
                 ? clay.surfaceElevated
@@ -3889,9 +3887,7 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
     } else if (_dramaEpisodes.isNotEmpty) {
       epNums = _dramaEpisodes.map((e) => e.index).toList();
     } else {
-      epNums = _currentEpisodeNumbers.isNotEmpty
-          ? _currentEpisodeNumbers
-          : const [1];
+      epNums = _currentEpisodeNumbers;
     }
 
     final clay = context.clay;

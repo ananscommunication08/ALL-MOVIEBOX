@@ -155,8 +155,11 @@ fun DownloadPickerScreen(
                 seasonObj != null && seasonObj.resolvedEpisodeNumbers.isNotEmpty() ->
                     seasonObj.resolvedEpisodeNumbers
                 else -> {
-                    val count = movie.totalEpisodes.takeIf { it > 0 } ?: 1
-                    (1..count).toList()
+                    if (movie.totalEpisodes > 0) {
+                        (1..movie.totalEpisodes).toList()
+                    } else {
+                        emptyList()
+                    }
                 }
             }
         }
@@ -728,6 +731,21 @@ fun DownloadPickerScreen(
 
                 Spacer(modifier = Modifier.height(10.dp))
 
+                if (episodeNumbers.isEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "No episodes available",
+                            color = clay.textSecondary,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                } else {
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(5),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -802,6 +820,7 @@ fun DownloadPickerScreen(
                             }
                         }
                     }
+                }
                 }
             }
         }

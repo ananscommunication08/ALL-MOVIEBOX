@@ -467,14 +467,16 @@ class MovieBoxApiService {
                       _int(subj['totalEpisodes']),
                       int.tryParse(epMatch?.group(1) ?? '') ?? 0,
                     ]) ??
-                    12);
-            finalSeasons.add(
-              SeasonInfo(
-                seasonNumber: 1,
-                maxEp: fallbackMax,
-                episodeNumbers: fallbackEps,
-              ),
-            );
+                    0);
+            if (fallbackEps.isNotEmpty || fallbackMax > 0) {
+              finalSeasons.add(
+                SeasonInfo(
+                  seasonNumber: 1,
+                  maxEp: fallbackMax,
+                  episodeNumbers: fallbackEps,
+                ),
+              );
+            }
           }
         }
 

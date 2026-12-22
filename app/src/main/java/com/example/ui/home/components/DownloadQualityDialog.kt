@@ -164,12 +164,7 @@ fun DownloadQualityDialog(
     }
 
     val currentSeasonEpisodes = remember(currentTabSeason, seasonEpisodesMap) {
-        val mapped = seasonEpisodesMap[currentTabSeason]
-        if (!mapped.isNullOrEmpty()) {
-            mapped
-        } else {
-            (1..12).toList()
-        }
+        seasonEpisodesMap[currentTabSeason].orEmpty()
     }
 
     var selectedEpisodes by remember(currentSeason, currentEpisode) {
@@ -458,7 +453,7 @@ fun DownloadQualityDialog(
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = selectAllMod
-                                .clickable {
+                                .clickable(enabled = currentSeasonEpisodes.isNotEmpty()) {
                                     val newSet = selectedEpisodes.toMutableSet()
                                     if (allCurrentSeasonSelected) {
                                         currentSeasonEpisodes.forEach { ep -> newSet.remove(currentTabSeason to ep) }
@@ -487,6 +482,24 @@ fun DownloadQualityDialog(
                     }
 
                     // 4. Episode Grid inside Inset Well
+                    if (currentSeasonEpisodes.isEmpty()) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(84.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(wellBg)
+                                .testTag("download_episode_grid_empty"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "No episodes available",
+                                color = secondaryColor,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    } else {
                     LazyVerticalGrid(
                         columns = GridCells.Fixed(if (isLandscape) 8 else 6),
                         contentPadding = PaddingValues(6.dp),
@@ -532,6 +545,7 @@ fun DownloadQualityDialog(
                                 )
                             }
                         }
+                    }
                     }
                 }
 

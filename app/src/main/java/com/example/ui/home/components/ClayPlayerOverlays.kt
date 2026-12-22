@@ -407,13 +407,29 @@ fun ClayEpisodesPickerContent(
 
         Spacer(modifier = Modifier.height(8.dp))
 
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(max = if (isDenseRow) 120.dp else 320.dp)
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(spacing)
-        ) {
+        if (rows.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 22.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "No episodes available",
+                    fontFamily = NunitoFontFamily,
+                    color = titleColor.copy(alpha = 0.72f),
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        } else {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = if (isDenseRow) 120.dp else 320.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(spacing)
+            ) {
             rows.forEach { rowEps ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -455,6 +471,7 @@ fun ClayEpisodesPickerContent(
                     }
                 }
             }
+        }
         }
     }
 }

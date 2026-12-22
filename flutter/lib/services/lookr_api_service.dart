@@ -759,14 +759,16 @@ class LookrApiService {
             );
             final maxEp = fallbackEps.isNotEmpty
                 ? fallbackEps.last
-                : (int.tryParse(epMatch?.group(1) ?? '') ?? 12);
-            finalSeasons.add(
-              SeasonInfo(
-                seasonNumber: 1,
-                maxEp: maxEp,
-                episodeNumbers: fallbackEps,
-              ),
-            );
+                : (int.tryParse(epMatch?.group(1) ?? '') ?? 0);
+            if (fallbackEps.isNotEmpty || maxEp > 0) {
+              finalSeasons.add(
+                SeasonInfo(
+                  seasonNumber: 1,
+                  maxEp: maxEp,
+                  episodeNumbers: fallbackEps,
+                ),
+              );
+            }
           }
         }
 
