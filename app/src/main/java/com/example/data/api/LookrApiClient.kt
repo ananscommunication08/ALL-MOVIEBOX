@@ -701,60 +701,18 @@ object LookrApiClient {
             }
         }
 
-        // 1. Try with requested parameters
+        // 1. Try with exact requested parameters only
         var results = executePlayCall(subjectId, detailPath, se, ep)
 
-        // 2. If caller asked for a specific episode (> 0) and results are empty, preserve the episode!
-        if (results.isEmpty() && ep > 0) {
-            // Lookr often indexes short dramas and single-season shows with season 0 or season 1
-            val altSe = if (se > 0) 0 else 1
-            results = executePlayCall(subjectId, detailPath, altSe, ep)
-
-            // Try with subjectId alone
-            if (results.isEmpty() && subjectId.isNotBlank() && detailPath.isNotBlank()) {
-                results = executePlayCall(subjectId, "", se, ep)
-                if (results.isEmpty()) {
-                    results = executePlayCall(subjectId, "", altSe, ep)
-                }
-            }
-
-            // Try with detailPath alone
-            if (results.isEmpty() && detailPath.isNotBlank()) {
-                results = executePlayCall("", detailPath, se, ep)
-                if (results.isEmpty()) {
-                    results = executePlayCall("", detailPath, altSe, ep)
-                }
-            }
-        }
-
-        // 3. Resilient fallback if still empty: try ep 0 or 1
-        if (results.isEmpty()) {
-            if (se > 0 || ep > 0) {
-                results = executePlayCall(subjectId, detailPath, 0, 0)
-                if (results.isEmpty()) {
-                    results = executePlayCall(subjectId, detailPath, 1, 1)
-                }
-            } else {
-                results = executePlayCall(subjectId, detailPath, 1, 1)
-            }
-        }
-
-        // 4. Fallback: if both subjectId and detailPath were provided, try subjectId only
+        // 2. Retry same exact (se, ep) with subjectId or detailPath alone if both were sent
         if (results.isEmpty() && subjectId.isNotBlank() && detailPath.isNotBlank()) {
-            results = executePlayCall(subjectId, "", 0, 0)
-            if (results.isEmpty()) {
-                results = executePlayCall(subjectId, "", 1, 1)
-            }
+            results = executePlayCall(subjectId, "", se, ep)
         }
-
-        // 5. Fallback: try detailPath only
         if (results.isEmpty() && detailPath.isNotBlank()) {
-            results = executePlayCall("", detailPath, 0, 0)
-            if (results.isEmpty()) {
-                results = executePlayCall("", detailPath, 1, 1)
-            }
+            results = executePlayCall("", detailPath, se, ep)
         }
 
+        // Do NOT fall back to ep 0/1 or another season when stream is unavailable
         results
     }
 

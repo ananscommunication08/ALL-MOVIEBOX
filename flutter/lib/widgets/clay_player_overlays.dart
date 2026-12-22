@@ -1135,15 +1135,6 @@ class _ClayEpisodesPickerContentState extends State<ClayEpisodesPickerContent> {
     return '$firstEp-$lastEp';
   }
 
-  String get _rangeSuffix {
-    if (widget.episodeNumbers.isEmpty) return '';
-    final first = widget.episodeNumbers.first;
-    final last = widget.episodeNumbers.last;
-    final isCustom = first != 1 || last != widget.episodeNumbers.length;
-    if (!isCustom) return '';
-    return first == last ? ' • Ep $first' : ' • Ep $first-$last';
-  }
-
   @override
   Widget build(BuildContext context) {
     final clay = context.clay;
@@ -1172,7 +1163,7 @@ class _ClayEpisodesPickerContentState extends State<ClayEpisodesPickerContent> {
       children: [
         Center(
           child: Text(
-            'Episodes$_rangeSuffix',
+            'Episodes',
             style: TextStyle(
               color: titleColor,
               fontSize: 15.5,

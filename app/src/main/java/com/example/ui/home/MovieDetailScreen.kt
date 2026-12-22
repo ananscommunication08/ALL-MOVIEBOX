@@ -661,25 +661,13 @@ fun MovieDetailScreen(
                         .map { it.trim() }
                         .filter { it.isNotEmpty() }
                 }
-                val activeSeasonObj = detailedInfo?.seasons?.find { it.seasonNumber == selectedSeason }
-                val epRangeBadge = remember(isSeries, activeSeasonObj, episodes) {
-                    if (!isSeries) ""
-                    else if (activeSeasonObj?.isCustomRange == true) {
-                        "Ep ${activeSeasonObj.episodeRangeLabel}"
-                    } else if (episodes.size > 1) {
-                        val first = episodes.firstOrNull()?.toIntOrNull()
-                        val last = episodes.lastOrNull()?.toIntOrNull()
-                        if (first != null && last != null && first > 1) "Ep $first-$last" else ""
-                    } else ""
-                }
-                val metaParts = remember(displayRating, displayYear, effectiveMovie.duration, displayCountry, isSeries, selectedSeason, selectedEpisode, epRangeBadge) {
+                val metaParts = remember(displayRating, displayYear, effectiveMovie.duration, displayCountry, isSeries, selectedSeason, selectedEpisode) {
                     buildList {
                         if (displayRating.isNotBlank() && displayRating != "0") add("★ $displayRating")
                         if (displayYear.isNotBlank()) add(displayYear)
                         if (effectiveMovie.duration.isNotBlank()) add(effectiveMovie.duration)
                         if (displayCountry.isNotBlank()) add(displayCountry)
                         if (isSeries) add("S$selectedSeason • Ep ${selectedEpisode.toIntOrNull() ?: selectedEpisode}")
-                        if (epRangeBadge.isNotBlank()) add(epRangeBadge)
                     }
                 }
                 val isStoryTv = effectiveMovie.isStoryTvServer || effectiveMovie.source.equals("storytv", ignoreCase = true) || effectiveMovie.isKukuTvServer || effectiveMovie.source.equals("kukutv", ignoreCase = true)

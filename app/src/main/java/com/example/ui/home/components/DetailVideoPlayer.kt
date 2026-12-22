@@ -1079,6 +1079,12 @@ fun DetailVideoPlayer(
                     exoPlayer.stop()
                     return
                 }
+                if (movie.source.equals("lookr", ignoreCase = true)) {
+                    playbackError = "Stream not available"
+                    exoPlayer.stop()
+                    exoPlayer.clearMediaItems()
+                    return
+                }
                 playbackError = "Playback error: ${error.errorCodeName}"
                 if (activeStreamUrl != FALLBACK_STREAM) {
                     scope.launch {
@@ -1463,6 +1469,15 @@ fun DetailVideoPlayer(
                 currentActiveVideoQuality = "1920 × 1080"
                 tempSelectedVideoQuality = "1920 × 1080"
                 isBuffering = true
+            } else if (movie.source.equals("lookr", ignoreCase = true)) {
+                useYouTubeWebEmbed = false
+                activeStreamUrl = ""
+                activeFormat = "MP4"
+                isBuffering = false
+                isPlaying = false
+                playbackError = "Stream not available"
+                exoPlayer.stop()
+                exoPlayer.clearMediaItems()
             } else {
                 useYouTubeWebEmbed = false
                 activeStreamUrl = FALLBACK_STREAM
@@ -2192,6 +2207,27 @@ fun DetailVideoPlayer(
                     strokeWidth = 3.2.dp,
                     modifier = Modifier.size(44.dp)
                 )
+            }
+        } else if (playbackError != null && movie.source.equals("lookr", ignoreCase = true) && !isFetchingStream) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.65f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = clayCardBg.copy(alpha = 0.96f),
+                    shadowElevation = 8.dp
+                ) {
+                    Text(
+                        text = playbackError ?: "Stream not available",
+                        color = clayFg,
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp)
+                    )
+                }
             }
         }
 

@@ -298,23 +298,12 @@ fun ClayEpisodesPickerContent(
     Column(
         modifier = modifier.fillMaxWidth()
     ) {
-        val rangeSuffix = remember(episodeNumbers) {
-            if (episodeNumbers.isEmpty()) ""
-            else {
-                val first = episodeNumbers.first()
-                val last = episodeNumbers.last()
-                val isCustom = first != 1 || last != episodeNumbers.size
-                if (!isCustom) ""
-                else if (first == last) " • Ep $first"
-                else " • Ep $first-$last"
-            }
-        }
         Box(
             modifier = Modifier.fillMaxWidth(),
             contentAlignment = Alignment.Center
         ) {
             Text(
-                text = "Episodes$rangeSuffix",
+                text = "Episodes",
                 fontFamily = NunitoFontFamily,
                 color = titleColor,
                 fontSize = 15.5.sp,

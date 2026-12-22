@@ -804,6 +804,7 @@ fun ShortsReelPlayer(
     var isPlaying by remember { mutableStateOf(true) }
     var isBuffering by remember { mutableStateOf(true) }
     var isFetchingStream by remember { mutableStateOf(false) }
+    var streamUnavailableError by remember { mutableStateOf<String?>(null) }
     var isMuted by remember { mutableStateOf(false) }
     var isLocked by remember { mutableStateOf(false) }
     var showChooseEpisodeModal by remember { mutableStateOf(false) }
@@ -1139,6 +1140,14 @@ fun ShortsReelPlayer(
                             return@launch
                         }
                     }
+                    if (curItem != null && curItem.movie.source.equals("lookr", ignoreCase = true)) {
+                        isBuffering = false
+                        isPlaying = false
+                        streamUnavailableError = "Stream not available"
+                        exoPlayer.stop()
+                        exoPlayer.clearMediaItems()
+                        return@launch
+                    }
                     try {
                         val fallback = buildShortMediaSource(context, FALLBACK_SHORT_STREAM, "MP4")
                         exoPlayer.setMediaSource(fallback)
@@ -1338,6 +1347,7 @@ fun ShortsReelPlayer(
         val currentItem = safeList.getOrNull(pagerState.currentPage) ?: return@LaunchedEffect
         isBuffering = true
         isFetchingStream = true
+        streamUnavailableError = null
         currentPositionMs = 0L
         val freeMatchInitial = freeReelsEpisodes.find { it.index == currentItem.episode }
         durationMs = if (freeMatchInitial != null && freeMatchInitial.duration > 0) freeMatchInitial.duration * 1000L else 0L
@@ -1846,11 +1856,20 @@ fun ShortsReelPlayer(
                 selectedQuality = highestQualityDisplay
             }
 
-            val ep1Fallback = if (currentItem.episode == 1) currentItem.movie.directUrl.ifBlank { null } else null
-            val candidateUrl = chosenStream?.url?.ifBlank { null } ?: currentItem.directStreamUrl.ifBlank { null } ?: ep1Fallback
+            val isLookrItem = currentItem.movie.source.equals("lookr", ignoreCase = true)
+            val ep1Fallback = if (!isLookrItem && currentItem.episode == 1) currentItem.movie.directUrl.ifBlank { null } else null
+            val candidateUrl = chosenStream?.url?.ifBlank { null }
+                ?: (if (!isLookrItem) currentItem.directStreamUrl.ifBlank { null } else null)
+                ?: ep1Fallback
             if (candidateUrl.isNullOrBlank() && currentItem.movie.source.equals("youtube", ignoreCase = true)) {
                 streamUrl = ""
                 format = "YT_EMBED"
+            } else if (candidateUrl.isNullOrBlank() && isLookrItem) {
+                streamUrl = ""
+                format = "MP4"
+                streamUnavailableError = "Stream not available"
+                isBuffering = false
+                isPlaying = false
             } else {
                 streamUrl = candidateUrl ?: FALLBACK_SHORT_STREAM
                 format = chosenStream?.format ?: if (streamUrl.contains(".m3u8")) "HLS" else "MP4"
@@ -1870,6 +1889,13 @@ fun ShortsReelPlayer(
             isPlaying = true
             isBuffering = true
             saveShortsHistory(currentItem, 0L, durationMs)
+        } else if (streamUrl.isBlank() && currentItem.movie.source.equals("lookr", ignoreCase = true)) {
+            useYouTubeWebEmbed = false
+            isBuffering = false
+            isPlaying = false
+            streamUnavailableError = "Stream not available"
+            exoPlayer.stop()
+            exoPlayer.clearMediaItems()
         } else {
             useYouTubeWebEmbed = false
             val effectiveShortHeaders = when {
@@ -1893,11 +1919,19 @@ fun ShortsReelPlayer(
                 exoPlayer.play()
                 saveShortsHistory(currentItem, 0L, durationMs)
             } catch (_: Exception) {
-                val fallback = buildShortMediaSource(context, FALLBACK_SHORT_STREAM, "MP4")
-                exoPlayer.setMediaSource(fallback)
-                exoPlayer.prepare()
-                exoPlayer.play()
-                saveShortsHistory(currentItem, 0L, durationMs)
+                if (currentItem.movie.source.equals("lookr", ignoreCase = true)) {
+                    isBuffering = false
+                    isPlaying = false
+                    streamUnavailableError = "Stream not available"
+                    exoPlayer.stop()
+                    exoPlayer.clearMediaItems()
+                } else {
+                    val fallback = buildShortMediaSource(context, FALLBACK_SHORT_STREAM, "MP4")
+                    exoPlayer.setMediaSource(fallback)
+                    exoPlayer.prepare()
+                    exoPlayer.play()
+                    saveShortsHistory(currentItem, 0L, durationMs)
+                }
             }
         }
 
@@ -2096,11 +2130,32 @@ fun ShortsReelPlayer(
                             strokeWidth = 3.4.dp
                         )
                     }
+                } else if (page == pagerState.currentPage && streamUnavailableError != null) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color.Black.copy(alpha = 0.65f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = Color(0xFF1F1B2E).copy(alpha = 0.95f),
+                            shadowElevation = 8.dp
+                        ) {
+                            Text(
+                                text = streamUnavailableError ?: "Stream not available",
+                                color = Color.White,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp)
+                            )
+                        }
+                    }
                 }
 
                 // Crisp Center Play / Pause Icon matching Flutter Shorts overlay
                 AnimatedVisibility(
-                    visible = page == pagerState.currentPage && !isFetchingStream && (
+                    visible = page == pagerState.currentPage && !isFetchingStream && streamUnavailableError == null && (
                         if (!isTv) areControlsVisible && !isLocked
                         else (showPlayPauseIndicator || !isPlaying)
                     ),

@@ -2711,16 +2711,12 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
     required bool isPlaying,
   }) {
     final clay = context.clay;
-    final activeSeasonObj =
-        _seasons.where((s) => s.seasonNumber == _selectedSeason).firstOrNull;
     final metaParts = <String>[
       if (_activeRating.isNotEmpty && _activeRating != '0') '★ $_activeRating',
       if (_activeYear.isNotEmpty) _activeYear,
       if (_activeDuration.isNotEmpty) _activeDuration,
       if (_activeCountry.isNotEmpty) _activeCountry,
       if (_isSeries) 'S$_selectedSeason • Ep $_selectedEpisode',
-      if (_isSeries && activeSeasonObj != null && activeSeasonObj.isCustomRange)
-        'Ep ${activeSeasonObj.episodeRangeLabel}',
     ];
     final genreTags = _activeGenre
         .split(RegExp(r'[,/|•]+'))
@@ -3453,16 +3449,12 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
   }) {
     if (!_showControls) return const SizedBox.shrink();
     final totalEps = _totalEpisodesCount;
-    final activeSeasonObj =
-        _seasons.where((s) => s.seasonNumber == _selectedSeason).firstOrNull;
     final offlineTag = _isOfflineMode ? ' • Offline' : '';
     final epSubtitle = (_isOfflineMode && _offlineSeasons.length > 1)
         ? 'S$_selectedSeason • Ep $_selectedEpisode$offlineTag'
-        : (activeSeasonObj != null && activeSeasonObj.isCustomRange
-            ? 'Episode $_selectedEpisode (${activeSeasonObj.episodeRangeLabel})$offlineTag'
-            : (totalEps > 0
-                ? 'Episode $_selectedEpisode of $totalEps$offlineTag'
-                : 'Episode $_selectedEpisode$offlineTag'));
+        : (totalEps > 0
+            ? 'Episode $_selectedEpisode of $totalEps$offlineTag'
+            : 'Episode $_selectedEpisode$offlineTag');
 
     // 100% full-height overlay (covers punch-hole cutout area, no SafeArea clipping or dark gradient filter)
     return SizedBox.expand(

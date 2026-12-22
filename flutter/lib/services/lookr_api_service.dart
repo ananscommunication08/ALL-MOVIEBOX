@@ -967,33 +967,11 @@ class LookrApiService {
     }
 
     var results = await runPlay(sid, dpath, se, ep);
-    if (results.isEmpty && ep > 0) {
-      final altSe = se > 0 ? 0 : 1;
-      results = await runPlay(sid, dpath, altSe, ep);
-      if (results.isEmpty && sid.isNotEmpty && dpath.isNotEmpty) {
-        results = await runPlay(sid, '', se, ep);
-        if (results.isEmpty) results = await runPlay(sid, '', altSe, ep);
-      }
-      if (results.isEmpty && dpath.isNotEmpty) {
-        results = await runPlay('', dpath, se, ep);
-        if (results.isEmpty) results = await runPlay('', dpath, altSe, ep);
-      }
-    }
-    if (results.isEmpty) {
-      if (se > 0 || ep > 0) {
-        results = await runPlay(sid, dpath, 0, 0);
-        if (results.isEmpty) results = await runPlay(sid, dpath, 1, 1);
-      } else {
-        results = await runPlay(sid, dpath, 1, 1);
-      }
-    }
     if (results.isEmpty && sid.isNotEmpty && dpath.isNotEmpty) {
-      results = await runPlay(sid, '', 0, 0);
-      if (results.isEmpty) results = await runPlay(sid, '', 1, 1);
+      results = await runPlay(sid, '', se, ep);
     }
     if (results.isEmpty && dpath.isNotEmpty) {
-      results = await runPlay('', dpath, 0, 0);
-      if (results.isEmpty) results = await runPlay('', dpath, 1, 1);
+      results = await runPlay('', dpath, se, ep);
     }
     if (results.isNotEmpty) {
       _streamCache[cacheKey] = results;
