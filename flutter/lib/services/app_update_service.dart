@@ -25,7 +25,7 @@ class AppUpdateService {
   AppUpdateService._();
 
   // Internal version baseline for update comparison only (never displayed in UI).
-  static const String _currentVersion = '1.4';
+  static const String _currentVersion = '1.5';
 
   static const String githubReleaseApi =
       'https://api.github.com/repos/ananscommunication08/ALL-MOVIEBOX/releases/tags/release';
