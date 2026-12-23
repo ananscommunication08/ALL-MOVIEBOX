@@ -7,11 +7,13 @@ import 'screens/home_screen.dart';
 import 'screens/music_player_screen.dart';
 import 'screens/splash_screen.dart';
 import 'services/app_storage_service.dart';
+import 'services/app_update_service.dart';
 import 'services/device_controls_bridge.dart';
 import 'services/download_manager.dart';
 import 'services/music_playback_controller.dart';
 import 'theme/clay_theme.dart';
 import 'widgets/global_music_mini_player.dart';
+import 'widgets/mandatory_update_dialog.dart';
 
 class _MovieBoxHttpOverrides extends HttpOverrides {
   @override
@@ -66,6 +68,8 @@ class _MovieBoxClayAppState extends State<MovieBoxClayApp> {
       ValueNotifier<ThemeMode>(widget.initialThemeMode);
   late final ValueNotifier<bool> _showingSplashNotifier =
       ValueNotifier<bool>(widget.showSplash ?? widget.autoLoadOnInit);
+  final ValueNotifier<AppUpdateInfo?> _updateInfoNotifier =
+      ValueNotifier<AppUpdateInfo?>(null);
   bool _userToggledTheme = false;
 
   @override
@@ -78,6 +82,7 @@ class _MovieBoxClayAppState extends State<MovieBoxClayApp> {
       unawaited(DownloadManager.instance.ensureLoaded());
       unawaited(MusicPlaybackController.instance.syncFromNative());
       unawaited(_checkPendingNotificationNavigation());
+      unawaited(_checkForAppUpdate());
     }
   }
 
@@ -99,7 +104,27 @@ class _MovieBoxClayAppState extends State<MovieBoxClayApp> {
     }
     _themeModeNotifier.dispose();
     _showingSplashNotifier.dispose();
+    _updateInfoNotifier.dispose();
     super.dispose();
+  }
+
+  Future<void> _checkForAppUpdate() async {
+    final info = await AppUpdateService.checkForUpdates();
+    if (!mounted || !info.hasUpdate) return;
+    _updateInfoNotifier.value = info;
+    _dismissSplash();
+  }
+
+  Future<void> _openUpdateLink() async {
+    final info = _updateInfoNotifier.value;
+    final targetUrl = (info != null && info.downloadUrl.isNotEmpty)
+        ? info.downloadUrl
+        : AppUpdateService.fallbackReleasePage;
+    final opened = await DeviceControlsBridge.instance.openExternalUrl(targetUrl);
+    if (!opened && targetUrl != AppUpdateService.fallbackReleasePage) {
+      await DeviceControlsBridge.instance
+          .openExternalUrl(AppUpdateService.fallbackReleasePage);
+    }
   }
 
   Future<void> _checkPendingNotificationNavigation() async {
@@ -209,9 +234,13 @@ class _MovieBoxClayAppState extends State<MovieBoxClayApp> {
             autoLoadOnInit: widget.autoLoadOnInit,
             themeModeListenable: _themeModeNotifier,
             showSplashListenable: _showingSplashNotifier,
+            updateInfoListenable: _updateInfoNotifier,
             splashDuration: widget.splashDuration,
             onToggleTheme: _toggleTheme,
             onSplashComplete: _dismissSplash,
+            onOpenUpdateLink: () {
+              unawaited(_openUpdateLink());
+            },
           ),
         );
       },
@@ -224,25 +253,34 @@ class _MovieBoxRootShell extends StatelessWidget {
     required this.autoLoadOnInit,
     required this.themeModeListenable,
     required this.showSplashListenable,
+    required this.updateInfoListenable,
     required this.splashDuration,
     required this.onToggleTheme,
     required this.onSplashComplete,
+    required this.onOpenUpdateLink,
   });
 
   final bool autoLoadOnInit;
   final ValueNotifier<ThemeMode> themeModeListenable;
   final ValueNotifier<bool> showSplashListenable;
+  final ValueNotifier<AppUpdateInfo?> updateInfoListenable;
   final Duration splashDuration;
   final VoidCallback onToggleTheme;
   final VoidCallback onSplashComplete;
+  final VoidCallback onOpenUpdateLink;
 
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: Listenable.merge([themeModeListenable, showSplashListenable]),
+      listenable: Listenable.merge([
+        themeModeListenable,
+        showSplashListenable,
+        updateInfoListenable,
+      ]),
       builder: (context, _) {
         final showSplash = showSplashListenable.value;
         final isDarkMode = themeModeListenable.value == ThemeMode.dark;
+        final updateInfo = updateInfoListenable.value;
         return Stack(
           fit: StackFit.expand,
           children: [
@@ -255,6 +293,10 @@ class _MovieBoxRootShell extends StatelessWidget {
               ClayAnimatedSplashScreen(
                 duration: splashDuration,
                 onComplete: onSplashComplete,
+              ),
+            if (updateInfo != null && updateInfo.hasUpdate)
+              MandatoryUpdateDialog(
+                onOpenUpdateLink: onOpenUpdateLink,
               ),
           ],
         );

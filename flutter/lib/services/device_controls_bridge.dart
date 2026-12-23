@@ -75,4 +75,16 @@ class DeviceControlsBridge {
       return null;
     }
   }
+
+  Future<bool> openExternalUrl(String url) async {
+    try {
+      final ok = await _channel.invokeMethod<bool>(
+        'openExternalUrl',
+        {'url': url},
+      );
+      return ok ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
 }

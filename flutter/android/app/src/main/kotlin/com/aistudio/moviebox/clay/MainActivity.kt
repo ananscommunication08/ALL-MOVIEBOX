@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.media.AudioManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -157,6 +158,24 @@ class MainActivity : FlutterActivity() {
                         val action = pendingNavigationAction
                         pendingNavigationAction = null
                         result.success(action)
+                    }
+
+                    "openExternalUrl" -> {
+                        val url = call.argument<String>("url")?.trim().orEmpty()
+                        if (url.isEmpty()) {
+                            result.success(false)
+                        } else {
+                            val opened = try {
+                                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                                    flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                                }
+                                startActivity(intent)
+                                true
+                            } catch (_: Exception) {
+                                false
+                            }
+                            result.success(opened)
+                        }
                     }
 
                     else -> result.notImplemented()
