@@ -110,9 +110,19 @@ void main() {
     expect(find.text('JioSaavn'), findsNothing);
   });
 
-  test('movieLanguageBadge returns API language/dub/corner for MovieBox & Lookr and null for Story TV/FreeReels/non-language cards',
+  test(
+      'movieLanguageBadge returns language only from API corner tag for MovieBox & Lookr and null otherwise',
       () {
-    const hindiMovie = MovieItem(
+    const movieBoxCornerMovie = MovieItem(
+      id: 'm0',
+      title: 'Corner Tagged Movie',
+      source: 'moviebox',
+      corner: 'Hindi Dubbed',
+      subjectType: 1,
+    );
+    expect(movieBoxCornerMovie.movieLanguageBadge, 'Hindi');
+
+    const hindiMovieNoCorner = MovieItem(
       id: 'm1',
       title: 'Action Hero',
       genre: 'Action, Thriller',
@@ -120,18 +130,18 @@ void main() {
       subjectType: 1,
       dubs: [DubLanguage(subjectId: 'm1', lanName: 'Hindi Dub')],
     );
-    expect(hindiMovie.movieLanguageBadge, 'Hindi');
+    expect(hindiMovieNoCorner.movieLanguageBadge, isNull);
 
-    const englishMovie = MovieItem(
+    const englishMovieNoCorner = MovieItem(
       id: 'm2',
       title: 'Night Pursuit',
       genre: 'Action',
       country: 'United States',
       subjectType: 1,
     );
-    expect(englishMovie.movieLanguageBadge, 'English');
+    expect(englishMovieNoCorner.movieLanguageBadge, isNull);
 
-    const dubbedSeriesItem = MovieItem(
+    const dubbedSeriesNoCorner = MovieItem(
       id: 's1',
       title: 'Modern Drama Series',
       genre: 'Drama',
@@ -140,7 +150,7 @@ void main() {
       subjectType: 2,
       dubs: [DubLanguage(subjectId: 's1', lanName: 'Hindi')],
     );
-    expect(dubbedSeriesItem.movieLanguageBadge, 'Hindi');
+    expect(dubbedSeriesNoCorner.movieLanguageBadge, isNull);
 
     const cornerSeriesItem = MovieItem(
       id: 's1b',
@@ -190,7 +200,7 @@ void main() {
   });
 
   testWidgets(
-      'Portrait cards show only title under poster, language tag only on movies, and no extra/EP/Shorts tags',
+      'Portrait cards show only title under poster, language tag only from API corner tag, and no extra/EP/Shorts tags',
       (WidgetTester tester) async {
     const movie = MovieItem(
       id: 'm10',
@@ -198,8 +208,18 @@ void main() {
       genre: 'Action, Drama',
       releaseYear: '2023',
       rating: '8.5',
-      corner: 'HD Dubbed',
+      corner: 'Hindi Dubbed',
       country: 'India',
+      subjectType: 1,
+    );
+
+    const movieWithoutCornerLanguage = MovieItem(
+      id: 'm11',
+      title: 'Night Pursuit',
+      genre: 'Action',
+      releaseYear: '2025',
+      corner: 'HD Dubbed',
+      country: 'United States',
       subjectType: 1,
     );
 
@@ -222,6 +242,10 @@ void main() {
           body: Row(
             children: [
               ClayPortraitMovieCard(movie: movie, onTap: () {}),
+              ClayPortraitMovieCard(
+                movie: movieWithoutCornerLanguage,
+                onTap: () {},
+              ),
               ClayPortraitMovieCard(movie: shortDrama, onTap: () {}),
             ],
           ),
@@ -242,11 +266,14 @@ void main() {
     );
     final tagDecoration = tagContainer.decoration as BoxDecoration?;
     expect(tagDecoration?.color, Colors.white.withValues(alpha: 0.10));
+    expect(find.text('Night Pursuit'), findsOneWidget);
+    expect(find.text('English'), findsNothing);
     expect(find.text('Secret Boss'), findsOneWidget);
 
     expect(find.text('Shorts'), findsNothing);
     expect(find.text('12 Eps'), findsNothing);
     expect(find.text('HD Dubbed'), findsNothing);
+    expect(find.text('Hindi Dubbed'), findsNothing);
     expect(find.text('Modern Drama'), findsNothing);
     expect(find.text('Action, Drama'), findsNothing);
     expect(find.text('8.5'), findsNothing);
