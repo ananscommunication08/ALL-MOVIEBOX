@@ -18,6 +18,8 @@ import com.example.data.model.SeasonInfo
 import com.example.data.model.StreamPlayResult
 import com.example.data.model.SubjectDetailResult
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import okhttp3.Cache
 import okhttp3.ConnectionPool
@@ -28,6 +30,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 object MovieBoxApiClient {
@@ -47,6 +50,15 @@ object MovieBoxApiClient {
     private const val REFERER = "https://movieboxph.org/"
     private const val CLIENT_INFO = "{\"timezone\":\"Asia/Calcutta\"}"
     private const val REQUEST_LANG = "en"
+
+    private const val DETAIL_CACHE_TTL_MS = 5 * 60 * 1000L
+    private data class TimedDetailEntry(
+        val detail: SubjectDetailResult,
+        val timestampMs: Long = System.currentTimeMillis()
+    ) {
+        fun isFresh(): Boolean = (System.currentTimeMillis() - timestampMs) < DETAIL_CACHE_TTL_MS
+    }
+    private val subjectDetailCache = ConcurrentHashMap<String, TimedDetailEntry>()
 
     // Dynamic session token cache so Search and Detail APIs always succeed
     @Volatile
@@ -917,16 +929,63 @@ object MovieBoxApiClient {
         fallbackSubjectId: String = ""
     ): SubjectDetailResult? = withContext(Dispatchers.IO) {
         val path = detailPath.trim()
-        if (path.isBlank() && fallbackSubjectId.isBlank()) return@withContext null
+        val cleanSubjectId = fallbackSubjectId.trim().removePrefix("lookr_")
+        if (path.isBlank() && cleanSubjectId.isBlank()) return@withContext null
 
+        val cacheKey = "${cleanSubjectId}|${path}"
+        subjectDetailCache[cacheKey]?.takeIf { it.isFresh() }?.let { return@withContext it.detail }
+
+        // H5 detail endpoint is currently blocked (403); fetch working MovieBox BFF and Lookr gogo-bff
+        // detail IN PARALLEL FIRST so the detail page opens instantly instead of timing out on 4 dead URLs.
+        val (bffDetail, lookrDetail) = coroutineScope {
+            val bffDeferred = async(Dispatchers.IO) {
+                if (cleanSubjectId.isNotBlank() && cleanSubjectId != "0") {
+                    try {
+                        MovieBoxBffApiClient.fetchSubjectDetail(
+                            subjectId = cleanSubjectId,
+                            detailPathHint = path
+                        )
+                    } catch (e: Exception) {
+                        Log.w(TAG, "BFF subject detail failed for $cleanSubjectId", e)
+                        null
+                    }
+                } else {
+                    null
+                }
+            }
+            val lookrDeferred = async(Dispatchers.IO) {
+                try {
+                    LookrApiClient.fetchSubjectDetail(
+                        detailPath = path,
+                        subjectId = cleanSubjectId
+                    )
+                } catch (e: Exception) {
+                    Log.w(TAG, "Lookr gogo-bff detail failed for $cleanSubjectId / $path", e)
+                    null
+                }
+            }
+            bffDeferred.await() to lookrDeferred.await()
+        }
+
+        val fastDetail = when {
+            bffDetail != null && bffDetail.title.isNotBlank() -> bffDetail
+            lookrDetail != null && lookrDetail.title.isNotBlank() -> lookrDetail
+            else -> null
+        }
+        if (fastDetail != null) {
+            subjectDetailCache[cacheKey] = TimedDetailEntry(fastDetail)
+            if (fastDetail.subjectId.isNotBlank()) {
+                subjectDetailCache["${fastDetail.subjectId}|${fastDetail.detailPath}"] = TimedDetailEntry(fastDetail)
+            }
+            return@withContext fastDetail
+        }
+
+        // Last-resort H5 fallback (single URL only to avoid multi-timeout stalls)
         val urls = mutableListOf<String>()
         if (path.isNotBlank()) {
             urls.add("$DETAIL_API_URL?detailPath=$path")
-            urls.add("$DETAIL_API_FALLBACK_URL?detailPath=$path")
-        }
-        if (fallbackSubjectId.isNotBlank()) {
-            urls.add("$DETAIL_API_URL?subjectId=$fallbackSubjectId")
-            urls.add("$DETAIL_API_FALLBACK_URL?subjectId=$fallbackSubjectId")
+        } else if (cleanSubjectId.isNotBlank()) {
+            urls.add("$DETAIL_API_URL?subjectId=$cleanSubjectId")
         }
 
         val client = getPlayClient()
@@ -1217,37 +1276,6 @@ object MovieBoxApiClient {
                 } catch (e: Exception) {
                     Log.e(TAG, "Error fetching subject detail from $url", e)
                 }
-            }
-
-            // H5 detail endpoint is currently blocked (HTTP 403 invalid request); fall back to
-            // HMAC-signed MovieBox Mobile BFF (preserves dubs, stills, cast, corner, and exact seasons)
-            // and then Lookr gogo-bff if still unavailable.
-            val cleanSubjectId = fallbackSubjectId.trim().removePrefix("lookr_")
-            if (cleanSubjectId.isNotBlank() && cleanSubjectId != "0") {
-                val bffDetail = try {
-                    MovieBoxBffApiClient.fetchSubjectDetail(
-                        subjectId = cleanSubjectId,
-                        detailPathHint = path
-                    )
-                } catch (e: Exception) {
-                    Log.w(TAG, "BFF subject detail fallback failed for $cleanSubjectId", e)
-                    null
-                }
-                if (bffDetail != null && bffDetail.title.isNotBlank()) {
-                    return@withContext bffDetail
-                }
-            }
-
-            try {
-                val lookrDetail = LookrApiClient.fetchSubjectDetail(
-                    detailPath = path,
-                    subjectId = cleanSubjectId
-                )
-                if (lookrDetail != null && lookrDetail.title.isNotBlank()) {
-                    return@withContext lookrDetail
-                }
-            } catch (e: Exception) {
-                Log.w(TAG, "Lookr gogo-bff detail fallback failed for $cleanSubjectId / $path", e)
             }
 
             null

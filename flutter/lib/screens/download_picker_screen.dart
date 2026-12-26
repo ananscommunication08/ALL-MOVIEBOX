@@ -125,7 +125,15 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
   final Set<String> _loadingEpisodes = {};
   final Map<String, int> _resolvedByteSizes = {};
   final Set<String> _probedSizeUrls = {};
+  HttpClient? _probeClient;
   int _fetchGeneration = 0;
+
+  HttpClient _getProbeClient() {
+    return _probeClient ??= (HttpClient()
+      ..connectionTimeout = const Duration(seconds: 6)
+      ..idleTimeout = const Duration(seconds: 15)
+      ..maxConnectionsPerHost = 8);
+  }
 
   String _epKey(int season, int ep) => '$season:$ep';
 
@@ -187,6 +195,8 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
   void dispose() {
     widget.liveSnapshotListenable?.removeListener(_onLiveSnapshotUpdated);
     _fetchGeneration++;
+    _probeClient?.close(force: true);
+    _probeClient = null;
     super.dispose();
   }
 
@@ -481,7 +491,7 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
       return;
     }
 
-    const batchSize = 5;
+    const batchSize = 8;
     for (var i = 0; i < pending.length; i += batchSize) {
       if (!mounted || gen != _fetchGeneration || season != _selectedSeason) {
         return;
@@ -497,41 +507,30 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
         }
       });
 
-      final results = await Future.wait(
-        batch.map(
-          (ep) => _fetchSingleEpisodeStreams(
+      await Future.wait(
+        batch.map((ep) async {
+          final resolved = await _fetchSingleEpisodeStreams(
             sid: sid,
             path: path,
             season: season,
             episode: ep,
-          ),
-        ),
-      );
-
-      if (!mounted || gen != _fetchGeneration || season != _selectedSeason) {
-        return;
-      }
-
-      var anyChanged = false;
-      for (var j = 0; j < batch.length; j++) {
-        final ep = batch[j];
-        final key = _epKey(season, ep);
-        _loadingEpisodes.remove(key);
-        final resolved = results[j];
-        if (resolved != null) {
-          _episodeStreamsCache[key] = resolved;
-          anyChanged = true;
-          if (_streams.isEmpty && resolved.isNotEmpty) {
-            _streams = List<MovieStream>.of(resolved);
+          );
+          if (!mounted || gen != _fetchGeneration || season != _selectedSeason) {
+            return;
           }
-        }
-      }
-
-      if (anyChanged) {
-        _pruneUnavailableSelections();
-        _probeSelectedQualitySizes();
-      }
-      setState(() {});
+          final key = _epKey(season, ep);
+          _loadingEpisodes.remove(key);
+          if (resolved != null) {
+            _episodeStreamsCache[key] = resolved;
+            if (_streams.isEmpty && resolved.isNotEmpty) {
+              _streams = List<MovieStream>.of(resolved);
+            }
+            _pruneUnavailableSelections();
+            _probeSelectedQualitySizes();
+          }
+          setState(() {});
+        }),
+      );
     }
   }
 
@@ -676,7 +675,7 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
     }
     _probedSizeUrls.add(url);
     final gen = _fetchGeneration;
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 6);
+    final client = _getProbeClient();
     try {
       if (url.toLowerCase().contains('.m3u8')) {
         var mediaUri = Uri.parse(url);
@@ -834,8 +833,6 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
         setState(() => _resolvedByteSizes[url] = len);
       }
     } catch (_) {
-    } finally {
-      client.close(force: true);
     }
   }
 

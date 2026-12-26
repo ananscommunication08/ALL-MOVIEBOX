@@ -104,6 +104,7 @@ import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.dash.DashMediaSource
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.MediaSource
@@ -803,8 +804,8 @@ fun ShortsReelPlayer(
             .setBufferDurationsMs(
                 12_000, // minBufferMs
                 35_000, // maxBufferMs
-                1_200,  // bufferForPlaybackMs (fast start for vertical reels)
-                2_500   // bufferForPlaybackAfterRebufferMs
+                800,    // bufferForPlaybackMs (fast start for vertical reels)
+                1_800   // bufferForPlaybackAfterRebufferMs
             )
             .setTargetBufferBytes(64 * 1024 * 1024)
             .setBackBuffer(5_000, true)
@@ -1176,7 +1177,72 @@ fun ShortsReelPlayer(
                 }
             }
         }
+        var activeDecoderName = ""
+        var activeShortSideHeight = 0
+        var cumulativeDroppedFrames = 0
+        var cumulativeDropElapsedMs = 0L
+        var didCapAdaptiveHeight = false
+
+        fun handleLaggingHighRes() {
+            if (didCapAdaptiveHeight || activeShortSideHeight <= 1080) return
+            didCapAdaptiveHeight = true
+            exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
+                .buildUpon()
+                .setMaxVideoSize(Int.MAX_VALUE, 1080)
+                .setMinVideoSize(0, 0)
+                .build()
+        }
+
+        val analyticsListener = object : AnalyticsListener {
+            override fun onVideoDecoderInitialized(
+                eventTime: AnalyticsListener.EventTime,
+                decoderName: String,
+                initializedTimestampMs: Long,
+                initializationDurationMs: Long
+            ) {
+                activeDecoderName = decoderName
+                val fmtHeight = exoPlayer.videoFormat?.let { f ->
+                    if (f.width > 0 && f.height > 0) minOf(f.width, f.height) else 0
+                } ?: 0
+                if (fmtHeight > 0) activeShortSideHeight = fmtHeight
+                if (activeShortSideHeight > 1080 &&
+                    VideoHardwareHelper.isSoftwareDecoderName(decoderName)
+                ) {
+                    handleLaggingHighRes()
+                }
+            }
+
+            override fun onDroppedVideoFrames(
+                eventTime: AnalyticsListener.EventTime,
+                droppedFrames: Int,
+                elapsedMs: Long
+            ) {
+                if (droppedFrames <= 0) return
+                val fmtHeight = exoPlayer.videoFormat?.let { f ->
+                    if (f.width > 0 && f.height > 0) minOf(f.width, f.height) else 0
+                } ?: 0
+                if (fmtHeight > 0) activeShortSideHeight = fmtHeight
+                val safeElapsed = elapsedMs.coerceAtLeast(1L)
+                val instantDropRateFps = droppedFrames * 1000.0 / safeElapsed
+                cumulativeDroppedFrames += droppedFrames
+                cumulativeDropElapsedMs += safeElapsed
+                val cumulativeDropRateFps = cumulativeDroppedFrames * 1000.0 / cumulativeDropElapsedMs.coerceAtLeast(1L)
+                if (activeShortSideHeight > 1080 &&
+                    ((droppedFrames >= 8 && instantDropRateFps >= 5.0) ||
+                        (cumulativeDroppedFrames >= 14 && cumulativeDropRateFps >= 5.0))
+                ) {
+                    cumulativeDroppedFrames = 0
+                    cumulativeDropElapsedMs = 0L
+                    handleLaggingHighRes()
+                } else if (cumulativeDropElapsedMs > 10_000L) {
+                    cumulativeDroppedFrames = 0
+                    cumulativeDropElapsedMs = 0L
+                }
+            }
+        }
+
         exoPlayer.addListener(listener)
+        exoPlayer.addAnalyticsListener(analyticsListener)
         onDispose {
             val curItem = safeList.getOrNull(pagerState.currentPage)
             if (curItem != null) {
@@ -1184,6 +1250,7 @@ fun ShortsReelPlayer(
                 val dur = exoPlayer.duration.coerceAtLeast(durationMs)
                 saveShortsHistory(curItem, pos, dur)
             }
+            exoPlayer.removeAnalyticsListener(analyticsListener)
             exoPlayer.removeListener(listener)
             exoPlayer.release()
         }

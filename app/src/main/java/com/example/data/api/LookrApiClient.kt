@@ -8,6 +8,9 @@ import com.example.data.model.MovieStream
 import com.example.data.model.SeasonInfo
 import com.example.data.model.SubjectDetailResult
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -15,6 +18,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import java.net.URLEncoder
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 @Immutable
@@ -43,11 +47,31 @@ object LookrApiClient {
     private const val DEFAULT_BEARER =
         "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1aWQiOjU2NTI1NDEwNzg2NjMyMTg4MDAsImV4cCI6MTgwNDkxMjExOCwiaWF0IjoxNzk3MTM1ODE4fQ.gI67LOcYWFp3CtHOp0XtWvYl6IhWwZou4B1GpOY5cTs"
 
+    private const val CACHE_TTL_MS = 5 * 60 * 1000L
+
+    private data class TimedCacheEntry<T>(
+        val value: T,
+        val timestampMs: Long = System.currentTimeMillis()
+    ) {
+        fun isFresh(): Boolean = (System.currentTimeMillis() - timestampMs) < CACHE_TTL_MS
+    }
+
+    private val subjectDetailCache = ConcurrentHashMap<String, TimedCacheEntry<SubjectDetailResult>>()
+    private val streamCache = ConcurrentHashMap<String, TimedCacheEntry<List<MovieStream>>>()
+    private val resourceIndexCache = ConcurrentHashMap<String, TimedCacheEntry<Map<Pair<Int, Int>, List<MovieStream>>>>()
+    private val resourceLocks = ConcurrentHashMap<String, Any>()
+
     @Volatile
     private var cachedBearer: String = DEFAULT_BEARER
     @Volatile
     private var hasRefreshedThisSession: Boolean = false
     private val tokenLock = Any()
+
+    internal fun clearResponseCaches() {
+        subjectDetailCache.clear()
+        streamCache.clear()
+        resourceIndexCache.clear()
+    }
 
     private const val CLIENT_INFO =
         "{\"package_name\":\"com.wecloud.lookr\",\"version_name\":\"3.0.16.0706.03\",\"version_code\":316,\"os\":\"android\",\"os_version\":\"14\",\"install_ch\":\"google-play\",\"device_id\":\"45fc9f58647307f975f5c2e70048a08e\",\"install_store\":\"ps\",\"gaid\":\"ad74fab5dc9bf1f9\",\"brand\":\"Infinix\",\"model\":\"Infinix X6711\",\"system_language\":\"en\",\"net\":\"NETWORK_WIFI\",\"region\":\"IN\",\"timezone\":\"Asia/Kolkata\",\"sp_code\":\"405872\"}"
@@ -225,6 +249,8 @@ object LookrApiClient {
                 if (normalized.isNotBlank()) {
                     cachedBearer = normalized
                     hasRefreshedThisSession = true
+                    streamCache.clear()
+                    resourceIndexCache.clear()
                     Log.d(TAG, "Refreshed Lookr visitor bearer token successfully")
                     normalized
                 } else {
@@ -673,14 +699,11 @@ object LookrApiClient {
         subjectId: String = ""
     ): SubjectDetailResult? = withContext(Dispatchers.IO) {
         val cleanSubjectId = subjectId.trim().removePrefix("lookr_")
-        if (detailPath.isBlank() && cleanSubjectId.isBlank()) return@withContext null
+        val cleanPath = detailPath.trim()
+        if (cleanPath.isBlank() && cleanSubjectId.isBlank()) return@withContext null
 
-        // 1. Primary live endpoint (H5 detail occasionally returns 403 invalid request, but still serves dubs)
-        val gogoDetail = if (cleanSubjectId.isNotBlank() && cleanSubjectId != "0") {
-            fetchGogoSubjectDetail(cleanSubjectId, detailPath)
-        } else {
-            null
-        }
+        val cacheKey = "${cleanSubjectId}|${cleanPath}"
+        subjectDetailCache[cacheKey]?.takeIf { it.isFresh() }?.let { return@withContext it.value }
 
         fun executeDetailCall(dPath: String, sId: String): SubjectDetailResult? {
             val query = buildString {
@@ -921,21 +944,29 @@ object LookrApiClient {
             }
         }
 
-        // 2. Fallback / dubs enrichment via H5 detail (gogo-bff /subject/get omits dubs!)
-        var h5Result: SubjectDetailResult? = null
-        val targetPath = gogoDetail?.detailPath?.ifBlank { detailPath } ?: detailPath
-        val targetSid = gogoDetail?.subjectId?.ifBlank { cleanSubjectId } ?: cleanSubjectId
-        if (gogoDetail == null || gogoDetail.dubs.isEmpty() || gogoDetail.corner.isBlank()) {
-            h5Result = executeDetailCall(targetPath, targetSid)
-            if (h5Result == null && targetPath.isNotBlank() && targetSid.isNotBlank()) {
-                h5Result = executeDetailCall("", targetSid)
-                if (h5Result == null) {
-                    h5Result = executeDetailCall(targetPath, "")
+        // Run primary gogo-bff detail and H5 detail enrichment IN PARALLEL so detail page opens immediately.
+        val (gogoDetail, initialH5Result) = coroutineScope {
+            val gogoDeferred = async(Dispatchers.IO) {
+                if (cleanSubjectId.isNotBlank() && cleanSubjectId != "0") {
+                    fetchGogoSubjectDetail(cleanSubjectId, cleanPath)
+                } else {
+                    null
                 }
             }
+            val h5Deferred = async(Dispatchers.IO) {
+                executeDetailCall(cleanPath, cleanSubjectId)
+            }
+            gogoDeferred.await() to h5Deferred.await()
         }
 
-        if (gogoDetail != null) {
+        var h5Result = initialH5Result
+        val targetPath = gogoDetail?.detailPath?.ifBlank { cleanPath } ?: cleanPath
+        val targetSid = gogoDetail?.subjectId?.ifBlank { cleanSubjectId } ?: cleanSubjectId
+        if (gogoDetail == null && h5Result == null && targetPath.isNotBlank() && targetSid.isNotBlank()) {
+            h5Result = executeDetailCall("", targetSid) ?: executeDetailCall(targetPath, "")
+        }
+
+        val finalDetail: SubjectDetailResult? = if (gogoDetail != null) {
             var enrichedDubs = if (gogoDetail.dubs.isNotEmpty()) gogoDetail.dubs else h5Result?.dubs.orEmpty()
             var enrichedCast = if (gogoDetail.cast.isNotEmpty()) gogoDetail.cast else h5Result?.cast.orEmpty()
             var enrichedCorner = gogoDetail.corner.ifBlank { h5Result?.corner.orEmpty() }
@@ -960,7 +991,7 @@ object LookrApiClient {
                 }
             }
 
-            return@withContext gogoDetail.copy(
+            gogoDetail.copy(
                 dubs = enrichedDubs,
                 cast = enrichedCast,
                 corner = enrichedCorner,
@@ -968,10 +999,17 @@ object LookrApiClient {
                 seasons = enrichedSeasons,
                 totalEpisodes = if (gogoDetail.isSeries) enrichedSeasons.sumOf { it.episodeCount } else 0
             )
+        } else {
+            h5Result
         }
 
-        if (h5Result != null) return@withContext h5Result
-        null
+        if (finalDetail != null && finalDetail.title.isNotBlank()) {
+            subjectDetailCache[cacheKey] = TimedCacheEntry(finalDetail)
+            if (finalDetail.subjectId.isNotBlank()) {
+                subjectDetailCache["${finalDetail.subjectId}|${finalDetail.detailPath}"] = TimedCacheEntry(finalDetail)
+            }
+        }
+        finalDetail
     }
 
     private fun parseAllResolutions(rawRes: String): List<Int> {
@@ -1087,62 +1125,44 @@ object LookrApiClient {
         return out
     }
 
-    private fun fetchGogoResourceStreams(subjectId: String, se: Int, ep: Int): List<MovieStream> {
-        val matched = mutableListOf<MovieStream>()
-        val targetSe = if (se < 0) 0 else se
-        val targetEp = if (ep < 0) 0 else ep
+    private suspend fun fetchGogoResourceIndex(subjectId: String): Map<Pair<Int, Int>, List<MovieStream>> {
+        resourceIndexCache[subjectId]?.takeIf { it.isFresh() }?.let { return it.value }
+        val lock = resourceLocks.computeIfAbsent(subjectId) { Any() }
+        return synchronized(lock) {
+            resourceIndexCache[subjectId]?.takeIf { it.isFresh() }?.let { return@synchronized it.value }
+            null
+        } ?: run {
+            val built = mutableMapOf<Pair<Int, Int>, MutableList<MovieStream>>()
 
-        for (page in 1..40) {
-            val url = "$GOGO_BFF_BASE_URL/subject/resource?subjectId=$subjectId&page=$page&perPage=20"
-            val root = fetchGogoJson(url) ?: break
-            if (root.optInt("code", -1) != 0) break
-            val dataObj = root.optJSONObject("data") ?: break
-            val listArr = dataObj.optJSONArray("list") ?: break
-            if (listArr.length() == 0) break
+            fun parsePageInto(dataObj: JSONObject, page: Int) {
+                val listArr = dataObj.optJSONArray("list") ?: return
+                for (i in 0 until listArr.length()) {
+                    val item = listArr.optJSONObject(i) ?: continue
+                    val itemSe = item.optInt("se", 0).coerceAtLeast(0)
+                    val itemEp = item.optInt("ep", 0).coerceAtLeast(0)
 
-            for (i in 0 until listArr.length()) {
-                val item = listArr.optJSONObject(i) ?: continue
-                val itemSe = item.optInt("se", 0)
-                val itemEp = item.optInt("ep", 0)
-                if (itemSe != targetSe || itemEp != targetEp) continue
-
-                val resourceLink = item.optString("resourceLink").trim()
-                if (!resourceLink.startsWith("http")) continue
-                val resSize = item.optLong("size", 0L)
-                val resDuration = item.optLong("duration", 0L)
-                if (isPlaceholderOrDummyStream(resourceLink, resSize, resDuration)) continue
-                val rawRes = item.optCleanString("resolutions")
-                    .ifBlank { item.optCleanString("resolution") }
-                    .ifBlank { item.optCleanString("quality") }
-                val resList = parseAllResolutions(rawRes)
-                val resFmt = if (resourceLink.contains(".m3u8", ignoreCase = true)) {
-                    "HLS"
-                } else if (resourceLink.contains(".mpd", ignoreCase = true)) {
-                    "DASH"
-                } else {
-                    "MP4"
-                }
-                val baseId = item.optString("resourceId", "res_${page}_$i")
-                val codec = item.optString("codecName", "")
-                if (resList.isEmpty()) {
-                    matched.add(
-                        MovieStream(
-                            id = baseId,
-                            resolution = "",
-                            format = resFmt,
-                            url = resourceLink,
-                            size = resSize,
-                            duration = resDuration,
-                            codecName = codec,
-                            headers = emptyMap()
-                        )
-                    )
-                } else {
-                    for (r in resList) {
-                        matched.add(
+                    val resourceLink = item.optString("resourceLink").trim()
+                    if (!resourceLink.startsWith("http")) continue
+                    val resSize = item.optLong("size", 0L)
+                    val resDuration = item.optLong("duration", 0L)
+                    if (isPlaceholderOrDummyStream(resourceLink, resSize, resDuration)) continue
+                    val rawRes = item.optCleanString("resolutions")
+                        .ifBlank { item.optCleanString("resolution") }
+                        .ifBlank { item.optCleanString("quality") }
+                    val resList = parseAllResolutions(rawRes)
+                    val resFmt = when {
+                        resourceLink.contains(".m3u8", ignoreCase = true) -> "HLS"
+                        resourceLink.contains(".mpd", ignoreCase = true) -> "DASH"
+                        else -> "MP4"
+                    }
+                    val baseId = item.optString("resourceId", "res_${page}_$i")
+                    val codec = item.optString("codecName", "")
+                    val bucket = built.getOrPut(itemSe to itemEp) { mutableListOf() }
+                    if (resList.isEmpty()) {
+                        bucket.add(
                             MovieStream(
-                                id = if (resList.size > 1) "${baseId}_${r}p" else baseId,
-                                resolution = "${r}P",
+                                id = baseId,
+                                resolution = "",
                                 format = resFmt,
                                 url = resourceLink,
                                 size = resSize,
@@ -1151,14 +1171,90 @@ object LookrApiClient {
                                 headers = emptyMap()
                             )
                         )
+                    } else {
+                        for (r in resList) {
+                            bucket.add(
+                                MovieStream(
+                                    id = if (resList.size > 1) "${baseId}_${r}p" else baseId,
+                                    resolution = "${r}P",
+                                    format = resFmt,
+                                    url = resourceLink,
+                                    size = resSize,
+                                    duration = resDuration,
+                                    codecName = codec,
+                                    headers = emptyMap()
+                                )
+                            )
+                        }
                     }
                 }
             }
-            val pager = dataObj.optJSONObject("pager")
-            val hasMore = pager?.optBoolean("hasMore", false) ?: false
-            if (!hasMore) break
+
+            val page1Url = "$GOGO_BFF_BASE_URL/subject/resource?subjectId=$subjectId&page=1&perPage=100"
+            val page1Root = fetchGogoJson(page1Url)
+            if (page1Root != null && page1Root.optInt("code", -1) == 0) {
+                val page1Data = page1Root.optJSONObject("data")
+                if (page1Data != null) {
+                    parsePageInto(page1Data, 1)
+                    val pager = page1Data.optJSONObject("pager")
+                    val hasMore = pager?.optBoolean("hasMore", false) ?: false
+                    if (hasMore) {
+                        val totalCount = pager?.optInt("totalCount", 0) ?: 0
+                        val perPage = (pager?.optInt("perPage", 100) ?: 100).coerceAtLeast(1)
+                        val estimatedPages = if (totalCount > 0) {
+                            ((totalCount + perPage - 1) / perPage).coerceIn(2, 8)
+                        } else {
+                            4
+                        }
+                        val nextPages = (2..estimatedPages).toList()
+                        for (batch in nextPages.chunked(4)) {
+                            val fetchedBatch = coroutineScope {
+                                batch.map { p ->
+                                    async(Dispatchers.IO) {
+                                        val url = "$GOGO_BFF_BASE_URL/subject/resource?subjectId=$subjectId&page=$p&perPage=100"
+                                        p to fetchGogoJson(url)
+                                    }
+                                }.awaitAll()
+                            }
+                            var stopPaging = false
+                            for ((p, root) in fetchedBatch) {
+                                if (root == null || root.optInt("code", -1) != 0) {
+                                    stopPaging = true
+                                    continue
+                                }
+                                val dObj = root.optJSONObject("data") ?: run {
+                                    stopPaging = true
+                                    continue
+                                }
+                                val arr = dObj.optJSONArray("list")
+                                if (arr == null || arr.length() == 0) {
+                                    stopPaging = true
+                                    continue
+                                }
+                                parsePageInto(dObj, p)
+                                if (dObj.optJSONObject("pager")?.optBoolean("hasMore", false) != true) {
+                                    stopPaging = true
+                                }
+                            }
+                            if (stopPaging) break
+                        }
+                    }
+                }
+            }
+
+            val immutable: Map<Pair<Int, Int>, List<MovieStream>> = built.mapValues { it.value.toList() }
+            if (immutable.isNotEmpty()) {
+                resourceIndexCache[subjectId] = TimedCacheEntry(immutable)
+            }
+            immutable
         }
-        return matched
+    }
+
+    private suspend fun fetchGogoResourceStreams(subjectId: String, se: Int, ep: Int): List<MovieStream> {
+        val targetSe = if (se < 0) 0 else se
+        val targetEp = if (ep < 0) 0 else ep
+        val index = fetchGogoResourceIndex(subjectId)
+        return index[targetSe to targetEp].orEmpty()
     }
 
     /**
@@ -1176,14 +1272,23 @@ object LookrApiClient {
         val cleanSubjectId = subjectId.trim().removePrefix("lookr_")
         if (cleanSubjectId.isBlank() && detailPath.isBlank()) return@withContext emptyList()
 
-        // 1. Primary live gogo-bff endpoints (exact se, ep only)
+        val cacheKey = "${cleanSubjectId}|${detailPath.trim()}|$se|$ep"
+        streamCache[cacheKey]?.takeIf { it.isFresh() }?.let { return@withContext it.value }
+
+        // 1. Primary live gogo-bff endpoints IN PARALLEL (exact se, ep only)
         if (cleanSubjectId.isNotBlank() && cleanSubjectId != "0") {
+            val (playInfoStreams, resourceStreams) = coroutineScope {
+                val playDeferred = async(Dispatchers.IO) {
+                    fetchGogoPlayInfoStreams(cleanSubjectId, se, ep)
+                }
+                val resDeferred = async(Dispatchers.IO) {
+                    fetchGogoResourceStreams(cleanSubjectId, se, ep)
+                }
+                playDeferred.await() to resDeferred.await()
+            }
             val combined = mutableListOf<MovieStream>()
-            val playInfoStreams = fetchGogoPlayInfoStreams(cleanSubjectId, se, ep)
             combined.addAll(playInfoStreams)
 
-            // Supplement with direct signed MP4 resource streams for the exact (se, ep)
-            val resourceStreams = fetchGogoResourceStreams(cleanSubjectId, se, ep)
             for (rs in resourceStreams) {
                 val rsRes = rs.resolution.filter { it.isDigit() }.toIntOrNull() ?: 0
                 if (combined.none {
@@ -1213,6 +1318,7 @@ object LookrApiClient {
                         deduped.add(s)
                     }
                 }
+                streamCache[cacheKey] = TimedCacheEntry(deduped)
                 return@withContext deduped
             }
         }

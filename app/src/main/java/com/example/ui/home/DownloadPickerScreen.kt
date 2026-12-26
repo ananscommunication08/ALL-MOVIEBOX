@@ -338,7 +338,6 @@ fun DownloadPickerScreen(
                 .map { normalizeQualityLabel(it.resolution) }
                 .distinct()
                 .sortedByDescending { qualityInt(it) }
-                .take(3)
             if (distinctQualities.isNotEmpty()) {
                 availableQualities = distinctQualities
                 if (!distinctQualities.contains(selectedQuality)) {
@@ -376,9 +375,10 @@ fun DownloadPickerScreen(
             return@LaunchedEffect
         }
 
-        // Series / Shorts batch-5 probing
-        val batches = episodeNumbers.chunked(5)
-        for ((batchIdx, batch) in batches.withIndex()) {
+        // Series / Shorts batch-8 probing with immediate per-episode UI updates
+        var didSyncQualities = false
+        val batches = episodeNumbers.chunked(8)
+        for (batch in batches) {
             if (probeGeneration != gen) break
             batch.forEach { ep ->
                 val k = "${activeSubjectId}_s${selectedSeason}_e${ep}_$selectedQuality"
@@ -387,21 +387,22 @@ fun DownloadPickerScreen(
                 }
             }
 
-            val results = batch.map { ep ->
+            batch.map { ep ->
                 coroutineScope.async {
                     val k = "${activeSubjectId}_s${selectedSeason}_e${ep}_$selectedQuality"
                     val existing = probeMap[k]
                     if (existing != null && !existing.isLoading && existing.url.isNotBlank()) {
-                        return@async k to existing
+                        return@async
                     }
                     val streams = fetchStreamsForTarget(activeSubjectId, activeDetailPath, selectedSeason, ep)
-                    if (batchIdx == 0 && ep == batch.firstOrNull() && streams.isNotEmpty()) {
+                    if (probeGeneration != gen) return@async
+                    if (!didSyncQualities && streams.isNotEmpty()) {
                         val quals = streams
                             .map { normalizeQualityLabel(it.resolution) }
                             .distinct()
                             .sortedByDescending { qualityInt(it) }
-                            .take(3)
                         if (quals.isNotEmpty()) {
+                            didSyncQualities = true
                             availableQualities = quals
                             if (!quals.contains(selectedQuality)) {
                                 selectedQuality = quals.firstOrNull { it == "720p" } ?: quals.first()
@@ -415,25 +416,26 @@ fun DownloadPickerScreen(
                         ?: streams.firstOrNull()
 
                     if (chosen == null || chosen.url.isBlank()) {
-                        k to PickerProbeInfo(isLoading = false, url = "", sizeBytes = 0L, isAvailable = false)
+                        probeMap[k] = PickerProbeInfo(isLoading = false, url = "", sizeBytes = 0L, isAvailable = false)
                     } else {
                         streamUrlMap["${selectedSeason}_${ep}_$selectedQuality"] = chosen.url
-                        val bytes = if (chosen.size > 0L) {
-                            chosen.size
+                        if (chosen.size > 0L) {
+                            probeMap[k] = PickerProbeInfo(isLoading = false, url = chosen.url, sizeBytes = chosen.size, isAvailable = true)
                         } else {
-                            downloadManager.probeStreamByteSize(
+                            // Publish availability right away, then fill in probed byte size immediately when returned.
+                            probeMap[k] = PickerProbeInfo(isLoading = false, url = chosen.url, sizeBytes = 0L, isAvailable = true)
+                            val bytes = downloadManager.probeStreamByteSize(
                                 url = chosen.url,
                                 resolution = qualityInt(selectedQuality),
                                 headers = movie.customHeaders
                             )
+                            if (probeGeneration == gen && bytes > 0L) {
+                                probeMap[k] = PickerProbeInfo(isLoading = false, url = chosen.url, sizeBytes = bytes, isAvailable = true)
+                            }
                         }
-                        k to PickerProbeInfo(isLoading = false, url = chosen.url, sizeBytes = bytes, isAvailable = true)
                     }
                 }
             }.awaitAll()
-
-            if (probeGeneration != gen) break
-            results.forEach { (k, info) -> probeMap[k] = info }
         }
     }
 

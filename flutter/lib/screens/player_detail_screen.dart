@@ -1723,6 +1723,7 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
     int? generation,
     bool? forcePlatformView,
     bool preferSoftwareDecoder = false,
+    int? forceAdaptiveCapHeight,
   }) async {
     final activeGen = generation ?? _streamLoadGeneration;
     _stopCurrentVideoImmediately();
@@ -1771,7 +1772,8 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
         effectiveFormat.toUpperCase() == 'HLS' ||
         url.toLowerCase().contains('.mpd') ||
         url.toLowerCase().contains('.m3u8');
-    final preferredMaxHeight = isAdaptive && effectiveRes > 0 ? effectiveRes : 0;
+    final preferredMaxHeight = forceAdaptiveCapHeight ??
+        (isAdaptive && effectiveRes > 0 ? effectiveRes : 0);
 
     ClayVideoController? pendingCtrl;
     try {
@@ -2079,20 +2081,28 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
         _handledHardwareLag = true;
         final pos = v.position;
         final nextGen = ++_streamLoadGeneration;
-        // Prefer same-resolution non-HEVC, else adaptive DASH/HLS (hardware-capped), else highest <=1080p.
-        final sameResAlt = remaining
-            .where((s) => s.numericResolution == _activeStreamResolution)
-            .firstOrNull;
-        final adaptiveAlt = remaining
-            .where((s) {
-              final f = s.format.toUpperCase();
-              return f == 'DASH' || f == 'HLS';
-            })
-            .firstOrNull;
+        // Only retry same resolution if explicitly H.264/AVC; otherwise jump to smooth <=1080p
+        // or cap adaptive DASH/HLS playback at 1080p so it can never bounce back to lagging 4K.
+        final sameResAvcAlt = remaining.where((s) {
+          if (s.numericResolution != _activeStreamResolution) return false;
+          final c = s.codecName.toLowerCase();
+          return c.contains('avc') || c.contains('264');
+        }).firstOrNull;
         final smoothLowerAlt = remaining
             .where((s) => s.numericResolution > 0 && s.numericResolution <= 1080)
             .firstOrNull;
-        final next = sameResAlt ?? smoothLowerAlt ?? adaptiveAlt ?? remaining.first;
+        final adaptiveAlt = remaining.where((s) {
+          final f = s.format.toUpperCase();
+          final u = s.url.toLowerCase();
+          return f == 'DASH' || f == 'HLS' || u.contains('.mpd') || u.contains('.m3u8');
+        }).firstOrNull;
+        final next = sameResAvcAlt ?? smoothLowerAlt ?? adaptiveAlt ?? remaining.first;
+        final nextIsAdaptive = next.format.toUpperCase() == 'DASH' ||
+            next.format.toUpperCase() == 'HLS' ||
+            next.url.toLowerCase().contains('.mpd') ||
+            next.url.toLowerCase().contains('.m3u8');
+        final capHeight =
+            (sameResAvcAlt == null && nextIsAdaptive) ? 1080 : null;
         _stopCurrentVideoImmediately();
         if (mounted) {
           setState(() => _selectedStream = next);
@@ -2108,10 +2118,11 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
           _startStreamUrl(
             next.url,
             formatHint: next.format,
-            resolutionHint: next.numericResolution,
+            resolutionHint: capHeight ?? next.numericResolution,
             seekTo: pos,
             fallbackQueue: remaining,
             generation: nextGen,
+            forceAdaptiveCapHeight: capHeight,
           ),
         );
         return;

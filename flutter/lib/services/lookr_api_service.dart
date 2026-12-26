@@ -38,7 +38,18 @@ class LookrApiService {
     'Accept': '*/*',
   };
 
+  static const Duration _cacheTtl = Duration(minutes: 5);
   static final Map<String, List<MovieStream>> _streamCache = {};
+  static final Map<String, DateTime> _streamCacheAt = {};
+  static final Map<String, SubjectDetailResult> _subjectDetailCache = {};
+  static final Map<String, DateTime> _subjectDetailCacheAt = {};
+  static final Map<String, Map<String, List<MovieStream>>> _resourceIndexCache = {};
+  static final Map<String, DateTime> _resourceIndexCacheAt = {};
+  static final Map<String, Future<Map<String, List<MovieStream>>>>
+      _resourceInFlight = {};
+
+  static bool _isCacheFresh(DateTime? ts) =>
+      ts != null && DateTime.now().difference(ts) < _cacheTtl;
 
   static const List<LookrCategory> categories = [
     LookrCategory(
@@ -148,6 +159,11 @@ class LookrApiService {
 
   static void clearStreamCache() {
     _streamCache.clear();
+    _streamCacheAt.clear();
+    _resourceIndexCache.clear();
+    _resourceIndexCacheAt.clear();
+    _subjectDetailCache.clear();
+    _subjectDetailCacheAt.clear();
   }
 
   static bool isPlaceholderOrDummyStream(
@@ -184,6 +200,9 @@ class LookrApiService {
   static Future<String> refreshSessionToken({bool forceRefresh = true}) {
     if (forceRefresh) {
       _streamCache.clear();
+      _streamCacheAt.clear();
+      _resourceIndexCache.clear();
+      _resourceIndexCacheAt.clear();
     }
     return ensureAuthBearer(forceRefresh: forceRefresh);
   }
@@ -230,6 +249,10 @@ class LookrApiService {
             if (bearer.isNotEmpty) {
               _cachedBearer = bearer;
               _hasRefreshedThisSession = true;
+              _streamCache.clear();
+              _streamCacheAt.clear();
+              _resourceIndexCache.clear();
+              _resourceIndexCacheAt.clear();
               return bearer;
             }
           }
@@ -915,13 +938,10 @@ class LookrApiService {
     final cleanPath = detailPath.trim();
     if (cleanPath.isEmpty && cleanSid.isEmpty) return null;
 
-    // 1. Primary live gogo-bff endpoint (subject/get + season-info)
-    SubjectDetailResult? gogoDetail;
-    if (cleanSid.isNotEmpty && cleanSid != '0') {
-      final fetched = await _fetchGogoSubjectDetail(cleanSid, cleanPath);
-      if (fetched != null && fetched.title.isNotEmpty) {
-        gogoDetail = fetched;
-      }
+    final cacheKey = '$cleanSid|$cleanPath';
+    if (_isCacheFresh(_subjectDetailCacheAt[cacheKey]) &&
+        _subjectDetailCache.containsKey(cacheKey)) {
+      return _subjectDetailCache[cacheKey];
     }
 
     Future<SubjectDetailResult?> runCall(String dPath, String sId) async {
@@ -1143,23 +1163,33 @@ class LookrApiService {
       }
     }
 
-    SubjectDetailResult? h5Res;
+    // Run primary gogo-bff detail and H5 detail enrichment IN PARALLEL.
+    final parallelResults = await Future.wait<SubjectDetailResult?>([
+      (cleanSid.isNotEmpty && cleanSid != '0')
+          ? _fetchGogoSubjectDetail(cleanSid, cleanPath).then(
+              (fetched) =>
+                  (fetched != null && fetched.title.isNotEmpty) ? fetched : null,
+            )
+          : Future<SubjectDetailResult?>.value(null),
+      runCall(cleanPath, cleanSid),
+    ]);
+    final gogoDetail = parallelResults[0];
+    SubjectDetailResult? h5Res = parallelResults[1];
     final targetPath = (gogoDetail != null && gogoDetail.detailPath.isNotEmpty)
         ? gogoDetail.detailPath
         : cleanPath;
     final targetSid = (gogoDetail != null && gogoDetail.subjectId.isNotEmpty)
         ? gogoDetail.subjectId
         : cleanSid;
-    if (gogoDetail == null ||
-        gogoDetail.dubs.isEmpty ||
-        gogoDetail.corner.isEmpty) {
-      h5Res = await runCall(targetPath, targetSid);
-      if (h5Res == null && targetPath.isNotEmpty && targetSid.isNotEmpty) {
-        h5Res = await runCall('', targetSid);
-        h5Res ??= await runCall(targetPath, '');
-      }
+    if (gogoDetail == null &&
+        h5Res == null &&
+        targetPath.isNotEmpty &&
+        targetSid.isNotEmpty) {
+      h5Res = await runCall('', targetSid);
+      h5Res ??= await runCall(targetPath, '');
     }
 
+    SubjectDetailResult? finalResult;
     if (gogoDetail != null) {
       final mergedDubs =
           gogoDetail.dubs.isNotEmpty ? gogoDetail.dubs : (h5Res?.dubs ?? const []);
@@ -1174,7 +1204,7 @@ class LookrApiService {
       final mergedSeasons = gogoDetail.seasons.isNotEmpty
           ? gogoDetail.seasons
           : (h5Res?.seasons ?? const []);
-      return SubjectDetailResult(
+      finalResult = SubjectDetailResult(
         subjectId: gogoDetail.subjectId,
         subjectType: gogoDetail.subjectType,
         title: gogoDetail.title,
@@ -1203,8 +1233,21 @@ class LookrApiService {
         source: gogoDetail.source,
         dubs: mergedDubs,
       );
+    } else {
+      finalResult = h5Res;
     }
-    return h5Res;
+
+    if (finalResult != null && finalResult.title.isNotEmpty) {
+      final now = DateTime.now();
+      _subjectDetailCache[cacheKey] = finalResult;
+      _subjectDetailCacheAt[cacheKey] = now;
+      if (finalResult.subjectId.isNotEmpty) {
+        final realKey = '${finalResult.subjectId}|${finalResult.detailPath}';
+        _subjectDetailCache[realKey] = finalResult;
+        _subjectDetailCacheAt[realKey] = now;
+      }
+    }
+    return finalResult;
   }
 
   static List<DubLanguage> _parseLookrDubs(
@@ -1399,86 +1442,70 @@ class LookrApiService {
     return out;
   }
 
-  static Future<List<MovieStream>> _fetchGogoResourceStreams(
+  static Future<Map<String, List<MovieStream>>> _fetchGogoResourceIndex(
     String subjectId,
-    int se,
-    int ep,
-  ) async {
-    final matched = <MovieStream>[];
-    final targetSe = se < 0 ? 0 : se;
-    final targetEp = ep < 0 ? 0 : ep;
-
-    for (var page = 1; page <= 40; page++) {
-      final uri = Uri.parse('$_gogoBffBaseUrl/subject/resource').replace(
-        queryParameters: {
-          'subjectId': subjectId,
-          'page': page.toString(),
-          'perPage': '20',
-        },
+  ) {
+    if (_isCacheFresh(_resourceIndexCacheAt[subjectId]) &&
+        _resourceIndexCache.containsKey(subjectId)) {
+      return Future<Map<String, List<MovieStream>>>.value(
+        _resourceIndexCache[subjectId]!,
       );
-      final root = await _fetchGogoJson(uri);
-      if (root == null || root['code'] != 0) break;
-      final data = root['data'];
-      if (data is! Map<String, dynamic>) break;
-      final listArr = data['list'];
-      if (listArr is! List || listArr.isEmpty) break;
+    }
+    final existing = _resourceInFlight[subjectId];
+    if (existing != null) return existing;
 
-      for (var i = 0; i < listArr.length; i++) {
-        final item = listArr[i];
-        if (item is! Map<String, dynamic>) continue;
-        final itemSe = item['se'] is int
-            ? item['se'] as int
-            : (int.tryParse('${item['se'] ?? 0}') ?? 0);
-        final itemEp = item['ep'] is int
-            ? item['ep'] as int
-            : (int.tryParse('${item['ep'] ?? 0}') ?? 0);
-        if (itemSe != targetSe || itemEp != targetEp) continue;
+    final future = () async {
+      final index = <String, List<MovieStream>>{};
 
-        final resourceLink = _optCleanString(item, 'resourceLink');
-        if (!resourceLink.startsWith('http')) continue;
-        final sizeVal = item['size'] is int
-            ? item['size'] as int
-            : int.tryParse((item['size'] ?? '').toString()) ?? 0;
-        final durVal = item['duration'] is int
-            ? item['duration'] as int
-            : int.tryParse((item['duration'] ?? '').toString()) ?? 0;
-        if (isPlaceholderOrDummyStream(
-          resourceLink,
-          size: sizeVal,
-          duration: durVal,
-        )) {
-          continue;
-        }
-        final rawRes = _optCleanString(item, 'resolutions').isNotEmpty
-            ? _optCleanString(item, 'resolutions')
-            : (_optCleanString(item, 'resolution').isNotEmpty
-                ? _optCleanString(item, 'resolution')
-                : _optCleanString(item, 'quality'));
-        final resList = _parseAllResolutions(rawRes);
-        final lowerLink = resourceLink.toLowerCase();
-        final fmt = lowerLink.contains('.m3u8')
-            ? 'HLS'
-            : (lowerLink.contains('.mpd') ? 'DASH' : 'MP4');
-        final baseId = _optCleanString(item, 'resourceId', fallback: 'res_${page}_$i');
-        final codecName = _optCleanString(item, 'codecName');
-        if (resList.isEmpty) {
-          matched.add(
-            MovieStream(
-              id: baseId,
-              resolution: '',
-              format: fmt,
-              url: resourceLink,
-              size: sizeVal,
-              duration: durVal,
-              codecName: codecName,
-            ),
-          );
-        } else {
-          for (final res in resList) {
-            matched.add(
+      void parsePage(Map<String, dynamic> data, int page) {
+        final listArr = data['list'];
+        if (listArr is! List) return;
+        for (var i = 0; i < listArr.length; i++) {
+          final item = listArr[i];
+          if (item is! Map<String, dynamic>) continue;
+          final rawSe = item['se'] is int
+              ? item['se'] as int
+              : (int.tryParse('${item['se'] ?? 0}') ?? 0);
+          final rawEp = item['ep'] is int
+              ? item['ep'] as int
+              : (int.tryParse('${item['ep'] ?? 0}') ?? 0);
+          final itemSe = rawSe < 0 ? 0 : rawSe;
+          final itemEp = rawEp < 0 ? 0 : rawEp;
+
+          final resourceLink = _optCleanString(item, 'resourceLink');
+          if (!resourceLink.startsWith('http')) continue;
+          final sizeVal = item['size'] is int
+              ? item['size'] as int
+              : int.tryParse((item['size'] ?? '').toString()) ?? 0;
+          final durVal = item['duration'] is int
+              ? item['duration'] as int
+              : int.tryParse((item['duration'] ?? '').toString()) ?? 0;
+          if (isPlaceholderOrDummyStream(
+            resourceLink,
+            size: sizeVal,
+            duration: durVal,
+          )) {
+            continue;
+          }
+          final rawRes = _optCleanString(item, 'resolutions').isNotEmpty
+              ? _optCleanString(item, 'resolutions')
+              : (_optCleanString(item, 'resolution').isNotEmpty
+                  ? _optCleanString(item, 'resolution')
+                  : _optCleanString(item, 'quality'));
+          final resList = _parseAllResolutions(rawRes);
+          final lowerLink = resourceLink.toLowerCase();
+          final fmt = lowerLink.contains('.m3u8')
+              ? 'HLS'
+              : (lowerLink.contains('.mpd') ? 'DASH' : 'MP4');
+          final baseId =
+              _optCleanString(item, 'resourceId', fallback: 'res_${page}_$i');
+          final codecName = _optCleanString(item, 'codecName');
+          final bucket = index.putIfAbsent('$itemSe:$itemEp', () => <MovieStream>[]);
+          if (resList.isEmpty) {
+            bucket.add(
               MovieStream(
-                id: resList.length > 1 ? '${baseId}_${res}p' : baseId,
-                resolution: '$res',
+                id: baseId,
+                resolution: '',
                 format: fmt,
                 url: resourceLink,
                 size: sizeVal,
@@ -1486,15 +1513,125 @@ class LookrApiService {
                 codecName: codecName,
               ),
             );
+          } else {
+            for (final res in resList) {
+              bucket.add(
+                MovieStream(
+                  id: resList.length > 1 ? '${baseId}_${res}p' : baseId,
+                  resolution: '$res',
+                  format: fmt,
+                  url: resourceLink,
+                  size: sizeVal,
+                  duration: durVal,
+                  codecName: codecName,
+                ),
+              );
+            }
           }
         }
       }
 
-      final pager = data['pager'];
-      final hasMore = pager is Map<String, dynamic> && pager['hasMore'] == true;
-      if (!hasMore) break;
-    }
-    return matched;
+      try {
+        final page1Uri = Uri.parse('$_gogoBffBaseUrl/subject/resource').replace(
+          queryParameters: {
+            'subjectId': subjectId,
+            'page': '1',
+            'perPage': '100',
+          },
+        );
+        final page1Root = await _fetchGogoJson(page1Uri);
+        if (page1Root != null && page1Root['code'] == 0) {
+          final page1Data = page1Root['data'];
+          if (page1Data is Map<String, dynamic>) {
+            parsePage(page1Data, 1);
+            final pager = page1Data['pager'];
+            final hasMore =
+                pager is Map<String, dynamic> && pager['hasMore'] == true;
+            if (hasMore) {
+              final rawTotal = pager['totalCount'];
+              final totalCount = rawTotal is int
+                  ? rawTotal
+                  : (int.tryParse('${rawTotal ?? 0}') ?? 0);
+              final rawPerPage = pager['perPage'];
+              final parsedPerPage = rawPerPage is int
+                  ? rawPerPage
+                  : (int.tryParse('${rawPerPage ?? 100}') ?? 100);
+              final perPage = parsedPerPage < 1 ? 100 : parsedPerPage;
+              final estPages = totalCount > 0
+                  ? ((totalCount + perPage - 1) ~/ perPage).clamp(2, 8)
+                  : 4;
+              final nextPages = [for (var p = 2; p <= estPages; p++) p];
+              for (var i = 0; i < nextPages.length; i += 4) {
+                final batch = nextPages.sublist(
+                  i,
+                  (i + 4).clamp(0, nextPages.length),
+                );
+                final responses = await Future.wait(
+                  batch.map((p) async {
+                    final uri =
+                        Uri.parse('$_gogoBffBaseUrl/subject/resource').replace(
+                      queryParameters: {
+                        'subjectId': subjectId,
+                        'page': p.toString(),
+                        'perPage': '100',
+                      },
+                    );
+                    return (p, await _fetchGogoJson(uri));
+                  }),
+                );
+                var stop = false;
+                for (final pair in responses) {
+                  final p = pair.$1;
+                  final root = pair.$2;
+                  if (root == null || root['code'] != 0) {
+                    stop = true;
+                    continue;
+                  }
+                  final data = root['data'];
+                  if (data is! Map<String, dynamic>) {
+                    stop = true;
+                    continue;
+                  }
+                  final listArr = data['list'];
+                  if (listArr is! List || listArr.isEmpty) {
+                    stop = true;
+                    continue;
+                  }
+                  parsePage(data, p);
+                  final pg = data['pager'];
+                  if (!(pg is Map<String, dynamic> && pg['hasMore'] == true)) {
+                    stop = true;
+                  }
+                }
+                if (stop) break;
+              }
+            }
+          }
+        }
+      } catch (_) {}
+
+      if (index.isNotEmpty) {
+        _resourceIndexCache[subjectId] = index;
+        _resourceIndexCacheAt[subjectId] = DateTime.now();
+      }
+      return index;
+    }().whenComplete(() {
+      _resourceInFlight.remove(subjectId);
+    });
+
+    _resourceInFlight[subjectId] = future;
+    return future;
+  }
+
+  static Future<List<MovieStream>> _fetchGogoResourceStreams(
+    String subjectId,
+    int se,
+    int ep,
+  ) async {
+    final targetSe = se < 0 ? 0 : se;
+    final targetEp = ep < 0 ? 0 : ep;
+    final index = await _fetchGogoResourceIndex(subjectId);
+    return index['$targetSe:$targetEp'] ?? const [];
   }
 
   static Future<List<MovieStream>> fetchStreams({
@@ -1509,16 +1646,21 @@ class LookrApiService {
 
     final cacheKey = '${sid}_${dpath}_${se}_$ep';
     final cached = _streamCache[cacheKey];
-    if (cached != null && cached.isNotEmpty) return cached;
+    if (cached != null &&
+        cached.isNotEmpty &&
+        _isCacheFresh(_streamCacheAt[cacheKey])) {
+      return cached;
+    }
 
-    // 1. Primary live gogo-bff endpoints (exact se, ep only — no alternate episode/season fallback)
+    // 1. Primary live gogo-bff endpoints IN PARALLEL (exact se, ep only)
     if (sid.isNotEmpty && sid != '0') {
-      final combined = <MovieStream>[];
-      final playInfoStreams = await _fetchGogoPlayInfoStreams(sid, se, ep);
-      combined.addAll(playInfoStreams);
+      final results = await Future.wait<List<MovieStream>>([
+        _fetchGogoPlayInfoStreams(sid, se, ep),
+        _fetchGogoResourceStreams(sid, se, ep),
+      ]);
+      final combined = <MovieStream>[...results[0]];
 
-      final resourceStreams = await _fetchGogoResourceStreams(sid, se, ep);
-      for (final rs in resourceStreams) {
+      for (final rs in results[1]) {
         if (!combined.any(
           (c) =>
               c.url == rs.url &&
@@ -1532,6 +1674,7 @@ class LookrApiService {
         final normalized = MovieStream.normalizeTopQualities(combined);
         if (normalized.isNotEmpty) {
           _streamCache[cacheKey] = normalized;
+          _streamCacheAt[cacheKey] = DateTime.now();
           return normalized;
         }
       }

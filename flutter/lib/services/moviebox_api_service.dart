@@ -9,6 +9,10 @@ import 'storytv_api_service.dart';
 class MovieBoxApiService {
   MovieBoxApiService._();
 
+  static const Duration _detailCacheTtl = Duration(minutes: 5);
+  static final Map<String, SubjectDetailResult> _subjectDetailCache = {};
+  static final Map<String, DateTime> _subjectDetailCacheAt = {};
+
   static const String _homeUrl =
       'https://h5-api.aoneroom.com/wefeed-h5api-bff/home';
   static const String _rankingUrl =
@@ -366,6 +370,34 @@ class MovieBoxApiService {
     final sid = fallbackSubjectId.trim().replaceFirst(RegExp(r'^lookr_'), '');
     if (path.isEmpty && sid.isEmpty) return null;
 
+    final cacheKey = '$sid|$path';
+    final cachedAt = _subjectDetailCacheAt[cacheKey];
+    if (cachedAt != null &&
+        DateTime.now().difference(cachedAt) < _detailCacheTtl &&
+        _subjectDetailCache.containsKey(cacheKey)) {
+      return _subjectDetailCache[cacheKey];
+    }
+
+    // H5 detail endpoint is frequently blocked (403); fetch fast live Lookr gogo-bff detail FIRST
+    // (which uses Lookr's freshly refreshed API token) so detail screens open immediately.
+    try {
+      final lookrDetail = await LookrApiService.fetchSubjectDetail(
+        detailPath: path,
+        subjectId: sid,
+      );
+      if (lookrDetail != null && lookrDetail.title.isNotEmpty) {
+        final now = DateTime.now();
+        _subjectDetailCache[cacheKey] = lookrDetail;
+        _subjectDetailCacheAt[cacheKey] = now;
+        if (lookrDetail.subjectId.isNotEmpty) {
+          final realKey = '${lookrDetail.subjectId}|${lookrDetail.detailPath}';
+          _subjectDetailCache[realKey] = lookrDetail;
+          _subjectDetailCacheAt[realKey] = now;
+        }
+        return lookrDetail;
+      }
+    } catch (_) {}
+
     // Always use Lookr's freshly refreshed API token for MovieBox detail requests.
     var lookrBearer = await LookrApiService.ensureAuthBearer(forceRefresh: false);
 
@@ -373,10 +405,8 @@ class MovieBoxApiService {
     if (path.isNotEmpty) {
       final enc = Uri.encodeQueryComponent(path);
       urls.add('$_detailUrl?detailPath=$enc');
-      urls.add('$_detailUrlFallback?detailPath=$enc');
     } else if (sid.isNotEmpty && sid != '0') {
       urls.add('$_detailUrl?subjectId=$sid');
-      urls.add('$_detailUrlFallback?subjectId=$sid');
     }
 
     final refererUrl = path.isNotEmpty
@@ -400,7 +430,7 @@ class MovieBoxApiService {
           };
           final resp = await http
               .get(Uri.parse(url), headers: headers)
-              .timeout(const Duration(seconds: 12));
+              .timeout(const Duration(seconds: 6));
           if (attempt == 0 && LookrApiService.isAuthExpiredResponse(resp)) {
             lookrBearer =
                 await LookrApiService.ensureAuthBearer(forceRefresh: true);
@@ -626,17 +656,6 @@ class MovieBoxApiService {
         }
       }
     }
-
-    // Fallback to Lookr gogo-bff detail (uses Lookr's fresh API token)
-    try {
-      final lookrDetail = await LookrApiService.fetchSubjectDetail(
-        detailPath: path,
-        subjectId: sid,
-      );
-      if (lookrDetail != null && lookrDetail.title.isNotEmpty) {
-        return lookrDetail;
-      }
-    } catch (_) {}
 
     return null;
   }

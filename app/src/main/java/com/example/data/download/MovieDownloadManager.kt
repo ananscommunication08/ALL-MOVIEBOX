@@ -435,6 +435,8 @@ class MovieDownloadManager private constructor(private val context: Context) {
         }.sortedWith(compareBy({ it.seasonNumber }, { it.episodeNumber }))
     }
 
+    private val probedByteSizeCache = ConcurrentHashMap<String, Long>()
+
     suspend fun probeStreamByteSize(
         url: String,
         bandwidth: Long = 0L,
@@ -443,6 +445,8 @@ class MovieDownloadManager private constructor(private val context: Context) {
     ): Long = withContext(Dispatchers.IO) {
         val trimmed = url.trim()
         if (trimmed.isBlank()) return@withContext 0L
+        val cacheKey = "$trimmed|$resolution"
+        probedByteSizeCache[cacheKey]?.let { if (it > 0L) return@withContext it }
         try {
             if (isHlsUrl(trimmed)) {
                 val masterText = fetchTextWithFallback(trimmed, headers) ?: return@withContext 0L
@@ -507,27 +511,39 @@ class MovieDownloadManager private constructor(private val context: Context) {
                 }
 
                 if (totalDurationSec > 0.0 && resolvedBw > 0L) {
-                    return@withContext ((totalDurationSec * resolvedBw) / 8.0).toLong()
+                    val est = ((totalDurationSec * resolvedBw) / 8.0).toLong()
+                    if (est > 0L) probedByteSizeCache[cacheKey] = est
+                    return@withContext est
                 }
                 if (segments.isNotEmpty()) {
                     val segLen = probeDirectContentLength(segments.first(), headers)
                     if (segLen > 0L) {
-                        return@withContext segLen * segments.size
+                        val est = segLen * segments.size
+                        probedByteSizeCache[cacheKey] = est
+                        return@withContext est
                     }
                 }
                 if (totalDurationSec > 0.0) {
                     val estBitrate = when {
+                        resolution >= 2160 -> 8_500_000L
+                        resolution >= 1440 -> 4_500_000L
                         resolution >= 1080 -> 2_000_000L
                         resolution >= 720 -> 1_150_000L
                         resolution >= 540 -> 750_000L
                         else -> 500_000L
                     }
-                    return@withContext ((totalDurationSec * estBitrate) / 8.0).toLong()
+                    val est = ((totalDurationSec * estBitrate) / 8.0).toLong()
+                    if (est > 0L) probedByteSizeCache[cacheKey] = est
+                    return@withContext est
                 }
                 return@withContext 0L
             }
 
-            return@withContext probeDirectContentLength(trimmed, headers)
+            val directLen = probeDirectContentLength(trimmed, headers)
+            if (directLen > 0L) {
+                probedByteSizeCache[cacheKey] = directLen
+            }
+            return@withContext directLen
         } catch (_: Exception) {
             return@withContext 0L
         }

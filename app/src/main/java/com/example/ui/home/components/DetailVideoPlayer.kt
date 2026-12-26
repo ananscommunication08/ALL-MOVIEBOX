@@ -1027,7 +1027,7 @@ fun DetailVideoPlayer(
         val builder = trackSelector.buildUponParameters()
             .setMaxVideoFrameRate(Int.MAX_VALUE)
             .setMaxVideoBitrate(Int.MAX_VALUE)
-            .setExceedVideoConstraintsIfNecessary(true)
+            .setExceedVideoConstraintsIfNecessary(!isAdaptive)
             .setExceedRendererCapabilitiesIfNecessary(!isAdaptive)
         if (isAdaptive && height > 0) {
             builder
@@ -1053,8 +1053,8 @@ fun DetailVideoPlayer(
             .setBufferDurationsMs(
                 15_000, // minBufferMs for smooth high-bitrate >1080p playback
                 50_000, // maxBufferMs
-                2_500,  // bufferForPlaybackMs
-                5_000   // bufferForPlaybackAfterRebufferMs
+                1_000,  // bufferForPlaybackMs (fast play start)
+                2_500   // bufferForPlaybackAfterRebufferMs
             )
             .setTargetBufferBytes(128 * 1024 * 1024)
             .setBackBuffer(10_000, true)
@@ -1078,6 +1078,76 @@ fun DetailVideoPlayer(
 
     // Attach ExoPlayer Listener
     DisposableEffect(exoPlayer) {
+        val hardwareLagHandledUrls = mutableSetOf<String>()
+        var activeDecoderName = ""
+        var activeShortSideHeight = 0
+        var cumulativeDroppedFrames = 0
+        var cumulativeDropElapsedMs = 0L
+
+        fun switchAwayFromLaggingStream(reason: String) {
+            val failedUrl = activeStreamUrl
+            if (failedUrl.isBlank() || activeShortSideHeight <= 1080) return
+            if (!hardwareLagHandledUrls.add(failedUrl)) return
+            val updatedTried = triedStreamUrls + failedUrl
+            triedStreamUrls = updatedTried
+            val candidates = resolvedStreams.filter { it.url.isNotBlank() && it.url !in updatedTried }
+            if (candidates.isEmpty()) {
+                // Single adaptive stream: cap track selector down to 1080p immediately.
+                val isAdaptiveActive = activeFormat.equals("DASH", ignoreCase = true) ||
+                    activeFormat.equals("HLS", ignoreCase = true) ||
+                    failedUrl.contains(".mpd", ignoreCase = true) ||
+                    failedUrl.contains(".m3u8", ignoreCase = true)
+                if (isAdaptiveActive) {
+                    applyTrackHeightCap(activeFormat, failedUrl, "1080")
+                    Toast.makeText(context, "Switched to smooth 1080p playback", Toast.LENGTH_SHORT).show()
+                }
+                return
+            }
+            // Only retry same resolution if it is explicitly H.264/AVC (avoid jumping 4K MP4 -> lagging 4K DASH).
+            val sameResAvcAlt = candidates.firstOrNull {
+                (extractResolutionHeight(it.resolution).toIntOrNull() ?: 0) == activeShortSideHeight &&
+                    (it.codecName.contains("avc", ignoreCase = true) || it.codecName.contains("264", ignoreCase = true))
+            }
+            val smoothLowerAlt = candidates
+                .filter { (extractResolutionHeight(it.resolution).toIntOrNull() ?: 0) in 144..1080 }
+                .maxByOrNull { extractResolutionHeight(it.resolution).toIntOrNull() ?: 0 }
+            val adaptiveAlt = candidates.firstOrNull {
+                it.format.equals("DASH", ignoreCase = true) || it.format.equals("HLS", ignoreCase = true)
+            }
+            val nextStream = sameResAvcAlt ?: smoothLowerAlt ?: adaptiveAlt ?: candidates.first()
+            val isNextAdaptive = nextStream.format.equals("DASH", ignoreCase = true) ||
+                nextStream.format.equals("HLS", ignoreCase = true) ||
+                nextStream.url.contains(".mpd", ignoreCase = true) ||
+                nextStream.url.contains(".m3u8", ignoreCase = true)
+            val effectiveCapRes = if (sameResAvcAlt == null && isNextAdaptive) "1080" else nextStream.resolution
+            val resumePos = exoPlayer.currentPosition.coerceAtLeast(0L)
+            activeStreamHeaders = nextStream.headers
+            activeFormat = nextStream.format
+            activeStreamUrl = nextStream.url
+            applyTrackHeightCap(nextStream.format, nextStream.url, effectiveCapRes)
+            val nextRes = if (sameResAvcAlt == null && isNextAdaptive) "1080" else extractResolutionHeight(nextStream.resolution)
+            val nextDisplay = formatResolutionDisplay(nextRes)
+            currentActiveVideoQuality = nextDisplay
+            tempSelectedVideoQuality = nextDisplay
+            playbackError = null
+            isBuffering = true
+            Toast.makeText(context, "Switched to smooth hardware playback", Toast.LENGTH_SHORT).show()
+            scope.launch {
+                try {
+                    val altHeaders = if (movie.source.equals("lookr", ignoreCase = true)) {
+                        com.example.data.api.LookrApiClient.LOOKR_VIDEO_HEADERS + nextStream.headers
+                    } else {
+                        movie.customHeaders + nextStream.headers
+                    }
+                    val ms = createMediaSource(context, nextStream.url, nextStream.format, altHeaders)
+                    exoPlayer.setMediaSource(ms)
+                    exoPlayer.prepare()
+                    if (resumePos > 0L) exoPlayer.seekTo(resumePos)
+                    exoPlayer.play()
+                } catch (_: Exception) {}
+            }
+        }
+
         val listener = object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
                 when (state) {
@@ -1118,6 +1188,12 @@ fun DetailVideoPlayer(
                 val effH = if (rot == 90 || rot == 270) videoSize.width else videoSize.height
                 if (effW > 0 && effH > 0) {
                     isVideoPortrait = effH > effW
+                    activeShortSideHeight = minOf(effW, effH)
+                    if (activeShortSideHeight > 1080 &&
+                        VideoHardwareHelper.isSoftwareDecoderName(activeDecoderName)
+                    ) {
+                        switchAwayFromLaggingStream("software_decoder")
+                    }
                 }
             }
 
@@ -1284,58 +1360,6 @@ fun DetailVideoPlayer(
                 }
             }
         }
-        val hardwareLagHandledUrls = mutableSetOf<String>()
-        var activeDecoderName = ""
-        var activeShortSideHeight = 0
-        var cumulativeDroppedFrames = 0
-        var cumulativeDropElapsedMs = 0L
-
-        fun switchAwayFromLaggingStream(reason: String) {
-            val failedUrl = activeStreamUrl
-            if (failedUrl.isBlank() || activeShortSideHeight <= 1080) return
-            if (!hardwareLagHandledUrls.add(failedUrl)) return
-            val updatedTried = triedStreamUrls + failedUrl
-            triedStreamUrls = updatedTried
-            val candidates = resolvedStreams.filter { it.url.isNotBlank() && it.url !in updatedTried }
-            if (candidates.isEmpty()) return
-            val sameResAlt = candidates.firstOrNull {
-                (extractResolutionHeight(it.resolution).toIntOrNull() ?: 0) == activeShortSideHeight
-            }
-            val smoothLowerAlt = candidates
-                .filter { (extractResolutionHeight(it.resolution).toIntOrNull() ?: 0) in 144..1080 }
-                .maxByOrNull { extractResolutionHeight(it.resolution).toIntOrNull() ?: 0 }
-            val adaptiveAlt = candidates.firstOrNull {
-                it.format.equals("DASH", ignoreCase = true) || it.format.equals("HLS", ignoreCase = true)
-            }
-            val nextStream = sameResAlt ?: smoothLowerAlt ?: adaptiveAlt ?: candidates.first()
-            val resumePos = exoPlayer.currentPosition.coerceAtLeast(0L)
-            activeStreamHeaders = nextStream.headers
-            activeFormat = nextStream.format
-            activeStreamUrl = nextStream.url
-            applyTrackHeightCap(nextStream.format, nextStream.url, nextStream.resolution)
-            val nextRes = extractResolutionHeight(nextStream.resolution)
-            val nextDisplay = formatResolutionDisplay(nextRes)
-            currentActiveVideoQuality = nextDisplay
-            tempSelectedVideoQuality = nextDisplay
-            playbackError = null
-            isBuffering = true
-            Toast.makeText(context, "Switched to smooth hardware playback", Toast.LENGTH_SHORT).show()
-            scope.launch {
-                try {
-                    val altHeaders = if (movie.source.equals("lookr", ignoreCase = true)) {
-                        com.example.data.api.LookrApiClient.LOOKR_VIDEO_HEADERS + nextStream.headers
-                    } else {
-                        movie.customHeaders + nextStream.headers
-                    }
-                    val ms = createMediaSource(context, nextStream.url, nextStream.format, altHeaders)
-                    exoPlayer.setMediaSource(ms)
-                    exoPlayer.prepare()
-                    if (resumePos > 0L) exoPlayer.seekTo(resumePos)
-                    exoPlayer.play()
-                } catch (_: Exception) {}
-            }
-        }
-
         val analyticsListener = object : AnalyticsListener {
             override fun onVideoDecoderInitialized(
                 eventTime: AnalyticsListener.EventTime,
@@ -1363,16 +1387,19 @@ fun DetailVideoPlayer(
                     if (f.width > 0 && f.height > 0) minOf(f.width, f.height) else 0
                 } ?: 0
                 if (fmtHeight > 0) activeShortSideHeight = fmtHeight
+                val safeElapsed = elapsedMs.coerceAtLeast(1L)
+                val instantDropRateFps = droppedFrames * 1000.0 / safeElapsed
                 cumulativeDroppedFrames += droppedFrames
-                cumulativeDropElapsedMs += elapsedMs.coerceAtLeast(0L)
+                cumulativeDropElapsedMs += safeElapsed
+                val cumulativeDropRateFps = cumulativeDroppedFrames * 1000.0 / cumulativeDropElapsedMs.coerceAtLeast(1L)
                 if (activeShortSideHeight > 1080 &&
-                    ((droppedFrames >= 12 && elapsedMs <= 2000L) ||
-                        (cumulativeDroppedFrames >= 24 && cumulativeDropElapsedMs <= 4500L))
+                    ((droppedFrames >= 8 && instantDropRateFps >= 5.0) ||
+                        (cumulativeDroppedFrames >= 14 && cumulativeDropRateFps >= 5.0))
                 ) {
                     cumulativeDroppedFrames = 0
                     cumulativeDropElapsedMs = 0L
                     switchAwayFromLaggingStream("dropped_frames")
-                } else if (cumulativeDropElapsedMs > 4500L) {
+                } else if (cumulativeDropElapsedMs > 10_000L) {
                     cumulativeDroppedFrames = 0
                     cumulativeDropElapsedMs = 0L
                 }
