@@ -328,13 +328,18 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
         unawaited(_loadMovieStreamsBackground());
       } else {
         _probeStreamSizes(_streams);
+        final needsRefresh = _streams.any(
+          (s) => s.id.startsWith('manifest_') || s.size < 65536,
+        );
+        if (needsRefresh) {
+          unawaited(_loadMovieStreamsBackground());
+        }
       }
       return;
     }
 
     if (widget.initialEpisodeStreams.isNotEmpty) {
       _probeSelectedQualitySizes();
-      return;
     }
 
     unawaited(_loadSeriesEpisodeStreamsBatch());
@@ -377,12 +382,18 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
     }
 
     if (!mounted || gen != _fetchGeneration || fetched.isEmpty) return;
-    fetched.sort((a, b) => b.numericResolution.compareTo(a.numericResolution));
+    final prevRes = _activeQualityNumeric;
+    final merged = MovieStream.normalizeTopQualities([...fetched, ..._streams]);
+    var nextIdx = 0;
+    if (prevRes > 0) {
+      final matchIdx = merged.indexWhere((s) => s.numericResolution == prevRes);
+      if (matchIdx >= 0) nextIdx = matchIdx;
+    }
     setState(() {
-      _streams = fetched;
-      _selectedQualityIndex = 0;
+      _streams = merged;
+      _selectedQualityIndex = nextIdx;
     });
-    _probeStreamSizes(fetched);
+    _probeStreamSizes(merged);
   }
 
   Future<void> _loadSeriesEpisodeStreamsBatch() async {
@@ -482,9 +493,13 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
     final pending = refreshedEps.where((e) {
       final cached = _episodeStreamsCache[_epKey(season, e)];
       if (cached == null) return true;
-      return !cached.any(
+      final hasPlayable = cached.any(
         (s) => _sanitizeRemoteDownloadUrl(s.effectiveDownloadUrl).isNotEmpty,
       );
+      if (!hasPlayable) return true;
+      // Re-fetch Ep 1 / seeded episodes when they only came from player manifest_* tracks
+      // so full API qualities (including >1080p) and real durations/sizes are restored.
+      return cached.any((s) => s.id.startsWith('manifest_'));
     }).toList();
     if (pending.isEmpty) {
       _probeSelectedQualitySizes();
@@ -521,9 +536,13 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
           final key = _epKey(season, ep);
           _loadingEpisodes.remove(key);
           if (resolved != null) {
-            _episodeStreamsCache[key] = resolved;
-            if (_streams.isEmpty && resolved.isNotEmpty) {
-              _streams = List<MovieStream>.of(resolved);
+            final prevCached = _episodeStreamsCache[key];
+            final mergedEp = (prevCached != null && prevCached.isNotEmpty)
+                ? MovieStream.normalizeTopQualities([...resolved, ...prevCached])
+                : resolved;
+            _episodeStreamsCache[key] = mergedEp;
+            if (_streams.isEmpty && mergedEp.isNotEmpty) {
+              _streams = List<MovieStream>.of(mergedEp);
             }
             _pruneUnavailableSelections();
             _probeSelectedQualitySizes();
@@ -623,16 +642,23 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
     return trimmed;
   }
 
+  static const int _minValidMediaBytes = 65536;
+
+  String _sizeCacheKey(String url, int resolution) => '$url|$resolution';
+
   void _probeSelectedQualitySizes() {
     for (final ep in _episodeNumbers) {
       final st = _matchStreamForEpisode(ep).stream;
       if (st == null) continue;
       final url = _sanitizeRemoteDownloadUrl(st.effectiveDownloadUrl);
-      if (_resolvedSizeForStream(st) <= 0 && url.isNotEmpty) {
+      if (_resolvedSizeForStream(st) < _minValidMediaBytes && url.isNotEmpty) {
         _probeSingleSize(
           url,
           bandwidth: st.bandwidth,
           resolution: st.numericResolution,
+          durationSeconds: st.duration,
+          streamHeaders: st.headers,
+          formatHint: st.format,
         );
       }
     }
@@ -641,21 +667,53 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
   void _probeStreamSizes(List<MovieStream> list) {
     for (final st in list) {
       final url = _sanitizeRemoteDownloadUrl(st.effectiveDownloadUrl);
-      if (_resolvedSizeForStream(st) <= 0 && url.isNotEmpty) {
+      if (_resolvedSizeForStream(st) < _minValidMediaBytes && url.isNotEmpty) {
         _probeSingleSize(
           url,
           bandwidth: st.bandwidth,
           resolution: st.numericResolution,
+          durationSeconds: st.duration,
+          streamHeaders: st.headers,
+          formatHint: st.format,
         );
       }
     }
   }
 
-  Future<String?> _fetchUrlText(HttpClient client, Uri uri) async {
+  static double _parseIso8601DurationSeconds(String raw) {
+    final m = RegExp(
+      r'^P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:([\d.]+)S)?)?$',
+      caseSensitive: false,
+    ).firstMatch(raw.trim());
+    if (m == null) return 0.0;
+    final days = double.tryParse(m.group(1) ?? '') ?? 0.0;
+    final hours = double.tryParse(m.group(2) ?? '') ?? 0.0;
+    final minutes = double.tryParse(m.group(3) ?? '') ?? 0.0;
+    final seconds = double.tryParse(m.group(4) ?? '') ?? 0.0;
+    return days * 86400.0 + hours * 3600.0 + minutes * 60.0 + seconds;
+  }
+
+  static int _fallbackBitrateForResolution(int resolution) {
+    if (resolution >= 4320) return 16000000;
+    if (resolution >= 2160) return 8500000;
+    if (resolution >= 1440) return 4500000;
+    if (resolution >= 1080) return 2000000;
+    if (resolution >= 720) return 1150000;
+    if (resolution >= 540) return 750000;
+    if (resolution >= 480) return 600000;
+    return 400000;
+  }
+
+  Future<String?> _fetchUrlText(
+    HttpClient client,
+    Uri uri, {
+    Map<String, String> streamHeaders = const {},
+  }) async {
     final req = await client.getUrl(uri);
     MovieBoxApiService.sanitizePlaybackHeaders(
       uri.toString(),
       _activeHeaders,
+      streamHeaders: streamHeaders,
     ).forEach((k, v) => req.headers.set(k, v));
     final resp = await req.close().timeout(const Duration(seconds: 7));
     if (resp.statusCode < 200 || resp.statusCode >= 300) {
@@ -669,18 +727,162 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
     String url, {
     int bandwidth = 0,
     int resolution = 720,
+    int durationSeconds = 0,
+    Map<String, String> streamHeaders = const {},
+    String formatHint = '',
   }) async {
-    if (_probedSizeUrls.contains(url) || _resolvedByteSizes.containsKey(url)) {
+    final cacheKey = _sizeCacheKey(url, resolution);
+    if (_probedSizeUrls.contains(cacheKey) ||
+        _resolvedByteSizes.containsKey(cacheKey)) {
       return;
     }
-    _probedSizeUrls.add(url);
+    _probedSizeUrls.add(cacheKey);
     final gen = _fetchGeneration;
     final client = _getProbeClient();
+    final lowerUrl = url.toLowerCase();
+    final lowerFmt = formatHint.toUpperCase();
+    final isDash = lowerFmt == 'DASH' || lowerUrl.contains('.mpd');
+    final isHls = lowerFmt == 'HLS' || lowerUrl.contains('.m3u8');
+
     try {
-      if (url.toLowerCase().contains('.m3u8')) {
+      if (isDash) {
+        final mpdUri = Uri.parse(url);
+        final body = await _fetchUrlText(
+          client,
+          mpdUri,
+          streamHeaders: streamHeaders,
+        );
+        var totalSeconds = durationSeconds > 0 ? durationSeconds.toDouble() : 0.0;
+        var matchedVideoBw = 0;
+        var nearestVideoBw = 0;
+        var nearestDiff = 1 << 30;
+        var audioBw = 0;
+        if (body != null && body.isNotEmpty) {
+          final durM = RegExp(
+            r'mediaPresentationDuration="([^"]+)"',
+            caseSensitive: false,
+          ).firstMatch(body);
+          if (durM != null) {
+            final parsedDur = _parseIso8601DurationSeconds(durM.group(1) ?? '');
+            if (parsedDur > 0) totalSeconds = parsedDur;
+          }
+          final adaptMatches = RegExp(
+            r'<AdaptationSet\b[^>]*>[\s\S]*?</AdaptationSet>',
+            caseSensitive: false,
+          ).allMatches(body);
+          for (final am in adaptMatches) {
+            final block = am.group(0) ?? '';
+            final isAudio = block.toLowerCase().contains('audio') &&
+                !block.toLowerCase().contains('video/');
+            final repMatches = RegExp(
+              r'<Representation\b([^>]*)/?>',
+              caseSensitive: false,
+            ).allMatches(block);
+            for (final rm in repMatches) {
+              final attrs = rm.group(1) ?? '';
+              final bwM = RegExp(
+                r'\bbandwidth="(\d+)"',
+                caseSensitive: false,
+              ).firstMatch(attrs);
+              final bw = int.tryParse(bwM?.group(1) ?? '') ?? 0;
+              if (bw <= 0) continue;
+              if (isAudio) {
+                if (audioBw == 0 || bw < audioBw) audioBw = bw;
+                continue;
+              }
+              final hM = RegExp(
+                r'\bheight="(\d+)"',
+                caseSensitive: false,
+              ).firstMatch(attrs);
+              final wM = RegExp(
+                r'\bwidth="(\d+)"',
+                caseSensitive: false,
+              ).firstMatch(attrs);
+              final h = int.tryParse(hM?.group(1) ?? '') ?? 0;
+              final w = int.tryParse(wM?.group(1) ?? '') ?? 0;
+              final repShort = (w > 0 && h > 0) ? (w < h ? w : h) : h;
+              if (repShort <= 0) continue;
+              if (resolution > 0 && repShort == resolution) {
+                if (bw > matchedVideoBw) matchedVideoBw = bw;
+              }
+              final diff = (repShort - resolution).abs();
+              if (diff < nearestDiff || (diff == nearestDiff && bw > nearestVideoBw)) {
+                nearestDiff = diff;
+                nearestVideoBw = bw;
+              }
+            }
+          }
+          // Fallback if AdaptationSet tags weren't matched
+          if (matchedVideoBw == 0 && nearestVideoBw == 0) {
+            final repMatches = RegExp(
+              r'<Representation\b([^>]*)/?>',
+              caseSensitive: false,
+            ).allMatches(body);
+            for (final rm in repMatches) {
+              final attrs = rm.group(1) ?? '';
+              final bwM = RegExp(
+                r'\bbandwidth="(\d+)"',
+                caseSensitive: false,
+              ).firstMatch(attrs);
+              final hM = RegExp(
+                r'\bheight="(\d+)"',
+                caseSensitive: false,
+              ).firstMatch(attrs);
+              final wM = RegExp(
+                r'\bwidth="(\d+)"',
+                caseSensitive: false,
+              ).firstMatch(attrs);
+              final bw = int.tryParse(bwM?.group(1) ?? '') ?? 0;
+              final h = int.tryParse(hM?.group(1) ?? '') ?? 0;
+              final w = int.tryParse(wM?.group(1) ?? '') ?? 0;
+              if (bw <= 0 || h <= 0) continue;
+              final repShort = w > 0 ? (w < h ? w : h) : h;
+              if (resolution > 0 && repShort == resolution) {
+                if (bw > matchedVideoBw) matchedVideoBw = bw;
+              }
+              final diff = (repShort - resolution).abs();
+              if (diff < nearestDiff || (diff == nearestDiff && bw > nearestVideoBw)) {
+                nearestDiff = diff;
+                nearestVideoBw = bw;
+              }
+            }
+          }
+        }
+        var totalBps = matchedVideoBw > 0
+            ? matchedVideoBw + audioBw
+            : (nearestVideoBw > 0 && nearestDiff <= 120
+                ? nearestVideoBw + audioBw
+                : 0);
+        if (totalBps <= 0) {
+          totalBps = _fallbackBitrateForResolution(resolution);
+        }
+        final estBytes = totalSeconds > 0
+            ? (totalSeconds * totalBps / 8.0).round()
+            : 0;
+        if (estBytes >= _minValidMediaBytes &&
+            mounted &&
+            gen == _fetchGeneration) {
+          setState(() => _resolvedByteSizes[cacheKey] = estBytes);
+        }
+        return;
+      }
+
+      if (isHls) {
         var mediaUri = Uri.parse(url);
-        var body = await _fetchUrlText(client, mediaUri);
-        if (body == null || body.isEmpty) return;
+        var body = await _fetchUrlText(
+          client,
+          mediaUri,
+          streamHeaders: streamHeaders,
+        );
+        if (body == null || body.isEmpty) {
+          if (durationSeconds > 0) {
+            final est = (durationSeconds * _fallbackBitrateForResolution(resolution) / 8.0).round();
+            if (est >= _minValidMediaBytes && mounted && gen == _fetchGeneration) {
+              setState(() => _resolvedByteSizes[cacheKey] = est);
+            }
+          }
+          return;
+        }
         var bw = bandwidth;
 
         if (body.contains('#EXT-X-STREAM-INF')) {
@@ -728,7 +930,11 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
           }
           if (pickedUri != null) {
             mediaUri = pickedUri;
-            final subBody = await _fetchUrlText(client, mediaUri);
+            final subBody = await _fetchUrlText(
+              client,
+              mediaUri,
+              streamHeaders: streamHeaders,
+            );
             if (subBody != null && subBody.isNotEmpty) {
               body = subBody;
             }
@@ -757,6 +963,9 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
             segments.add(segUri);
           }
         }
+        if (totalSeconds <= 0 && durationSeconds > 0) {
+          totalSeconds = durationSeconds.toDouble();
+        }
 
         var estBytes = 0;
         if (bw > 0 && totalSeconds > 0) {
@@ -767,6 +976,7 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
             MovieBoxApiService.sanitizePlaybackHeaders(
               segments.first.toString(),
               _activeHeaders,
+              streamHeaders: streamHeaders,
             ).forEach((k, v) => headReq.headers.set(k, v));
             final headResp =
                 await headReq.close().timeout(const Duration(seconds: 5));
@@ -777,23 +987,15 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
             }
           } catch (_) {}
         }
-        if (estBytes <= 0 && totalSeconds > 0) {
-          final fallbackBps = resolution >= 4320
-              ? 16000000
-              : (resolution >= 2160
-                  ? 8500000
-                  : (resolution >= 1440
-                      ? 4500000
-                      : (resolution >= 1080
-                          ? 2000000
-                          : (resolution >= 720
-                              ? 1150000
-                              : (resolution >= 540 ? 750000 : 500000)))));
+        if (estBytes < _minValidMediaBytes && totalSeconds > 0) {
+          final fallbackBps = _fallbackBitrateForResolution(resolution);
           estBytes = (totalSeconds * fallbackBps / 8.0).round();
         }
 
-        if (estBytes > 0 && mounted && gen == _fetchGeneration) {
-          setState(() => _resolvedByteSizes[url] = estBytes);
+        if (estBytes >= _minValidMediaBytes &&
+            mounted &&
+            gen == _fetchGeneration) {
+          setState(() => _resolvedByteSizes[cacheKey] = estBytes);
         }
         return;
       }
@@ -802,13 +1004,15 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
       final sanitizedProbeHeaders = MovieBoxApiService.sanitizePlaybackHeaders(
         url,
         _activeHeaders,
+        streamHeaders: streamHeaders,
       );
       final req = await client.headUrl(uri);
       sanitizedProbeHeaders.forEach((k, v) => req.headers.set(k, v));
       final resp = await req.close().timeout(const Duration(seconds: 6));
       var len = resp.contentLength;
       await resp.drain<void>();
-      if (len <= 0) {
+      if (len < _minValidMediaBytes) {
+        len = 0;
         try {
           final rangeReq = await client.getUrl(uri);
           sanitizedProbeHeaders.forEach((k, v) => rangeReq.headers.set(k, v));
@@ -822,17 +1026,27 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
           if (slashIdx >= 0 && slashIdx + 1 < contentRange.length) {
             final parsed =
                 int.tryParse(contentRange.substring(slashIdx + 1).trim()) ?? 0;
-            if (parsed > 0) len = parsed;
+            if (parsed >= _minValidMediaBytes) len = parsed;
           }
-          if (len <= 0 && rangeResp.contentLength > 1) {
+          if (len < _minValidMediaBytes &&
+              rangeResp.contentLength >= _minValidMediaBytes) {
             len = rangeResp.contentLength;
           }
         } catch (_) {}
       }
-      if (len > 0 && mounted && gen == _fetchGeneration) {
-        setState(() => _resolvedByteSizes[url] = len);
+      if (len < _minValidMediaBytes && durationSeconds > 0) {
+        len = (durationSeconds * _fallbackBitrateForResolution(resolution) / 8.0).round();
+      }
+      if (len >= _minValidMediaBytes && mounted && gen == _fetchGeneration) {
+        setState(() => _resolvedByteSizes[cacheKey] = len);
       }
     } catch (_) {
+      if (durationSeconds > 0 && mounted && gen == _fetchGeneration) {
+        final fallback = (durationSeconds * _fallbackBitrateForResolution(resolution) / 8.0).round();
+        if (fallback >= _minValidMediaBytes) {
+          setState(() => _resolvedByteSizes[cacheKey] = fallback);
+        }
+      }
     }
   }
 
@@ -989,15 +1203,54 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
     );
   }
 
-  int _resolvedSizeForStream(MovieStream st) {
-    if (st.size > 0) return st.size;
+  int _resolvedSizeForStream(
+    MovieStream st, {
+    List<MovieStream> peerStreams = const [],
+  }) {
+    final res = st.numericResolution;
     final remoteUrl = _sanitizeRemoteDownloadUrl(st.effectiveDownloadUrl);
-    return _resolvedByteSizes[st.url] ??
-        (st.downloadUrl.isNotEmpty
-            ? _resolvedByteSizes[st.downloadUrl]
-            : null) ??
-        (remoteUrl.isNotEmpty ? _resolvedByteSizes[remoteUrl] : null) ??
-        0;
+    var baseBytes = st.size >= _minValidMediaBytes
+        ? st.size
+        : (_resolvedByteSizes[_sizeCacheKey(st.url, res)] ??
+            (st.downloadUrl.isNotEmpty
+                ? _resolvedByteSizes[_sizeCacheKey(st.downloadUrl, res)]
+                : null) ??
+            (remoteUrl.isNotEmpty
+                ? _resolvedByteSizes[_sizeCacheKey(remoteUrl, res)]
+                : null) ??
+            0);
+    if (baseBytes < _minValidMediaBytes) return 0;
+
+    final lowerFmt = st.format.toUpperCase();
+    final lowerUrl = (remoteUrl.isNotEmpty ? remoteUrl : st.url).toLowerCase();
+    final isAdaptive = lowerFmt == 'DASH' ||
+        lowerFmt == 'HLS' ||
+        lowerUrl.contains('.mpd') ||
+        lowerUrl.contains('.m3u8');
+    if (!isAdaptive && res > 0 && peerStreams.length > 1) {
+      var maxResOnSameUrl = res;
+      var sameUrlCount = 0;
+      for (final peer in peerStreams) {
+        final peerUrl = _sanitizeRemoteDownloadUrl(peer.effectiveDownloadUrl);
+        final sameUrl = peer.url == st.url ||
+            (remoteUrl.isNotEmpty && peerUrl == remoteUrl);
+        if (sameUrl && peer.numericResolution > 0) {
+          sameUrlCount++;
+          if (peer.numericResolution > maxResOnSameUrl) {
+            maxResOnSameUrl = peer.numericResolution;
+          }
+        }
+      }
+      if (sameUrlCount > 1 && res < maxResOnSameUrl) {
+        final topBps = _fallbackBitrateForResolution(maxResOnSameUrl);
+        final curBps = _fallbackBitrateForResolution(res);
+        if (topBps > 0 && curBps > 0) {
+          final scaled = (baseBytes * (curBps / topBps)).round();
+          if (scaled >= _minValidMediaBytes) baseBytes = scaled;
+        }
+      }
+    }
+    return baseBytes >= _minValidMediaBytes ? baseBytes : 0;
   }
 
   String _episodeSubtitleText(int ep) {
@@ -1011,8 +1264,9 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
     final st = match.stream;
     if (st == null) return 'Unavailable';
 
-    final bytes = _resolvedSizeForStream(st);
-    if (bytes > 0) {
+    final peers = _episodeStreamsCache[key] ?? const <MovieStream>[];
+    final bytes = _resolvedSizeForStream(st, peerStreams: peers);
+    if (bytes >= _minValidMediaBytes) {
       return DownloadTask.formatBytes(bytes);
     }
     final isHls = st.url.toLowerCase().contains('.m3u8') ||
@@ -1448,13 +1702,15 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
     final langTag = dub != null && dub.displayName.isNotEmpty
         ? ' [${dub.displayName}]'
         : '';
-    final bytes = stream != null ? _resolvedSizeForStream(stream) : 0;
+    final bytes = stream != null
+        ? _resolvedSizeForStream(stream, peerStreams: _streams)
+        : 0;
     final rawFmt = stream?.format.toUpperCase() ?? 'MP4';
     final safeFmt =
         (rawFmt == 'HLS' || (stream?.url.toLowerCase().contains('.m3u8') ?? false))
             ? 'MP4'
             : (rawFmt.isNotEmpty ? rawFmt : 'MP4');
-    final sizeText = bytes > 0
+    final sizeText = bytes >= _minValidMediaBytes
         ? DownloadTask.formatBytes(bytes)
         : (stream != null ? '$safeFmt Ready' : 'MP4 • Ready');
 

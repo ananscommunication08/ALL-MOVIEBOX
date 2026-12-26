@@ -1056,6 +1056,7 @@ class MovieBoxApiService {
       final baseId = _str(item['id'], fallback: '${prefix}_$i');
       final fmt = _str(item['format'], fallback: defaultFormat);
       final codec = _str(item['codecName'], fallback: defaultCodec);
+      final cleanSize = sizeVal >= 65536 ? sizeVal : 0;
       if (resList.isEmpty) {
         out.add(
           MovieStream(
@@ -1063,21 +1064,23 @@ class MovieBoxApiService {
             resolution: '',
             format: fmt,
             url: url,
-            size: sizeVal,
+            size: cleanSize,
             duration: durVal,
             codecName: codec,
             headers: streamHeaders,
           ),
         );
       } else {
+        final isMultiRes = resList.length > 1;
         for (final r in resList) {
           out.add(
             MovieStream(
-              id: resList.length > 1 ? '${baseId}_${r}p' : baseId,
+              id: isMultiRes ? '${baseId}_${r}p' : baseId,
               resolution: '$r',
               format: fmt,
               url: url,
-              size: sizeVal,
+              // Never stamp one manifest/container size identically onto multiple resolutions.
+              size: isMultiRes ? 0 : cleanSize,
               duration: durVal,
               codecName: codec,
               headers: streamHeaders,

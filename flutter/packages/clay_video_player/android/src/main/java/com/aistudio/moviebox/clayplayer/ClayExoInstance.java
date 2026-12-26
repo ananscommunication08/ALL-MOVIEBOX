@@ -80,6 +80,8 @@ final class ClayExoInstance implements EventChannel.StreamHandler, Player.Listen
     private int activeVideoShortSide = 0;
     private int cumulativeDroppedFrames = 0;
     private long cumulativeDropElapsedMs = 0L;
+    private long cumulativeProcessingOffsetUs = 0L;
+    private int cumulativeProcessingFrames = 0;
     private String activeVideoDecoderName = "";
     private List<Integer> lastEmittedVideoTracks = new ArrayList<>();
 
@@ -230,14 +232,44 @@ final class ClayExoInstance implements EventChannel.StreamHandler, Player.Listen
                 double cumulativeDropRateFps =
                         (cumulativeDroppedFrames * 1000.0) / Math.max(1L, cumulativeDropElapsedMs);
                 if (activeVideoShortSide > 1080
-                        && ((droppedFrames >= 8 && instantDropRateFps >= 5.0)
-                            || (cumulativeDroppedFrames >= 14 && cumulativeDropRateFps >= 5.0))) {
+                        && ((droppedFrames >= 5 && instantDropRateFps >= 3.5)
+                            || (cumulativeDroppedFrames >= 10 && cumulativeDropRateFps >= 3.5))) {
                     cumulativeDroppedFrames = 0;
                     cumulativeDropElapsedMs = 0L;
                     emitHardwareLag("dropped_frames", activeVideoDecoderName);
-                } else if (cumulativeDropElapsedMs > 10_000L) {
+                } else if (cumulativeDropElapsedMs > 8_000L) {
                     cumulativeDroppedFrames = 0;
                     cumulativeDropElapsedMs = 0L;
+                }
+            }
+
+            @Override
+            public void onVideoFrameProcessingOffset(
+                    @NonNull EventTime eventTime,
+                    long totalProcessingOffsetUs,
+                    int frameCount) {
+                if (isDisposed || frameCount <= 0) {
+                    return;
+                }
+                Format fmt = exoPlayer.getVideoFormat();
+                if (fmt != null && fmt.width > 0 && fmt.height > 0) {
+                    activeVideoShortSide = Math.min(fmt.width, fmt.height);
+                }
+                if (activeVideoShortSide <= 1080) {
+                    cumulativeProcessingOffsetUs = 0L;
+                    cumulativeProcessingFrames = 0;
+                    return;
+                }
+                cumulativeProcessingOffsetUs += Math.max(0L, totalProcessingOffsetUs);
+                cumulativeProcessingFrames += frameCount;
+                if (cumulativeProcessingFrames >= 8) {
+                    long avgUs = cumulativeProcessingOffsetUs / cumulativeProcessingFrames;
+                    cumulativeProcessingOffsetUs = 0L;
+                    cumulativeProcessingFrames = 0;
+                    // > 38ms average decode/render offset means device cannot sustain 25-30fps >1080p smoothly.
+                    if (avgUs > 38_000L) {
+                        emitHardwareLag("slow_decoder", activeVideoDecoderName);
+                    }
                 }
             }
         });
@@ -681,7 +713,7 @@ final class ClayExoInstance implements EventChannel.StreamHandler, Player.Listen
         if (surfaceProducer == null || width <= 0 || height <= 0) {
             return;
         }
-        int maxSide = 1920;
+        int maxSide = Math.max(width, height) > 1920 ? 1280 : 1920;
         int w = width;
         int h = height;
         int longSide = Math.max(w, h);

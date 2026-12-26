@@ -436,20 +436,130 @@ class MovieDownloadManager private constructor(private val context: Context) {
     }
 
     private val probedByteSizeCache = ConcurrentHashMap<String, Long>()
+    private val minValidMediaBytes = 65_536L
+
+    private fun parseIso8601DurationSeconds(raw: String): Double {
+        val m = Regex("""^P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:([\d.]+)S)?)?$""", RegexOption.IGNORE_CASE)
+            .find(raw.trim()) ?: return 0.0
+        val days = m.groupValues[1].toDoubleOrNull() ?: 0.0
+        val hours = m.groupValues[2].toDoubleOrNull() ?: 0.0
+        val mins = m.groupValues[3].toDoubleOrNull() ?: 0.0
+        val secs = m.groupValues[4].toDoubleOrNull() ?: 0.0
+        return days * 86400.0 + hours * 3600.0 + mins * 60.0 + secs
+    }
+
+    private fun fallbackBitrateForResolution(resolution: Int): Long = when {
+        resolution >= 4320 -> 16_000_000L
+        resolution >= 2160 -> 8_500_000L
+        resolution >= 1440 -> 4_500_000L
+        resolution >= 1080 -> 2_000_000L
+        resolution >= 720 -> 1_150_000L
+        resolution >= 540 -> 750_000L
+        resolution >= 480 -> 600_000L
+        else -> 400_000L
+    }
 
     suspend fun probeStreamByteSize(
         url: String,
         bandwidth: Long = 0L,
         resolution: Int = 720,
+        durationSec: Long = 0L,
         headers: Map<String, String> = emptyMap()
     ): Long = withContext(Dispatchers.IO) {
         val trimmed = url.trim()
         if (trimmed.isBlank()) return@withContext 0L
         val cacheKey = "$trimmed|$resolution"
-        probedByteSizeCache[cacheKey]?.let { if (it > 0L) return@withContext it }
+        probedByteSizeCache[cacheKey]?.let { if (it >= minValidMediaBytes) return@withContext it }
         try {
+            if (trimmed.contains(".mpd", ignoreCase = true)) {
+                val mpdText = fetchTextWithFallback(trimmed, headers)
+                var totalDurationSec = if (durationSec > 0L) durationSec.toDouble() else 0.0
+                var matchedVideoBw = 0L
+                var nearestVideoBw = 0L
+                var nearestDiff = Int.MAX_VALUE
+                var audioBw = 0L
+                if (!mpdText.isNullOrBlank()) {
+                    val durRaw = Regex("""mediaPresentationDuration="([^"]+)"""", RegexOption.IGNORE_CASE)
+                        .find(mpdText)?.groupValues?.get(1).orEmpty()
+                    if (durRaw.isNotBlank()) {
+                        val parsedDur = parseIso8601DurationSeconds(durRaw)
+                        if (parsedDur > 0.0) totalDurationSec = parsedDur
+                    }
+                    val adaptRegex = Regex("""<AdaptationSet\b[^>]*>[\s\S]*?</AdaptationSet>""", RegexOption.IGNORE_CASE)
+                    val repRegex = Regex("""<Representation\b([^>]*)/?>""", RegexOption.IGNORE_CASE)
+                    val bwRegex = Regex("""\bbandwidth="(\d+)"""", RegexOption.IGNORE_CASE)
+                    val hRegex = Regex("""\bheight="(\d+)"""", RegexOption.IGNORE_CASE)
+                    val wRegex = Regex("""\bwidth="(\d+)"""", RegexOption.IGNORE_CASE)
+                    adaptRegex.findAll(mpdText).forEach { am ->
+                        val block = am.value
+                        val lowerBlock = block.lowercase()
+                        val isAudio = lowerBlock.contains("audio") && !lowerBlock.contains("video/")
+                        repRegex.findAll(block).forEach { rm ->
+                            val attrs = rm.groupValues[1]
+                            val bw = bwRegex.find(attrs)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
+                            if (bw <= 0L) return@forEach
+                            if (isAudio) {
+                                if (audioBw == 0L || bw < audioBw) audioBw = bw
+                                return@forEach
+                            }
+                            val h = hRegex.find(attrs)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+                            val w = wRegex.find(attrs)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+                            val shortSide = if (w > 0 && h > 0) minOf(w, h) else h
+                            if (shortSide <= 0) return@forEach
+                            if (resolution > 0 && shortSide == resolution && bw > matchedVideoBw) {
+                                matchedVideoBw = bw
+                            }
+                            val diff = kotlin.math.abs(shortSide - resolution)
+                            if (diff < nearestDiff || (diff == nearestDiff && bw > nearestVideoBw)) {
+                                nearestDiff = diff
+                                nearestVideoBw = bw
+                            }
+                        }
+                    }
+                    if (matchedVideoBw == 0L && nearestVideoBw == 0L) {
+                        repRegex.findAll(mpdText).forEach { rm ->
+                            val attrs = rm.groupValues[1]
+                            val bw = bwRegex.find(attrs)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
+                            val h = hRegex.find(attrs)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+                            val w = wRegex.find(attrs)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+                            if (bw <= 0L || h <= 0) return@forEach
+                            val shortSide = if (w > 0) minOf(w, h) else h
+                            if (resolution > 0 && shortSide == resolution && bw > matchedVideoBw) {
+                                matchedVideoBw = bw
+                            }
+                            val diff = kotlin.math.abs(shortSide - resolution)
+                            if (diff < nearestDiff || (diff == nearestDiff && bw > nearestVideoBw)) {
+                                nearestDiff = diff
+                                nearestVideoBw = bw
+                            }
+                        }
+                    }
+                }
+                val totalBps = when {
+                    matchedVideoBw > 0L -> matchedVideoBw + audioBw
+                    nearestVideoBw > 0L && nearestDiff <= 120 -> nearestVideoBw + audioBw
+                    else -> fallbackBitrateForResolution(resolution)
+                }
+                val est = if (totalDurationSec > 0.0) ((totalDurationSec * totalBps) / 8.0).toLong() else 0L
+                if (est >= minValidMediaBytes) {
+                    probedByteSizeCache[cacheKey] = est
+                    return@withContext est
+                }
+                return@withContext 0L
+            }
+
             if (isHlsUrl(trimmed)) {
-                val masterText = fetchTextWithFallback(trimmed, headers) ?: return@withContext 0L
+                val masterText = fetchTextWithFallback(trimmed, headers)
+                if (masterText.isNullOrBlank()) {
+                    if (durationSec > 0L) {
+                        val est = ((durationSec * fallbackBitrateForResolution(resolution)) / 8.0).toLong()
+                        if (est >= minValidMediaBytes) {
+                            probedByteSizeCache[cacheKey] = est
+                            return@withContext est
+                        }
+                    }
+                    return@withContext 0L
+                }
                 var mediaUrl = trimmed
                 var mediaContent = masterText
                 var resolvedBw = bandwidth
@@ -509,42 +619,55 @@ class MovieDownloadManager private constructor(private val context: Context) {
                         segments.add(resolveUrl(mediaUrl, line))
                     }
                 }
+                if (totalDurationSec <= 0.0 && durationSec > 0L) {
+                    totalDurationSec = durationSec.toDouble()
+                }
 
                 if (totalDurationSec > 0.0 && resolvedBw > 0L) {
                     val est = ((totalDurationSec * resolvedBw) / 8.0).toLong()
-                    if (est > 0L) probedByteSizeCache[cacheKey] = est
-                    return@withContext est
+                    if (est >= minValidMediaBytes) {
+                        probedByteSizeCache[cacheKey] = est
+                        return@withContext est
+                    }
                 }
                 if (segments.isNotEmpty()) {
                     val segLen = probeDirectContentLength(segments.first(), headers)
                     if (segLen > 0L) {
                         val est = segLen * segments.size
-                        probedByteSizeCache[cacheKey] = est
-                        return@withContext est
+                        if (est >= minValidMediaBytes) {
+                            probedByteSizeCache[cacheKey] = est
+                            return@withContext est
+                        }
                     }
                 }
                 if (totalDurationSec > 0.0) {
-                    val estBitrate = when {
-                        resolution >= 2160 -> 8_500_000L
-                        resolution >= 1440 -> 4_500_000L
-                        resolution >= 1080 -> 2_000_000L
-                        resolution >= 720 -> 1_150_000L
-                        resolution >= 540 -> 750_000L
-                        else -> 500_000L
+                    val est = ((totalDurationSec * fallbackBitrateForResolution(resolution)) / 8.0).toLong()
+                    if (est >= minValidMediaBytes) {
+                        probedByteSizeCache[cacheKey] = est
+                        return@withContext est
                     }
-                    val est = ((totalDurationSec * estBitrate) / 8.0).toLong()
-                    if (est > 0L) probedByteSizeCache[cacheKey] = est
-                    return@withContext est
                 }
                 return@withContext 0L
             }
 
             val directLen = probeDirectContentLength(trimmed, headers)
-            if (directLen > 0L) {
+            if (directLen >= minValidMediaBytes) {
                 probedByteSizeCache[cacheKey] = directLen
+                return@withContext directLen
             }
-            return@withContext directLen
+            if (durationSec > 0L) {
+                val est = ((durationSec * fallbackBitrateForResolution(resolution)) / 8.0).toLong()
+                if (est >= minValidMediaBytes) {
+                    probedByteSizeCache[cacheKey] = est
+                    return@withContext est
+                }
+            }
+            return@withContext 0L
         } catch (_: Exception) {
+            if (durationSec > 0L) {
+                val est = ((durationSec * fallbackBitrateForResolution(resolution)) / 8.0).toLong()
+                if (est >= minValidMediaBytes) return@withContext est
+            }
             return@withContext 0L
         }
     }
@@ -586,7 +709,7 @@ class MovieDownloadManager private constructor(private val context: Context) {
             okHttpClient.newCall(headBuilder.build()).execute().use { resp ->
                 if (resp.isSuccessful) {
                     val len = resp.header("Content-Length")?.toLongOrNull() ?: 0L
-                    if (len > 0L) return len
+                    if (len >= minValidMediaBytes) return len
                 }
             }
         } catch (_: Exception) {}
@@ -605,7 +728,7 @@ class MovieDownloadManager private constructor(private val context: Context) {
                 if (resp.isSuccessful || resp.code == 206) {
                     val contentRange = resp.header("Content-Range") ?: ""
                     val total = Regex("bytes\\s+\\d+-\\d+/(\\d+)").find(contentRange)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
-                    if (total > 0L) return total
+                    if (total >= minValidMediaBytes) return total
                 }
             }
         } catch (_: Exception) {}

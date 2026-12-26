@@ -1548,6 +1548,7 @@ object MovieBoxApiClient {
                                     val signCookie = obj.optString("signCookie").trim().takeIf { it.isNotBlank() && !it.equals("null", ignoreCase = true) }
                                     val streamHdrs = if (signCookie != null) mapOf("Cookie" to signCookie) else emptyMap()
                                     val baseId = obj.optString("id", "${idPrefix}_$i")
+                                    val cleanSize = if (sizeVal >= 65536L) sizeVal else 0L
                                     if (resList.isEmpty()) {
                                         streamList.add(
                                             MovieStream(
@@ -1555,21 +1556,22 @@ object MovieBoxApiClient {
                                                 resolution = "",
                                                 format = fmt,
                                                 url = sUrl,
-                                                size = sizeVal,
+                                                size = cleanSize,
                                                 duration = durVal,
                                                 codecName = codec,
                                                 headers = streamHdrs
                                             )
                                         )
                                     } else {
+                                        val isMultiRes = resList.size > 1
                                         for (r in resList) {
                                             streamList.add(
                                                 MovieStream(
-                                                    id = if (resList.size > 1) "${baseId}_${r}p" else baseId,
+                                                    id = if (isMultiRes) "${baseId}_${r}p" else baseId,
                                                     resolution = "$r",
                                                     format = fmt,
                                                     url = sUrl,
-                                                    size = sizeVal,
+                                                    size = if (isMultiRes) 0L else cleanSize,
                                                     duration = durVal,
                                                     codecName = codec,
                                                     headers = streamHdrs

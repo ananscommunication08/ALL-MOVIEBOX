@@ -1091,6 +1091,7 @@ object LookrApiClient {
                 }
                 val baseId = sObj.optCleanString("id", "gogo_${key}_$i")
                 val codecName = sObj.optCleanString("codecName")
+                val cleanSize = if (streamSize >= 65536L) streamSize else 0L
                 if (resList.isEmpty()) {
                     out.add(
                         MovieStream(
@@ -1098,21 +1099,22 @@ object LookrApiClient {
                             resolution = "",
                             format = streamFormat,
                             url = streamUrl,
-                            size = streamSize,
+                            size = cleanSize,
                             duration = streamDuration,
                             codecName = codecName,
                             headers = streamHeaders
                         )
                     )
                 } else {
+                    val isMultiRes = resList.size > 1
                     for (res in resList) {
                         out.add(
                             MovieStream(
-                                id = if (resList.size > 1) "${baseId}_${res}p" else baseId,
+                                id = if (isMultiRes) "${baseId}_${res}p" else baseId,
                                 resolution = "${res}P",
                                 format = streamFormat,
                                 url = streamUrl,
-                                size = streamSize,
+                                size = if (isMultiRes) 0L else cleanSize,
                                 duration = streamDuration,
                                 codecName = codecName,
                                 headers = streamHeaders
@@ -1158,6 +1160,7 @@ object LookrApiClient {
                     val baseId = item.optString("resourceId", "res_${page}_$i")
                     val codec = item.optString("codecName", "")
                     val bucket = built.getOrPut(itemSe to itemEp) { mutableListOf() }
+                    val cleanResSize = if (resSize >= 65536L) resSize else 0L
                     if (resList.isEmpty()) {
                         bucket.add(
                             MovieStream(
@@ -1165,21 +1168,22 @@ object LookrApiClient {
                                 resolution = "",
                                 format = resFmt,
                                 url = resourceLink,
-                                size = resSize,
+                                size = cleanResSize,
                                 duration = resDuration,
                                 codecName = codec,
                                 headers = emptyMap()
                             )
                         )
                     } else {
+                        val isMultiRes = resList.size > 1
                         for (r in resList) {
                             bucket.add(
                                 MovieStream(
-                                    id = if (resList.size > 1) "${baseId}_${r}p" else baseId,
+                                    id = if (isMultiRes) "${baseId}_${r}p" else baseId,
                                     resolution = "${r}P",
                                     format = resFmt,
                                     url = resourceLink,
-                                    size = resSize,
+                                    size = if (isMultiRes) 0L else cleanResSize,
                                     duration = resDuration,
                                     codecName = codec,
                                     headers = emptyMap()
@@ -1190,9 +1194,12 @@ object LookrApiClient {
                 }
             }
 
+            var hadError = false
             val page1Url = "$GOGO_BFF_BASE_URL/subject/resource?subjectId=$subjectId&page=1&perPage=100"
             val page1Root = fetchGogoJson(page1Url)
-            if (page1Root != null && page1Root.optInt("code", -1) == 0) {
+            if (page1Root == null || page1Root.optInt("code", -1) != 0) {
+                hadError = true
+            } else {
                 val page1Data = page1Root.optJSONObject("data")
                 if (page1Data != null) {
                     parsePageInto(page1Data, 1)
@@ -1202,9 +1209,9 @@ object LookrApiClient {
                         val totalCount = pager?.optInt("totalCount", 0) ?: 0
                         val perPage = (pager?.optInt("perPage", 100) ?: 100).coerceAtLeast(1)
                         val estimatedPages = if (totalCount > 0) {
-                            ((totalCount + perPage - 1) / perPage).coerceIn(2, 8)
+                            ((totalCount + perPage - 1) / perPage).coerceIn(2, 25)
                         } else {
-                            4
+                            10
                         }
                         val nextPages = (2..estimatedPages).toList()
                         for (batch in nextPages.chunked(4)) {
@@ -1216,34 +1223,34 @@ object LookrApiClient {
                                     }
                                 }.awaitAll()
                             }
-                            var stopPaging = false
+                            var reachedEnd = false
                             for ((p, root) in fetchedBatch) {
                                 if (root == null || root.optInt("code", -1) != 0) {
-                                    stopPaging = true
+                                    hadError = true
                                     continue
                                 }
                                 val dObj = root.optJSONObject("data") ?: run {
-                                    stopPaging = true
+                                    hadError = true
                                     continue
                                 }
                                 val arr = dObj.optJSONArray("list")
                                 if (arr == null || arr.length() == 0) {
-                                    stopPaging = true
+                                    reachedEnd = true
                                     continue
                                 }
                                 parsePageInto(dObj, p)
                                 if (dObj.optJSONObject("pager")?.optBoolean("hasMore", false) != true) {
-                                    stopPaging = true
+                                    reachedEnd = true
                                 }
                             }
-                            if (stopPaging) break
+                            if (reachedEnd) break
                         }
                     }
                 }
             }
 
             val immutable: Map<Pair<Int, Int>, List<MovieStream>> = built.mapValues { it.value.toList() }
-            if (immutable.isNotEmpty()) {
+            if (immutable.isNotEmpty() && !hadError) {
                 resourceIndexCache[subjectId] = TimedCacheEntry(immutable)
             }
             immutable
@@ -1318,7 +1325,9 @@ object LookrApiClient {
                         deduped.add(s)
                     }
                 }
-                streamCache[cacheKey] = TimedCacheEntry(deduped)
+                if (resourceIndexCache.containsKey(cleanSubjectId)) {
+                    streamCache[cacheKey] = TimedCacheEntry(deduped)
+                }
                 return@withContext deduped
             }
         }
@@ -1401,6 +1410,7 @@ object LookrApiClient {
                         }
                         val baseId = sObj.optCleanString("id", "h5_${key}_$i")
                         val codecName = sObj.optCleanString("codecName")
+                        val cleanSize = if (size >= 65536L) size else 0L
                         if (resList.isEmpty()) {
                             streams.add(
                                 MovieStream(
@@ -1408,21 +1418,22 @@ object LookrApiClient {
                                     resolution = "",
                                     format = format,
                                     url = streamUrl,
-                                    size = size,
+                                    size = cleanSize,
                                     duration = duration,
                                     codecName = codecName,
                                     headers = streamHeaders
                                 )
                             )
                         } else {
+                            val isMultiRes = resList.size > 1
                             for (res in resList) {
                                 streams.add(
                                     MovieStream(
-                                        id = if (resList.size > 1) "${baseId}_${res}p" else baseId,
+                                        id = if (isMultiRes) "${baseId}_${res}p" else baseId,
                                         resolution = "${res}P",
                                         format = format,
                                         url = streamUrl,
-                                        size = size,
+                                        size = if (isMultiRes) 0L else cleanSize,
                                         duration = duration,
                                         codecName = codecName,
                                         headers = streamHeaders

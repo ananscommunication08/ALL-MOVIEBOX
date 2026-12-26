@@ -2068,17 +2068,59 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
       return;
     }
 
-    // If native ExoPlayer reports software decoding or severe dropped frames on
-    // a >1080p stream, automatically switch to the best smooth alternate stream.
+    // If native ExoPlayer reports software decoding, slow decoder offset, or dropped frames on
+    // a >1080p stream, automatically switch to a smooth alternate stream or cap adaptive streams at 1080p.
     if (v.hardwareLagReason != null &&
         !_handledHardwareLag &&
         _activeStreamResolution > 1080 &&
         _activeStreamUrl.isNotEmpty) {
+      _handledHardwareLag = true;
       final remaining = _activeFallbackQueue
           .where((s) => s.url.isNotEmpty && s.url != _activeStreamUrl)
           .toList();
-      if (remaining.isNotEmpty) {
-        _handledHardwareLag = true;
+      final activeUpperFmt = _activeStreamFormat.toUpperCase();
+      final activeLowerUrl = _activeStreamUrl.toLowerCase();
+      final activeIsAdaptive = activeUpperFmt == 'DASH' ||
+          activeUpperFmt == 'HLS' ||
+          activeLowerUrl.contains('.mpd') ||
+          activeLowerUrl.contains('.m3u8');
+
+      if (remaining.isEmpty) {
+        if (activeIsAdaptive) {
+          final pos = v.position;
+          final activeUrl = _activeStreamUrl;
+          final activeFormat = _activeStreamFormat;
+          final nextGen = ++_streamLoadGeneration;
+          final capMatch = _streams
+              .where((s) => s.numericResolution > 0 && s.numericResolution <= 1080)
+              .firstOrNull;
+          _stopCurrentVideoImmediately();
+          if (mounted) {
+            if (capMatch != null) {
+              setState(() => _selectedStream = capMatch);
+            }
+            ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+              const SnackBar(
+                content: Text('Switched to smooth 1080p playback'),
+                duration: Duration(seconds: 2),
+                behavior: SnackBarBehavior.floating,
+              ),
+            );
+          }
+          unawaited(
+            _startStreamUrl(
+              activeUrl,
+              formatHint: activeFormat,
+              resolutionHint: 1080,
+              seekTo: pos,
+              fallbackQueue: _activeFallbackQueue,
+              generation: nextGen,
+              forceAdaptiveCapHeight: 1080,
+            ),
+          );
+          return;
+        }
+      } else {
         final pos = v.position;
         final nextGen = ++_streamLoadGeneration;
         // Only retry same resolution if explicitly H.264/AVC; otherwise jump to smooth <=1080p

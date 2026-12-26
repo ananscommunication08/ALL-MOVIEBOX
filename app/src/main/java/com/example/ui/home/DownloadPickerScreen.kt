@@ -180,6 +180,7 @@ fun DownloadPickerScreen(
 
     val probeMap = remember { mutableStateMapOf<String, PickerProbeInfo>() }
     val streamUrlMap = remember { mutableStateMapOf<String, String>() }
+    val episodeStreamsMap = remember { mutableStateMapOf<String, List<MovieStream>>() }
     var probeGeneration by remember { mutableIntStateOf(0) }
 
     suspend fun fetchStreamsForTarget(
@@ -354,13 +355,14 @@ fun DownloadPickerScreen(
                 probeMap[probeKey] = PickerProbeInfo(isLoading = false, url = "", sizeBytes = 0L, isAvailable = false)
             } else {
                 streamUrlMap["0_0_$selectedQuality"] = chosen.url
-                val size = if (chosen.size > 0L) {
+                val size = if (chosen.size >= 65536L) {
                     chosen.size
                 } else {
                     downloadManager.probeStreamByteSize(
                         url = chosen.url,
                         resolution = qualityInt(selectedQuality),
-                        headers = movie.customHeaders
+                        durationSec = chosen.duration,
+                        headers = movie.customHeaders + chosen.headers
                     )
                 }
                 if (probeGeneration == gen) {
@@ -394,7 +396,17 @@ fun DownloadPickerScreen(
                     if (existing != null && !existing.isLoading && existing.url.isNotBlank()) {
                         return@async
                     }
-                    val streams = fetchStreamsForTarget(activeSubjectId, activeDetailPath, selectedSeason, ep)
+                    val epCacheKey = "${activeSubjectId}_s${selectedSeason}_e${ep}"
+                    val streams = episodeStreamsMap[epCacheKey] ?: fetchStreamsForTarget(
+                        activeSubjectId,
+                        activeDetailPath,
+                        selectedSeason,
+                        ep
+                    ).also { fetched ->
+                        if (fetched.isNotEmpty()) {
+                            episodeStreamsMap[epCacheKey] = fetched
+                        }
+                    }
                     if (probeGeneration != gen) return@async
                     if (!didSyncQualities && streams.isNotEmpty()) {
                         val quals = streams
@@ -419,7 +431,7 @@ fun DownloadPickerScreen(
                         probeMap[k] = PickerProbeInfo(isLoading = false, url = "", sizeBytes = 0L, isAvailable = false)
                     } else {
                         streamUrlMap["${selectedSeason}_${ep}_$selectedQuality"] = chosen.url
-                        if (chosen.size > 0L) {
+                        if (chosen.size >= 65536L) {
                             probeMap[k] = PickerProbeInfo(isLoading = false, url = chosen.url, sizeBytes = chosen.size, isAvailable = true)
                         } else {
                             // Publish availability right away, then fill in probed byte size immediately when returned.
@@ -427,9 +439,10 @@ fun DownloadPickerScreen(
                             val bytes = downloadManager.probeStreamByteSize(
                                 url = chosen.url,
                                 resolution = qualityInt(selectedQuality),
-                                headers = movie.customHeaders
+                                durationSec = chosen.duration,
+                                headers = movie.customHeaders + chosen.headers
                             )
-                            if (probeGeneration == gen && bytes > 0L) {
+                            if (probeGeneration == gen && bytes >= 65536L) {
                                 probeMap[k] = PickerProbeInfo(isLoading = false, url = chosen.url, sizeBytes = bytes, isAvailable = true)
                             }
                         }
@@ -647,7 +660,7 @@ fun DownloadPickerScreen(
                 val subtitleText = when {
                     probe == null || probe.isLoading -> "Calculating size..."
                     !probe.isAvailable -> "Unavailable in $selectedQuality"
-                    probe.sizeBytes > 0L -> MovieDownloadManager.formatBytes(probe.sizeBytes)
+                    probe.sizeBytes >= 65536L -> MovieDownloadManager.formatBytes(probe.sizeBytes)
                     else -> "MP4 Ready"
                 }
 
@@ -777,7 +790,7 @@ fun DownloadPickerScreen(
                         val sizeLabel = when {
                             probe == null || probe.isLoading -> "..."
                             isUnavailable -> "Unavailable"
-                            probe.sizeBytes > 0L -> MovieDownloadManager.formatBytes(probe.sizeBytes)
+                            probe.sizeBytes >= 65536L -> MovieDownloadManager.formatBytes(probe.sizeBytes)
                             else -> "MP4"
                         }
 

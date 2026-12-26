@@ -1083,10 +1083,17 @@ fun DetailVideoPlayer(
         var activeShortSideHeight = 0
         var cumulativeDroppedFrames = 0
         var cumulativeDropElapsedMs = 0L
+        var cumulativeProcessingOffsetUs = 0L
+        var cumulativeProcessingFrames = 0
 
         fun switchAwayFromLaggingStream(reason: String) {
             val failedUrl = activeStreamUrl
-            if (failedUrl.isBlank() || activeShortSideHeight <= 1080) return
+            val effectiveShortSide = if (activeShortSideHeight > 0) {
+                activeShortSideHeight
+            } else {
+                extractResolutionHeight(currentActiveVideoQuality).toIntOrNull() ?: 0
+            }
+            if (failedUrl.isBlank() || effectiveShortSide <= 1080) return
             if (!hardwareLagHandledUrls.add(failedUrl)) return
             val updatedTried = triedStreamUrls + failedUrl
             triedStreamUrls = updatedTried
@@ -1393,15 +1400,42 @@ fun DetailVideoPlayer(
                 cumulativeDropElapsedMs += safeElapsed
                 val cumulativeDropRateFps = cumulativeDroppedFrames * 1000.0 / cumulativeDropElapsedMs.coerceAtLeast(1L)
                 if (activeShortSideHeight > 1080 &&
-                    ((droppedFrames >= 8 && instantDropRateFps >= 5.0) ||
-                        (cumulativeDroppedFrames >= 14 && cumulativeDropRateFps >= 5.0))
+                    ((droppedFrames >= 5 && instantDropRateFps >= 3.5) ||
+                        (cumulativeDroppedFrames >= 10 && cumulativeDropRateFps >= 3.5))
                 ) {
                     cumulativeDroppedFrames = 0
                     cumulativeDropElapsedMs = 0L
                     switchAwayFromLaggingStream("dropped_frames")
-                } else if (cumulativeDropElapsedMs > 10_000L) {
+                } else if (cumulativeDropElapsedMs > 8_000L) {
                     cumulativeDroppedFrames = 0
                     cumulativeDropElapsedMs = 0L
+                }
+            }
+
+            override fun onVideoFrameProcessingOffset(
+                eventTime: AnalyticsListener.EventTime,
+                totalProcessingOffsetUs: Long,
+                frameCount: Int
+            ) {
+                if (frameCount <= 0) return
+                val fmtHeight = exoPlayer.videoFormat?.let { f ->
+                    if (f.width > 0 && f.height > 0) minOf(f.width, f.height) else 0
+                } ?: 0
+                if (fmtHeight > 0) activeShortSideHeight = fmtHeight
+                if (activeShortSideHeight <= 1080) {
+                    cumulativeProcessingOffsetUs = 0L
+                    cumulativeProcessingFrames = 0
+                    return
+                }
+                cumulativeProcessingOffsetUs += totalProcessingOffsetUs.coerceAtLeast(0L)
+                cumulativeProcessingFrames += frameCount
+                if (cumulativeProcessingFrames >= 8) {
+                    val avgUs = cumulativeProcessingOffsetUs / cumulativeProcessingFrames
+                    cumulativeProcessingOffsetUs = 0L
+                    cumulativeProcessingFrames = 0
+                    if (avgUs > 38_000L) {
+                        switchAwayFromLaggingStream("slow_decoder")
+                    }
                 }
             }
         }

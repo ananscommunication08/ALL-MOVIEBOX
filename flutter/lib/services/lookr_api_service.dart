@@ -1408,6 +1408,7 @@ class LookrApiService {
         final baseId = _optCleanString(sObj, 'id', fallback: 'gogo_${key}_$i');
         final codecName = _optCleanString(sObj, 'codecName');
 
+        final cleanSize = sizeVal >= 65536 ? sizeVal : 0;
         if (resList.isEmpty) {
           out.add(
             MovieStream(
@@ -1415,21 +1416,23 @@ class LookrApiService {
               resolution: '',
               format: format,
               url: streamUrl,
-              size: sizeVal,
+              size: cleanSize,
               duration: durVal,
               codecName: codecName,
               headers: streamHeaders,
             ),
           );
         } else {
+          final isMultiRes = resList.length > 1;
           for (final res in resList) {
             out.add(
               MovieStream(
-                id: resList.length > 1 ? '${baseId}_${res}p' : baseId,
+                id: isMultiRes ? '${baseId}_${res}p' : baseId,
                 resolution: '$res',
                 format: format,
                 url: streamUrl,
-                size: sizeVal,
+                // Never stamp one manifest/container size identically onto multiple resolutions.
+                size: isMultiRes ? 0 : cleanSize,
                 duration: durVal,
                 codecName: codecName,
                 headers: streamHeaders,
@@ -1501,6 +1504,7 @@ class LookrApiService {
               _optCleanString(item, 'resourceId', fallback: 'res_${page}_$i');
           final codecName = _optCleanString(item, 'codecName');
           final bucket = index.putIfAbsent('$itemSe:$itemEp', () => <MovieStream>[]);
+          final cleanSize = sizeVal >= 65536 ? sizeVal : 0;
           if (resList.isEmpty) {
             bucket.add(
               MovieStream(
@@ -1508,20 +1512,22 @@ class LookrApiService {
                 resolution: '',
                 format: fmt,
                 url: resourceLink,
-                size: sizeVal,
+                size: cleanSize,
                 duration: durVal,
                 codecName: codecName,
               ),
             );
           } else {
+            final isMultiRes = resList.length > 1;
             for (final res in resList) {
               bucket.add(
                 MovieStream(
-                  id: resList.length > 1 ? '${baseId}_${res}p' : baseId,
+                  id: isMultiRes ? '${baseId}_${res}p' : baseId,
                   resolution: '$res',
                   format: fmt,
                   url: resourceLink,
-                  size: sizeVal,
+                  // Never duplicate one parent byte size across multiple resolutions.
+                  size: isMultiRes ? 0 : cleanSize,
                   duration: durVal,
                   codecName: codecName,
                 ),
@@ -1531,6 +1537,7 @@ class LookrApiService {
         }
       }
 
+      var hadError = false;
       try {
         final page1Uri = Uri.parse('$_gogoBffBaseUrl/subject/resource').replace(
           queryParameters: {
@@ -1540,7 +1547,9 @@ class LookrApiService {
           },
         );
         final page1Root = await _fetchGogoJson(page1Uri);
-        if (page1Root != null && page1Root['code'] == 0) {
+        if (page1Root == null || page1Root['code'] != 0) {
+          hadError = true;
+        } else {
           final page1Data = page1Root['data'];
           if (page1Data is Map<String, dynamic>) {
             parsePage(page1Data, 1);
@@ -1556,10 +1565,10 @@ class LookrApiService {
               final parsedPerPage = rawPerPage is int
                   ? rawPerPage
                   : (int.tryParse('${rawPerPage ?? 100}') ?? 100);
-              final perPage = parsedPerPage < 1 ? 100 : parsedPerPage;
+              final perPage = parsedPerPage < 1 ? 20 : parsedPerPage;
               final estPages = totalCount > 0
-                  ? ((totalCount + perPage - 1) ~/ perPage).clamp(2, 8)
-                  : 4;
+                  ? ((totalCount + perPage - 1) ~/ perPage).clamp(2, 25)
+                  : 10;
               final nextPages = [for (var p = 2; p <= estPages; p++) p];
               for (var i = 0; i < nextPages.length; i += 4) {
                 final batch = nextPages.sublist(
@@ -1579,38 +1588,40 @@ class LookrApiService {
                     return (p, await _fetchGogoJson(uri));
                   }),
                 );
-                var stop = false;
+                var reachedEnd = false;
                 for (final pair in responses) {
                   final p = pair.$1;
                   final root = pair.$2;
                   if (root == null || root['code'] != 0) {
-                    stop = true;
+                    hadError = true;
                     continue;
                   }
                   final data = root['data'];
                   if (data is! Map<String, dynamic>) {
-                    stop = true;
+                    hadError = true;
                     continue;
                   }
                   final listArr = data['list'];
                   if (listArr is! List || listArr.isEmpty) {
-                    stop = true;
+                    reachedEnd = true;
                     continue;
                   }
                   parsePage(data, p);
                   final pg = data['pager'];
                   if (!(pg is Map<String, dynamic> && pg['hasMore'] == true)) {
-                    stop = true;
+                    reachedEnd = true;
                   }
                 }
-                if (stop) break;
+                if (reachedEnd) break;
               }
             }
           }
         }
-      } catch (_) {}
+      } catch (_) {
+        hadError = true;
+      }
 
-      if (index.isNotEmpty) {
+      if (index.isNotEmpty && !hadError) {
         _resourceIndexCache[subjectId] = index;
         _resourceIndexCacheAt[subjectId] = DateTime.now();
       }
@@ -1673,8 +1684,10 @@ class LookrApiService {
       if (combined.isNotEmpty) {
         final normalized = MovieStream.normalizeTopQualities(combined);
         if (normalized.isNotEmpty) {
-          _streamCache[cacheKey] = normalized;
-          _streamCacheAt[cacheKey] = DateTime.now();
+          if (_resourceIndexCache.containsKey(sid)) {
+            _streamCache[cacheKey] = normalized;
+            _streamCacheAt[cacheKey] = DateTime.now();
+          }
           return normalized;
         }
       }
@@ -1759,6 +1772,7 @@ class LookrApiService {
             final baseId = (sRaw['id'] ?? '${defaultFormat.toLowerCase()}_$i')
                 .toString();
             final codecName = (sRaw['codecName'] ?? '').toString();
+            final cleanSize = sizeVal >= 65536 ? sizeVal : 0;
             if (resList.isEmpty) {
               streams.add(
                 MovieStream(
@@ -1766,21 +1780,22 @@ class LookrApiService {
                   resolution: '',
                   format: fmt,
                   url: url,
-                  size: sizeVal,
+                  size: cleanSize,
                   duration: durVal,
                   codecName: codecName,
                   headers: streamHeaders,
                 ),
               );
             } else {
+              final isMultiRes = resList.length > 1;
               for (final res in resList) {
                 streams.add(
                   MovieStream(
-                    id: resList.length > 1 ? '${baseId}_${res}p' : baseId,
+                    id: isMultiRes ? '${baseId}_${res}p' : baseId,
                     resolution: '$res',
                     format: fmt,
                     url: url,
-                    size: sizeVal,
+                    size: isMultiRes ? 0 : cleanSize,
                     duration: durVal,
                     codecName: codecName,
                     headers: streamHeaders,
