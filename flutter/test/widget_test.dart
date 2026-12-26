@@ -4328,12 +4328,12 @@ void main() {
     ]);
     expect(
       normalized.map((s) => s.displayLabel).toList(),
-      const ['4320p', '2160p', '1440p', '1080p', '720p', '240p'],
+      const ['1080p', '720p', '240p'],
     );
   });
 
   testWidgets(
-      'Player quality panels and DownloadPickerScreen render >1080p qualities (4320p, 2160p, 1440p) cleanly',
+      'Player quality panels and DownloadPickerScreen hide >1080p qualities (4320p, 2160p, 1440p)',
       (WidgetTester tester) async {
     final streams = MovieStream.normalizeTopQualities(const [
       MovieStream(id: 'q8k', resolution: '8K', url: 'https://x/4320.mp4'),
@@ -4360,7 +4360,10 @@ void main() {
       ),
     );
     await tester.pump();
-    for (final label in const ['4320p', '2160p', '1440p', '1080p', '720p', '480p']) {
+    for (final label in const ['4320p', '2160p', '1440p']) {
+      expect(find.text(label), findsNothing);
+    }
+    for (final label in const ['1080p', '720p', '480p']) {
       expect(find.text(label), findsOneWidget);
     }
 
@@ -4380,7 +4383,10 @@ void main() {
       ),
     );
     await tester.pump();
-    for (final label in const ['4320p', '2160p', '1440p', '1080p', '720p', '480p']) {
+    for (final label in const ['4320p', '2160p', '1440p']) {
+      expect(find.text(label), findsNothing);
+    }
+    for (final label in const ['1080p', '720p', '480p']) {
       expect(find.text(label), findsOneWidget);
     }
 
@@ -4396,14 +4402,10 @@ void main() {
       ),
     );
     await tester.pump();
-    for (final label in const [
-      '4320P',
-      '2160P',
-      '1440P',
-      '1080P',
-      '720P',
-      '480P',
-    ]) {
+    for (final label in const ['4320P', '2160P', '1440P']) {
+      expect(find.text(label), findsNothing);
+    }
+    for (final label in const ['1080P', '720P', '480P']) {
       expect(find.text(label), findsOneWidget);
     }
   });
