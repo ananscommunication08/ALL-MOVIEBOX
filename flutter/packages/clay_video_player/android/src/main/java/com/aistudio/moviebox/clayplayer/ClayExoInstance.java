@@ -24,6 +24,7 @@ import androidx.media3.datasource.DefaultHttpDataSource;
 import androidx.media3.exoplayer.DefaultLoadControl;
 import androidx.media3.exoplayer.DefaultRenderersFactory;
 import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.exoplayer.analytics.AnalyticsListener;
 import androidx.media3.exoplayer.mediacodec.MediaCodecInfo;
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector;
 import androidx.media3.exoplayer.source.MediaSource;
@@ -73,6 +74,11 @@ final class ClayExoInstance implements EventChannel.StreamHandler, Player.Listen
     private boolean isPrepared = false;
     private boolean initializedSent = false;
     private boolean isAdaptiveStream = false;
+    private boolean hardwareLagReported = false;
+    private int activeVideoShortSide = 0;
+    private int cumulativeDroppedFrames = 0;
+    private long cumulativeDropElapsedMs = 0L;
+    private String activeVideoDecoderName = "";
     private List<Integer> lastEmittedVideoTracks = new ArrayList<>();
 
     private final Runnable progressTicker = new Runnable() {
@@ -145,7 +151,7 @@ final class ClayExoInstance implements EventChannel.StreamHandler, Player.Listen
                         2_500,  // bufferForPlaybackMs
                         5_000   // bufferForPlaybackAfterRebufferMs
                 )
-                .setTargetBufferBytes(96 * 1024 * 1024)
+                .setTargetBufferBytes(128 * 1024 * 1024)
                 .setBackBuffer(10_000, true)
                 .setPrioritizeTimeOverSizeThresholds(false)
                 .build();
@@ -187,6 +193,42 @@ final class ClayExoInstance implements EventChannel.StreamHandler, Player.Listen
         }
 
         this.exoPlayer.addListener(this);
+        this.exoPlayer.addAnalyticsListener(new AnalyticsListener() {
+            @Override
+            public void onVideoDecoderInitialized(
+                    @NonNull EventTime eventTime,
+                    @NonNull String decoderName,
+                    long initializedTimestampMs,
+                    long initializationDurationMs) {
+                if (isDisposed) {
+                    return;
+                }
+                activeVideoDecoderName = decoderName;
+                if (isSoftwareDecoderName(decoderName) && activeVideoShortSide > 1080) {
+                    emitHardwareLag("software_decoder", decoderName);
+                }
+            }
+
+            @Override
+            public void onDroppedVideoFrames(
+                    @NonNull EventTime eventTime,
+                    int droppedFrames,
+                    long elapsedMs) {
+                if (isDisposed || droppedFrames <= 0) {
+                    return;
+                }
+                cumulativeDroppedFrames += droppedFrames;
+                cumulativeDropElapsedMs += Math.max(0L, elapsedMs);
+                if (activeVideoShortSide > 1080
+                        && ((droppedFrames >= 12 && elapsedMs <= 2000L)
+                            || (cumulativeDroppedFrames >= 24 && cumulativeDropElapsedMs <= 4500L))) {
+                    emitHardwareLag("dropped_frames", activeVideoDecoderName);
+                } else if (cumulativeDropElapsedMs > 4500L) {
+                    cumulativeDroppedFrames = 0;
+                    cumulativeDropElapsedMs = 0L;
+                }
+            }
+        });
         this.mediaSource = buildMediaSource(url, formatHint, headers);
 
         this.eventChannel = new EventChannel(
@@ -388,6 +430,12 @@ final class ClayExoInstance implements EventChannel.StreamHandler, Player.Listen
         }
         int effW = effectiveWidth(videoSize);
         int effH = effectiveHeight(videoSize);
+        if (effW > 0 && effH > 0) {
+            activeVideoShortSide = Math.min(effW, effH);
+            if (activeVideoShortSide > 1080 && isSoftwareDecoderName(activeVideoDecoderName)) {
+                emitHardwareLag("software_decoder", activeVideoDecoderName);
+            }
+        }
         if (!usePlatformView && surfaceProducer != null && effW > 0 && effH > 0) {
             applyCappedTextureSize(effW, effH);
         }
@@ -475,6 +523,10 @@ final class ClayExoInstance implements EventChannel.StreamHandler, Player.Listen
             effH = fallbackH;
         }
 
+        if (effW > 0 && effH > 0) {
+            activeVideoShortSide = Math.min(effW, effH);
+        }
+
         if (!usePlatformView && surfaceProducer != null && effW > 0 && effH > 0) {
             applyCappedTextureSize(effW, effH);
         }
@@ -494,6 +546,35 @@ final class ClayExoInstance implements EventChannel.StreamHandler, Player.Listen
         evt.put("hasSelectedVideoTrack", hasSelectedVideoTrack);
         evt.put("videoTracks", videoHeights);
         sendEvent(evt);
+        if (activeVideoShortSide > 1080 && isSoftwareDecoderName(activeVideoDecoderName)) {
+            emitHardwareLag("software_decoder", activeVideoDecoderName);
+        }
+    }
+
+    private void emitHardwareLag(@NonNull String reason, @NonNull String decoderName) {
+        if (isDisposed || hardwareLagReported) {
+            return;
+        }
+        hardwareLagReported = true;
+        Map<String, Object> evt = new HashMap<>();
+        evt.put("event", "hardwareLag");
+        evt.put("reason", reason);
+        evt.put("decoderName", decoderName);
+        sendEvent(evt);
+    }
+
+    private static boolean isSoftwareDecoderName(@Nullable String decoderName) {
+        if (decoderName == null || decoderName.isEmpty()) {
+            return false;
+        }
+        String lower = decoderName.toLowerCase(Locale.ROOT);
+        return lower.startsWith("c2.android.")
+                || lower.startsWith("omx.google.")
+                || lower.contains(".sw.")
+                || lower.contains("software")
+                || lower.contains("ffmpeg")
+                || lower.contains("libvpx")
+                || lower.contains("libdav1d");
     }
 
     private void applyCappedTextureSize(int width, int height) {
@@ -598,9 +679,6 @@ final class ClayExoInstance implements EventChannel.StreamHandler, Player.Listen
 
     @NonNull
     private static MediaCodecSelector buildCodecSelector(boolean preferSoftwareDecoder) {
-        if (!preferSoftwareDecoder) {
-            return MediaCodecSelector.DEFAULT;
-        }
         return (mimeType, requiresSecureDecoder, requiresTunnelingDecoder) -> {
             List<MediaCodecInfo> defaultList = MediaCodecSelector.DEFAULT.getDecoderInfos(
                     mimeType, requiresSecureDecoder, requiresTunnelingDecoder);
@@ -609,26 +687,26 @@ final class ClayExoInstance implements EventChannel.StreamHandler, Player.Listen
                     || defaultList.size() <= 1) {
                 return defaultList;
             }
-            List<MediaCodecInfo> softwareFirst = new ArrayList<>(defaultList.size());
-            List<MediaCodecInfo> hardwareRest = new ArrayList<>(defaultList.size());
+            List<MediaCodecInfo> softwareList = new ArrayList<>(defaultList.size());
+            List<MediaCodecInfo> hardwareList = new ArrayList<>(defaultList.size());
             for (MediaCodecInfo info : defaultList) {
-                String lowerName = info.name != null
-                        ? info.name.toLowerCase(Locale.ROOT)
-                        : "";
                 boolean isSoftware = info.softwareOnly
                         || !info.hardwareAccelerated
-                        || lowerName.startsWith("c2.android.")
-                        || lowerName.startsWith("omx.google.")
-                        || lowerName.contains(".sw.");
+                        || isSoftwareDecoderName(info.name);
                 if (isSoftware) {
-                    softwareFirst.add(info);
+                    softwareList.add(info);
                 } else {
-                    hardwareRest.add(info);
+                    hardwareList.add(info);
                 }
             }
             List<MediaCodecInfo> combined = new ArrayList<>(defaultList.size());
-            combined.addAll(softwareFirst);
-            combined.addAll(hardwareRest);
+            if (preferSoftwareDecoder) {
+                combined.addAll(softwareList);
+                combined.addAll(hardwareList);
+            } else {
+                combined.addAll(hardwareList);
+                combined.addAll(softwareList);
+            }
             return combined;
         };
     }

@@ -129,6 +129,7 @@ import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.dash.DashMediaSource
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.MediaSource
@@ -1046,6 +1047,7 @@ fun DetailVideoPlayer(
             forceEnableMediaCodecAsynchronousQueueing()
             setAllowedVideoJoiningTimeMs(5_000L)
             setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF)
+            setMediaCodecSelector(VideoHardwareHelper.buildHardwareFirstCodecSelector())
         }
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
@@ -1054,7 +1056,7 @@ fun DetailVideoPlayer(
                 2_500,  // bufferForPlaybackMs
                 5_000   // bufferForPlaybackAfterRebufferMs
             )
-            .setTargetBufferBytes(96 * 1024 * 1024)
+            .setTargetBufferBytes(128 * 1024 * 1024)
             .setBackBuffer(10_000, true)
             .setPrioritizeTimeOverSizeThresholds(false)
             .build()
@@ -1183,6 +1185,8 @@ fun DetailVideoPlayer(
                                 extractResolutionHeight(it.resolution).toIntOrNull() ?: 0
                             }.thenBy {
                                 if (it.format.equals("MP4", ignoreCase = true)) 0 else 1
+                            }.thenBy {
+                                VideoHardwareHelper.codecPriority(it.codecName)
                             }
                         )
                     val seenRes = mutableSetOf<Int>()
@@ -1280,8 +1284,105 @@ fun DetailVideoPlayer(
                 }
             }
         }
+        val hardwareLagHandledUrls = mutableSetOf<String>()
+        var activeDecoderName = ""
+        var activeShortSideHeight = 0
+        var cumulativeDroppedFrames = 0
+        var cumulativeDropElapsedMs = 0L
+
+        fun switchAwayFromLaggingStream(reason: String) {
+            val failedUrl = activeStreamUrl
+            if (failedUrl.isBlank() || activeShortSideHeight <= 1080) return
+            if (!hardwareLagHandledUrls.add(failedUrl)) return
+            val updatedTried = triedStreamUrls + failedUrl
+            triedStreamUrls = updatedTried
+            val candidates = resolvedStreams.filter { it.url.isNotBlank() && it.url !in updatedTried }
+            if (candidates.isEmpty()) return
+            val sameResAlt = candidates.firstOrNull {
+                (extractResolutionHeight(it.resolution).toIntOrNull() ?: 0) == activeShortSideHeight
+            }
+            val smoothLowerAlt = candidates
+                .filter { (extractResolutionHeight(it.resolution).toIntOrNull() ?: 0) in 144..1080 }
+                .maxByOrNull { extractResolutionHeight(it.resolution).toIntOrNull() ?: 0 }
+            val adaptiveAlt = candidates.firstOrNull {
+                it.format.equals("DASH", ignoreCase = true) || it.format.equals("HLS", ignoreCase = true)
+            }
+            val nextStream = sameResAlt ?: smoothLowerAlt ?: adaptiveAlt ?: candidates.first()
+            val resumePos = exoPlayer.currentPosition.coerceAtLeast(0L)
+            activeStreamHeaders = nextStream.headers
+            activeFormat = nextStream.format
+            activeStreamUrl = nextStream.url
+            applyTrackHeightCap(nextStream.format, nextStream.url, nextStream.resolution)
+            val nextRes = extractResolutionHeight(nextStream.resolution)
+            val nextDisplay = formatResolutionDisplay(nextRes)
+            currentActiveVideoQuality = nextDisplay
+            tempSelectedVideoQuality = nextDisplay
+            playbackError = null
+            isBuffering = true
+            Toast.makeText(context, "Switched to smooth hardware playback", Toast.LENGTH_SHORT).show()
+            scope.launch {
+                try {
+                    val altHeaders = if (movie.source.equals("lookr", ignoreCase = true)) {
+                        com.example.data.api.LookrApiClient.LOOKR_VIDEO_HEADERS + nextStream.headers
+                    } else {
+                        movie.customHeaders + nextStream.headers
+                    }
+                    val ms = createMediaSource(context, nextStream.url, nextStream.format, altHeaders)
+                    exoPlayer.setMediaSource(ms)
+                    exoPlayer.prepare()
+                    if (resumePos > 0L) exoPlayer.seekTo(resumePos)
+                    exoPlayer.play()
+                } catch (_: Exception) {}
+            }
+        }
+
+        val analyticsListener = object : AnalyticsListener {
+            override fun onVideoDecoderInitialized(
+                eventTime: AnalyticsListener.EventTime,
+                decoderName: String,
+                initializedTimestampMs: Long,
+                initializationDurationMs: Long
+            ) {
+                activeDecoderName = decoderName
+                val fmtHeight = exoPlayer.videoFormat?.let { f ->
+                    if (f.width > 0 && f.height > 0) minOf(f.width, f.height) else 0
+                } ?: 0
+                if (fmtHeight > 0) activeShortSideHeight = fmtHeight
+                if (activeShortSideHeight > 1080 && VideoHardwareHelper.isSoftwareDecoderName(decoderName)) {
+                    switchAwayFromLaggingStream("software_decoder")
+                }
+            }
+
+            override fun onDroppedVideoFrames(
+                eventTime: AnalyticsListener.EventTime,
+                droppedFrames: Int,
+                elapsedMs: Long
+            ) {
+                if (droppedFrames <= 0) return
+                val fmtHeight = exoPlayer.videoFormat?.let { f ->
+                    if (f.width > 0 && f.height > 0) minOf(f.width, f.height) else 0
+                } ?: 0
+                if (fmtHeight > 0) activeShortSideHeight = fmtHeight
+                cumulativeDroppedFrames += droppedFrames
+                cumulativeDropElapsedMs += elapsedMs.coerceAtLeast(0L)
+                if (activeShortSideHeight > 1080 &&
+                    ((droppedFrames >= 12 && elapsedMs <= 2000L) ||
+                        (cumulativeDroppedFrames >= 24 && cumulativeDropElapsedMs <= 4500L))
+                ) {
+                    cumulativeDroppedFrames = 0
+                    cumulativeDropElapsedMs = 0L
+                    switchAwayFromLaggingStream("dropped_frames")
+                } else if (cumulativeDropElapsedMs > 4500L) {
+                    cumulativeDroppedFrames = 0
+                    cumulativeDropElapsedMs = 0L
+                }
+            }
+        }
+
         exoPlayer.addListener(listener)
+        exoPlayer.addAnalyticsListener(analyticsListener)
         onDispose {
+            exoPlayer.removeAnalyticsListener(analyticsListener)
             exoPlayer.removeListener(listener)
             exoPlayer.release()
         }
@@ -1618,10 +1719,20 @@ fun DetailVideoPlayer(
             }
             onAvailableQualitiesChanged(qualities)
 
-            // Default choose highest quality stream!
-            val highestStream = validStreams.maxByOrNull { s ->
-                extractResolutionHeight(s.resolution).toIntOrNull() ?: 0
-            } ?: result.defaultStream ?: validStreams.firstOrNull()
+            // Default choose highest quality stream supported by this device's real hardware decoder!
+            val sortedBySmoothness = validStreams.sortedWith(
+                compareByDescending<MovieStream> {
+                    extractResolutionHeight(it.resolution).toIntOrNull() ?: 0
+                }.thenBy {
+                    if (it.format.equals("MP4", ignoreCase = true)) 0 else 1
+                }.thenBy {
+                    VideoHardwareHelper.codecPriority(it.codecName)
+                }
+            )
+            val highestStream = sortedBySmoothness.firstOrNull { s ->
+                val h = extractResolutionHeight(s.resolution).toIntOrNull() ?: 0
+                h <= 1080 || VideoHardwareHelper.isHardwareHeightSupported(h, s.codecName)
+            } ?: sortedBySmoothness.firstOrNull() ?: result.defaultStream ?: validStreams.firstOrNull()
 
             val targetRes = if (selectedQuality.isNotBlank() &&
                 !selectedQuality.equals("Auto", ignoreCase = true) &&
@@ -1632,7 +1743,7 @@ fun DetailVideoPlayer(
                 extractResolutionHeight(highestStream?.resolution ?: "1080")
             }
 
-            val matchedStream = validStreams.firstOrNull { s ->
+            val matchedStream = sortedBySmoothness.firstOrNull { s ->
                 extractResolutionHeight(s.resolution) == targetRes
             } ?: highestStream
 
@@ -2353,6 +2464,7 @@ fun DetailVideoPlayer(
                             player = exoPlayer
                             useController = false
                             keepScreenOn = true
+                            setShutterBackgroundColor(android.graphics.Color.BLACK)
                             this.resizeMode = resizeMode
                             layoutParams = FrameLayout.LayoutParams(
                                 ViewGroup.LayoutParams.MATCH_PARENT,

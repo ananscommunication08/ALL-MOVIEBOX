@@ -913,15 +913,14 @@ class MovieBoxApiService {
           final aMp4 = a.format.toUpperCase() == 'MP4' ? 0 : 1;
           final bMp4 = b.format.toUpperCase() == 'MP4' ? 0 : 1;
           if (aMp4 != bMp4) return aMp4.compareTo(bMp4);
-          final aHevc = a.codecName.toLowerCase().contains('hevc') ||
-                  a.codecName.toLowerCase().contains('265')
-              ? 1
-              : 0;
-          final bHevc = b.codecName.toLowerCase().contains('hevc') ||
-                  b.codecName.toLowerCase().contains('265')
-              ? 1
-              : 0;
-          return aHevc.compareTo(bHevc);
+          int codecRank(String c) {
+            final lower = c.toLowerCase();
+            if (lower.contains('avc') || lower.contains('264')) return 0;
+            if (lower.contains('hevc') || lower.contains('265') || lower.contains('hvc')) return 2;
+            if (lower.contains('vp9') || lower.contains('av1') || lower.contains('av01')) return 3;
+            return 1;
+          }
+          return codecRank(a.codecName).compareTo(codecRank(b.codecName));
         });
 
         final hlsOnly = streams.isNotEmpty &&

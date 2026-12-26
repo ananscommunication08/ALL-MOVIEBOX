@@ -797,6 +797,7 @@ fun ShortsReelPlayer(
             forceEnableMediaCodecAsynchronousQueueing()
             setAllowedVideoJoiningTimeMs(5_000L)
             setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF)
+            setMediaCodecSelector(VideoHardwareHelper.buildHardwareFirstCodecSelector())
         }
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
@@ -1776,9 +1777,17 @@ fun ShortsReelPlayer(
             availableVideoQualities = streamQualities
 
             // Requirement: Highest fetched quality is default selected
-            val highestStream = resolvedStreams.maxByOrNull { s ->
-                extractResolutionHeight(s.resolution).toIntOrNull() ?: 0
-            } ?: resolvedStreams.firstOrNull()
+            val sortedVskitStreams = resolvedStreams.sortedWith(
+                compareByDescending<MovieStream> {
+                    extractResolutionHeight(it.resolution).toIntOrNull() ?: 0
+                }.thenBy {
+                    VideoHardwareHelper.codecPriority(it.codecName)
+                }
+            )
+            val highestStream = sortedVskitStreams.firstOrNull { s ->
+                val h = extractResolutionHeight(s.resolution).toIntOrNull() ?: 0
+                h <= 1080 || VideoHardwareHelper.isHardwareHeightSupported(h, s.codecName)
+            } ?: sortedVskitStreams.firstOrNull()
 
             val highestQualityDisplay = highestStream?.let { s ->
                 val clean = s.resolution.split(",").firstOrNull()?.filter { it.isDigit() } ?: ""
@@ -1848,9 +1857,19 @@ fun ShortsReelPlayer(
             availableVideoQualities = streamQualities
 
             // Requirement: MovieBox also defaults to highest fetched quality!
-            val highestStream = resolvedStreams.maxByOrNull { s ->
-                extractResolutionHeight(s.resolution).toIntOrNull() ?: 0
-            } ?: streamResult.defaultStream ?: resolvedStreams.firstOrNull()
+            val sortedStreams = resolvedStreams.sortedWith(
+                compareByDescending<MovieStream> {
+                    extractResolutionHeight(it.resolution).toIntOrNull() ?: 0
+                }.thenBy {
+                    if (it.format.equals("MP4", ignoreCase = true)) 0 else 1
+                }.thenBy {
+                    VideoHardwareHelper.codecPriority(it.codecName)
+                }
+            )
+            val highestStream = sortedStreams.firstOrNull { s ->
+                val h = extractResolutionHeight(s.resolution).toIntOrNull() ?: 0
+                h <= 1080 || VideoHardwareHelper.isHardwareHeightSupported(h, s.codecName)
+            } ?: sortedStreams.firstOrNull() ?: streamResult.defaultStream ?: resolvedStreams.firstOrNull()
 
             val highestQualityDisplay = highestStream?.let { s ->
                 val clean = s.resolution.split(",").firstOrNull()?.filter { it.isDigit() } ?: ""
@@ -2116,6 +2135,7 @@ fun ShortsReelPlayer(
                                     PlayerView(ctx).apply {
                                         player = exoPlayer
                                         useController = false
+                                        setShutterBackgroundColor(android.graphics.Color.BLACK)
                                         this.resizeMode = resizeMode
                                         keepScreenOn = true
                                     }

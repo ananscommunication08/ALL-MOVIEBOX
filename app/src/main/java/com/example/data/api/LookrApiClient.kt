@@ -1199,6 +1199,8 @@ object LookrApiClient {
                         it.resolution.filter { c -> c.isDigit() }.toIntOrNull() ?: 0
                     }.thenBy {
                         if (it.format.equals("MP4", ignoreCase = true)) 0 else 1
+                    }.thenBy {
+                        com.example.ui.home.components.VideoHardwareHelper.codecPriority(it.codecName)
                     }
                 )
                 val seenRes = mutableSetOf<Int>()
@@ -1329,6 +1331,8 @@ object LookrApiClient {
                         it.resolution.filter { c -> c.isDigit() }.toIntOrNull() ?: 0
                     }.thenBy {
                         if (it.format.equals("MP4", ignoreCase = true)) 0 else 1
+                    }.thenBy {
+                        com.example.ui.home.components.VideoHardwareHelper.codecPriority(it.codecName)
                     }
                 )
                 val seenRes = mutableSetOf<Int>()

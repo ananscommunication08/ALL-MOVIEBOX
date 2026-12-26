@@ -40,6 +40,7 @@ class ClayVideoValue {
     this.errorDescription,
     this.isDecoderError = false,
     this.availableVideoHeights = const [],
+    this.hardwareLagReason,
   });
 
   final Duration duration;
@@ -57,6 +58,7 @@ class ClayVideoValue {
   final String? errorDescription;
   final bool isDecoderError;
   final List<int> availableVideoHeights;
+  final String? hardwareLagReason;
 
   bool get hasError =>
       errorDescription != null && errorDescription!.isNotEmpty;
@@ -85,6 +87,7 @@ class ClayVideoValue {
     bool clearError = false,
     bool? isDecoderError,
     List<int>? availableVideoHeights,
+    String? hardwareLagReason,
   }) {
     return ClayVideoValue(
       duration: duration ?? this.duration,
@@ -106,6 +109,8 @@ class ClayVideoValue {
           clearError ? false : (isDecoderError ?? this.isDecoderError),
       availableVideoHeights:
           availableVideoHeights ?? this.availableVideoHeights,
+      hardwareLagReason:
+          clearError ? null : (hardwareLagReason ?? this.hardwareLagReason),
     );
   }
 }
@@ -257,6 +262,9 @@ class ClayVideoController extends ValueNotifier<ClayVideoValue> {
               value = value.copyWith(availableVideoHeights: parsedHeights);
             }
           }
+        } else if (type == 'hardwareLag') {
+          final reason = (evt['reason'] ?? 'hardware_lag').toString();
+          value = value.copyWith(hardwareLagReason: reason);
         } else if (type == 'state') {
           final posMs = (evt['positionMs'] as num?)?.toInt() ?? 0;
           final durMs = (evt['durationMs'] as num?)?.toInt() ?? 0;

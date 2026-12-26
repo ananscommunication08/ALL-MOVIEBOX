@@ -713,7 +713,7 @@ class _ClayShortsSettingsSheetState extends State<ClayShortsSettingsSheet> {
                     ? (() {
                         final realStreams = widget.streams
                             .where((s) =>
-                                s.url.trim().isNotEmpty() &&
+                                s.url.trim().isNotEmpty &&
                                 s.numericResolution > 0)
                             .toList();
                         if (realStreams.isEmpty) {

@@ -137,6 +137,7 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
   MovieStream? _selectedStream;
 
   final ValueNotifier<int> _liveMetaRevision = ValueNotifier<int>(0);
+  bool _handledHardwareLag = false;
   late final ValueNotifier<PlayerDownloadSnapshot> _downloadSnapshotNotifier =
       ValueNotifier<PlayerDownloadSnapshot>(_buildDownloadSnapshot());
   final ValueNotifier<({Duration pos, Duration dur, bool buffering})>
@@ -1668,15 +1669,14 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
         final aMp4 = a.format.toUpperCase() == 'MP4' ? 0 : 1;
         final bMp4 = b.format.toUpperCase() == 'MP4' ? 0 : 1;
         if (aMp4 != bMp4) return aMp4.compareTo(bMp4);
-        final aHevc = a.codecName.toLowerCase().contains('hevc') ||
-                a.codecName.toLowerCase().contains('265')
-            ? 1
-            : 0;
-        final bHevc = b.codecName.toLowerCase().contains('hevc') ||
-                b.codecName.toLowerCase().contains('265')
-            ? 1
-            : 0;
-        return aHevc.compareTo(bHevc);
+        int codecRank(String c) {
+          final lower = c.toLowerCase();
+          if (lower.contains('avc') || lower.contains('264')) return 0;
+          if (lower.contains('hevc') || lower.contains('265') || lower.contains('hvc')) return 2;
+          if (lower.contains('vp9') || lower.contains('av1') || lower.contains('av01')) return 3;
+          return 1;
+        }
+        return codecRank(a.codecName).compareTo(codecRank(b.codecName));
       });
 
     MovieStream chosen =
@@ -1749,15 +1749,17 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
     final effectiveRes = resolutionHint > 0
         ? resolutionHint
         : (matchedStream?.numericResolution ?? 0);
-    // Always route >1080p directly through a hardware SurfaceView (PlatformView),
-    // even in Shorts mode, to avoid heavy 4K/8K GPU Texture frame copies.
-    final usePlatformView = forcePlatformView ?? (effectiveRes > 1080);
+    // Use zero-copy SurfaceProducer (Texture) with capped buffer size for ALL
+    // resolutions including >1080p to avoid Android Hybrid Composition
+    // (initExpensiveAndroidView) UI/raster thread-sync lag.
+    final usePlatformView = forcePlatformView ?? false;
 
     _activeStreamUrl = url;
     _activeStreamFormat = effectiveFormat;
     _activeStreamResolution = effectiveRes;
     _activeFallbackQueue = fallbackQueue;
     _lastSyncedTrackKey = '';
+    _handledHardwareLag = false;
 
     setState(() {
       _isLoadingStream = true;
@@ -2062,6 +2064,58 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
         }),
       );
       return;
+    }
+
+    // If native ExoPlayer reports software decoding or severe dropped frames on
+    // a >1080p stream, automatically switch to the best smooth alternate stream.
+    if (v.hardwareLagReason != null &&
+        !_handledHardwareLag &&
+        _activeStreamResolution > 1080 &&
+        _activeStreamUrl.isNotEmpty) {
+      final remaining = _activeFallbackQueue
+          .where((s) => s.url.isNotEmpty && s.url != _activeStreamUrl)
+          .toList();
+      if (remaining.isNotEmpty) {
+        _handledHardwareLag = true;
+        final pos = v.position;
+        final nextGen = ++_streamLoadGeneration;
+        // Prefer same-resolution non-HEVC, else adaptive DASH/HLS (hardware-capped), else highest <=1080p.
+        final sameResAlt = remaining
+            .where((s) => s.numericResolution == _activeStreamResolution)
+            .firstOrNull;
+        final adaptiveAlt = remaining
+            .where((s) {
+              final f = s.format.toUpperCase();
+              return f == 'DASH' || f == 'HLS';
+            })
+            .firstOrNull;
+        final smoothLowerAlt = remaining
+            .where((s) => s.numericResolution > 0 && s.numericResolution <= 1080)
+            .firstOrNull;
+        final next = sameResAlt ?? smoothLowerAlt ?? adaptiveAlt ?? remaining.first;
+        _stopCurrentVideoImmediately();
+        if (mounted) {
+          setState(() => _selectedStream = next);
+          ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+            const SnackBar(
+              content: Text('Switched to smooth hardware playback'),
+              duration: Duration(seconds: 2),
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+        }
+        unawaited(
+          _startStreamUrl(
+            next.url,
+            formatHint: next.format,
+            resolutionHint: next.numericResolution,
+            seekTo: pos,
+            fallbackQueue: remaining,
+            generation: nextGen,
+          ),
+        );
+        return;
+      }
     }
 
     if (v.isInitialized &&
@@ -3326,9 +3380,11 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
     final w = ctrl.value.size.width > 0 ? ctrl.value.size.width : 1280.0;
     final h = ctrl.value.size.height > 0 ? ctrl.value.size.height : 720.0;
     final ar = ctrl.value.aspectRatio > 0 ? ctrl.value.aspectRatio : (w / h);
-    final videoWidget = ClayVideoView(
-      ctrl,
-      key: ValueKey('${ctrl.playerId}_${ctrl.usePlatformView}'),
+    final videoWidget = RepaintBoundary(
+      child: ClayVideoView(
+        ctrl,
+        key: ValueKey('${ctrl.playerId}_${ctrl.usePlatformView}'),
+      ),
     );
 
     if (ctrl.usePlatformView) {
