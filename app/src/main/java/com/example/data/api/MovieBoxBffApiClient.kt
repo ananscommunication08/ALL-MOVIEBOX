@@ -1,6 +1,7 @@
 package com.example.data.api
 
 import android.util.Log
+import com.example.data.model.CastActor
 import com.example.data.model.CategorySection
 import com.example.data.model.CustomCollectionItem
 import com.example.data.model.DubLanguage
@@ -19,9 +20,11 @@ import com.example.data.model.MultiTabRankingBlock
 import com.example.data.model.MultiTabRankingSubTab
 import com.example.data.model.RankingCategoryTab
 import com.example.data.model.RankingListPageResult
+import com.example.data.model.SeasonInfo
 import com.example.data.model.SingleImageBannerBlock
 import com.example.data.model.StaffProfileInfo
 import com.example.data.model.StaffSubjectListResult
+import com.example.data.model.SubjectDetailResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.ConnectionPool
@@ -245,12 +248,14 @@ object MovieBoxBffApiClient {
         clientStatus: String = "1",
         familyMode: String = effectiveFamilyModeForEndpoint(endpoint)
     ): String? {
-        val tokens = if (preferredTokenIndex == 1) {
+        val candidateTokens = if (preferredTokenIndex == 1) {
             listOf(SECONDARY_JWT, PRIMARY_JWT)
         } else {
             listOf(PRIMARY_JWT, SECONDARY_JWT)
         }
-        for ((idx, token) in tokens.withIndex()) {
+        val activeTokens = candidateTokens.filterNot { LookrApiClient.isJwtExpired(it) }
+            .ifEmpty { listOf(PRIMARY_JWT) }
+        for ((idx, token) in activeTokens.withIndex()) {
             val timestampMs = System.currentTimeMillis()
             val clientBuild = buildClientBuild(timestampMs)
             val clientInfo = buildClientInfoJson(clientBuild, familyMode = familyMode)
@@ -1814,5 +1819,263 @@ object MovieBoxBffApiClient {
             coverWidth = imgObj?.optInt("width", 0) ?: 0,
             coverHeight = imgObj?.optInt("height", 0) ?: 0
         )
+    }
+
+    suspend fun fetchSubjectDetail(
+        subjectId: String,
+        detailPathHint: String = ""
+    ): SubjectDetailResult? = withContext(Dispatchers.IO) {
+        val cleanId = subjectId.trim().removePrefix("lookr_")
+        if (cleanId.isBlank() || cleanId == "0") return@withContext null
+
+        val rawGet = executeRequest(
+            method = "GET",
+            endpoint = "subject-api/get",
+            queryParams = mapOf("subjectId" to cleanId)
+        ) ?: return@withContext null
+
+        try {
+            val root = JSONObject(rawGet)
+            if (root.optInt("code", -1) != 0) return@withContext null
+            val dataObj = root.optJSONObject("data") ?: return@withContext null
+            val subj = dataObj.optJSONObject("subject") ?: dataObj
+
+            val resolvedSubjectId = subj.optString("subjectId").ifBlank { cleanId }
+            val subjectType = subj.optInt("subjectType", 0)
+            val title = subj.optString("title").ifBlank { dataObj.optString("title") }
+            val description = subj.optString("description").ifBlank { dataObj.optString("description") }
+            val releaseDate = subj.optString("releaseDate").ifBlank { dataObj.optString("releaseDate") }
+            val releaseYear = if (releaseDate.length >= 4) releaseDate.substring(0, 4) else ""
+            val durationRaw = subj.optLong("duration", 0L)
+                .takeIf { it > 0L }
+                ?: subj.optLong("durationSeconds", 0L)
+            val durationFormatted = formatDuration(durationRaw)
+            val genre = subj.optString("genre").ifBlank { dataObj.optString("genre") }
+            val country = subj.optString("countryName").ifBlank { dataObj.optString("countryName") }
+            val rating = subj.optString("imdbRatingValue")
+                .ifBlank { subj.optString("imdbRate") }
+                .takeIf { it.isNotBlank() && it != "0" }
+                ?: ""
+            val ratingCount = subj.optInt("imdbRatingCount", 0)
+            val subtitles = subj.optString("subtitles")
+            val corner = subj.optString("corner").ifBlank { subj.optString("tag") }
+            val hasResource = subj.optBoolean("hasResource", true)
+            val resourceObj = dataObj.optJSONObject("resource") ?: subj.optJSONObject("resource")
+            val source = subj.optString("source")
+                .ifBlank { dataObj.optString("source") }
+                .ifBlank { resourceObj?.optString("source").orEmpty() }
+            val uploadBy = subj.optString("uploadBy")
+                .ifBlank { dataObj.optString("uploadBy") }
+                .ifBlank { resourceObj?.optString("uploadBy").orEmpty() }
+
+            val coverUrl = subj.optJSONObject("cover")?.optString("url")
+                ?.ifBlank { null }
+                ?: dataObj.optJSONObject("cover")?.optString("url").orEmpty()
+            val stillsUrl = subj.optJSONObject("stills")?.optString("url")
+                ?.ifBlank { null }
+                ?: dataObj.optJSONObject("stills")?.optString("url")?.ifBlank { null }
+                ?: coverUrl
+            val trailerUrl = subj.optJSONObject("trailer")?.optJSONObject("videoAddress")?.optString("url")
+                ?.ifBlank { null }
+                ?: subj.optJSONObject("trailer")?.optString("url").orEmpty()
+
+            // Fetch authoritative seasons list from subject-api/season-info
+            val seasonInfoRaw = try {
+                executeRequest(
+                    method = "GET",
+                    endpoint = "subject-api/season-info",
+                    queryParams = mapOf("subjectId" to resolvedSubjectId)
+                )
+            } catch (_: Exception) {
+                null
+            }
+            val seasonInfoData = seasonInfoRaw?.let {
+                try {
+                    val sRoot = JSONObject(it)
+                    if (sRoot.optInt("code", -1) == 0) sRoot.optJSONObject("data") else null
+                } catch (_: Exception) {
+                    null
+                }
+            }
+            val seasonsArray = seasonInfoData?.optJSONArray("seasons")
+                ?: resourceObj?.optJSONArray("seasons")
+                ?: subj.optJSONArray("seasons")
+                ?: dataObj.optJSONArray("seasons")
+                ?: JSONArray()
+            val seasonResourceHolder = seasonInfoData ?: resourceObj
+
+            val rawSeasonsList = mutableListOf<SeasonInfo>()
+            var hasExplicitMultiEpisodesOrSeasons = false
+            for (sIdx in 0 until seasonsArray.length()) {
+                val sObj = seasonsArray.optJSONObject(sIdx) ?: continue
+                val se = sObj.optInt("se", 0).takeIf { it > 0 }
+                    ?: sObj.optString("se").trim().toIntOrNull()?.takeIf { it > 0 }
+                    ?: 0
+                val rawMaxEp = sObj.optInt("maxEp", 0).takeIf { it > 0 }
+                    ?: sObj.optString("maxEp").trim().toIntOrNull()?.takeIf { it > 0 }
+                    ?: 0
+                val parsedEps = parseSeasonEpisodeNumbers(
+                    seasonObj = sObj,
+                    maxEp = rawMaxEp,
+                    resourceObj = seasonResourceHolder,
+                    allowResourceFallback = seasonsArray.length() == 1
+                )
+                val maxEp = maxOf(rawMaxEp, parsedEps.lastOrNull() ?: 0)
+                val resArr = sObj.optJSONArray("resolutions") ?: JSONArray()
+                val resList = mutableListOf<Int>()
+                for (rIdx in 0 until resArr.length()) {
+                    val rObj = resArr.optJSONObject(rIdx) ?: continue
+                    val resVal = rObj.optInt("resolution", 0)
+                    if (resVal > 0) resList.add(resVal)
+                }
+                if (se > 0 || maxEp > 0 || parsedEps.isNotEmpty()) {
+                    if (se > 0 || maxEp > 1 || parsedEps.size > 1 || (parsedEps.firstOrNull() ?: 0) > 1) {
+                        hasExplicitMultiEpisodesOrSeasons = true
+                    }
+                    rawSeasonsList.add(
+                        SeasonInfo(
+                            seasonNumber = if (se > 0) se else 1,
+                            maxEp = if (maxEp > 0) maxEp else 1,
+                            resolutions = resList,
+                            episodeNumbers = parsedEps
+                        )
+                    )
+                }
+            }
+
+            // Parse cast from staffList / stars
+            val starsArray = dataObj.optJSONArray("staffList")
+                ?: subj.optJSONArray("staffList")
+                ?: dataObj.optJSONArray("stars")
+                ?: subj.optJSONArray("stars")
+                ?: JSONArray()
+            val castList = mutableListOf<CastActor>()
+            for (cIdx in 0 until starsArray.length()) {
+                val starObj = starsArray.optJSONObject(cIdx) ?: continue
+                val name = starObj.optString("name")
+                if (name.isNotBlank()) {
+                    castList.add(
+                        CastActor(
+                            staffId = starObj.optString("staffId"),
+                            name = name,
+                            character = starObj.optString("character"),
+                            avatarUrl = starObj.optString("avatarUrl")
+                        )
+                    )
+                }
+            }
+
+            // Parse dub languages
+            val dubsArray = subj.optJSONArray("dubs") ?: dataObj.optJSONArray("dubs") ?: JSONArray()
+            val dubList = mutableListOf<DubLanguage>()
+            for (dIdx in 0 until dubsArray.length()) {
+                val dObj = dubsArray.optJSONObject(dIdx) ?: continue
+                val original = dObj.optBoolean("original", false)
+                val dubSubjId = dObj.optString("subjectId")
+                    .ifBlank { dObj.optString("id") }
+                    .ifBlank { dObj.optString("targetId") }
+                    .ifBlank { if (original) resolvedSubjectId else "" }
+                val lanName = dObj.optString("lanName")
+                val lanCode = dObj.optString("lanCode")
+                val type = dObj.optInt("type", 0)
+                val dubDetailPath = dObj.optString("detailPath")
+                if (lanName.isNotBlank() || dubSubjId.isNotBlank()) {
+                    dubList.add(
+                        DubLanguage(
+                            subjectId = dubSubjId,
+                            lanName = lanName,
+                            lanCode = lanCode,
+                            original = original,
+                            type = type,
+                            detailPath = dubDetailPath
+                        )
+                    )
+                }
+            }
+
+            val cornerHasEpisodes = Regex("""\b(\d+)\s*(?:EP|ep|Episodes|Ep)\b""").containsMatchIn(corner) ||
+                corner.contains("Season", ignoreCase = true) ||
+                corner.contains("Series", ignoreCase = true)
+            val titleHasEpisodesOrSeason = Regex("""\b(Season\s*\d+|Episode\s*\d+|S\d{1,2}\s*E\d{1,2}|S\d{1,2})\b""", RegexOption.IGNORE_CASE).containsMatchIn(title)
+            val genreHasSeries = genre.contains("TV Series", ignoreCase = true) ||
+                genre.contains("TV Show", ignoreCase = true) ||
+                genre.contains("Drama Series", ignoreCase = true) ||
+                genre.contains("Anime Series", ignoreCase = true) ||
+                genre.contains("Mini-Series", ignoreCase = true) ||
+                genre.equals("Series", ignoreCase = true)
+
+            val effectiveDetailSubjectType = when {
+                subjectType > 0 -> subjectType
+                genre.contains("Music", ignoreCase = true) || genre.contains("Song", ignoreCase = true) -> 6
+                genre.contains("Kids", ignoreCase = true) || genre.contains("Cartoon", ignoreCase = true) || corner.contains("Kids", ignoreCase = true) -> 5
+                genre.contains("Sport", ignoreCase = true) || genre.contains("Wrestling", ignoreCase = true) || genre.contains("Live", ignoreCase = true) -> 9
+                genreHasSeries || cornerHasEpisodes || titleHasEpisodesOrSeason || hasExplicitMultiEpisodesOrSeasons -> 2
+                else -> 1
+            }
+
+            val isSeries = when {
+                effectiveDetailSubjectType == 6 -> false
+                effectiveDetailSubjectType == 1 -> false
+                effectiveDetailSubjectType == 2 || effectiveDetailSubjectType == 7 -> true
+                hasExplicitMultiEpisodesOrSeasons -> true
+                cornerHasEpisodes -> true
+                titleHasEpisodesOrSeason -> true
+                genreHasSeries -> true
+                else -> false
+            }
+
+            val finalSeasonsList = if (isSeries) {
+                rawSeasonsList.sortedBy { it.seasonNumber }
+            } else {
+                emptyList()
+            }
+
+            val rawDetailPath = subj.optString("detailPath")
+                .takeUnless { it.equals("null", ignoreCase = true) }
+                .orEmpty()
+                .ifBlank {
+                    val dUrl = subj.optString("detailUrl").ifBlank { dataObj.optString("detailUrl") }
+                    Regex("""/detail/([^/?#]+)""").find(dUrl)?.groupValues?.getOrNull(1).orEmpty()
+                }
+                .ifBlank { detailPathHint.trim() }
+
+            val prettyDetailJson = try {
+                root.toString(2)
+            } catch (_: Exception) {
+                rawGet
+            }
+
+            SubjectDetailResult(
+                subjectId = resolvedSubjectId,
+                subjectType = effectiveDetailSubjectType,
+                title = title,
+                description = description,
+                coverUrl = coverUrl,
+                backdropUrl = stillsUrl,
+                releaseDate = releaseDate,
+                releaseYear = releaseYear,
+                genre = genre,
+                country = country,
+                rating = rating,
+                ratingCount = ratingCount,
+                durationFormatted = durationFormatted,
+                corner = corner,
+                subtitles = subtitles,
+                isSeries = isSeries,
+                totalEpisodes = if (isSeries) finalSeasonsList.sumOf { it.episodeCount } else 0,
+                seasons = finalSeasonsList,
+                cast = castList,
+                detailPath = rawDetailPath,
+                hasResource = hasResource,
+                trailerUrl = trailerUrl,
+                source = source,
+                uploadBy = uploadBy,
+                dubs = dubList,
+                rawJson = prettyDetailJson
+            )
+        } catch (e: Exception) {
+            Log.e(TAG, "Error parsing BFF subject detail for $cleanId", e)
+            null
+        }
     }
 }

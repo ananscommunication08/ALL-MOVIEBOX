@@ -302,9 +302,16 @@ fun DownloadPickerScreen(
         val dubId = activeDub?.subjectId?.ifBlank { null } ?: return@LaunchedEffect
         if (dubId != movie.id && isSeries && !isFreeReels && !isVskit && !isStoryTv && !isKukuTv) {
             val detail = if (isLookr) {
-                LookrApiClient.fetchSubjectDetail(dubId.removePrefix("lookr_"), activeDetailPath)
+                LookrApiClient.fetchSubjectDetail(
+                    detailPath = activeDetailPath,
+                    subjectId = dubId.removePrefix("lookr_")
+                )
             } else {
-                MovieBoxApiClient.fetchSubjectDetail(context, dubId, activeDetailPath)
+                MovieBoxApiClient.fetchSubjectDetail(
+                    context = context,
+                    detailPath = activeDetailPath,
+                    fallbackSubjectId = dubId
+                )
             }
             if (detail != null && detail.seasons.isNotEmpty()) {
                 activeSeasons = detail.seasons

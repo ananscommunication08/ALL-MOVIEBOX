@@ -3,6 +3,7 @@ import 'package:crypto/crypto.dart';
 import 'package:http/http.dart' as http;
 import '../models/movie_models.dart';
 import '../models/moviebox_bff_models.dart';
+import 'lookr_api_service.dart';
 import 'storytv_api_service.dart';
 
 class MovieBoxApiService {
@@ -18,19 +19,69 @@ class MovieBoxApiService {
       'https://h5-api.aoneroom.com/wefeed-h5api-bff/subject/search';
   static const String _detailUrl =
       'https://h5-api.aoneroom.com/wefeed-h5api-bff/detail';
+  static const String _detailUrlFallback =
+      'https://movieboxph.org/wefeed-h5api-bff/detail';
   static const String _playUrl =
       'https://movieboxph.org/wefeed-h5api-bff/subject/play';
+  static const String _playUrlFallback =
+      'https://h5-api.aoneroom.com/wefeed-h5api-bff/subject/play';
 
   static const String _userAgent =
       'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.0.0 Safari/537.36';
   static const String _origin = 'https://movieboxph.org';
   static const String _referer = 'https://movieboxph.org/';
 
+  /// CDN-safe playback headers for MovieBox / Lookr CDN streams.
+  /// bcdn.hakunaymatata.com returns HTTP 429 for Referer: movieboxph.org / fzmovienow.top
+  /// and HTTP 428 for browser Chrome User-Agents.
   static const Map<String, String> streamPlaybackHeaders = {
-    'User-Agent': _userAgent,
-    'Referer': _referer,
-    'Origin': _origin,
+    'User-Agent': 'okhttp/4.12.0',
+    'Accept': '*/*',
   };
+
+  /// Merges base and per-stream headers (such as Cookie for DASH streams) and strips
+  /// Referer/Origin/x-source + Chrome User-Agents for hakunaymatata/aoneroom CDNs.
+  static Map<String, String> sanitizePlaybackHeaders(
+    String url,
+    Map<String, String> baseHeaders, {
+    Map<String, String> streamHeaders = const {},
+  }) {
+    final merged = <String, String>{};
+    baseHeaders.forEach((k, v) {
+      if (v.trim().isNotEmpty) merged[k] = v;
+    });
+    streamHeaders.forEach((k, v) {
+      if (v.trim().isNotEmpty) merged[k] = v;
+    });
+
+    final lowerUrl = url.trim().toLowerCase();
+    final isBlockedCdn = lowerUrl.contains('hakunaymatata.com') ||
+        lowerUrl.contains('aoneroom.com');
+    if (isBlockedCdn) {
+      merged.removeWhere((k, _) {
+        final lk = k.toLowerCase();
+        return lk == 'referer' || lk == 'origin' || lk == 'x-source';
+      });
+      final uaKey = merged.keys.firstWhere(
+        (k) => k.toLowerCase() == 'user-agent',
+        orElse: () => '',
+      );
+      if (uaKey.isEmpty) {
+        merged['User-Agent'] = 'okhttp/4.12.0';
+      } else {
+        final uaVal = (merged[uaKey] ?? '').toLowerCase();
+        if (uaVal.contains('chrome/') || uaVal.contains('mozilla/')) {
+          merged.remove(uaKey);
+          merged['User-Agent'] = 'okhttp/4.12.0';
+        }
+      }
+      final hasAccept = merged.keys.any((k) => k.toLowerCase() == 'accept');
+      if (!hasAccept) {
+        merged['Accept'] = '*/*';
+      }
+    }
+    return merged;
+  }
 
   static String _cachedSessionToken = '';
   static DateTime? _tokenUpdatedAt;
@@ -43,14 +94,33 @@ class MovieBoxApiService {
     return '$nowSec,$digest';
   }
 
+  /// Force-refreshes both Lookr's fresh visitor token and MovieBox's H5 session token.
+  /// Called on every app open (initState) and restart/resume (AppLifecycleState.resumed).
+  static Future<String> refreshSessionTokens({bool forceRefresh = true}) async {
+    if (forceRefresh) {
+      _cachedSessionToken = '';
+      _tokenUpdatedAt = null;
+      _playCache.clear();
+      LookrApiService.clearStreamCache();
+    }
+    final freshLookrBearer =
+        await LookrApiService.refreshSessionToken(forceRefresh: forceRefresh);
+    try {
+      await _ensureFreshToken(force: forceRefresh);
+    } catch (_) {}
+    return freshLookrBearer;
+  }
+
   static Future<void> _ensureFreshToken({bool force = false}) async {
     final now = DateTime.now();
     if (!force &&
         _cachedSessionToken.isNotEmpty &&
         _tokenUpdatedAt != null &&
-        now.difference(_tokenUpdatedAt!).inMinutes < 30) {
+        now.difference(_tokenUpdatedAt!).inMinutes < 30 &&
+        !LookrApiService.isJwtExpired(_cachedSessionToken)) {
       return;
     }
+    // 1. Try search-suggest endpoint (returns fresh x-user token header)
     try {
       final resp = await http
           .post(
@@ -65,9 +135,26 @@ class MovieBoxApiService {
           )
           .timeout(const Duration(seconds: 8));
       _captureTokenFromHeaders(resp.headers);
-    } catch (_) {
-      // Fallback auth token handles requests if session renewal fails
-    }
+      if (_cachedSessionToken.isNotEmpty &&
+          !LookrApiService.isJwtExpired(_cachedSessionToken)) {
+        return;
+      }
+    } catch (_) {}
+
+    // 2. Try home endpoint fallback
+    try {
+      final resp = await http
+          .get(
+            Uri.parse('$_homeUrl?page=1&perPage=1'),
+            headers: const {
+              'User-Agent': _userAgent,
+              'Origin': _origin,
+              'Referer': _referer,
+            },
+          )
+          .timeout(const Duration(seconds: 8));
+      _captureTokenFromHeaders(resp.headers);
+    } catch (_) {}
   }
 
   static void _captureTokenFromHeaders(Map<String, String> headers) {
@@ -99,12 +186,18 @@ class MovieBoxApiService {
     if (includeClientToken) {
       headers['x-client-token'] = _generateClientToken();
     }
-    if (_cachedSessionToken.isNotEmpty) {
+    if (_cachedSessionToken.isNotEmpty &&
+        !LookrApiService.isJwtExpired(_cachedSessionToken)) {
       headers['Authorization'] = 'Bearer $_cachedSessionToken';
       headers['x-user'] =
           '{"token":"$_cachedSessionToken","userType":0,"appType":3}';
       headers['Cookie'] =
           'token=$_cachedSessionToken; moviebox_web_tk=$_cachedSessionToken; NEXT_LOCALE=en';
+    } else {
+      final lookrBearer = LookrApiService.currentBearerOrEmpty();
+      if (lookrBearer.isNotEmpty) {
+        headers['Authorization'] = lookrBearer;
+      }
     }
     return headers;
   }
@@ -270,17 +363,20 @@ class MovieBoxApiService {
     String fallbackSubjectId = '',
   }) async {
     final path = detailPath.trim();
-    final sid = fallbackSubjectId.trim();
+    final sid = fallbackSubjectId.trim().replaceFirst(RegExp(r'^lookr_'), '');
     if (path.isEmpty && sid.isEmpty) return null;
 
-    await _ensureFreshToken();
+    // Always use Lookr's freshly refreshed API token for MovieBox detail requests.
+    var lookrBearer = await LookrApiService.ensureAuthBearer(forceRefresh: false);
 
     final urls = <String>[];
     if (path.isNotEmpty) {
       final enc = Uri.encodeQueryComponent(path);
       urls.add('$_detailUrl?detailPath=$enc');
+      urls.add('$_detailUrlFallback?detailPath=$enc');
     } else if (sid.isNotEmpty && sid != '0') {
       urls.add('$_detailUrl?subjectId=$sid');
+      urls.add('$_detailUrlFallback?subjectId=$sid');
     }
 
     final refererUrl = path.isNotEmpty
@@ -288,25 +384,39 @@ class MovieBoxApiService {
         : _referer;
 
     for (final url in urls) {
-      try {
-        final headers = {
-          ..._buildHeaders(),
-          'Referer': refererUrl,
-        };
-        final resp = await http
-            .get(Uri.parse(url), headers: headers)
-            .timeout(const Duration(seconds: 12));
-        if (resp.statusCode != 200 || resp.body.isEmpty) continue;
+      for (var attempt = 0; attempt < 2; attempt++) {
+        try {
+          final headers = <String, String>{
+            'Accept': '*/*',
+            'Content-Type': 'application/json',
+            'Origin': _origin,
+            'Referer': refererUrl,
+            'User-Agent': _userAgent,
+            'x-client-info': '{"timezone":"Asia/Calcutta"}',
+            'x-request-lang': 'en',
+            'x-client-token': LookrApiService.generateClientToken(),
+            'Cache-Control': 'no-cache',
+            if (lookrBearer.isNotEmpty) 'Authorization': lookrBearer,
+          };
+          final resp = await http
+              .get(Uri.parse(url), headers: headers)
+              .timeout(const Duration(seconds: 12));
+          if (attempt == 0 && LookrApiService.isAuthExpiredResponse(resp)) {
+            lookrBearer =
+                await LookrApiService.ensureAuthBearer(forceRefresh: true);
+            continue;
+          }
+          if (resp.statusCode != 200 || resp.body.isEmpty) break;
 
-        final root = jsonDecode(resp.body);
-        if (root is! Map<String, dynamic> || _int(root['code']) != 0) {
-          continue;
-        }
-        final dataObj = _asMap(root['data']);
-        final subj = _asMap(dataObj?['subject']);
-        if (dataObj == null || subj == null) continue;
+          final root = jsonDecode(resp.body);
+          if (root is! Map<String, dynamic> || _int(root['code']) != 0) {
+            break;
+          }
+          final dataObj = _asMap(root['data']);
+          final subj = _asMap(dataObj?['subject']);
+          if (dataObj == null || subj == null) break;
 
-        final realId = _firstNonEmpty([_str(subj['subjectId']), sid]);
+          final realId = _firstNonEmpty([_str(subj['subjectId']), sid]);
         final rawType = _int(subj['subjectType']);
         final title = _str(subj['title']);
         final desc = _str(subj['description']);
@@ -510,9 +620,24 @@ class MovieBoxApiService {
           hasResource: hasRes,
           source: source,
           dubs: dubList,
-        );
-      } catch (_) {}
+          );
+        } catch (_) {
+          break;
+        }
+      }
     }
+
+    // Fallback to Lookr gogo-bff detail (uses Lookr's fresh API token)
+    try {
+      final lookrDetail = await LookrApiService.fetchSubjectDetail(
+        detailPath: path,
+        subjectId: sid,
+      );
+      if (lookrDetail != null && lookrDetail.title.isNotEmpty) {
+        return lookrDetail;
+      }
+    } catch (_) {}
+
     return null;
   }
 
@@ -554,42 +679,104 @@ class MovieBoxApiService {
     final reqSeason = season ?? (isShort ? 1 : 0);
     final reqEpisode = episode ?? (isShort ? 1 : 0);
 
+    // 1. Primary: Live Lookr gogo-bff endpoints using Lookr's fresh refreshed API token.
+    // movieboxph.org / h5-api.aoneroom.com /subject/play currently return HTTP 200 with a
+    // 23-second dummy placeholder MP4 (80da52722ee7de7a4303290af6783424.mp4).
+    if (realId.isNotEmpty || effectivePath.isNotEmpty) {
+      try {
+        await LookrApiService.ensureAuthBearer(forceRefresh: false);
+        final gogoStreams = (await LookrApiService.fetchStreams(
+          subjectId: realId,
+          detailPath: effectivePath,
+          se: reqSeason,
+          ep: reqEpisode,
+        ))
+            .where((s) => !LookrApiService.isPlaceholderOrDummyStream(
+                  s.url,
+                  size: s.size,
+                  duration: s.duration,
+                ))
+            .toList();
+        if (gogoStreams.isNotEmpty) {
+          final defaultStream = gogoStreams
+                  .where((s) =>
+                      s.url.isNotEmpty && s.resolution.contains('720'))
+                  .firstOrNull ??
+              gogoStreams.first;
+          final res = StreamPlayResult(
+            streams: gogoStreams,
+            hasResource: true,
+            defaultStream: defaultStream,
+            httpCode: 200,
+          );
+          _playCache[cacheKey] = res;
+          return res;
+        }
+      } catch (_) {}
+    }
+
+    // 2. Secondary fallback: H5 play endpoints using Lookr's fresh API token (dummy clips blocked).
     final first = await _executePlayRequest(
       subjectId: realId,
       detailPath: effectivePath,
       season: reqSeason,
       episode: reqEpisode,
     );
-    if (first.hasResource && first.streams.isNotEmpty) {
-      _playCache[cacheKey] = first;
-      return first;
+    final realFirstStreams = first.streams
+        .where((s) => !LookrApiService.isPlaceholderOrDummyStream(
+              s.url,
+              size: s.size,
+              duration: s.duration,
+            ))
+        .toList();
+    if (realFirstStreams.isNotEmpty) {
+      final res = StreamPlayResult(
+        streams: realFirstStreams,
+        hasResource: true,
+        defaultStream: realFirstStreams.first,
+        httpCode: first.httpCode,
+        errorMessage: first.errorMessage,
+      );
+      _playCache[cacheKey] = res;
+      return res;
     }
 
-    if (reqSeason != 0 || reqEpisode != 0) {
-      final movieAttempt = await _executePlayRequest(
+    if (first.httpCode != 401 && first.httpCode != 403) {
+      final altSe = (reqSeason != 0 || reqEpisode != 0) ? 0 : 1;
+      final altEp = (reqSeason != 0 || reqEpisode != 0) ? 0 : 1;
+      final altAttempt = await _executePlayRequest(
         subjectId: realId,
         detailPath: effectivePath,
-        season: 0,
-        episode: 0,
+        season: altSe,
+        episode: altEp,
       );
-      if (movieAttempt.hasResource && movieAttempt.streams.isNotEmpty) {
-        _playCache[cacheKey] = movieAttempt;
-        return movieAttempt;
-      }
-    } else {
-      final seriesAttempt = await _executePlayRequest(
-        subjectId: realId,
-        detailPath: effectivePath,
-        season: 1,
-        episode: 1,
-      );
-      if (seriesAttempt.hasResource && seriesAttempt.streams.isNotEmpty) {
-        _playCache[cacheKey] = seriesAttempt;
-        return seriesAttempt;
+      final realAltStreams = altAttempt.streams
+          .where((s) => !LookrApiService.isPlaceholderOrDummyStream(
+                s.url,
+                size: s.size,
+                duration: s.duration,
+              ))
+          .toList();
+      if (realAltStreams.isNotEmpty) {
+        final res = StreamPlayResult(
+          streams: realAltStreams,
+          hasResource: true,
+          defaultStream: realAltStreams.first,
+          httpCode: altAttempt.httpCode,
+          errorMessage: altAttempt.errorMessage,
+        );
+        _playCache[cacheKey] = res;
+        return res;
       }
     }
 
-    return first;
+    return StreamPlayResult(
+      streams: const [],
+      hasResource: false,
+      defaultStream: null,
+      httpCode: first.httpCode,
+      errorMessage: first.errorMessage,
+    );
   }
 
   static void prefetchPlayStreams({
@@ -622,49 +809,59 @@ class MovieBoxApiService {
             ? subjectId.trim()
             : '';
 
-    var requestUrl = validId.isNotEmpty
-        ? '$_playUrl?subjectId=$validId&se=$season&ep=$episode'
-        : '$_playUrl?detailPath=${Uri.encodeQueryComponent(trimmedPath)}&se=$season&ep=$episode';
-    if (trimmedPath.isNotEmpty && validId.isNotEmpty) {
-      requestUrl += '&detailPath=${Uri.encodeQueryComponent(trimmedPath)}';
-    }
+    final baseUrls = const [_playUrl, _playUrlFallback];
+    for (final baseUrl in baseUrls) {
+      var requestUrl = validId.isNotEmpty
+          ? '$baseUrl?subjectId=$validId&se=$season&ep=$episode'
+          : '$baseUrl?detailPath=${Uri.encodeQueryComponent(trimmedPath)}&se=$season&ep=$episode';
+      if (trimmedPath.isNotEmpty && validId.isNotEmpty) {
+        requestUrl += '&detailPath=${Uri.encodeQueryComponent(trimmedPath)}';
+      }
 
-    final authAttempts =
-        _cachedSessionToken.isNotEmpty ? const [false, true] : const [false];
+      for (final useAuth in const [false, true]) {
+        try {
+          final refererUrl = trimmedPath.isNotEmpty
+              ? 'https://movieboxph.org/play/$trimmedPath'
+              : _referer;
+          final headers = <String, String>{
+            'accept': '*/*',
+            'accept-language': 'en-US,en;q=0.9,hi;q=0.8',
+            'content-type': 'application/json',
+            'referer': refererUrl,
+            'origin': _origin,
+            'user-agent': _userAgent,
+            'x-client-info': '{"timezone":"Asia/Calcutta"}',
+            'x-request-lang': 'en',
+            'x-source': '',
+          };
+          if (useAuth) {
+            final lookrBearer =
+                await LookrApiService.ensureAuthBearer(forceRefresh: false);
+            if (lookrBearer.isEmpty) continue;
+            headers['authorization'] = lookrBearer;
+          }
 
-    for (final useAuth in authAttempts) {
-      try {
-        final refererUrl = trimmedPath.isNotEmpty
-            ? 'https://movieboxph.org/play/$trimmedPath'
-            : _referer;
-        final headers = <String, String>{
-          'accept': '*/*',
-          'accept-language': 'en-US,en;q=0.9,hi;q=0.8',
-          'content-type': 'application/json',
-          'referer': refererUrl,
-          'origin': _origin,
-          'user-agent': _userAgent,
-          'x-client-info': '{"timezone":"Asia/Calcutta"}',
-          'x-request-lang': 'en',
-          'x-source': '',
-        };
-        if (useAuth && _cachedSessionToken.isNotEmpty) {
-          headers['authorization'] = 'Bearer $_cachedSessionToken';
-          headers['cookie'] =
-              'token=$_cachedSessionToken; moviebox_web_tk=$_cachedSessionToken; NEXT_LOCALE=en';
-        }
+          var resp = await http
+              .get(Uri.parse(requestUrl), headers: headers)
+              .timeout(const Duration(seconds: 12));
+          if (useAuth && LookrApiService.isAuthExpiredResponse(resp)) {
+            final freshBearer =
+                await LookrApiService.ensureAuthBearer(forceRefresh: true);
+            if (freshBearer.isNotEmpty) {
+              headers['authorization'] = freshBearer;
+              resp = await http
+                  .get(Uri.parse(requestUrl), headers: headers)
+                  .timeout(const Duration(seconds: 12));
+            }
+          }
 
-        final resp = await http
-            .get(Uri.parse(requestUrl), headers: headers)
-            .timeout(const Duration(seconds: 12));
-
-        if (resp.statusCode != 200 || resp.body.isEmpty) {
-          lastResult = StreamPlayResult(
-            httpCode: resp.statusCode,
-            errorMessage: 'HTTP ${resp.statusCode}',
-          );
-          continue;
-        }
+          if (resp.statusCode != 200 || resp.body.isEmpty) {
+            lastResult = StreamPlayResult(
+              httpCode: resp.statusCode,
+              errorMessage: 'HTTP ${resp.statusCode}',
+            );
+            continue;
+          }
 
         final root = jsonDecode(resp.body);
         if (root is! Map<String, dynamic>) continue;
@@ -744,9 +941,14 @@ class MovieBoxApiService {
           }
         }
 
-        final normalizedStreams = MovieStream.normalizeTopQualities(streams);
-        final hasRes =
-            dataObj['hasResource'] == true || normalizedStreams.isNotEmpty;
+        final normalizedStreams = MovieStream.normalizeTopQualities(streams)
+            .where((s) => !LookrApiService.isPlaceholderOrDummyStream(
+                  s.url,
+                  size: s.size,
+                  duration: s.duration,
+                ))
+            .toList();
+        final hasRes = normalizedStreams.isNotEmpty;
         final res = StreamPlayResult(
           streams: normalizedStreams,
           hasResource: hasRes,
@@ -758,6 +960,7 @@ class MovieBoxApiService {
         lastResult = res;
       } catch (e) {
         lastResult = StreamPlayResult(errorMessage: e.toString());
+      }
       }
     }
     return lastResult;
@@ -777,6 +980,15 @@ class MovieBoxApiService {
       if (item is! Map<String, dynamic>) continue;
       final url = _str(item['url']).trim();
       if (url.isEmpty) continue;
+      final sizeVal = _int(item['size']);
+      final durVal = _int(item['duration']);
+      if (LookrApiService.isPlaceholderOrDummyStream(
+        url,
+        size: sizeVal,
+        duration: durVal,
+      )) {
+        continue;
+      }
       final rawRes = _firstNonEmpty([
         _str(item['resolution']),
         _str(item['resolutions']),
@@ -785,15 +997,21 @@ class MovieBoxApiService {
       final digits = MovieStream.normalizeResolutionDigits(
         rawRes.isNotEmpty ? rawRes : defaultRes,
       );
+      final signCookie = _str(item['signCookie']).trim();
+      final streamHeaders = (signCookie.isNotEmpty &&
+              signCookie.toLowerCase() != 'null')
+          ? <String, String>{'Cookie': signCookie}
+          : const <String, String>{};
       out.add(
         MovieStream(
           id: _str(item['id'], fallback: '${prefix}_$i'),
           resolution: digits.isNotEmpty ? digits : defaultRes,
           format: _str(item['format'], fallback: defaultFormat),
           url: url,
-          size: _int(item['size']),
-          duration: _int(item['duration']),
+          size: sizeVal,
+          duration: durVal,
           codecName: _str(item['codecName'], fallback: defaultCodec),
+          headers: streamHeaders,
         ),
       );
     }

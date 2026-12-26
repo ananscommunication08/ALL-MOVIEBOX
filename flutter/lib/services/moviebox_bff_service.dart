@@ -8,6 +8,7 @@ import 'package:http/http.dart' as http;
 import '../models/movie_models.dart';
 import '../models/moviebox_bff_models.dart';
 import 'app_storage_service.dart';
+import 'lookr_api_service.dart';
 
 class MovieBoxBffService {
   MovieBoxBffService._();
@@ -211,9 +212,13 @@ class MovieBoxBffService {
   }) async {
     final resolvedFamilyMode =
         familyMode ?? effectiveFamilyModeForEndpoint(endpoint);
-    final tokens = _preferredTokenIndex == 1
+    final orderedTokens = _preferredTokenIndex == 1
         ? const [_secondaryJwt, _primaryJwt]
         : const [_primaryJwt, _secondaryJwt];
+    final tokens = orderedTokens
+        .where((t) => !LookrApiService.isJwtExpired(t))
+        .toList();
+    if (tokens.isEmpty) return null;
     for (var i = 0; i < tokens.length; i++) {
       final token = tokens[i];
       final timestampMs = DateTime.now().millisecondsSinceEpoch;

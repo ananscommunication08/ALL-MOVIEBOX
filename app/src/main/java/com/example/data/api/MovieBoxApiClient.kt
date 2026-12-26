@@ -41,8 +41,6 @@ object MovieBoxApiClient {
     private const val PLAY_URL = "https://movieboxph.org/wefeed-h5api-bff/subject/play"
     private const val PLAY_URL_FALLBACK = "https://h5-api.aoneroom.com/wefeed-h5api-bff/subject/play"
 
-    private const val AUTH_TOKEN =
-        "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1aWQiOjEzNzc5NDUxNDIxODgwNDAwNDgsImF0cCI6MywiZXh0IjoiMTc4OTkwNTk2NyIsImV4cCI6MTc5NzY4MTk2NywiaWF0IjoxNzg5OTA1NjY3fQ.nu-oeO3EcNKS1WUqxDeH2MKM7-v9-l1EPTvSmlQNiio"
     private const val USER_AGENT =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.0.0 Safari/537.36"
     private const val ORIGIN = "https://movieboxph.org"
@@ -69,10 +67,34 @@ object MovieBoxApiClient {
         return "$now,$md5Hash"
     }
 
-    suspend fun getOrFetchFreshToken(context: Context): String = withContext(Dispatchers.IO) {
+    /**
+     * Force-refresh both Lookr's fresh visitor token and MovieBox's H5 session token.
+     * Called on every app open (onCreate) and restart (onRestart).
+     */
+    suspend fun refreshSessionTokens(
+        context: Context,
+        forceRefresh: Boolean = true
+    ): String = withContext(Dispatchers.IO) {
+        if (forceRefresh) {
+            cachedSessionToken = ""
+            tokenLastUpdatedTime = 0L
+        }
+        val freshLookrBearer = LookrApiClient.refreshSessionToken(forceRefresh = forceRefresh)
+        try {
+            getOrFetchFreshToken(context, forceRefresh = forceRefresh)
+        } catch (e: Exception) {
+            Log.w(TAG, "MovieBox H5 session token refresh failed: ${e.message}")
+        }
+        freshLookrBearer
+    }
+
+    suspend fun getOrFetchFreshToken(
+        context: Context,
+        forceRefresh: Boolean = false
+    ): String = withContext(Dispatchers.IO) {
         val currentToken = cachedSessionToken
         val now = System.currentTimeMillis()
-        if (currentToken.isNotBlank() && (now - tokenLastUpdatedTime) < 30 * 60 * 1000L) {
+        if (!forceRefresh && currentToken.isNotBlank() && (now - tokenLastUpdatedTime) < 30 * 60 * 1000L && !LookrApiClient.isJwtExpired(currentToken)) {
             return@withContext currentToken
         }
         val client = getPlayClient()
@@ -179,13 +201,19 @@ object MovieBoxApiClient {
                             reqBuilder.header("x-client-token", generateClientToken())
                         }
 
-                        if (token.isNotBlank()) {
-                            reqBuilder.header("Authorization", "Bearer $token")
-                            val userJson = "{\"token\":\"$token\",\"userType\":0,\"appType\":3}"
-                            reqBuilder.header("x-user", userJson)
-                            reqBuilder.header("Cookie", "token=$token; moviebox_web_tk=$token; NEXT_LOCALE=en")
-                        } else {
-                            reqBuilder.header("Authorization", AUTH_TOKEN)
+                        val existingAuth = request.header("Authorization")
+                        if (existingAuth.isNullOrBlank()) {
+                            if (token.isNotBlank() && !LookrApiClient.isJwtExpired(token)) {
+                                reqBuilder.header("Authorization", "Bearer $token")
+                                val userJson = "{\"token\":\"$token\",\"userType\":0,\"appType\":3}"
+                                reqBuilder.header("x-user", userJson)
+                                reqBuilder.header("Cookie", "token=$token; moviebox_web_tk=$token; NEXT_LOCALE=en")
+                            } else {
+                                val lookrBearer = LookrApiClient.currentBearerOrEmpty()
+                                if (lookrBearer.isNotBlank()) {
+                                    reqBuilder.header("Authorization", lookrBearer)
+                                }
+                            }
                         }
 
                         val response = chain.proceed(reqBuilder.build())
@@ -901,34 +929,61 @@ object MovieBoxApiClient {
             urls.add("$DETAIL_API_FALLBACK_URL?subjectId=$fallbackSubjectId")
         }
 
-        val client = getClient(context)
+        val client = getPlayClient()
         val refererUrl = if (path.isNotBlank()) "https://movieboxph.org/play/$path" else "https://movieboxph.org/"
-        val currentToken = getOrFetchFreshToken(context)
-        val authHeader = if (currentToken.isNotBlank()) "Bearer $currentToken" else AUTH_TOKEN
+        // Always use Lookr's freshly refreshed API token for MovieBox detail requests.
+        var lookrBearer = LookrApiClient.ensureAuthBearer(forceRefresh = false)
 
         for (url in urls) {
             try {
-                val request = Request.Builder()
-                    .url(url)
-                    .header("Authorization", authHeader)
-                    .header("Origin", ORIGIN)
-                    .header("Referer", refererUrl)
-                    .header("User-Agent", USER_AGENT)
-                    .header("x-client-info", CLIENT_INFO)
-                    .header("x-request-lang", REQUEST_LANG)
-                    .header("Accept", "*/*")
-                    .get()
-                    .build()
-
-                val jsonStr = try {
-                    client.newCall(request).execute().use { response ->
-                        if (!response.isSuccessful) return@use null
-                        response.body?.string()
+                var didRefreshRetry = false
+                var jsonStr: String? = null
+                while (jsonStr == null) {
+                    val reqBuilder = Request.Builder()
+                        .url(url)
+                        .header("Origin", ORIGIN)
+                        .header("Referer", refererUrl)
+                        .header("User-Agent", USER_AGENT)
+                        .header("x-client-info", CLIENT_INFO)
+                        .header("x-client-token", generateClientToken())
+                        .header("x-request-lang", REQUEST_LANG)
+                        .header("Accept", "*/*")
+                    if (lookrBearer.isNotBlank()) {
+                        reqBuilder.header("Authorization", lookrBearer)
                     }
-                } catch (e: Exception) {
-                    null
-                } ?: continue
-                if (jsonStr.isBlank()) continue
+                    val request = reqBuilder.get().build()
+                    val (httpCode, bodyStr) = try {
+                        client.newCall(request).execute().use { response ->
+                            response.code to response.body?.string()
+                        }
+                    } catch (e: Exception) {
+                        0 to null
+                    }
+                    if ((httpCode == 401 || httpCode == 403) && !didRefreshRetry) {
+                        didRefreshRetry = true
+                        lookrBearer = LookrApiClient.ensureAuthBearer(forceRefresh = true)
+                        continue
+                    }
+                    if (httpCode in 200..299 && !bodyStr.isNullOrBlank()) {
+                        val maybeAuthFail = try {
+                            val checkRoot = JSONObject(bodyStr)
+                            val c = checkRoot.optInt("code", 0)
+                            val msg = checkRoot.optString("message", "").lowercase()
+                            c == 401 || c == 403 || c == 40001 || (c != 0 && (msg.contains("token") || msg.contains("expired") || msg.contains("unauthoriz")))
+                        } catch (_: Exception) {
+                            false
+                        }
+                        if (maybeAuthFail && !didRefreshRetry) {
+                            didRefreshRetry = true
+                            lookrBearer = LookrApiClient.ensureAuthBearer(forceRefresh = true)
+                            continue
+                        }
+                        jsonStr = bodyStr
+                    } else {
+                        break
+                    }
+                }
+                if (jsonStr.isNullOrBlank()) continue
 
                 val prettyDetailJson = try {
                     JSONObject(jsonStr).toString(2)
@@ -1163,6 +1218,38 @@ object MovieBoxApiClient {
                     Log.e(TAG, "Error fetching subject detail from $url", e)
                 }
             }
+
+            // H5 detail endpoint is currently blocked (HTTP 403 invalid request); fall back to
+            // HMAC-signed MovieBox Mobile BFF (preserves dubs, stills, cast, corner, and exact seasons)
+            // and then Lookr gogo-bff if still unavailable.
+            val cleanSubjectId = fallbackSubjectId.trim().removePrefix("lookr_")
+            if (cleanSubjectId.isNotBlank() && cleanSubjectId != "0") {
+                val bffDetail = try {
+                    MovieBoxBffApiClient.fetchSubjectDetail(
+                        subjectId = cleanSubjectId,
+                        detailPathHint = path
+                    )
+                } catch (e: Exception) {
+                    Log.w(TAG, "BFF subject detail fallback failed for $cleanSubjectId", e)
+                    null
+                }
+                if (bffDetail != null && bffDetail.title.isNotBlank()) {
+                    return@withContext bffDetail
+                }
+            }
+
+            try {
+                val lookrDetail = LookrApiClient.fetchSubjectDetail(
+                    detailPath = path,
+                    subjectId = cleanSubjectId
+                )
+                if (lookrDetail != null && lookrDetail.title.isNotBlank()) {
+                    return@withContext lookrDetail
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "Lookr gogo-bff detail fallback failed for $cleanSubjectId / $path", e)
+            }
+
             null
         }
 
@@ -1206,29 +1293,72 @@ object MovieBoxApiClient {
         val reqSeason = season ?: if (isShort) 1 else 0
         val reqEpisode = episode ?: if (isShort) 1 else 0
 
+        // 3. Primary: Live Lookr gogo-bff endpoints using Lookr's fresh refreshed API token.
+        // Note: movieboxph.org / h5-api.aoneroom.com /subject/play currently return HTTP 200 with a
+        // 23-second dummy placeholder MP4 (80da52722ee7de7a4303290af6783424.mp4), so query gogo-bff FIRST.
+        if (realSubjectId.isNotBlank() || effectiveDetailPath.isNotBlank()) {
+            try {
+                LookrApiClient.ensureAuthBearer(forceRefresh = false)
+                val gogoStreams = LookrApiClient.fetchStreams(
+                    subjectId = realSubjectId,
+                    detailPath = effectiveDetailPath,
+                    se = reqSeason,
+                    ep = reqEpisode
+                ).filterNot { LookrApiClient.isPlaceholderOrDummyStream(it.url, it.size, it.duration) }
+                if (gogoStreams.isNotEmpty()) {
+                    val defaultStream = gogoStreams.firstOrNull {
+                        it.url.isNotBlank() && it.resolution.contains("720")
+                    } ?: gogoStreams.firstOrNull { it.url.isNotBlank() }
+                    return@withContext StreamPlayResult(
+                        streams = gogoStreams,
+                        hasResource = true,
+                        defaultStream = defaultStream,
+                        rawJson = "",
+                        requestUrl = "https://api.lookr.cloud/wefeed-gogo-bff/subject/play-info?subjectId=$realSubjectId&se=$reqSeason&ep=$reqEpisode",
+                        httpCode = 200
+                    )
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "gogo-bff primary stream fetch failed for $realSubjectId (S${reqSeason}E${reqEpisode})", e)
+            }
+        }
+
+        // 4. Secondary fallback: H5 play endpoint using Lookr's fresh API token (filtering out dummy clips).
         val firstResult = executePlayRequest(context, realSubjectId, effectiveDetailPath, reqSeason, reqEpisode, customHeaders)
-        if (firstResult.hasResource && firstResult.streams.isNotEmpty()) {
-            return@withContext firstResult
+        val realFirstStreams = firstResult.streams.filterNot {
+            LookrApiClient.isPlaceholderOrDummyStream(it.url, it.size, it.duration)
+        }
+        if (realFirstStreams.isNotEmpty()) {
+            return@withContext firstResult.copy(
+                streams = realFirstStreams,
+                hasResource = true,
+                defaultStream = realFirstStreams.firstOrNull { it.url.isNotBlank() }
+            )
         }
 
-        // 3. Fallback strategy:
-        // If first attempt used se != 0 or ep != 0 (e.g. series or mistakenly flagged as series),
-        // try movie format: se=0&ep=0
-        if (reqSeason != 0 || reqEpisode != 0) {
-            val movieResult = executePlayRequest(context, realSubjectId, effectiveDetailPath, 0, 0, customHeaders)
-            if (movieResult.hasResource && movieResult.streams.isNotEmpty()) {
-                return@withContext movieResult
+        // 5. Fallback strategy on H5 only when not blocked with 401/403
+        if (firstResult.httpCode != 401 && firstResult.httpCode != 403) {
+            val altSe = if (reqSeason != 0 || reqEpisode != 0) 0 else 1
+            val altEp = if (reqSeason != 0 || reqEpisode != 0) 0 else 1
+            val altResult = executePlayRequest(context, realSubjectId, effectiveDetailPath, altSe, altEp, customHeaders)
+            val realAltStreams = altResult.streams.filterNot {
+                LookrApiClient.isPlaceholderOrDummyStream(it.url, it.size, it.duration)
             }
-        } else {
-            // If first attempt used se=0&ep=0, but had no stream resources, try se=1&ep=1
-            val seriesResult = executePlayRequest(context, realSubjectId, effectiveDetailPath, 1, 1, customHeaders)
-            if (seriesResult.hasResource && seriesResult.streams.isNotEmpty()) {
-                return@withContext seriesResult
+            if (realAltStreams.isNotEmpty()) {
+                return@withContext altResult.copy(
+                    streams = realAltStreams,
+                    hasResource = true,
+                    defaultStream = realAltStreams.firstOrNull { it.url.isNotBlank() }
+                )
             }
         }
 
-        // Return firstResult so full response metadata is preserved for debugging
-        return@withContext firstResult
+        // Return firstResult with dummy clips stripped so caller never plays placeholder video
+        return@withContext firstResult.copy(
+            streams = emptyList(),
+            hasResource = false,
+            defaultStream = null
+        )
     }
 
     private fun executePlayRequest(
@@ -1296,31 +1426,33 @@ object MovieBoxApiClient {
                     }
 
                     if (useAuth) {
-                        val playTok = cachedSessionToken
-                        if (playTok.isNotBlank()) {
-                            reqBuilder.header("authorization", "Bearer $playTok")
-                            reqBuilder.header("cookie", "token=$playTok; moviebox_web_tk=$playTok; NEXT_LOCALE=en")
+                        // Always use Lookr's freshly refreshed API token for MovieBox play requests.
+                        val lookrBearer = LookrApiClient.ensureAuthBearer(forceRefresh = false)
+                        if (lookrBearer.isNotBlank()) {
+                            reqBuilder.header("authorization", lookrBearer)
                         } else {
-                            reqBuilder.header("authorization", AUTH_TOKEN)
+                            continue
                         }
                     }
 
                     val request = reqBuilder.get().build()
-                    val response = client.newCall(request).execute()
-                    val jsonStr = response.body?.string() ?: ""
+                    val (httpCode, httpMessage, isSuccessful, jsonStr) = client.newCall(request).execute().use { response ->
+                        val body = response.body?.string() ?: ""
+                        Quadruple(response.code, response.message, response.isSuccessful, body)
+                    }
                     val prettyJson = try {
                         if (jsonStr.isNotBlank()) JSONObject(jsonStr).toString(2) else ""
                     } catch (e: Exception) {
                         jsonStr
                     }
 
-                    if (!response.isSuccessful) {
+                    if (!isSuccessful) {
                         lastResult = StreamPlayResult(
                             hasResource = false,
                             rawJson = prettyJson,
                             requestUrl = requestUrl,
-                            httpCode = response.code,
-                            errorMessage = "HTTP ${response.code}: ${response.message}"
+                            httpCode = httpCode,
+                            errorMessage = "HTTP $httpCode: $httpMessage"
                         )
                         continue
                     }
@@ -1423,7 +1555,7 @@ object MovieBoxApiClient {
                                 defaultStream = defaultStream,
                                 rawJson = prettyJson,
                                 requestUrl = requestUrl,
-                                httpCode = response.code
+                                httpCode = httpCode
                             )
                             if (res.streams.isNotEmpty()) {
                                 return res
@@ -1435,7 +1567,7 @@ object MovieBoxApiClient {
                                 hasResource = false,
                                 rawJson = prettyJson,
                                 requestUrl = requestUrl,
-                                httpCode = response.code,
+                                httpCode = httpCode,
                                 errorMessage = root.optString("message", "No 'data' object in response")
                             )
                         }
@@ -1454,6 +1586,13 @@ object MovieBoxApiClient {
         }
         return lastResult
     }
+
+    private data class Quadruple<A, B, C, D>(
+        val first: A,
+        val second: B,
+        val third: C,
+        val fourth: D
+    )
 }
 
 /**

@@ -34,8 +34,9 @@ data class LookrCategory(
 
 object LookrApiClient {
     private const val TAG = "LookrApiClient"
-    private const val VISITOR_LOGIN_URL = "https://api.lookr.cloud/wefeed-gogo-bff/user/visitor-login"
-    private const val RECOMMEND_BASE_URL = "https://api.lookr.cloud/wefeed-gogo-bff/recommend"
+    private const val GOGO_BFF_BASE_URL = "https://api.lookr.cloud/wefeed-gogo-bff"
+    private const val VISITOR_LOGIN_URL = "$GOGO_BFF_BASE_URL/user/visitor-login"
+    private const val RECOMMEND_BASE_URL = "$GOGO_BFF_BASE_URL/recommend"
     private const val H5_PLAY_BASE_URL = "https://h5-api.aoneroom.com/wefeed-h5api-bff/subject/play"
     private const val H5_DETAIL_BASE_URL = "https://h5-api.aoneroom.com/wefeed-h5api-bff/detail"
 
@@ -44,6 +45,8 @@ object LookrApiClient {
 
     @Volatile
     private var cachedBearer: String = DEFAULT_BEARER
+    @Volatile
+    private var hasRefreshedThisSession: Boolean = false
     private val tokenLock = Any()
 
     private const val CLIENT_INFO =
@@ -101,14 +104,20 @@ object LookrApiClient {
     }
 
     /**
-     * Common video headers required to stream Lookr MP4/HLS media from CDN
+     * Common video headers for Lookr CDN streams.
+     * Note: bcdn.hakunaymatata.com returns HTTP 429 for Referer: fzmovienow.top / movieboxph.org
+     * and HTTP 428 for browser Chrome User-Agents. okhttp UA without Referer/Origin returns 200/206.
      */
     val LOOKR_VIDEO_HEADERS: Map<String, String> = mapOf(
         "User-Agent" to "okhttp/4.12.0",
-        "Referer" to "https://fzmovienow.top/",
-        "Origin" to "https://fzmovienow.top",
-        "x-source" to "lookr"
+        "Accept" to "*/*"
     )
+
+    private fun JSONObject.optCleanString(key: String, fallback: String = ""): String {
+        if (isNull(key)) return fallback
+        val raw = optString(key, "").trim()
+        return if (raw.isEmpty() || raw.equals("null", ignoreCase = true)) fallback else raw
+    }
 
     internal fun normalizeBearerToken(raw: String): String {
         val trimmed = raw.trim()
@@ -144,17 +153,52 @@ object LookrApiClient {
         }
     }
 
+    internal fun currentBearerOrEmpty(): String {
+        val current = cachedBearer
+        return if (current.isNotBlank() && !isJwtExpired(current)) current else ""
+    }
+
+    internal fun isPlaceholderOrDummyStream(url: String, size: Long = 0L, duration: Long = 0L): Boolean {
+        val lower = url.trim().lowercase()
+        if (lower.isEmpty()) return true
+        return lower.contains("80da52722ee7de7a4303290af6783424.mp4") ||
+            lower.contains("macdn.aoneroom.com/other/") ||
+            (size == 824720L && duration in 1L..30L)
+    }
+
+    private fun generateClientToken(): String {
+        val now = System.currentTimeMillis() / 1000L
+        val reversed = now.toString().reversed()
+        val md5Hash = try {
+            val md = java.security.MessageDigest.getInstance("MD5")
+            val digest = md.digest(reversed.toByteArray(Charsets.UTF_8))
+            digest.joinToString("") { "%02x".format(it) }
+        } catch (_: Exception) {
+            ""
+        }
+        return "$now,$md5Hash"
+    }
+
+    suspend fun refreshSessionToken(forceRefresh: Boolean = true): String = withContext(Dispatchers.IO) {
+        ensureAuthBearer(forceRefresh = forceRefresh)
+    }
+
     internal fun ensureAuthBearer(forceRefresh: Boolean = false): String {
         val current = cachedBearer
-        if (!forceRefresh && current.isNotBlank() && !isJwtExpired(current)) {
+        if (!forceRefresh && hasRefreshedThisSession && current.isNotBlank() && !isJwtExpired(current)) {
             return current
         }
         synchronized(tokenLock) {
             val lockedCurrent = cachedBearer
-            if (!forceRefresh && lockedCurrent.isNotBlank() && !isJwtExpired(lockedCurrent)) {
+            if (!forceRefresh && hasRefreshedThisSession && lockedCurrent.isNotBlank() && !isJwtExpired(lockedCurrent)) {
                 return lockedCurrent
             }
-            return fetchVisitorBearerToken() ?: lockedCurrent
+            val fresh = fetchVisitorBearerToken()
+            return if (!fresh.isNullOrBlank()) {
+                fresh
+            } else {
+                lockedCurrent
+            }
         }
     }
 
@@ -180,6 +224,8 @@ object LookrApiClient {
                 val normalized = normalizeBearerToken(token)
                 if (normalized.isNotBlank()) {
                     cachedBearer = normalized
+                    hasRefreshedThisSession = true
+                    Log.d(TAG, "Refreshed Lookr visitor bearer token successfully")
                     normalized
                 } else {
                     null
@@ -191,10 +237,31 @@ object LookrApiClient {
         }
     }
 
+    private fun isAuthExpiredResponse(response: okhttp3.Response): Boolean {
+        if (response.code == 401 || response.code == 403) return true
+        if (!response.isSuccessful) return false
+        return try {
+            val peekBytes = response.peekBody(2048L).bytes()
+            val text = decodeResponseBody(peekBytes)
+            if (text.isBlank() || !text.trimStart().startsWith("{")) return false
+            val root = JSONObject(text)
+            val code = root.optInt("code", 0)
+            if (code == 0) return false
+            val msg = root.optString("message", "").lowercase()
+            code == 401 || code == 403 || code == 40001 || code == 40100 || code == 40101 ||
+                msg.contains("token") ||
+                msg.contains("expired") ||
+                msg.contains("unauthoriz") ||
+                msg.contains("login")
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     private fun executeWithAuthRetry(buildRequest: (String) -> Request): okhttp3.Response {
         val bearer = ensureAuthBearer(forceRefresh = false)
         val firstResp = httpClient.newCall(buildRequest(bearer)).execute()
-        if (firstResp.code != 401) {
+        if (!isAuthExpiredResponse(firstResp)) {
             return firstResp
         }
         firstResp.close()
@@ -243,18 +310,20 @@ object LookrApiClient {
             val results = mutableListOf<MovieItem>()
             for (i in 0 until itemsArray.length()) {
                 val obj = itemsArray.optJSONObject(i) ?: continue
-                val id = obj.optString("id").ifBlank { obj.optString("subjectId") }
-                val name = obj.optString("name").ifBlank { obj.optString("title") }
-                val describe = obj.optString("describe").ifBlank { obj.optString("description") }
-                val cover = obj.optString("cover").ifBlank {
-                    obj.optJSONObject("cover")?.optString("url").orEmpty()
+                val id = obj.optCleanString("id").ifBlank { obj.optCleanString("subjectId") }
+                val name = obj.optCleanString("name").ifBlank { obj.optCleanString("title") }
+                val describe = obj.optCleanString("describe").ifBlank { obj.optCleanString("description") }
+                val cover = if (obj.optJSONObject("cover") != null) {
+                    obj.optJSONObject("cover")?.optCleanString("url").orEmpty()
+                } else {
+                    obj.optCleanString("cover")
                 }
-                val tagStr = obj.optString("tag") // e.g. "2024 · Japan · Anime"
-                val itemUrl = obj.optString("itemUrl")
-                val classification = obj.optString("classification")
-                val subjectType = obj.optString("subjectType")
-                val rawDetailPath = obj.optString("detailPath")
-                val rawCorner = obj.optString("corner")
+                val tagStr = obj.optCleanString("tag") // e.g. "2024 · Japan · Anime"
+                val itemUrl = obj.optCleanString("itemUrl")
+                val classification = obj.optCleanString("classification")
+                val subjectType = obj.optCleanString("subjectType")
+                val rawDetailPath = obj.optCleanString("detailPath")
+                val rawCorner = obj.optCleanString("corner")
 
                 val detailPath = rawDetailPath.ifBlank {
                     if (itemUrl.isNotBlank()) {
@@ -276,14 +345,28 @@ object LookrApiClient {
                     ?: obj.optInt("maxEp", 0).takeIf { it > 0 }
                     ?: 0
 
+                val normalizedTypeStr = subjectType.lowercase()
+                val normalizedClassStr = classification.lowercase()
                 val rawSubjectType = obj.optInt("subjectType", 0).takeIf { it > 0 }
-                    ?: (if (subjectType.equals("Series", ignoreCase = true)) 2 else if (subjectType.equals("Movie", ignoreCase = true)) 1 else 0)
+                    ?: when {
+                        normalizedTypeStr.contains("short") || normalizedClassStr.contains("short") || tag.equals("Short TV", ignoreCase = true) -> 7
+                        normalizedTypeStr == "tv" ||
+                            normalizedTypeStr.contains("series") ||
+                            normalizedTypeStr.contains("drama") ||
+                            normalizedTypeStr.contains("anime") ||
+                            normalizedClassStr.contains("series") ||
+                            normalizedClassStr.contains("anime") ||
+                            normalizedClassStr == "tv" -> 2
+                        normalizedTypeStr.contains("movie") || normalizedClassStr.contains("movie") -> 1
+                        else -> 0
+                    }
 
                 val effectiveSubjectType = when {
                     rawSubjectType > 0 -> rawSubjectType
                     tag.contains("Music", ignoreCase = true) || classification.contains("Music", ignoreCase = true) -> 6
                     tag.contains("Kids", ignoreCase = true) || classification.contains("Kids", ignoreCase = true) -> 5
                     tag.contains("Sport", ignoreCase = true) || classification.contains("Sport", ignoreCase = true) -> 9
+                    tag.equals("Series", ignoreCase = true) || tag.equals("Anime", ignoreCase = true) -> 2
                     cornerEp > 1 || rawCorner.contains("Season", ignoreCase = true) || rawCorner.contains("Series", ignoreCase = true) -> 2
                     else -> 1
                 }
@@ -337,15 +420,265 @@ object LookrApiClient {
         }
     }
 
+    private fun buildGogoGetRequest(url: String, bearer: String): Request {
+        val timestamp = System.currentTimeMillis()
+        return Request.Builder()
+            .url(url)
+            .addHeader("User-Agent", "okhttp/4.12.0")
+            .addHeader("x-client-info", CLIENT_INFO)
+            .addHeader("x-client-status", "0")
+            .addHeader("x-tr-signature", "$timestamp|2|")
+            .addHeader("authorization", bearer)
+            .build()
+    }
+
+    private fun decodeResponseBody(bytes: ByteArray?): String {
+        if (bytes == null || bytes.isEmpty()) return ""
+        return if (bytes.size >= 2 && bytes[0] == 0x1f.toByte() && bytes[1] == 0x8b.toByte()) {
+            java.util.zip.GZIPInputStream(bytes.inputStream()).bufferedReader(Charsets.UTF_8).use { it.readText() }
+        } else {
+            String(bytes, Charsets.UTF_8)
+        }
+    }
+
+    private fun fetchGogoJson(url: String): JSONObject? {
+        return try {
+            val (isOk, code, bytes) = executeWithAuthRetry { bearer ->
+                buildGogoGetRequest(url, bearer)
+            }.use { response ->
+                Triple(response.isSuccessful, response.code, response.body?.bytes())
+            }
+            if (!isOk || bytes == null || bytes.isEmpty()) {
+                Log.w(TAG, "Gogo API failed code=$code url=$url")
+                return null
+            }
+            val body = decodeResponseBody(bytes)
+            if (body.isBlank()) return null
+            JSONObject(body)
+        } catch (e: Exception) {
+            Log.e(TAG, "Error calling Gogo API url=$url", e)
+            null
+        }
+    }
+
+    private fun fetchGogoSeasons(subjectId: String): List<SeasonInfo> {
+        val root = fetchGogoJson("$GOGO_BFF_BASE_URL/subject/season-info?subjectId=$subjectId") ?: return emptyList()
+        if (root.optInt("code", -1) != 0) return emptyList()
+        val dataObj = root.optJSONObject("data") ?: return emptyList()
+        val seasonsArray = dataObj.optJSONArray("seasons") ?: return emptyList()
+        val list = mutableListOf<SeasonInfo>()
+        for (i in 0 until seasonsArray.length()) {
+            val sObj = seasonsArray.optJSONObject(i) ?: continue
+            val seNum = sObj.optInt("se", 0).takeIf { it > 0 }
+                ?: sObj.optString("se").trim().toIntOrNull()?.takeIf { it > 0 }
+                ?: 0
+            val rawMaxEp = sObj.optInt("maxEp", 0).takeIf { it > 0 }
+                ?: sObj.optString("maxEp").trim().toIntOrNull()?.takeIf { it > 0 }
+                ?: 0
+            val parsedEps = parseSeasonEpisodeNumbers(
+                seasonObj = sObj,
+                maxEp = rawMaxEp,
+                resourceObj = dataObj,
+                allowResourceFallback = seasonsArray.length() == 1
+            )
+            val maxEp = maxOf(rawMaxEp, parsedEps.lastOrNull() ?: 0)
+            val resolutions = mutableListOf<Int>()
+            val resArr = sObj.optJSONArray("resolutions")
+            if (resArr != null) {
+                for (r in 0 until resArr.length()) {
+                    val resVal = resArr.optJSONObject(r)?.optInt("resolution", 0) ?: 0
+                    if (resVal > 0) resolutions.add(resVal)
+                }
+            }
+            if (seNum > 0 || maxEp > 0 || parsedEps.isNotEmpty()) {
+                list.add(
+                    SeasonInfo(
+                        seasonNumber = if (seNum > 0) seNum else 1,
+                        maxEp = if (maxEp > 0) maxEp else 1,
+                        resolutions = resolutions,
+                        episodeNumbers = parsedEps
+                    )
+                )
+            }
+        }
+        return list.sortedBy { it.seasonNumber }
+    }
+
+    private fun fetchGogoSubjectDetail(subjectId: String, fallbackDetailPath: String): SubjectDetailResult? {
+        val cleanId = subjectId.trim().removePrefix("lookr_")
+        if (cleanId.isBlank() || cleanId == "0") return null
+
+        val root = fetchGogoJson("$GOGO_BFF_BASE_URL/subject/get?subjectId=$cleanId") ?: return null
+        if (root.optInt("code", -1) != 0) return null
+        val subjObj = root.optJSONObject("data") ?: return null
+
+        val realSubjectId = subjObj.optCleanString("subjectId").ifBlank { cleanId }
+        val detailUrl = subjObj.optCleanString("detailUrl")
+        val extractedDetailPath = Regex("""/detail/([^/?#]+)""").find(detailUrl)?.groupValues?.getOrNull(1).orEmpty()
+        val realDetailPath = subjObj.optCleanString("detailPath")
+            .ifBlank { extractedDetailPath }
+            .ifBlank { fallbackDetailPath }
+
+        val title = subjObj.optCleanString("title")
+        val description = subjObj.optCleanString("description")
+        val rawSubjectType = subjObj.optInt("subjectType", 0)
+        val releaseDate = subjObj.optCleanString("releaseDate")
+        val releaseYear = releaseDate.take(4)
+        val durationSeconds = subjObj.optLong("durationSeconds", 0L).takeIf { it > 0L }
+            ?: subjObj.optLong("duration", 0L)
+        val durationFormatted = when {
+            durationSeconds >= 3600 -> "${durationSeconds / 3600}h ${(durationSeconds % 3600) / 60}m"
+            durationSeconds > 0 -> "${durationSeconds / 60}m"
+            else -> ""
+        }
+        val genre = subjObj.optCleanString("genre")
+        val country = subjObj.optCleanString("countryName")
+        val imdbRating = subjObj.optCleanString("imdbRatingValue")
+        val imdbRatingCount = subjObj.optInt("imdbRatingCount", 0)
+        val subtitles = subjObj.optCleanString("subtitles")
+        val corner = subjObj.optCleanString("corner")
+        val coverUrl = subjObj.optJSONObject("cover")?.optCleanString("url").orEmpty()
+        val backdropUrl = subjObj.optJSONObject("stills")?.optCleanString("url")?.ifBlank { coverUrl } ?: coverUrl
+        val trailerUrl = subjObj.optJSONObject("trailer")
+            ?.let { it.optJSONObject("videoAddress") ?: it.optJSONObject("VideoAddress") }
+            ?.optCleanString("url")
+            .orEmpty()
+
+        val castList = mutableListOf<com.example.data.model.CastActor>()
+        val staffArr = subjObj.optJSONArray("staffList")
+        if (staffArr != null) {
+            for (i in 0 until staffArr.length()) {
+                val star = staffArr.optJSONObject(i) ?: continue
+                val name = star.optString("name").trim()
+                if (name.isNotBlank()) {
+                    castList.add(
+                        com.example.data.model.CastActor(
+                            staffId = star.optString("staffId"),
+                            name = name,
+                            character = star.optString("character"),
+                            avatarUrl = star.optString("avatarUrl")
+                        )
+                    )
+                }
+            }
+        }
+
+        val dubsList = mutableListOf<DubLanguage>()
+        val dubsArr = subjObj.optJSONArray("dubs")
+        if (dubsArr != null) {
+            for (i in 0 until dubsArr.length()) {
+                val dObj = dubsArr.optJSONObject(i) ?: continue
+                dubsList.add(
+                    DubLanguage(
+                        subjectId = dObj.optString("subjectId", ""),
+                        lanName = dObj.optString("lanName", ""),
+                        lanCode = dObj.optString("lanCode", ""),
+                        original = dObj.optBoolean("original", false),
+                        type = dObj.optInt("type", 0),
+                        detailPath = dObj.optString("detailPath", "")
+                    )
+                )
+            }
+        }
+
+        val inlineSeasons = mutableListOf<SeasonInfo>()
+        val seasonsArr = subjObj.optJSONArray("seasons")
+        if (seasonsArr != null) {
+            for (i in 0 until seasonsArr.length()) {
+                val sObj = seasonsArr.optJSONObject(i) ?: continue
+                val seNum = sObj.optInt("se", 0).takeIf { it > 0 } ?: 0
+                val rawMaxEp = sObj.optInt("maxEp", 0).takeIf { it > 0 } ?: 0
+                val parsedEps = parseSeasonEpisodeNumbers(
+                    seasonObj = sObj,
+                    maxEp = rawMaxEp,
+                    resourceObj = subjObj,
+                    allowResourceFallback = seasonsArr.length() == 1
+                )
+                val maxEp = maxOf(rawMaxEp, parsedEps.lastOrNull() ?: 0)
+                if (seNum > 0 || maxEp > 0 || parsedEps.isNotEmpty()) {
+                    inlineSeasons.add(
+                        SeasonInfo(
+                            seasonNumber = if (seNum > 0) seNum else 1,
+                            maxEp = if (maxEp > 0) maxEp else 1,
+                            episodeNumbers = parsedEps
+                        )
+                    )
+                }
+            }
+        }
+
+        val effectiveSubjectType = when {
+            rawSubjectType > 0 -> rawSubjectType
+            genre.contains("Music", ignoreCase = true) || genre.contains("Song", ignoreCase = true) -> 6
+            genre.contains("Kids", ignoreCase = true) || genre.contains("Cartoon", ignoreCase = true) -> 5
+            genre.contains("Sport", ignoreCase = true) || genre.contains("Live", ignoreCase = true) -> 9
+            inlineSeasons.any { it.seasonNumber > 0 || it.maxEp > 1 } -> 2
+            else -> 1
+        }
+
+        val isSeries = when (effectiveSubjectType) {
+            6, 1 -> false
+            2, 7 -> true
+            else -> inlineSeasons.any { it.seasonNumber > 0 || it.maxEp > 1 }
+        }
+
+        val finalSeasons = if (isSeries) {
+            val fetched = fetchGogoSeasons(realSubjectId)
+            when {
+                fetched.isNotEmpty() -> fetched
+                inlineSeasons.isNotEmpty() -> inlineSeasons.sortedBy { it.seasonNumber }
+                else -> emptyList()
+            }
+        } else {
+            emptyList()
+        }
+
+        return SubjectDetailResult(
+            subjectId = realSubjectId,
+            subjectType = effectiveSubjectType,
+            title = title,
+            description = description,
+            coverUrl = coverUrl,
+            backdropUrl = backdropUrl,
+            releaseDate = releaseDate,
+            releaseYear = releaseYear,
+            genre = genre,
+            country = country,
+            rating = imdbRating,
+            ratingCount = imdbRatingCount,
+            durationFormatted = durationFormatted,
+            corner = corner,
+            subtitles = subtitles,
+            isSeries = isSeries,
+            totalEpisodes = if (isSeries) finalSeasons.sumOf { it.episodeCount } else 0,
+            seasons = finalSeasons,
+            cast = castList,
+            detailPath = realDetailPath,
+            hasResource = subjObj.optBoolean("hasResource", true),
+            trailerUrl = trailerUrl,
+            source = "lookr",
+            uploadBy = "Lookr",
+            dubs = dubsList,
+            rawJson = root.toString()
+        )
+    }
+
     /**
-     * Fetch full subject details (episodes, seasons, type, dubs, metadata) from Lookr detail API:
-     * GET /wefeed-h5api-bff/detail?detailPath={detailPath}
+     * Fetch full subject details (episodes, seasons, type, dubs, metadata) from Lookr detail API.
+     * Primary: api.lookr.cloud/wefeed-gogo-bff/subject/get + season-info
+     * Fallback: wefeed-h5api-bff/detail (when only detailPath is available or gogo fails)
      */
     suspend fun fetchSubjectDetail(
         detailPath: String = "",
         subjectId: String = ""
     ): SubjectDetailResult? = withContext(Dispatchers.IO) {
-        if (detailPath.isBlank() && subjectId.isBlank()) return@withContext null
+        val cleanSubjectId = subjectId.trim().removePrefix("lookr_")
+        if (detailPath.isBlank() && cleanSubjectId.isBlank()) return@withContext null
+
+        // 1. Primary live endpoint (H5 detail currently returns 403 invalid request)
+        if (cleanSubjectId.isNotBlank() && cleanSubjectId != "0") {
+            fetchGogoSubjectDetail(cleanSubjectId, detailPath)?.let { return@withContext it }
+        }
 
         fun executeDetailCall(dPath: String, sId: String): SubjectDetailResult? {
             val query = buildString {
@@ -373,7 +706,7 @@ object LookrApiClient {
                         .addHeader("x-source", "lookr")
                         .addHeader("user-agent", "Mozilla/5.0 (Linux; Android 14; Infinix X6711 Build/UP1A.231005.007) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/154.0.8037.0 Mobile Safari/537.36 lookr/3.0.16;")
                         .addHeader("accept", "application/json")
-                        .addHeader("x-client-token", "1789287678,e6566463fe12ca178a4ed38a5fd6b689")
+                        .addHeader("x-client-token", generateClientToken())
                         .addHeader("x-request-lang", "en")
                         .addHeader("origin", "https://netnaijafilm.run")
                         .addHeader("x-requested-with", "com.wecloud.lookr")
@@ -390,18 +723,14 @@ object LookrApiClient {
                     return null
                 }
 
-                val body = if (bytes.size >= 2 && bytes[0] == 0x1f.toByte() && bytes[1] == 0x8b.toByte()) {
-                    java.util.zip.GZIPInputStream(bytes.inputStream()).bufferedReader(Charsets.UTF_8).use { it.readText() }
-                } else {
-                    String(bytes, Charsets.UTF_8)
-                }
+                val body = decodeResponseBody(bytes)
 
                 val root = JSONObject(body)
                 val dataObj = root.optJSONObject("data") ?: return null
                 val subjObj = dataObj.optJSONObject("subject") ?: JSONObject()
                 val resourceObj = dataObj.optJSONObject("resource") ?: JSONObject()
 
-                val realSubjectId = subjObj.optString("subjectId", sId.ifBlank { subjectId })
+                val realSubjectId = subjObj.optString("subjectId", sId.ifBlank { cleanSubjectId })
                 val realDetailPath = subjObj.optString("detailPath", dPath.ifBlank { detailPath })
                 val title = subjObj.optString("title", "")
                 val description = subjObj.optString("description", "")
@@ -427,7 +756,6 @@ object LookrApiClient {
                 val trailerVideo = trailerObj?.optJSONObject("videoAddress")
                 val trailerUrl = trailerVideo?.optString("url", "") ?: ""
 
-                // Parse Dubs
                 val dubsList = mutableListOf<DubLanguage>()
                 val dubsArray = subjObj.optJSONArray("dubs")
                 if (dubsArray != null) {
@@ -446,9 +774,6 @@ object LookrApiClient {
                     }
                 }
 
-                // Parse Seasons & Episodes
-                val seasonsList = mutableListOf<SeasonInfo>()
-                // Parse seasons array from resource.seasons
                 val seasonsArray = resourceObj.optJSONArray("seasons")
                 val rawSeasonsList = mutableListOf<SeasonInfo>()
                 var hasExplicitMultiEpisodesOrSeasons = false
@@ -517,8 +842,8 @@ object LookrApiClient {
                 }
 
                 val isSeries = when {
-                    effectiveDetailSubjectType == 6 -> false // Music Video Song { no episode and season }
-                    effectiveDetailSubjectType == 1 -> false // EXPLICIT MOVIE!
+                    effectiveDetailSubjectType == 6 -> false
+                    effectiveDetailSubjectType == 1 -> false
                     effectiveDetailSubjectType == 2 || effectiveDetailSubjectType == 7 -> true
                     hasExplicitMultiEpisodesOrSeasons -> true
                     cornerHasEpisodes -> true
@@ -594,23 +919,119 @@ object LookrApiClient {
             }
         }
 
-        // Try primary query
-        var result = executeDetailCall(detailPath, subjectId)
-        if (result == null && detailPath.isNotBlank() && subjectId.isNotBlank()) {
-            // Try with only subjectId
-            result = executeDetailCall("", subjectId)
+        // 2. Fallback to H5 detail
+        var result = executeDetailCall(detailPath, cleanSubjectId)
+        if (result == null && detailPath.isNotBlank() && cleanSubjectId.isNotBlank()) {
+            result = executeDetailCall("", cleanSubjectId)
             if (result == null) {
-                // Try with only detailPath
                 result = executeDetailCall(detailPath, "")
             }
         }
         result
     }
 
+    private fun fetchGogoPlayInfoStreams(subjectId: String, se: Int, ep: Int): List<MovieStream> {
+        val url = "$GOGO_BFF_BASE_URL/subject/play-info?subjectId=$subjectId&se=$se&ep=$ep"
+        val root = fetchGogoJson(url) ?: return emptyList()
+        if (root.optInt("code", -1) != 0) return emptyList()
+        val dataObj = root.optJSONObject("data") ?: return emptyList()
+        val streamsArray = dataObj.optJSONArray("streams") ?: return emptyList()
+
+        val out = mutableListOf<MovieStream>()
+        for (i in 0 until streamsArray.length()) {
+            val sObj = streamsArray.optJSONObject(i) ?: continue
+            val streamUrl = sObj.optString("url")
+            if (streamUrl.isBlank()) continue
+            val streamSize = sObj.optLong("size", 0L)
+            val streamDuration = sObj.optLong("duration", 0L)
+            if (isPlaceholderOrDummyStream(streamUrl, streamSize, streamDuration)) continue
+            val rawRes = sObj.optString("resolutions")
+                .ifBlank { sObj.optString("resolution") }
+            val topRes = rawRes.split(",")
+                .mapNotNull { it.filter { c -> c.isDigit() }.toIntOrNull() }
+                .maxOrNull()
+                ?.let { "${it}P" }
+                ?: if (rawRes.endsWith("P", ignoreCase = true)) rawRes else "${rawRes.ifBlank { "720" }}P"
+            val signCookie = sObj.optCleanString("signCookie")
+            val streamHeaders = if (signCookie.isNotBlank()) {
+                mapOf("Cookie" to signCookie)
+            } else {
+                emptyMap()
+            }
+            val streamFormat = sObj.optCleanString("format").ifBlank {
+                when {
+                    streamUrl.contains(".mpd", ignoreCase = true) -> "DASH"
+                    streamUrl.contains(".m3u8", ignoreCase = true) -> "HLS"
+                    else -> "MP4"
+                }
+            }
+            out.add(
+                MovieStream(
+                    id = sObj.optCleanString("id", "gogo_$i"),
+                    resolution = topRes,
+                    format = streamFormat,
+                    url = streamUrl,
+                    size = streamSize,
+                    duration = streamDuration,
+                    codecName = sObj.optCleanString("codecName"),
+                    headers = streamHeaders
+                )
+            )
+        }
+        return out
+    }
+
+    private fun fetchGogoResourceStreams(subjectId: String, se: Int, ep: Int): List<MovieStream> {
+        val matched = mutableListOf<MovieStream>()
+        val targetSe = if (se < 0) 0 else se
+        val targetEp = if (ep < 0) 0 else ep
+
+        for (page in 1..4) {
+            val url = "$GOGO_BFF_BASE_URL/subject/resource?subjectId=$subjectId&page=$page&perPage=20"
+            val root = fetchGogoJson(url) ?: break
+            if (root.optInt("code", -1) != 0) break
+            val dataObj = root.optJSONObject("data") ?: break
+            val listArr = dataObj.optJSONArray("list") ?: break
+            if (listArr.length() == 0) break
+
+            for (i in 0 until listArr.length()) {
+                val item = listArr.optJSONObject(i) ?: continue
+                val itemSe = item.optInt("se", 0)
+                val itemEp = item.optInt("ep", 0)
+                if (itemSe != targetSe || itemEp != targetEp) continue
+
+                val resourceLink = item.optString("resourceLink").trim()
+                if (!resourceLink.startsWith("http")) continue
+                val resSize = item.optLong("size", 0L)
+                val resDuration = item.optLong("duration", 0L)
+                if (isPlaceholderOrDummyStream(resourceLink, resSize, resDuration)) continue
+                val resNum = item.optInt("resolution", 0)
+                val resStr = if (resNum > 0) "${resNum}P" else "720P"
+                matched.add(
+                    MovieStream(
+                        id = item.optString("resourceId", "res_${page}_$i"),
+                        resolution = resStr,
+                        format = if (resourceLink.contains(".m3u8")) "HLS" else if (resourceLink.contains(".mpd")) "DASH" else "MP4",
+                        url = resourceLink,
+                        size = resSize,
+                        duration = resDuration,
+                        codecName = item.optString("codecName", ""),
+                        headers = emptyMap()
+                    )
+                )
+            }
+            val pager = dataObj.optJSONObject("pager")
+            val hasMore = pager?.optBoolean("hasMore", false) ?: false
+            if (!hasMore) break
+        }
+        return matched
+    }
+
     /**
-     * Fetch video streams for Lookr media item.
-     * For movies: se=0, ep=0. For series: se >= 1, ep >= 1.
-     * Automatically handles fallbacks so it never fails if se/ep mismatch occurs.
+     * Fetch video streams for Lookr (and fallback for MovieBox) media item.
+     * Primary: api.lookr.cloud/wefeed-gogo-bff/subject/play-info (DASH with signCookie)
+     *          + /subject/resource (direct signed MP4 strictly matched on exact se/ep).
+     * Never falls back to another episode or season when stream is unavailable.
      */
     suspend fun fetchStreams(
         subjectId: String,
@@ -618,9 +1039,35 @@ object LookrApiClient {
         se: Int = 0,
         ep: Int = 0
     ): List<MovieStream> = withContext(Dispatchers.IO) {
-        if (subjectId.isBlank() && detailPath.isBlank()) return@withContext emptyList()
+        val cleanSubjectId = subjectId.trim().removePrefix("lookr_")
+        if (cleanSubjectId.isBlank() && detailPath.isBlank()) return@withContext emptyList()
 
-        // Helper to execute play request with given parameters
+        // 1. Primary live gogo-bff endpoints (exact se, ep only)
+        if (cleanSubjectId.isNotBlank() && cleanSubjectId != "0") {
+            val combined = mutableListOf<MovieStream>()
+            val playInfoStreams = fetchGogoPlayInfoStreams(cleanSubjectId, se, ep)
+            combined.addAll(playInfoStreams)
+
+            // Supplement with direct signed MP4 resource streams for the exact (se, ep)
+            val resourceStreams = fetchGogoResourceStreams(cleanSubjectId, se, ep)
+            for (rs in resourceStreams) {
+                if (combined.none { it.url == rs.url }) {
+                    combined.add(rs)
+                }
+            }
+
+            if (combined.isNotEmpty()) {
+                return@withContext combined.sortedWith(
+                    compareByDescending<MovieStream> {
+                        it.resolution.filter { c -> c.isDigit() }.toIntOrNull() ?: 0
+                    }.thenBy {
+                        if (it.format.equals("MP4", ignoreCase = true)) 0 else 1
+                    }
+                )
+            }
+        }
+
+        // 2. Fallback to H5 play endpoint (exact se, ep only — no alternate episode/season fallback)
         fun executePlayCall(sid: String, dpath: String, callSe: Int, callEp: Int): List<MovieStream> {
             val query = buildString {
                 if (sid.isNotBlank()) {
@@ -659,12 +1106,7 @@ object LookrApiClient {
                     return emptyList()
                 }
 
-                val body = if (bytes.size >= 2 && bytes[0] == 0x1f.toByte() && bytes[1] == 0x8b.toByte()) {
-                    java.util.zip.GZIPInputStream(bytes.inputStream()).bufferedReader(Charsets.UTF_8).use { it.readText() }
-                } else {
-                    String(bytes, Charsets.UTF_8)
-                }
-
+                val body = decodeResponseBody(bytes)
                 val root = JSONObject(body)
                 val dataObj = root.optJSONObject("data") ?: return emptyList()
                 val streamsArray = dataObj.optJSONArray("streams") ?: return emptyList()
@@ -680,7 +1122,7 @@ object LookrApiClient {
                     val duration = sObj.optLong("duration", 0L)
                     val codecName = sObj.optString("codecName", "")
 
-                    if (streamUrl.isNotBlank()) {
+                    if (streamUrl.isNotBlank() && !isPlaceholderOrDummyStream(streamUrl, size, duration)) {
                         streams.add(
                             MovieStream(
                                 id = id,
@@ -701,12 +1143,9 @@ object LookrApiClient {
             }
         }
 
-        // 1. Try with exact requested parameters only
-        var results = executePlayCall(subjectId, detailPath, se, ep)
-
-        // 2. Retry same exact (se, ep) with subjectId or detailPath alone if both were sent
-        if (results.isEmpty() && subjectId.isNotBlank() && detailPath.isNotBlank()) {
-            results = executePlayCall(subjectId, "", se, ep)
+        var results = executePlayCall(cleanSubjectId, detailPath, se, ep)
+        if (results.isEmpty() && cleanSubjectId.isNotBlank() && detailPath.isNotBlank()) {
+            results = executePlayCall(cleanSubjectId, "", se, ep)
         }
         if (results.isEmpty() && detailPath.isNotBlank()) {
             results = executePlayCall("", detailPath, se, ep)

@@ -10,6 +10,7 @@ import 'services/app_storage_service.dart';
 import 'services/app_update_service.dart';
 import 'services/device_controls_bridge.dart';
 import 'services/download_manager.dart';
+import 'services/moviebox_api_service.dart';
 import 'services/music_playback_controller.dart';
 import 'theme/clay_theme.dart';
 import 'widgets/global_music_mini_player.dart';
@@ -62,7 +63,8 @@ class MovieBoxClayApp extends StatefulWidget {
   State<MovieBoxClayApp> createState() => _MovieBoxClayAppState();
 }
 
-class _MovieBoxClayAppState extends State<MovieBoxClayApp> {
+class _MovieBoxClayAppState extends State<MovieBoxClayApp>
+    with WidgetsBindingObserver {
   final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
   late final ValueNotifier<ThemeMode> _themeModeNotifier =
       ValueNotifier<ThemeMode>(widget.initialThemeMode);
@@ -77,12 +79,21 @@ class _MovieBoxClayAppState extends State<MovieBoxClayApp> {
     super.initState();
     _applySystemUiOverlay(_themeModeNotifier.value);
     if (widget.autoLoadOnInit) {
+      WidgetsBinding.instance.addObserver(this);
+      unawaited(MovieBoxApiService.refreshSessionTokens(forceRefresh: true));
       unawaited(_syncSavedThemeIfNeeded());
       DeviceControlsBridge.instance.onNavigateIntent = _handleNavigationAction;
       unawaited(DownloadManager.instance.ensureLoaded());
       unawaited(MusicPlaybackController.instance.syncFromNative());
       unawaited(_checkPendingNotificationNavigation());
       unawaited(_checkForAppUpdate());
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (widget.autoLoadOnInit && state == AppLifecycleState.resumed) {
+      unawaited(MovieBoxApiService.refreshSessionTokens(forceRefresh: true));
     }
   }
 
@@ -98,6 +109,9 @@ class _MovieBoxClayAppState extends State<MovieBoxClayApp> {
 
   @override
   void dispose() {
+    if (widget.autoLoadOnInit) {
+      WidgetsBinding.instance.removeObserver(this);
+    }
     if (DeviceControlsBridge.instance.onNavigateIntent ==
         _handleNavigationAction) {
       DeviceControlsBridge.instance.onNavigateIntent = null;

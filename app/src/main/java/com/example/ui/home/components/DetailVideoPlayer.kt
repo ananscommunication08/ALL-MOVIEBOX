@@ -290,7 +290,17 @@ private fun createMediaSource(
 
     val isGoogleVideo = streamUrl.contains("googlevideo.com", ignoreCase = true) ||
         customHeaders["Origin"]?.contains("youtube.com", ignoreCase = true) == true
-    val defaultHeaders = if (isGoogleVideo) {
+    val isHakunayCdn = streamUrl.contains("hakunaymatata.com", ignoreCase = true) ||
+        streamUrl.contains("aoneroom.com", ignoreCase = true)
+    val sanitizedCustomHeaders = if (isHakunayCdn) {
+        customHeaders.filterKeys { k ->
+            !k.equals("Referer", ignoreCase = true) &&
+                !k.equals("Origin", ignoreCase = true)
+        }
+    } else {
+        customHeaders
+    }
+    val defaultHeaders = if (isGoogleVideo || isHakunayCdn) {
         mapOf("Accept" to "*/*")
     } else {
         mapOf(
@@ -299,12 +309,14 @@ private fun createMediaSource(
             "Accept" to "*/*"
         )
     }
-    val requestHeaders = if (customHeaders.isNotEmpty()) {
-        defaultHeaders + customHeaders
+    val requestHeaders = if (sanitizedCustomHeaders.isNotEmpty()) {
+        defaultHeaders + sanitizedCustomHeaders
     } else {
         defaultHeaders
     }
-    val userAgent = customHeaders["User-Agent"] ?: customHeaders["user-agent"] ?: STREAM_USER_AGENT
+    val userAgent = sanitizedCustomHeaders["User-Agent"]
+        ?: sanitizedCustomHeaders["user-agent"]
+        ?: if (isHakunayCdn) "okhttp/4.12.0" else STREAM_USER_AGENT
 
     val httpDataSourceFactory = DefaultHttpDataSource.Factory()
         .setUserAgent(userAgent)
@@ -718,6 +730,8 @@ fun DetailVideoPlayer(
     var resolvedStreams by remember { mutableStateOf<List<MovieStream>>(emptyList()) }
     var activeStreamUrl by remember { mutableStateOf("") }
     var activeFormat by remember { mutableStateOf("MP4") }
+    var activeStreamHeaders by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var triedStreamUrls by remember { mutableStateOf<Set<String>>(emptySet()) }
     var isFetchingStream by remember { mutableStateOf(true) }
     var playbackError by remember { mutableStateOf<String?>(null) }
     var lastLoadedStreamKey by remember { mutableStateOf("") }
@@ -1079,6 +1093,41 @@ fun DetailVideoPlayer(
                     exoPlayer.stop()
                     return
                 }
+                // Try another real stream of the EXACT same episode/movie before failing
+                // (e.g., if 1080p DASH HEVC fails to decode on device/emulator, try 720p/480p MP4).
+                val failedUrl = activeStreamUrl
+                val updatedTried = if (failedUrl.isNotBlank()) triedStreamUrls + failedUrl else triedStreamUrls
+                triedStreamUrls = updatedTried
+                val alternateStream = resolvedStreams.firstOrNull { candidate ->
+                    candidate.url.isNotBlank() && candidate.url !in updatedTried
+                }
+                if (alternateStream != null) {
+                    val resumePos = exoPlayer.currentPosition.coerceAtLeast(0L)
+                    activeStreamHeaders = alternateStream.headers
+                    activeFormat = alternateStream.format
+                    activeStreamUrl = alternateStream.url
+                    val altRes = extractResolutionHeight(alternateStream.resolution)
+                    val altDisplay = formatResolutionDisplay(altRes)
+                    currentActiveVideoQuality = altDisplay
+                    tempSelectedVideoQuality = altDisplay
+                    playbackError = null
+                    isBuffering = true
+                    scope.launch {
+                        try {
+                            val altHeaders = if (movie.source.equals("lookr", ignoreCase = true)) {
+                                com.example.data.api.LookrApiClient.LOOKR_VIDEO_HEADERS + alternateStream.headers
+                            } else {
+                                movie.customHeaders + alternateStream.headers
+                            }
+                            val ms = createMediaSource(context, alternateStream.url, alternateStream.format, altHeaders)
+                            exoPlayer.setMediaSource(ms)
+                            exoPlayer.prepare()
+                            if (resumePos > 0L) exoPlayer.seekTo(resumePos)
+                            exoPlayer.play()
+                        } catch (_: Exception) {}
+                    }
+                    return
+                }
                 if (movie.source.equals("lookr", ignoreCase = true)) {
                     playbackError = "Stream not available"
                     exoPlayer.stop()
@@ -1362,9 +1411,12 @@ fun DetailVideoPlayer(
         isFetchingStream = true
         playbackError = null
         activeStreamUrl = ""
+        activeStreamHeaders = emptyMap()
+        triedStreamUrls = emptySet()
         exoPlayer.stop()
 
         if (isDownloaded || (!movie.source.equals("lookr", ignoreCase = true) && movie.directUrl.isNotBlank())) {
+            activeStreamHeaders = emptyMap()
             activeStreamUrl = movie.directUrl
             activeFormat = "MP4"
             val stream = MovieStream(
@@ -1454,8 +1506,9 @@ fun DetailVideoPlayer(
 
             if (matchedStream != null && matchedStream.url.isNotBlank()) {
                 useYouTubeWebEmbed = false
-                activeStreamUrl = matchedStream.url
+                activeStreamHeaders = matchedStream.headers
                 activeFormat = matchedStream.format
+                activeStreamUrl = matchedStream.url
                 val matchedRes = extractResolutionHeight(matchedStream.resolution)
                 val displayOpt = formatResolutionDisplay(matchedRes)
                 currentActiveVideoQuality = displayOpt
@@ -1464,6 +1517,7 @@ fun DetailVideoPlayer(
             } else if (isYouTubeMovie) {
                 // Direct InnerTube stream was bot-gated; use official YouTube IFrame Player in WebView!
                 useYouTubeWebEmbed = true
+                activeStreamHeaders = emptyMap()
                 activeStreamUrl = ""
                 activeFormat = "YT_EMBED"
                 currentActiveVideoQuality = "1920 × 1080"
@@ -1471,6 +1525,7 @@ fun DetailVideoPlayer(
                 isBuffering = true
             } else if (movie.source.equals("lookr", ignoreCase = true)) {
                 useYouTubeWebEmbed = false
+                activeStreamHeaders = emptyMap()
                 activeStreamUrl = ""
                 activeFormat = "MP4"
                 isBuffering = false
@@ -1480,6 +1535,7 @@ fun DetailVideoPlayer(
                 exoPlayer.clearMediaItems()
             } else {
                 useYouTubeWebEmbed = false
+                activeStreamHeaders = emptyMap()
                 activeStreamUrl = FALLBACK_STREAM
                 activeFormat = "MP4"
             }
@@ -1535,7 +1591,12 @@ fun DetailVideoPlayer(
             lastMediaKey = currentMediaKey
             val currentPos = if (isNewMedia) 0L else exoPlayer.currentPosition
             try {
-                val mediaSource = createMediaSource(context, activeStreamUrl, activeFormat, effectiveMediaHeaders)
+                val mediaSource = createMediaSource(
+                    context,
+                    activeStreamUrl,
+                    activeFormat,
+                    effectiveMediaHeaders + activeStreamHeaders
+                )
                 if (pendingSeekPos >= 0L) {
                     val targetSeek = pendingSeekPos
                     pendingSeekPos = -1L
@@ -1582,10 +1643,16 @@ fun DetailVideoPlayer(
 
         if (stream != null && stream.url.isNotBlank()) {
             val curPos = exoPlayer.currentPosition
+            activeStreamHeaders = stream.headers
             activeFormat = stream.format
             activeStreamUrl = stream.url
             try {
-                val mediaSource = createMediaSource(context, stream.url, stream.format, effectiveMediaHeaders)
+                val mediaSource = createMediaSource(
+                    context,
+                    stream.url,
+                    stream.format,
+                    effectiveMediaHeaders + stream.headers
+                )
                 exoPlayer.setMediaSource(mediaSource)
                 exoPlayer.prepare()
                 if (curPos > 0) exoPlayer.seekTo(curPos)
@@ -1694,9 +1761,15 @@ fun DetailVideoPlayer(
                         currentActiveVideoQuality = displayOpt
                         tempSelectedVideoQuality = displayOpt
                         onQualitySelected(displayOpt)
+                        activeStreamHeaders = matched.headers
                         activeFormat = matched.format
                         activeStreamUrl = matched.url
-                        val ms = createMediaSource(context, matched.url, matched.format, effectiveMediaHeaders)
+                        val ms = createMediaSource(
+                            context,
+                            matched.url,
+                            matched.format,
+                            effectiveMediaHeaders + matched.headers
+                        )
                         exoPlayer.setMediaSource(ms)
                         exoPlayer.prepare()
                         if (curPos > 0) {

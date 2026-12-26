@@ -666,15 +666,9 @@ class DownloadForegroundService : Service() {
     private fun effectiveHeaders(task: NativeDownloadTask): Map<String, String> {
         if (task.headers.isNotEmpty()) return task.headers
         return when (task.serverId) {
-            "server1", "server_1" -> mapOf(
-                "Referer" to "https://h5-api.aoneroom.com/",
-                "Origin" to "https://h5-api.aoneroom.com",
-                "User-Agent" to "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36"
-            )
-            "server3", "server_3" -> mapOf(
-                "Referer" to "https://lok-lok.cc/",
-                "Origin" to "https://lok-lok.cc",
-                "User-Agent" to "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36"
+            "server1", "server_1", "server3", "server_3" -> mapOf(
+                "User-Agent" to "okhttp/4.12.0",
+                "Accept" to "*/*"
             )
             "server4", "server_4", "server5", "server_5" -> mapOf(
                 "User-Agent" to "okhttp/4.12.0",

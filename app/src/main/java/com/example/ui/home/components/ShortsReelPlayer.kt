@@ -165,7 +165,17 @@ private fun buildShortMediaSource(
         customHeaders["User-Agent"]?.contains("kukufm", ignoreCase = true) == true
     val isGoogleVideo = streamUrl.contains("googlevideo.com", ignoreCase = true) ||
         customHeaders["Origin"]?.contains("youtube.com", ignoreCase = true) == true
-    val defaultHeaders = if (isGoogleVideo) {
+    val isHakunayCdn = streamUrl.contains("hakunaymatata.com", ignoreCase = true) ||
+        streamUrl.contains("aoneroom.com", ignoreCase = true)
+    val sanitizedCustomHeaders = if (isHakunayCdn) {
+        customHeaders.filterKeys { k ->
+            !k.equals("Referer", ignoreCase = true) &&
+                !k.equals("Origin", ignoreCase = true)
+        }
+    } else {
+        customHeaders
+    }
+    val defaultHeaders = if (isGoogleVideo || isHakunayCdn) {
         mapOf("Accept" to "*/*")
     } else if (isKukuTv) {
         com.example.data.api.KukuTvApiClient.STREAM_HEADERS
@@ -181,13 +191,14 @@ private fun buildShortMediaSource(
             "Accept" to "*/*"
         )
     }
-    val requestHeaders = if (customHeaders.isNotEmpty()) {
-        defaultHeaders + customHeaders
+    val requestHeaders = if (sanitizedCustomHeaders.isNotEmpty()) {
+        defaultHeaders + sanitizedCustomHeaders
     } else {
         defaultHeaders
     }
-    val userAgent = customHeaders["User-Agent"] ?: customHeaders["user-agent"]
-        ?: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.0.0 Safari/537.36"
+    val userAgent = sanitizedCustomHeaders["User-Agent"]
+        ?: sanitizedCustomHeaders["user-agent"]
+        ?: if (isHakunayCdn) "okhttp/4.12.0" else "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.0.0 Safari/537.36"
 
     val httpDataSourceFactory = DefaultHttpDataSource.Factory()
         .setUserAgent(userAgent)
@@ -329,7 +340,8 @@ data class CachedShortStream(
     val format: String,
     val streams: List<MovieStream>,
     val qualities: List<String>,
-    val selectedQuality: String
+    val selectedQuality: String,
+    val headers: Map<String, String> = emptyMap()
 )
 
 data class ReelEpisodeItem(
@@ -1332,7 +1344,7 @@ fun ShortsReelPlayer(
                                 val qualities = streams.map { formatResolutionDisplay(it.resolution) }.distinct().sortedByDescending { extractResolutionHeight(it).toIntOrNull() ?: 0 }
                                 val bestQuality = highest?.let { formatResolutionDisplay(it.resolution) } ?: qualities.firstOrNull() ?: "1280 × 720"
                                 if (highest != null && highest.url.isNotBlank()) {
-                                    streamCache[cacheKey] = CachedShortStream(highest.url, highest.format, streams, qualities, bestQuality)
+                                    streamCache[cacheKey] = CachedShortStream(highest.url, highest.format, streams, qualities, bestQuality, highest.headers)
                                 }
                             }
                         }
@@ -1380,6 +1392,7 @@ fun ShortsReelPlayer(
 
         val streamUrl: String
         val format: String
+        var streamHeaders: Map<String, String> = emptyMap()
 
         val offlineShortMatch = if (downloadedEpisodes.isEmpty()) {
             null
@@ -1408,10 +1421,12 @@ fun ShortsReelPlayer(
                 val match = cached.streams.firstOrNull { extractResolutionHeight(it.resolution) == digits }
                 streamUrl = match?.url ?: cached.streamUrl
                 format = match?.format ?: cached.format
+                streamHeaders = match?.headers ?: cached.headers
             } else {
                 selectedQuality = cached.selectedQuality
                 streamUrl = cached.streamUrl
                 format = cached.format
+                streamHeaders = cached.headers
             }
             isFetchingStream = false
         } else if (isKukuTvCurrent) {
@@ -1873,13 +1888,14 @@ fun ShortsReelPlayer(
             } else {
                 streamUrl = candidateUrl ?: FALLBACK_SHORT_STREAM
                 format = chosenStream?.format ?: if (streamUrl.contains(".m3u8")) "HLS" else "MP4"
+                streamHeaders = chosenStream?.headers.orEmpty()
             }
             if (streamUrl.isNotBlank() && streamUrl != FALLBACK_SHORT_STREAM) {
                 activePlayingStreamUrl = streamUrl
             }
 
             if (streamUrl.isNotBlank() && streamUrl != FALLBACK_SHORT_STREAM) {
-                streamCache[cacheKey] = CachedShortStream(streamUrl, format, currentEpisodeStreams, availableVideoQualities, selectedQuality)
+                streamCache[cacheKey] = CachedShortStream(streamUrl, format, currentEpisodeStreams, availableVideoQualities, selectedQuality, streamHeaders)
             }
             isFetchingStream = false
         }
@@ -1913,7 +1929,7 @@ fun ShortsReelPlayer(
                 }
             }
             try {
-                val mediaSource = buildShortMediaSource(context, streamUrl, format, effectiveShortHeaders)
+                val mediaSource = buildShortMediaSource(context, streamUrl, format, effectiveShortHeaders + streamHeaders)
                 exoPlayer.setMediaSource(mediaSource)
                 exoPlayer.prepare()
                 exoPlayer.play()
@@ -2482,7 +2498,7 @@ fun ShortsReelPlayer(
                     val activeDub = availableAudioTracks.find { it.id == currentAudioTrackId && it.isDub }
                     val targetSubjId = activeDub?.dubSubjectId?.takeIf { it.isNotBlank() } ?: currentItem.movie.id
                     val cKey = "${targetSubjId}_${currentItem.season}_${currentItem.episode}"
-                    streamCache[cKey] = CachedShortStream(targetStream.url, targetStream.format, currentEpisodeStreams, availableVideoQualities, newQuality)
+                    streamCache[cKey] = CachedShortStream(targetStream.url, targetStream.format, currentEpisodeStreams, availableVideoQualities, newQuality, targetStream.headers)
                 }
                 val shortHeaders = when {
                     currentItem?.movie?.source.equals("youtube", ignoreCase = true) -> {
@@ -2498,7 +2514,7 @@ fun ShortsReelPlayer(
                         currentItem?.movie?.customHeaders ?: emptyMap()
                     }
                 }
-                val mediaSource = buildShortMediaSource(context, targetStream.url, targetStream.format, shortHeaders)
+                val mediaSource = buildShortMediaSource(context, targetStream.url, targetStream.format, shortHeaders + targetStream.headers)
                 exoPlayer.setMediaSource(mediaSource)
                 exoPlayer.prepare()
                 if (currentPos > 0) exoPlayer.seekTo(currentPos)
@@ -2570,14 +2586,14 @@ fun ShortsReelPlayer(
                                 val cacheKey = "${effectiveSubjId}_${currentSeason}_${currentEp}"
                                 val dubQualities = validStreams.map { formatResolutionDisplay(it.resolution) }.distinct().sortedByDescending { extractResolutionHeight(it).toIntOrNull() ?: 0 }
                                 val matchedQuality = formatResolutionDisplay(matched.resolution)
-                                streamCache[cacheKey] = CachedShortStream(matched.url, matched.format, validStreams, dubQualities, matchedQuality)
+                                streamCache[cacheKey] = CachedShortStream(matched.url, matched.format, validStreams, dubQualities, matchedQuality, matched.headers)
                                 val dubHeaders = if (currentItem?.movie?.source.equals("lookr", ignoreCase = true)) {
                                     com.example.data.api.LookrApiClient.LOOKR_VIDEO_HEADERS
                                 } else {
                                     currentItem?.movie?.customHeaders ?: emptyMap()
                                 }
                                 withContext(Dispatchers.Main) {
-                                    val mediaSource = buildShortMediaSource(context, matched.url, matched.format, dubHeaders)
+                                    val mediaSource = buildShortMediaSource(context, matched.url, matched.format, dubHeaders + matched.headers)
                                     exoPlayer.setMediaSource(mediaSource)
                                     exoPlayer.prepare()
                                     if (currentPos > 0) exoPlayer.seekTo(currentPos)

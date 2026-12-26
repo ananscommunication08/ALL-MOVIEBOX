@@ -27,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
+import androidx.lifecycle.lifecycleScope
 import coil.Coil
 import coil.ImageLoader
 import coil.disk.DiskCache
@@ -39,6 +40,7 @@ import com.example.ui.theme.ClayThemePrefs
 import com.example.ui.theme.MyApplicationTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.ConnectionPool
 import okhttp3.OkHttpClient
@@ -76,6 +78,9 @@ class MainActivity : ComponentActivity() {
         }
 
         val shouldOpenDownloadsOnLaunch = intent?.getBooleanExtra("open_downloads", false) == true
+
+        // Always fetch brand-new Lookr & MovieBox API tokens on every cold app open.
+        refreshApiTokensOnLifecycle(forceRefresh = true)
 
         setContent {
             val context = LocalContext.current
@@ -210,6 +215,23 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
+        }
+    }
+
+    override fun onRestart() {
+        super.onRestart()
+        // Always fetch brand-new Lookr & MovieBox API tokens whenever app restarts from background.
+        refreshApiTokensOnLifecycle(forceRefresh = true)
+    }
+
+    private fun refreshApiTokensOnLifecycle(forceRefresh: Boolean) {
+        lifecycleScope.launch(Dispatchers.IO) {
+            try {
+                com.example.data.api.MovieBoxApiClient.refreshSessionTokens(
+                    context = applicationContext,
+                    forceRefresh = forceRefresh
+                )
+            } catch (_: Exception) {}
         }
     }
 

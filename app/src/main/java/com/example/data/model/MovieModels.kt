@@ -510,7 +510,8 @@ data class MovieStream(
     val url: String,
     val size: Long = 0L,
     val duration: Long = 0L,
-    val codecName: String = ""
+    val codecName: String = "",
+    val headers: Map<String, String> = emptyMap()
 )
 
 data class StreamPlayResult(

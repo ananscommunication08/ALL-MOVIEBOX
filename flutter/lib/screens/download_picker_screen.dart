@@ -654,7 +654,10 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
 
   Future<String?> _fetchUrlText(HttpClient client, Uri uri) async {
     final req = await client.getUrl(uri);
-    _activeHeaders.forEach((k, v) => req.headers.set(k, v));
+    MovieBoxApiService.sanitizePlaybackHeaders(
+      uri.toString(),
+      _activeHeaders,
+    ).forEach((k, v) => req.headers.set(k, v));
     final resp = await req.close().timeout(const Duration(seconds: 7));
     if (resp.statusCode < 200 || resp.statusCode >= 300) {
       await resp.drain<void>();
@@ -762,7 +765,10 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
         } else if (segments.isNotEmpty) {
           try {
             final headReq = await client.headUrl(segments.first);
-            _activeHeaders.forEach((k, v) => headReq.headers.set(k, v));
+            MovieBoxApiService.sanitizePlaybackHeaders(
+              segments.first.toString(),
+              _activeHeaders,
+            ).forEach((k, v) => headReq.headers.set(k, v));
             final headResp =
                 await headReq.close().timeout(const Duration(seconds: 5));
             final segLen = headResp.contentLength;
@@ -794,15 +800,19 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
       }
 
       final uri = Uri.parse(url);
+      final sanitizedProbeHeaders = MovieBoxApiService.sanitizePlaybackHeaders(
+        url,
+        _activeHeaders,
+      );
       final req = await client.headUrl(uri);
-      _activeHeaders.forEach((k, v) => req.headers.set(k, v));
+      sanitizedProbeHeaders.forEach((k, v) => req.headers.set(k, v));
       final resp = await req.close().timeout(const Duration(seconds: 6));
       var len = resp.contentLength;
       await resp.drain<void>();
       if (len <= 0) {
         try {
           final rangeReq = await client.getUrl(uri);
-          _activeHeaders.forEach((k, v) => rangeReq.headers.set(k, v));
+          sanitizedProbeHeaders.forEach((k, v) => rangeReq.headers.set(k, v));
           rangeReq.headers.set('Range', 'bytes=0-0');
           final rangeResp =
               await rangeReq.close().timeout(const Duration(seconds: 6));
@@ -1205,6 +1215,7 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
               duration: rawStream.duration,
               codecName: rawStream.codecName,
               bandwidth: rawStream.bandwidth,
+              headers: rawStream.headers,
             )
           : MovieStream(
               id: 'auto_$_activeQualityLabel',
@@ -1220,7 +1231,11 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
         stream: stream,
         isShort: _activeIsShort,
         posterUrl: _activePosterUrl,
-        headers: _activeHeaders,
+        headers: MovieBoxApiService.sanitizePlaybackHeaders(
+          cleanUrl,
+          _activeHeaders,
+          streamHeaders: rawStream?.headers ?? const {},
+        ),
       );
     } else {
       final sortedSeasons = _selectedBySeason.keys.toList()..sort();

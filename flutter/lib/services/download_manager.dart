@@ -429,15 +429,28 @@ class DownloadManager extends ChangeNotifier {
     _tasks.insert(0, seedTask);
     notifyListeners();
 
+    var resolvedStreamHeaders = <String, String>{...stream.headers};
     if (resolvedStreamUrl.isEmpty) {
       final resolved = await _resolveMovieDownloadStream(seedTask);
       if (resolved != null) {
         resolvedStreamUrl = _sanitizeRemoteUrl(resolved.effectiveDownloadUrl);
+        if (resolved.headers.isNotEmpty) {
+          resolvedStreamHeaders = {
+            ...resolvedStreamHeaders,
+            ...resolved.headers,
+          };
+        }
         if (resolved.size > 0 && resolvedBytes == 0) {
           resolvedBytes = resolved.size;
         }
       }
     }
+
+    final mergedHeaders = MovieBoxApiService.sanitizePlaybackHeaders(
+      resolvedStreamUrl,
+      headers.isNotEmpty ? headers : _effectiveHeaders(seedTask),
+      streamHeaders: resolvedStreamHeaders,
+    );
 
     final finalTask = DownloadTask(
       id: id,
@@ -448,7 +461,7 @@ class DownloadManager extends ChangeNotifier {
       resolution: stream.displayLabel,
       posterUrl: posterUrl,
       directUrl: resolvedStreamUrl,
-      headers: headers.isNotEmpty ? headers : _effectiveHeaders(seedTask),
+      headers: mergedHeaders,
       isSeries: false,
       isShort: shortFlag,
       totalBytes: resolvedBytes,
@@ -1048,7 +1061,10 @@ class DownloadManager extends ChangeNotifier {
       }
 
       final req = await client.getUrl(uri);
-      _effectiveHeaders(task).forEach((k, v) => req.headers.set(k, v));
+      MovieBoxApiService.sanitizePlaybackHeaders(
+        safeUrl,
+        _effectiveHeaders(task),
+      ).forEach((k, v) => req.headers.set(k, v));
       final resp = await req.close();
       if (resp.statusCode < 200 || resp.statusCode >= 400) {
         throw HttpException('HTTP ${resp.statusCode}');
@@ -1150,7 +1166,10 @@ class DownloadManager extends ChangeNotifier {
     int completedEpIndex = 0,
     int totalEpisodesCount = 1,
   }) async {
-    final headers = _effectiveHeaders(task);
+    final headers = MovieBoxApiService.sanitizePlaybackHeaders(
+      playlistUri.toString(),
+      _effectiveHeaders(task),
+    );
     var activeUri = playlistUri;
     var body = await _fetchHlsPlaylistBody(client, activeUri, headers);
     var selectedBw = 0;

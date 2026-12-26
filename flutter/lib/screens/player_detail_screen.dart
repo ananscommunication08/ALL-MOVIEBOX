@@ -1761,7 +1761,11 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
     try {
       final ctrl = ClayVideoController.networkUrl(
         Uri.parse(url),
-        httpHeaders: _playbackHeaders,
+        httpHeaders: MovieBoxApiService.sanitizePlaybackHeaders(
+          url,
+          _playbackHeaders,
+          streamHeaders: matchedStream?.headers ?? const {},
+        ),
         formatHint: effectiveFormat,
         usePlatformView: usePlatformView,
         preferSoftwareDecoder: preferSoftwareDecoder,

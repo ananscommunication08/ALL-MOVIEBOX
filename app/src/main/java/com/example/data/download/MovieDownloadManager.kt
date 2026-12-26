@@ -1613,15 +1613,25 @@ class MovieDownloadManager private constructor(private val context: Context) {
         val isVskitOnly = url.contains("vskit.online") || url.contains("msacdn")
         val isMovieBox = url.contains("moviebox") || url.contains("box") || url.contains("freshext")
         val isKukuTvUrl = url.contains("kukurlx.ixadrama.in", ignoreCase = true)
-        val isStoryTvOrCdn = !isMovieBox && !isVskitOnly
+        val isHakunayUrl = url.contains("hakunaymatata.com", ignoreCase = true) ||
+            url.contains("aoneroom.com", ignoreCase = true)
+        val isStoryTvOrCdn = (!isMovieBox && !isVskitOnly) || isHakunayUrl
 
         fun buildRequest(referer: String?, origin: String?, includeRange: Boolean): Request {
-            val ua = if (isKukuTvUrl) com.example.data.api.KukuTvApiClient.USER_AGENT else DOWNLOAD_USER_AGENT
+            val ua = when {
+                isKukuTvUrl -> com.example.data.api.KukuTvApiClient.USER_AGENT
+                isHakunayUrl -> "okhttp/4.12.0"
+                else -> DOWNLOAD_USER_AGENT
+            }
             val b = Request.Builder()
                 .url(url)
                 .addHeader("User-Agent", ua)
                 .addHeader("Accept", "*/*")
-            extraHeaders.forEach { (k, v) -> b.header(k, v) }
+            extraHeaders.forEach { (k, v) ->
+                if (!isHakunayUrl || (!k.equals("Referer", ignoreCase = true) && !k.equals("Origin", ignoreCase = true))) {
+                    b.header(k, v)
+                }
+            }
             if (referer != null) b.header("Referer", referer)
             if (origin != null) b.header("Origin", origin)
             if (includeRange && existingBytes > 0) {
@@ -1630,7 +1640,7 @@ class MovieDownloadManager private constructor(private val context: Context) {
             return b.build()
         }
 
-        // For Story TV, KukuTV, or general CDN URLs, attempt direct request without referer/origin first
+        // For Story TV, KukuTV, hakunaymatata/aoneroom, or general CDN URLs, attempt direct request without referer/origin first
         if (isStoryTvOrCdn) {
             val respDirect = okHttpClient.newCall(buildRequest(null, null, existingBytes > 0)).execute()
             if (respDirect.isSuccessful) return respDirect

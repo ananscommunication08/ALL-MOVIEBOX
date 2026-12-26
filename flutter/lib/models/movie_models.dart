@@ -484,6 +484,7 @@ class MovieStream {
     this.duration = 0,
     this.codecName = '',
     this.bandwidth = 0,
+    this.headers = const {},
   });
 
   final String id;
@@ -495,6 +496,7 @@ class MovieStream {
   final int duration;
   final String codecName;
   final int bandwidth;
+  final Map<String, String> headers;
 
   String get effectiveDownloadUrl =>
       downloadUrl.trim().isNotEmpty ? downloadUrl.trim() : url.trim();
@@ -598,6 +600,7 @@ class MovieStream {
             duration: s.duration,
             codecName: s.codecName,
             bandwidth: s.bandwidth,
+            headers: s.headers,
           );
         })
         .toList();
