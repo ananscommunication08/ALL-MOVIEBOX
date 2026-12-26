@@ -1649,7 +1649,9 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
     final activeGen = generation ?? _streamLoadGeneration;
     if (!mounted || activeGen != _streamLoadGeneration) return;
 
-    if (candidates.isEmpty) {
+    final cappedCandidates =
+        candidates.where((s) => s.numericResolution <= 1080).toList();
+    if (cappedCandidates.isEmpty) {
       setState(() {
         _streams = [];
         _selectedStream = null;
@@ -1659,7 +1661,7 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
       return;
     }
 
-    final sorted = List<MovieStream>.of(candidates)
+    final sorted = cappedCandidates
       ..sort((a, b) {
         final resCmp = b.numericResolution.compareTo(a.numericResolution);
         if (resCmp != 0) return resCmp;
@@ -1772,8 +1774,11 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
         effectiveFormat.toUpperCase() == 'HLS' ||
         url.toLowerCase().contains('.mpd') ||
         url.toLowerCase().contains('.m3u8');
-    final preferredMaxHeight = forceAdaptiveCapHeight ??
+    final rawCapHeight = forceAdaptiveCapHeight ??
         (isAdaptive && effectiveRes > 0 ? effectiveRes : 0);
+    final preferredMaxHeight = isAdaptive
+        ? ((rawCapHeight > 0 && rawCapHeight <= 1080) ? rawCapHeight : 1080)
+        : rawCapHeight;
 
     ClayVideoController? pendingCtrl;
     try {
@@ -1996,7 +2001,7 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
     // real resolution advertised by the active adaptive API manifest.
     final otherStreams = _streams.where((s) => s.url != _activeStreamUrl).toList();
     final manifestStreams = heights
-        .where((h) => h >= 144 && h <= 4320)
+        .where((h) => h >= 144 && h <= 1080)
         .map(
           (h) => MovieStream(
             id: 'manifest_${h}p',

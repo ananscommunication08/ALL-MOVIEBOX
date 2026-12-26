@@ -1161,7 +1161,21 @@ class MovieDownloadManager private constructor(private val context: Context) {
      * Self-healing: resolves a fresh signed stream URL from API for movies, episodes, or shorts.
      */
     private suspend fun resolveFreshStreamUrl(item: DownloadItem): String? {
-        val resolved = resolveEpisodeStreamUrl(
+        return resolveFreshStream(item)?.url
+    }
+
+    private data class ResolvedDownloadStream(
+        val url: String,
+        val headers: Map<String, String> = emptyMap()
+    )
+
+    private fun isDashUrl(url: String): Boolean {
+        val lower = url.lowercase()
+        return lower.contains(".mpd") || lower.contains("/dash/") || lower.contains("format=dash")
+    }
+
+    private suspend fun resolveFreshStream(item: DownloadItem): ResolvedDownloadStream? {
+        val resolved = resolveEpisodeStream(
             movieId = item.movieId,
             title = item.title,
             seasonNumber = item.seasonNumber,
@@ -1171,8 +1185,10 @@ class MovieDownloadManager private constructor(private val context: Context) {
             detailPath = item.detailPath,
             isShortFlag = item.isShort || item.subjectType == 7
         )
-        if (!resolved.isNullOrBlank()) return resolved
-        if (item.downloadUrl.isNotBlank()) return item.downloadUrl
+        if (resolved != null && resolved.url.isNotBlank()) return resolved
+        if (item.downloadUrl.isNotBlank() && !isDashUrl(item.downloadUrl)) {
+            return ResolvedDownloadStream(item.downloadUrl)
+        }
         return null
     }
 
@@ -1186,6 +1202,28 @@ class MovieDownloadManager private constructor(private val context: Context) {
         detailPath: String = "",
         isShortFlag: Boolean = false
     ): String? {
+        return resolveEpisodeStream(
+            movieId = movieId,
+            title = title,
+            seasonNumber = seasonNumber,
+            episodeNumber = episodeNumber,
+            quality = quality,
+            source = source,
+            detailPath = detailPath,
+            isShortFlag = isShortFlag
+        )?.url
+    }
+
+    private suspend fun resolveEpisodeStream(
+        movieId: String,
+        title: String,
+        seasonNumber: Int,
+        episodeNumber: Int,
+        quality: String,
+        source: String = "",
+        detailPath: String = "",
+        isShortFlag: Boolean = false
+    ): ResolvedDownloadStream? {
         try {
             val targetDigits = quality.filter { it.isDigit() }
 
@@ -1197,7 +1235,7 @@ class MovieDownloadManager private constructor(private val context: Context) {
                     ?: eps.getOrNull((episodeNumber - 1).coerceAtLeast(0))
                     ?: eps.firstOrNull()
                 val res = targetEp?.playableUrl?.ifBlank { null }
-                if (!res.isNullOrBlank()) return res
+                if (!res.isNullOrBlank()) return ResolvedDownloadStream(res)
             }
 
             // 2. Lookr movies/series
@@ -1208,12 +1246,12 @@ class MovieDownloadManager private constructor(private val context: Context) {
                     detailPath = detailPath,
                     se = seasonNumber,
                     ep = episodeNumber
-                ).filter { it.url.isNotBlank() }
+                ).filter { it.url.isNotBlank() && !isDashUrl(it.url) && (extractHeightDigits(it.resolution).toIntOrNull() ?: 0) <= 1080 }
                 if (streams.isNotEmpty()) {
                     val match = streams.firstOrNull { extractHeightDigits(it.resolution) == targetDigits }
                         ?: streams.firstOrNull { it.format.equals("MP4", ignoreCase = true) }
                         ?: streams.first()
-                    return match.url
+                    return ResolvedDownloadStream(match.url, match.headers)
                 }
             }
 
@@ -1226,7 +1264,7 @@ class MovieDownloadManager private constructor(private val context: Context) {
                     val matching = targetEp.streams.find { it.resolution.contains(targetDigits) }
                         ?: targetEp.streams.firstOrNull()
                     val res = matching?.url?.ifBlank { null } ?: targetEp.videoUrl.ifBlank { null }
-                    if (!res.isNullOrBlank()) return res
+                    if (!res.isNullOrBlank()) return ResolvedDownloadStream(res)
                 }
             }
 
@@ -1240,9 +1278,10 @@ class MovieDownloadManager private constructor(private val context: Context) {
                         val qualities = StoryTvApiClient.fetchHlsStreamQualities(streamUrl)
                         val matched = qualities.find { extractHeightDigits(it.resolution) == targetDigits }
                             ?: qualities.firstOrNull()
-                        return matched?.url?.ifBlank { null } ?: streamUrl
+                        val resolved = matched?.url?.ifBlank { null } ?: streamUrl
+                        return ResolvedDownloadStream(resolved)
                     }
-                    return streamUrl
+                    return ResolvedDownloadStream(streamUrl)
                 }
             }
 
@@ -1258,14 +1297,15 @@ class MovieDownloadManager private constructor(private val context: Context) {
                         val qualities = com.example.data.api.KukuTvApiClient.fetchHlsStreamQualities(streamUrl)
                         val matched = qualities.find { extractHeightDigits(it.resolution) == targetDigits }
                             ?: qualities.firstOrNull()
-                        return matched?.url?.ifBlank { null } ?: streamUrl
+                        val resolved = matched?.url?.ifBlank { null } ?: streamUrl
+                        return ResolvedDownloadStream(resolved)
                     }
-                    return streamUrl
+                    return ResolvedDownloadStream(streamUrl)
                 }
             }
 
             // 5. MovieBox movie, series episode, or short
-            val isShortItem = isShortFlag || ((!isStoryTv && !isKukuTv && !movieId.startsWith("vskit_")) && (seasonNumber > 0 || title.contains("Short", ignoreCase = true)))
+            val isShortItem = isShortFlag || ((!isStoryTv && !isKukuTv && !movieId.startsWith("vskit_")) && title.contains("Short", ignoreCase = true))
             val result = MovieBoxApiClient.fetchPlayStreams(
                 context = context,
                 subjectId = movieId,
@@ -1274,12 +1314,14 @@ class MovieDownloadManager private constructor(private val context: Context) {
                 season = seasonNumber,
                 episode = episodeNumber
             )
-            val validStreams = result.streams.filter { it.url.isNotBlank() }
+            val validStreams = result.streams.filter {
+                it.url.isNotBlank() && !isDashUrl(it.url) && (extractHeightDigits(it.resolution).toIntOrNull() ?: 0) <= 1080
+            }
             if (validStreams.isNotEmpty()) {
                 val match = validStreams.firstOrNull { extractHeightDigits(it.resolution) == targetDigits }
                     ?: validStreams.firstOrNull { it.format.equals("MP4", ignoreCase = true) }
                     ?: validStreams.first()
-                return match.url
+                return ResolvedDownloadStream(match.url, match.headers)
             }
         } catch (e: Exception) {
             Log.e(TAG, "Failed resolving episode stream for $movieId ep $episodeNumber: ${e.message}")
@@ -1333,18 +1375,23 @@ class MovieDownloadManager private constructor(private val context: Context) {
                             )
                         )
 
-                        // 1. Resolve episode stream URL
-                        val epUrl = if (index == 0 && firstStreamUrl.isNotBlank()) {
-                            firstStreamUrl
+                        // 1. Resolve episode stream URL + headers
+                        val resolvedEp = if (index == 0 && firstStreamUrl.isNotBlank() && !isDashUrl(firstStreamUrl)) {
+                            ResolvedDownloadStream(firstStreamUrl)
                         } else {
-                            resolveEpisodeStreamUrl(
+                            resolveEpisodeStream(
                                 movieId = currentItem.movieId,
                                 title = currentItem.title,
                                 seasonNumber = sNum,
                                 episodeNumber = epNum,
-                                quality = currentItem.quality
+                                quality = currentItem.quality,
+                                source = currentItem.source,
+                                detailPath = currentItem.detailPath,
+                                isShortFlag = currentItem.isShort || currentItem.subjectType == 7
                             )
                         }
+                        val epUrl = resolvedEp?.url
+                        val epHeaders = resolvedEp?.headers.orEmpty()
 
                         if (epUrl.isNullOrBlank()) {
                             Log.w(TAG, "All-in-One: stream URL not found for episode $epNum")
@@ -1412,7 +1459,7 @@ class MovieDownloadManager private constructor(private val context: Context) {
                             }
                         } else {
                             // Direct stream (MP4)
-                            val directResp = executeWithHeaderFallback(epUrl, 0L)
+                            val directResp = executeWithHeaderFallback(epUrl, 0L, epHeaders)
                             if (directResp.isSuccessful && directResp.body != null) {
                                 val input = directResp.body!!.byteStream()
                                 val buffer = ByteArray(64 * 1024)
@@ -1609,11 +1656,24 @@ class MovieDownloadManager private constructor(private val context: Context) {
     ) {
         var currentItem = initialItem
         var currentUrl = currentItem.downloadUrl.trim()
+        var currentHeaders: Map<String, String> = emptyMap()
 
-        // 1. Resolve stream URL if blank
-        if (currentUrl.isBlank()) {
-            val freshUrl = resolveFreshStreamUrl(currentItem)
-            if (freshUrl.isNullOrBlank()) {
+        // 1. Resolve stream URL (and headers) if blank, DASH manifest, or MovieBox/Lookr stream that may need Cookie
+        val needsFreshResolve = currentUrl.isBlank() ||
+            isDashUrl(currentUrl) ||
+            currentItem.source.equals("lookr", ignoreCase = true) ||
+            currentItem.source.equals("moviebox", ignoreCase = true) ||
+            currentItem.movieId.startsWith("lookr_") ||
+            currentUrl.contains("hakunaymatata.com", ignoreCase = true) ||
+            currentUrl.contains("aoneroom.com", ignoreCase = true)
+        if (needsFreshResolve) {
+            val fresh = resolveFreshStream(currentItem)
+            if (fresh != null && fresh.url.isNotBlank()) {
+                currentUrl = fresh.url
+                currentHeaders = fresh.headers
+                currentItem = currentItem.copy(downloadUrl = currentUrl)
+                dao.update(currentItem)
+            } else if (currentUrl.isBlank() || isDashUrl(currentUrl)) {
                 if (pausedItemIds.contains(currentItem.id) || !currentCoroutineContext().isActive) {
                     ensurePausedState(currentItem.id, tempFile)
                     return
@@ -1627,9 +1687,6 @@ class MovieDownloadManager private constructor(private val context: Context) {
                 )
                 return
             }
-            currentUrl = freshUrl
-            currentItem = currentItem.copy(downloadUrl = currentUrl)
-            dao.update(currentItem)
         }
 
         if (pausedItemIds.contains(currentItem.id) || !currentCoroutineContext().isActive) {
@@ -1653,7 +1710,8 @@ class MovieDownloadManager private constructor(private val context: Context) {
                     return
                 }
                 Log.e(TAG, "HLS download error: ${e.message}", e)
-                val freshUrl = resolveFreshStreamUrl(currentItem)
+                val fresh = resolveFreshStream(currentItem)
+                val freshUrl = fresh?.url
                 if (!freshUrl.isNullOrBlank() && freshUrl != currentUrl) {
                     try {
                         if (pausedItemIds.contains(currentItem.id) || !currentCoroutineContext().isActive) {
@@ -1662,7 +1720,11 @@ class MovieDownloadManager private constructor(private val context: Context) {
                         }
                         currentItem = currentItem.copy(downloadUrl = freshUrl)
                         dao.update(currentItem)
-                        downloadHlsStream(currentItem, freshUrl, tempFile, targetFile)
+                        if (isHlsUrl(freshUrl)) {
+                            downloadHlsStream(currentItem, freshUrl, tempFile, targetFile)
+                        } else {
+                            downloadDirectStream(currentItem, freshUrl, tempFile, targetFile, fresh.headers)
+                        }
                         return
                     } catch (e2: Throwable) {
                         if (e2 is CancellationException || pausedItemIds.contains(currentItem.id) || !currentCoroutineContext().isActive) {
@@ -1688,7 +1750,7 @@ class MovieDownloadManager private constructor(private val context: Context) {
 
         // 3. Direct download (MP4 / WebM / etc.)
         try {
-            downloadDirectStream(currentItem, currentUrl, tempFile, targetFile)
+            downloadDirectStream(currentItem, currentUrl, tempFile, targetFile, currentHeaders)
         } catch (e: Throwable) {
             if (e is CancellationException || pausedItemIds.contains(currentItem.id) || !currentCoroutineContext().isActive) {
                 Log.d(TAG, "Direct download paused cleanly for ${currentItem.id}")
@@ -1701,8 +1763,9 @@ class MovieDownloadManager private constructor(private val context: Context) {
                 return
             }
             Log.e(TAG, "Direct download error: ${e.message}", e)
-            val freshUrl = resolveFreshStreamUrl(currentItem)
-            if (!freshUrl.isNullOrBlank() && freshUrl != currentUrl) {
+            val fresh = resolveFreshStream(currentItem)
+            val freshUrl = fresh?.url
+            if (!freshUrl.isNullOrBlank()) {
                 try {
                     if (pausedItemIds.contains(currentItem.id) || !currentCoroutineContext().isActive) {
                         ensurePausedState(currentItem.id, tempFile)
@@ -1710,7 +1773,11 @@ class MovieDownloadManager private constructor(private val context: Context) {
                     }
                     currentItem = currentItem.copy(downloadUrl = freshUrl)
                     dao.update(currentItem)
-                    downloadDirectStream(currentItem, freshUrl, tempFile, targetFile)
+                    if (isHlsUrl(freshUrl)) {
+                        downloadHlsStream(currentItem, freshUrl, tempFile, targetFile)
+                    } else {
+                        downloadDirectStream(currentItem, freshUrl, tempFile, targetFile, fresh.headers)
+                    }
                     return
                 } catch (e2: Throwable) {
                     if (e2 is CancellationException || pausedItemIds.contains(currentItem.id) || !currentCoroutineContext().isActive) {
@@ -1792,17 +1859,23 @@ class MovieDownloadManager private constructor(private val context: Context) {
                 respDirect.close()
             }
 
-            // Also try with ktor-client User-Agent if Story TV server
+            // Also try with ktor-client User-Agent preserving cookies
             val ktorReq = Request.Builder()
                 .url(url)
                 .addHeader("User-Agent", "ktor-client")
                 .addHeader("Accept", "*/*")
                 .apply {
+                    extraHeaders.forEach { (k, v) ->
+                        if (k.equals("Cookie", ignoreCase = true)) header(k, v)
+                    }
                     if (existingBytes > 0) addHeader("Range", "bytes=$existingBytes-")
                 }
                 .build()
             val ktorResp = okHttpClient.newCall(ktorReq).execute()
             if (ktorResp.isSuccessful) return ktorResp
+            if (isHakunayUrl) {
+                return ktorResp
+            }
             ktorResp.close()
         }
 
@@ -1848,11 +1921,12 @@ class MovieDownloadManager private constructor(private val context: Context) {
         item: DownloadItem,
         url: String,
         tempFile: File,
-        targetFile: File
+        targetFile: File,
+        extraHeaders: Map<String, String> = emptyMap()
     ) {
         var existingBytes = if (tempFile.exists()) tempFile.length() else 0L
 
-        val response = executeWithHeaderFallback(url, existingBytes)
+        val response = executeWithHeaderFallback(url, existingBytes, extraHeaders)
         if (!response.isSuccessful || response.body == null) {
             val code = response.code
             response.close()
@@ -1860,20 +1934,14 @@ class MovieDownloadManager private constructor(private val context: Context) {
                 ensurePausedState(item.id, tempFile)
                 return
             }
-            val latest = dao.getDownloadById(item.id)
-            if (latest != null && latest.status != DownloadStatus.PAUSED && !pausedItemIds.contains(item.id)) {
-                dao.update(
-                    item.copy(
-                        status = DownloadStatus.FAILED,
-                        errorMessage = "Server returned HTTP $code",
-                        speedFormatted = ""
-                    )
-                )
-            }
-            return
+            throw IllegalStateException("Server returned HTTP $code")
         }
 
         val contentType = response.header("Content-Type")?.lowercase() ?: ""
+        if (contentType.contains("dash+xml") || contentType.contains("text/html")) {
+            response.close()
+            throw IllegalStateException("Unsupported content type: $contentType")
+        }
         if (contentType.contains("mpegurl") || contentType.contains("application/x-mpegurl")) {
             val bodyString = response.body?.string() ?: ""
             response.close()

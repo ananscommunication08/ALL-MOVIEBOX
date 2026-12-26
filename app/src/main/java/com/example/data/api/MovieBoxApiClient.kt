@@ -1503,23 +1503,21 @@ object MovieBoxApiClient {
                                         val w = dimMatch.groupValues[1].toIntOrNull() ?: 0
                                         val h = dimMatch.groupValues[2].toIntOrNull() ?: 0
                                         val shortSide = minOf(w, h)
-                                        if (shortSide in 144..4320) {
+                                        if (shortSide in 144..1080) {
                                             values.add(shortSide)
                                             continue
                                         }
                                     }
                                     val lower = clean.lowercase()
                                     when {
-                                        Regex("""\b(?:8\s*k|fuhd)\b""").containsMatchIn(lower) -> values.add(4320)
-                                        Regex("""\b(?:4\s*k|uhd|ultra\s*hd)\b""").containsMatchIn(lower) -> values.add(2160)
-                                        Regex("""\b(?:2\s*k|w?qhd)\b""").containsMatchIn(lower) -> values.add(1440)
+                                        Regex("""\b(?:8\s*k|fuhd|4\s*k|uhd|ultra\s*hd|2\s*k|w?qhd)\b""").containsMatchIn(lower) -> { /* hidden: > 1080p */ }
                                         Regex("""\b(?:fhd|full\s*hd)\b""").containsMatchIn(lower) -> values.add(1080)
                                         Regex("""\bhd\b""").containsMatchIn(lower) && !Regex("""\d{3,4}""").containsMatchIn(lower) -> values.add(720)
                                         else -> {
                                             for (sub in clean.split(Regex("""\s+"""))) {
                                                 val stripped = sub.replace(Regex("""(?i)\b(?:x264|x265|h\.?264|h\.?265|hevc|av1|vp9)\b"""), "")
                                                 val digits = stripped.filter { it.isDigit() }.toIntOrNull()
-                                                if (digits != null && digits in 144..4320) {
+                                                if (digits != null && digits in 144..1080) {
                                                     values.add(digits)
                                                 }
                                             }
@@ -1550,6 +1548,9 @@ object MovieBoxApiClient {
                                     val baseId = obj.optString("id", "${idPrefix}_$i")
                                     val cleanSize = if (sizeVal >= 65536L) sizeVal else 0L
                                     if (resList.isEmpty()) {
+                                        if (Regex("""(?i)\b(?:8\s*k|fuhd|4\s*k|uhd|ultra\s*hd|2\s*k|w?qhd|1440|2160|4320)\b""").containsMatchIn(resRaw)) {
+                                            continue
+                                        }
                                         streamList.add(
                                             MovieStream(
                                                 id = baseId,

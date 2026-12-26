@@ -587,7 +587,7 @@ class MovieStream {
   }) {
     if (raw.isEmpty) return const [];
     final normalized = raw
-        .where((s) => s.url.trim().isNotEmpty)
+        .where((s) => s.url.trim().isNotEmpty && s.numericResolution <= 1080)
         .map((s) {
           final normRes = normalizeResolutionDigits(s.resolution);
           return MovieStream(

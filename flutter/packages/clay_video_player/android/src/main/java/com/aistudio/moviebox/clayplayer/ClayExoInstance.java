@@ -137,9 +137,12 @@ final class ClayExoInstance implements EventChannel.StreamHandler, Player.Listen
                 .setMaxVideoBitrate(Integer.MAX_VALUE)
                 .setExceedVideoConstraintsIfNecessary(!this.isAdaptiveStream)
                 .setExceedRendererCapabilitiesIfNecessary(!this.isAdaptiveStream);
-        if (preferredMaxHeight > 0) {
+        int cappedMaxHeight = this.isAdaptiveStream
+                ? ((preferredMaxHeight > 0 && preferredMaxHeight <= 1080) ? preferredMaxHeight : 1080)
+                : preferredMaxHeight;
+        if (cappedMaxHeight > 0) {
             paramsBuilder
-                    .setMaxVideoSize(Integer.MAX_VALUE, preferredMaxHeight)
+                    .setMaxVideoSize(Integer.MAX_VALUE, cappedMaxHeight)
                     .setMinVideoSize(0, 0);
         } else {
             paramsBuilder
@@ -352,9 +355,12 @@ final class ClayExoInstance implements EventChannel.StreamHandler, Player.Listen
                 .setMaxVideoBitrate(Integer.MAX_VALUE)
                 .setExceedVideoConstraintsIfNecessary(!this.isAdaptiveStream)
                 .setExceedRendererCapabilitiesIfNecessary(!this.isAdaptiveStream);
-        if (maxHeight > 0) {
+        int cappedMaxHeight = this.isAdaptiveStream
+                ? ((maxHeight > 0 && maxHeight <= 1080) ? maxHeight : 1080)
+                : maxHeight;
+        if (cappedMaxHeight > 0) {
             builder
-                    .setMaxVideoSize(Integer.MAX_VALUE, maxHeight)
+                    .setMaxVideoSize(Integer.MAX_VALUE, cappedMaxHeight)
                     .setMinVideoSize(0, 0);
         } else {
             builder
@@ -738,7 +744,7 @@ final class ClayExoInstance implements EventChannel.StreamHandler, Player.Listen
                 int h = fmt.height;
                 if (w > 0 && h > 0) {
                     int shortSide = Math.min(w, h);
-                    if (shortSide >= 144 && shortSide <= 4320) {
+                    if (shortSide >= 144 && shortSide <= 1080) {
                         unique.add(shortSide);
                     }
                 }

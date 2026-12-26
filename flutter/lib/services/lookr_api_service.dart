@@ -1301,18 +1301,16 @@ class LookrApiService {
         final w = int.tryParse(dimMatch.group(1) ?? '') ?? 0;
         final h = int.tryParse(dimMatch.group(2) ?? '') ?? 0;
         final shortSide = w < h ? w : h;
-        if (shortSide >= 144 && shortSide <= 4320) {
+        if (shortSide >= 144 && shortSide <= 1080) {
           values.add(shortSide);
           continue;
         }
       }
       final lower = clean.toLowerCase();
-      if (RegExp(r'\b(?:8\s*k|fuhd)\b').hasMatch(lower)) {
-        values.add(4320);
-      } else if (RegExp(r'\b(?:4\s*k|uhd|ultra\s*hd)\b').hasMatch(lower)) {
-        values.add(2160);
-      } else if (RegExp(r'\b(?:2\s*k|w?qhd)\b').hasMatch(lower)) {
-        values.add(1440);
+      if (RegExp(r'\b(?:8\s*k|fuhd|4\s*k|uhd|ultra\s*hd|2\s*k|w?qhd)\b')
+          .hasMatch(lower)) {
+        // Hidden: qualities above 1080p are excluded.
+        continue;
       } else if (RegExp(r'\b(?:fhd|full\s*hd)\b').hasMatch(lower)) {
         values.add(1080);
       } else if (RegExp(r'\bhd\b').hasMatch(lower) &&
@@ -1328,7 +1326,7 @@ class LookrApiService {
             '',
           );
           final val = int.tryParse(stripped.replaceAll(RegExp(r'\D'), ''));
-          if (val != null && val >= 144 && val <= 4320) {
+          if (val != null && val >= 144 && val <= 1080) {
             values.add(val);
           }
         }
@@ -1410,6 +1408,12 @@ class LookrApiService {
 
         final cleanSize = sizeVal >= 65536 ? sizeVal : 0;
         if (resList.isEmpty) {
+          if (RegExp(
+            r'\b(?:8\s*k|fuhd|4\s*k|uhd|ultra\s*hd|2\s*k|w?qhd|1440|2160|4320)\b',
+            caseSensitive: false,
+          ).hasMatch(rawRes)) {
+            continue;
+          }
           out.add(
             MovieStream(
               id: baseId,

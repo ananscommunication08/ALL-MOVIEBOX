@@ -1029,9 +1029,14 @@ fun DetailVideoPlayer(
             .setMaxVideoBitrate(Int.MAX_VALUE)
             .setExceedVideoConstraintsIfNecessary(!isAdaptive)
             .setExceedRendererCapabilitiesIfNecessary(!isAdaptive)
-        if (isAdaptive && height > 0) {
+        val cappedHeight = if (isAdaptive) {
+            if (height in 1..1080) height else 1080
+        } else {
+            height
+        }
+        if (cappedHeight > 0) {
             builder
-                .setMaxVideoSize(Int.MAX_VALUE, height)
+                .setMaxVideoSize(Int.MAX_VALUE, cappedHeight)
                 .setMinVideoSize(0, 0)
         } else {
             builder
@@ -1214,7 +1219,7 @@ fun DetailVideoPlayer(
                             val fmt = group.getTrackFormat(trackIndex)
                             if (fmt.width > 0 && fmt.height > 0) {
                                 val shortSide = minOf(fmt.width, fmt.height)
-                                if (shortSide in 144..4320) {
+                                if (shortSide in 144..1080) {
                                     manifestHeights.add(shortSide)
                                 }
                             }
@@ -1761,7 +1766,9 @@ fun DetailVideoPlayer(
                 )
             }
             onStreamResultFetched(result)
-            val validStreams = result.streams.filter { it.url.isNotBlank() }
+            val validStreams = result.streams.filter { s ->
+                s.url.isNotBlank() && (extractResolutionHeight(s.resolution).toIntOrNull() ?: 0) <= 1080
+            }
             resolvedStreams = validStreams
             val qualities = if (validStreams.isNotEmpty()) {
                 val sorted = validStreams.sortedByDescending { s ->
@@ -2143,7 +2150,9 @@ fun DetailVideoPlayer(
         val list = mutableListOf<String>()
         if (resolvedStreams.isNotEmpty()) {
             val sortedStreams = resolvedStreams
-                .filter { it.url.isNotBlank() }
+                .filter { s ->
+                    s.url.isNotBlank() && (extractResolutionHeight(s.resolution).toIntOrNull() ?: 0) <= 1080
+                }
                 .sortedByDescending { s ->
                     extractResolutionHeight(s.resolution).toIntOrNull() ?: 0
                 }

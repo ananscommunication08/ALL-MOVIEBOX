@@ -1180,6 +1180,11 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
     }
 
     matches.sort((a, b) {
+      final aDash = a.format.toUpperCase() == 'DASH' ||
+          a.effectiveDownloadUrl.toLowerCase().contains('.mpd');
+      final bDash = b.format.toUpperCase() == 'DASH' ||
+          b.effectiveDownloadUrl.toLowerCase().contains('.mpd');
+      if (aDash != bDash) return aDash ? 1 : -1;
       final aHls = a.effectiveDownloadUrl.toLowerCase().contains('m3u8');
       final bHls = b.effectiveDownloadUrl.toLowerCase().contains('m3u8');
       if (aHls != bHls) return aHls ? 1 : -1;
@@ -1451,15 +1456,38 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
     final displayTitle = '$_activeTitle$dubSuffix';
 
     if (!_activeIsSeries) {
-      final rawStream = _activeStream;
-      final cleanUrl = rawStream != null
+      MovieStream? rawStream = _activeStream;
+      if (rawStream != null &&
+          (rawStream.format.toUpperCase() == 'DASH' ||
+              rawStream.effectiveDownloadUrl.toLowerCase().contains('.mpd'))) {
+        final nonDash = _streams
+            .where(
+              (s) =>
+                  s.numericResolution <= 1080 &&
+                  s.format.toUpperCase() != 'DASH' &&
+                  !s.effectiveDownloadUrl.toLowerCase().contains('.mpd'),
+            )
+            .toList()
+          ..sort((a, b) {
+            final diffA = (a.numericResolution - _activeQualityNumeric).abs();
+            final diffB = (b.numericResolution - _activeQualityNumeric).abs();
+            if (diffA != diffB) return diffA.compareTo(diffB);
+            return b.numericResolution.compareTo(a.numericResolution);
+          });
+        if (nonDash.isNotEmpty) {
+          rawStream = nonDash.first;
+        }
+      }
+      final candidateUrl = rawStream != null
           ? _sanitizeRemoteDownloadUrl(rawStream.effectiveDownloadUrl)
           : '';
+      final cleanUrl =
+          candidateUrl.toLowerCase().contains('.mpd') ? '' : candidateUrl;
       final stream = rawStream != null
           ? MovieStream(
               id: rawStream.id,
               resolution: rawStream.resolution,
-              format: rawStream.format,
+              format: cleanUrl.isEmpty ? 'MP4' : rawStream.format,
               url: cleanUrl,
               downloadUrl: cleanUrl,
               size: rawStream.size,
@@ -1503,13 +1531,48 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
           var resolvedUrl = matched != null
               ? _sanitizeRemoteDownloadUrl(matched.effectiveDownloadUrl)
               : '';
+          var resolvedHeaders = <String, String>{
+            ...?matched?.headers,
+          };
+          if (resolvedUrl.toLowerCase().contains('.mpd')) {
+            final epList = _episodeStreamsCache[_epKey(seasonNum, epNum)];
+            final nonDash = epList
+                ?.where(
+                  (s) =>
+                      s.numericResolution <= 1080 &&
+                      s.format.toUpperCase() != 'DASH' &&
+                      !s.effectiveDownloadUrl.toLowerCase().contains('.mpd'),
+                )
+                .toList();
+            if (nonDash != null && nonDash.isNotEmpty) {
+              nonDash.sort((a, b) {
+                final diffA =
+                    (a.numericResolution - _activeQualityNumeric).abs();
+                final diffB =
+                    (b.numericResolution - _activeQualityNumeric).abs();
+                if (diffA != diffB) return diffA.compareTo(diffB);
+                return b.numericResolution.compareTo(a.numericResolution);
+              });
+              resolvedUrl =
+                  _sanitizeRemoteDownloadUrl(nonDash.first.effectiveDownloadUrl);
+              resolvedHeaders = {...nonDash.first.headers};
+            } else {
+              resolvedUrl = '';
+            }
+          }
           if (resolvedUrl.isEmpty && dramaMatch != null) {
             resolvedUrl = dramaMatch.qualities
                 .map((q) => _sanitizeRemoteDownloadUrl(q.effectiveDownloadUrl))
-                .firstWhere((u) => u.isNotEmpty, orElse: () => '')
+                .firstWhere(
+                  (u) => u.isNotEmpty && !u.toLowerCase().contains('.mpd'),
+                  orElse: () => '',
+                )
                 .trim();
             if (resolvedUrl.isEmpty) {
-              resolvedUrl = _sanitizeRemoteDownloadUrl(dramaMatch.url);
+              final rawDramaUrl = _sanitizeRemoteDownloadUrl(dramaMatch.url);
+              if (!rawDramaUrl.toLowerCase().contains('.mpd')) {
+                resolvedUrl = rawDramaUrl;
+              }
             }
           }
           targets.add(
@@ -1517,6 +1580,7 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
               seasonNumber: seasonNum,
               episodeNumber: epNum,
               directUrl: resolvedUrl,
+              headers: resolvedHeaders,
             ),
           );
         }

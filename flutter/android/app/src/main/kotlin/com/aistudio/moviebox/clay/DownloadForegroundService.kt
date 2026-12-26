@@ -35,25 +35,43 @@ data class NativeEpisodeTarget(
     val seasonNumber: Int,
     val episodeNumber: Int,
     var directUrl: String = "",
+    var headers: Map<String, String> = emptyMap(),
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("seasonNumber", seasonNumber)
         put("episodeNumber", episodeNumber)
         put("directUrl", directUrl)
+        put("headers", JSONObject().apply {
+            headers.forEach { (k, v) -> put(k, v) }
+        })
     }
 
     fun toMap(): Map<String, Any?> = mapOf(
         "seasonNumber" to seasonNumber,
         "episodeNumber" to episodeNumber,
         "directUrl" to directUrl,
+        "headers" to headers,
     )
 
     companion object {
-        fun fromJson(obj: JSONObject): NativeEpisodeTarget = NativeEpisodeTarget(
-            seasonNumber = obj.optInt("seasonNumber", 1),
-            episodeNumber = obj.optInt("episodeNumber", 1),
-            directUrl = obj.optString("directUrl", ""),
-        )
+        fun fromJson(obj: JSONObject): NativeEpisodeTarget {
+            val hdrObj = obj.optJSONObject("headers")
+            val hdrMap = mutableMapOf<String, String>()
+            if (hdrObj != null) {
+                val keys = hdrObj.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next().trim()
+                    val v = hdrObj.optString(k, "").trim()
+                    if (k.isNotEmpty() && v.isNotEmpty()) hdrMap[k] = v
+                }
+            }
+            return NativeEpisodeTarget(
+                seasonNumber = obj.optInt("seasonNumber", 1),
+                episodeNumber = obj.optInt("episodeNumber", 1),
+                directUrl = obj.optString("directUrl", ""),
+                headers = hdrMap,
+            )
+        }
     }
 }
 
@@ -325,14 +343,24 @@ class DownloadForegroundService : Service() {
                 if (taskId.isNotEmpty()) {
                     try {
                         val arr = JSONArray(epRaw)
-                        val incoming = mutableMapOf<String, String>()
+                        val incoming = mutableMapOf<String, Pair<String, Map<String, String>>>()
                         for (i in 0 until arr.length()) {
                             val o = arr.optJSONObject(i) ?: continue
                             val se = o.optInt("seasonNumber", 1)
                             val ep = o.optInt("episodeNumber", 1)
                             val url = o.optString("directUrl", "")
+                            val hdrObj = o.optJSONObject("headers")
+                            val hdrMap = mutableMapOf<String, String>()
+                            if (hdrObj != null) {
+                                val keys = hdrObj.keys()
+                                while (keys.hasNext()) {
+                                    val k = keys.next().trim()
+                                    val v = hdrObj.optString(k, "").trim()
+                                    if (k.isNotEmpty() && v.isNotEmpty()) hdrMap[k] = v
+                                }
+                            }
                             if (url.isNotEmpty()) {
-                                incoming["$se:$ep"] = url
+                                incoming["$se:$ep"] = url to hdrMap
                             }
                         }
                         if (incoming.isNotEmpty()) {
@@ -341,9 +369,12 @@ class DownloadForegroundService : Service() {
                                 val task = persistedTasks.firstOrNull { it.id == taskId }
                                 if (task != null) {
                                     task.episodes.forEach { target ->
-                                        val u = incoming["${target.seasonNumber}:${target.episodeNumber}"]
-                                        if (!u.isNullOrEmpty()) {
-                                            target.directUrl = u
+                                        val entry = incoming["${target.seasonNumber}:${target.episodeNumber}"]
+                                        if (entry != null && entry.first.isNotEmpty()) {
+                                            target.directUrl = entry.first
+                                            if (entry.second.isNotEmpty()) {
+                                                target.headers = entry.second
+                                            }
                                         }
                                     }
                                     writeIndexLocked(this)
@@ -551,15 +582,17 @@ class DownloadForegroundService : Service() {
 
                 // Wait up to 60s if episode URLs are resolving in background batches.
                 var streamUrl = ""
+                var streamHeaders: Map<String, String> = emptyMap()
                 for (attempt in 0..240) {
                     if (pausedOrRemovedIds.contains(task.id)) return
                     synchronized(lock) {
                         streamUrl = task.episodes[i].directUrl.trim()
+                        streamHeaders = task.episodes[i].headers
                     }
-                    if (streamUrl.isNotEmpty() && !isLoopbackUrl(streamUrl)) break
+                    if (streamUrl.isNotEmpty() && !isLoopbackUrl(streamUrl) && !isDashUrl(streamUrl)) break
                     Thread.sleep(250L)
                 }
-                if (streamUrl.isEmpty() || isLoopbackUrl(streamUrl)) {
+                if (streamUrl.isEmpty() || isLoopbackUrl(streamUrl) || isDashUrl(streamUrl)) {
                     throw IllegalStateException("Episode ${task.episodes[i].episodeNumber} stream unavailable")
                 }
 
@@ -575,6 +608,7 @@ class DownloadForegroundService : Service() {
                     url = streamUrl,
                     targetFile = outFile,
                     append = false,
+                    extraHeaders = streamHeaders,
                     baseBytes = accumulatedBytes,
                     completedEpIndex = i,
                     totalEpisodesCount = totalEps,
@@ -663,6 +697,11 @@ class DownloadForegroundService : Service() {
         return lower.startsWith("http://127.0.0.1") || lower.startsWith("http://localhost")
     }
 
+    private fun isDashUrl(url: String): Boolean {
+        val lower = url.trim().lowercase()
+        return lower.contains(".mpd") || lower.contains("/dash/") || lower.contains("format=dash")
+    }
+
     private fun effectiveHeaders(task: NativeDownloadTask): Map<String, String> {
         if (task.headers.isNotEmpty()) return task.headers
         return when (task.serverId) {
@@ -682,6 +721,108 @@ class DownloadForegroundService : Service() {
                 "User-Agent" to "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36"
             )
         }
+    }
+
+    private fun sanitizeHeadersForUrl(
+        url: String,
+        baseHeaders: Map<String, String>,
+        extraHeaders: Map<String, String> = emptyMap(),
+        forceMinimal: Boolean = false,
+    ): Map<String, String> {
+        val lowerUrl = url.lowercase()
+        val isHakunayOrAone = lowerUrl.contains("hakunaymatata.com") ||
+            lowerUrl.contains("aoneroom.com") ||
+            lowerUrl.contains("vskit.online")
+        val merged = linkedMapOf<String, String>()
+        baseHeaders.forEach { (k, v) ->
+            if (k.isNotBlank() && v.isNotBlank()) merged[k.trim()] = v.trim()
+        }
+        extraHeaders.forEach { (k, v) ->
+            if (k.isNotBlank() && v.isNotBlank()) {
+                merged.keys.removeAll { it.equals(k.trim(), ignoreCase = true) }
+                merged[k.trim()] = v.trim()
+            }
+        }
+        val out = linkedMapOf<String, String>()
+        if (forceMinimal) {
+            val cookie = merged.entries.firstOrNull { it.key.equals("cookie", ignoreCase = true) }?.value
+            out["User-Agent"] = "okhttp/4.12.0"
+            out["Accept"] = "*/*"
+            if (!cookie.isNullOrBlank()) out["Cookie"] = cookie
+            return out
+        }
+        merged.forEach { (k, v) ->
+            val lk = k.lowercase()
+            if (isHakunayOrAone && (lk == "referer" || lk == "origin" || lk == "x-source" || lk == "user-agent")) {
+                return@forEach
+            }
+            if (lk == "range") return@forEach
+            out[k] = v
+        }
+        if (isHakunayOrAone) {
+            out["User-Agent"] = "okhttp/4.12.0"
+        } else if (out.keys.none { it.equals("user-agent", ignoreCase = true) }) {
+            out["User-Agent"] = "okhttp/4.12.0"
+        }
+        if (out.keys.none { it.equals("accept", ignoreCase = true) }) {
+            out["Accept"] = "*/*"
+        }
+        return out
+    }
+
+    private fun openConnectionFollowingRedirects(
+        startUrl: String,
+        baseHeaders: Map<String, String>,
+        extraHeaders: Map<String, String> = emptyMap(),
+        rangeHeader: String? = null,
+        connectTimeoutMs: Int = 15000,
+        readTimeoutMs: Int = 25000,
+        forceMinimalHeaders: Boolean = false,
+    ): Pair<String, HttpURLConnection> {
+        var currentUrl = startUrl
+        var cookieJar = extraHeaders.entries.firstOrNull { it.key.equals("cookie", ignoreCase = true) }?.value
+            ?: baseHeaders.entries.firstOrNull { it.key.equals("cookie", ignoreCase = true) }?.value
+            ?: ""
+        for (hop in 0..6) {
+            val hdrs = sanitizeHeadersForUrl(
+                url = currentUrl,
+                baseHeaders = baseHeaders,
+                extraHeaders = if (cookieJar.isNotBlank()) extraHeaders + ("Cookie" to cookieJar) else extraHeaders,
+                forceMinimal = forceMinimalHeaders,
+            )
+            val conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+                connectTimeout = connectTimeoutMs
+                readTimeout = readTimeoutMs
+                instanceFollowRedirects = false
+                hdrs.forEach { (k, v) -> setRequestProperty(k, v) }
+                if (!rangeHeader.isNullOrBlank()) {
+                    setRequestProperty("Range", rangeHeader)
+                }
+            }
+            val code = conn.responseCode
+            if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
+                val loc = conn.getHeaderField("Location")?.trim().orEmpty()
+                val setCookies = conn.headerFields.entries
+                    .firstOrNull { it.key?.equals("set-cookie", ignoreCase = true) == true }
+                    ?.value
+                    .orEmpty()
+                if (setCookies.isNotEmpty()) {
+                    val additions = setCookies.mapNotNull { sc -> sc.substringBefore(';').trim().takeIf { it.isNotEmpty() } }
+                    if (additions.isNotEmpty()) {
+                        cookieJar = if (cookieJar.isBlank()) additions.joinToString("; ")
+                        else "$cookieJar; ${additions.joinToString("; ")}"
+                    }
+                }
+                conn.disconnect()
+                if (loc.isEmpty()) {
+                    throw IllegalStateException("HTTP $code without Location header")
+                }
+                currentUrl = URI(currentUrl).resolve(loc).toString()
+                continue
+            }
+            return currentUrl to conn
+        }
+        throw IllegalStateException("Too many redirects")
     }
 
     private fun updateTaskByteProgress(
@@ -722,6 +863,7 @@ class DownloadForegroundService : Service() {
         url: String,
         targetFile: File,
         append: Boolean,
+        extraHeaders: Map<String, String> = emptyMap(),
         baseBytes: Long = 0L,
         completedEpIndex: Int = 0,
         totalEpisodesCount: Int = 1,
@@ -730,11 +872,15 @@ class DownloadForegroundService : Service() {
         if (isLoopbackUrl(url)) {
             throw IllegalStateException("Localhost proxy URL not valid for background download")
         }
+        if (isDashUrl(url)) {
+            throw IllegalStateException("DASH manifest cannot be saved directly as MP4")
+        }
         if (url.lowercase().contains("m3u8")) {
             return downloadHlsAsMp4(
                 task = task,
                 playlistUrl = url,
                 targetFile = targetFile,
+                extraHeaders = extraHeaders,
                 baseBytes = baseBytes,
                 completedEpIndex = completedEpIndex,
                 totalEpisodesCount = totalEpisodesCount,
@@ -742,46 +888,69 @@ class DownloadForegroundService : Service() {
             )
         }
 
-        val headers = effectiveHeaders(task)
+        val baseHeaders = effectiveHeaders(task)
         var existingBytes = if (!append && targetFile.exists()) targetFile.length() else 0L
         var expectedTotalLen = 0L
         var received = existingBytes
         var lastPersistBytes = received
         var lastEmitMs = 0L
+        var forceMinimal = false
+        var disableRange = false
 
         for (attempt in 1..5) {
             if (pausedOrRemovedIds.contains(task.id)) return received
 
-            val conn = (URL(url).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 15000
-                readTimeout = 25000
-                instanceFollowRedirects = true
-                headers.forEach { (k, v) -> setRequestProperty(k, v) }
-                if (existingBytes > 0L) {
-                    setRequestProperty("Range", "bytes=$existingBytes-")
-                }
-            }
-            activeConnections[task.id] = conn
-
+            val rangeHeader = if (!disableRange && existingBytes > 0L) "bytes=$existingBytes-" else null
+            var conn: HttpURLConnection? = null
             var streamError: Exception? = null
             try {
-                val code = conn.responseCode
-                if (code == 416 && existingBytes > 0L) {
-                    expectedTotalLen = existingBytes
-                    received = existingBytes
-                    break
+                val (resolvedUrl, openedConn) = openConnectionFollowingRedirects(
+                    startUrl = url,
+                    baseHeaders = baseHeaders,
+                    extraHeaders = extraHeaders,
+                    rangeHeader = rangeHeader,
+                    connectTimeoutMs = 15000,
+                    readTimeoutMs = 25000,
+                    forceMinimalHeaders = forceMinimal,
+                )
+                conn = openedConn
+                activeConnections[task.id] = openedConn
+
+                val code = openedConn.responseCode
+                if ((code == 416 || code == 400) && existingBytes > 0L) {
+                    if (code == 416 && expectedTotalLen > 0L && existingBytes >= expectedTotalLen) {
+                        received = existingBytes
+                        break
+                    }
+                    try { targetFile.delete() } catch (_: Exception) {}
+                    existingBytes = 0L
+                    received = 0L
+                    disableRange = true
+                    throw IllegalStateException("HTTP $code range reset")
                 }
-                if (code !in 200..399) {
+                if (code == 428 || code == 429) {
+                    forceMinimal = true
                     throw IllegalStateException("HTTP $code")
                 }
-                val ct = (conn.contentType ?: "").lowercase()
+                if (code !in 200..399) {
+                    if (code == 403 && !forceMinimal) {
+                        forceMinimal = true
+                    }
+                    throw IllegalStateException("HTTP $code")
+                }
+                val ct = (openedConn.contentType ?: "").lowercase()
+                if (ct.contains("dash+xml") || ct.contains("text/html")) {
+                    throw IllegalStateException("Unsupported content type: $ct")
+                }
                 if (ct.contains("mpegurl") || ct.contains("m3u")) {
                     activeConnections.remove(task.id)
-                    try { conn.disconnect() } catch (_: Exception) {}
+                    try { openedConn.disconnect() } catch (_: Exception) {}
+                    conn = null
                     return downloadHlsAsMp4(
                         task = task,
-                        playlistUrl = url,
+                        playlistUrl = resolvedUrl,
                         targetFile = targetFile,
+                        extraHeaders = extraHeaders,
                         baseBytes = baseBytes,
                         completedEpIndex = completedEpIndex,
                         totalEpisodesCount = totalEpisodesCount,
@@ -800,9 +969,9 @@ class DownloadForegroundService : Service() {
                 }
 
                 val contentLen = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                    conn.contentLengthLong
+                    openedConn.contentLengthLong
                 } else {
-                    conn.contentLength.toLong()
+                    openedConn.contentLength.toLong()
                 }
                 val totalLen = when {
                     code == HttpURLConnection.HTTP_PARTIAL && contentLen > 0L -> existingBytes + contentLen
@@ -822,7 +991,7 @@ class DownloadForegroundService : Service() {
                 }
 
                 val buf = ByteArray(64 * 1024)
-                BufferedInputStream(conn.inputStream, 64 * 1024).use { input ->
+                BufferedInputStream(openedConn.inputStream, 64 * 1024).use { input ->
                     FileOutputStream(targetFile, useAppend).use { out ->
                         while (!pausedOrRemovedIds.contains(task.id)) {
                             val read = input.read(buf)
@@ -860,7 +1029,7 @@ class DownloadForegroundService : Service() {
                 streamError = e
             } finally {
                 activeConnections.remove(task.id)
-                try { conn.disconnect() } catch (_: Exception) {}
+                try { conn?.disconnect() } catch (_: Exception) {}
             }
 
             if (pausedOrRemovedIds.contains(task.id)) return received
@@ -901,19 +1070,21 @@ class DownloadForegroundService : Service() {
             if (pausedOrRemovedIds.contains(taskId)) {
                 throw IllegalStateException("Paused or removed")
             }
-            val conn = (URL(uriStr).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 12000
-                readTimeout = 18000
-                instanceFollowRedirects = true
-                headers.forEach { (k, v) -> setRequestProperty(k, v) }
-            }
-            activeConnections[taskId] = conn
+            var conn: HttpURLConnection? = null
             try {
-                val code = conn.responseCode
+                val (_, opened) = openConnectionFollowingRedirects(
+                    startUrl = uriStr,
+                    baseHeaders = headers,
+                    connectTimeoutMs = 12000,
+                    readTimeoutMs = 18000,
+                )
+                conn = opened
+                activeConnections[taskId] = opened
+                val code = opened.responseCode
                 if (code !in 200..399) {
                     throw IllegalStateException("HTTP $code")
                 }
-                return conn.inputStream.bufferedReader().use { it.readText() }
+                return opened.inputStream.bufferedReader().use { it.readText() }
             } catch (e: Exception) {
                 lastError = e
                 if (attempt < maxAttempts && !pausedOrRemovedIds.contains(taskId)) {
@@ -921,7 +1092,7 @@ class DownloadForegroundService : Service() {
                 }
             } finally {
                 activeConnections.remove(taskId)
-                try { conn.disconnect() } catch (_: Exception) {}
+                try { conn?.disconnect() } catch (_: Exception) {}
             }
         }
         throw (lastError ?: IllegalStateException("Failed to fetch playlist"))
@@ -974,27 +1145,27 @@ class DownloadForegroundService : Service() {
             if (pausedOrRemovedIds.contains(taskId)) {
                 throw IllegalStateException("Paused or removed")
             }
-            val conn = (URL(uriStr).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 12000
-                readTimeout = 20000
-                instanceFollowRedirects = true
-                headers.forEach { (k, v) -> setRequestProperty(k, v) }
-                if (hasRange) {
-                    setRequestProperty("Range", "bytes=$rangeStart-$rangeEnd")
-                }
-            }
-            activeConnections[taskId] = conn
+            var conn: HttpURLConnection? = null
             try {
-                val code = conn.responseCode
+                val (_, opened) = openConnectionFollowingRedirects(
+                    startUrl = uriStr,
+                    baseHeaders = headers,
+                    rangeHeader = if (hasRange) "bytes=$rangeStart-$rangeEnd" else null,
+                    connectTimeoutMs = 12000,
+                    readTimeoutMs = 20000,
+                )
+                conn = opened
+                activeConnections[taskId] = opened
+                val code = opened.responseCode
                 if (code !in 200..399) {
                     throw IllegalStateException("HTTP $code")
                 }
                 val expectedLen = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                    conn.contentLengthLong
+                    opened.contentLengthLong
                 } else {
-                    conn.contentLength.toLong()
+                    opened.contentLength.toLong()
                 }
-                val raw = conn.inputStream.use { it.readBytes() }
+                val raw = opened.inputStream.use { it.readBytes() }
                 if (!hasRange && expectedLen > 0L && raw.size.toLong() < expectedLen) {
                     throw IllegalStateException("Truncated segment (${raw.size}/$expectedLen bytes)")
                 }
@@ -1014,7 +1185,7 @@ class DownloadForegroundService : Service() {
             } finally {
                 activeConnections.remove(taskId)
                 try {
-                    conn.disconnect()
+                    conn?.disconnect()
                 } catch (_: Exception) {}
             }
         }
@@ -1552,12 +1723,13 @@ class DownloadForegroundService : Service() {
         task: NativeDownloadTask,
         playlistUrl: String,
         targetFile: File,
+        extraHeaders: Map<String, String> = emptyMap(),
         baseBytes: Long = 0L,
         completedEpIndex: Int = 0,
         totalEpisodesCount: Int = 1,
         onFraction: (Double) -> Unit,
     ): Long {
-        val headers = effectiveHeaders(task)
+        val headers = sanitizeHeadersForUrl(playlistUrl, effectiveHeaders(task), extraHeaders)
         var activeUrl = playlistUrl
         var body = fetchText(task.id, activeUrl, headers)
         var selectedBw = 0L

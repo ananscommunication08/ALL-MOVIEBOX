@@ -25,17 +25,23 @@ class DownloadEpisodeTarget {
     required this.seasonNumber,
     required this.episodeNumber,
     this.directUrl = '',
+    this.headers = const {},
   });
 
   final int seasonNumber;
   final int episodeNumber;
   final String directUrl;
+  final Map<String, String> headers;
 
-  DownloadEpisodeTarget copyWith({String? directUrl}) {
+  DownloadEpisodeTarget copyWith({
+    String? directUrl,
+    Map<String, String>? headers,
+  }) {
     return DownloadEpisodeTarget(
       seasonNumber: seasonNumber,
       episodeNumber: episodeNumber,
       directUrl: directUrl ?? this.directUrl,
+      headers: headers ?? this.headers,
     );
   }
 
@@ -43,13 +49,24 @@ class DownloadEpisodeTarget {
         'seasonNumber': seasonNumber,
         'episodeNumber': episodeNumber,
         'directUrl': directUrl,
+        'headers': headers,
       };
 
   factory DownloadEpisodeTarget.fromJson(Map<String, dynamic> json) {
+    final rawHeaders = json['headers'];
+    final hdrs = <String, String>{};
+    if (rawHeaders is Map) {
+      rawHeaders.forEach((k, v) {
+        final key = k.toString().trim();
+        final val = v.toString().trim();
+        if (key.isNotEmpty && val.isNotEmpty) hdrs[key] = val;
+      });
+    }
     return DownloadEpisodeTarget(
       seasonNumber: (json['seasonNumber'] as num?)?.toInt() ?? 1,
       episodeNumber: (json['episodeNumber'] as num?)?.toInt() ?? 1,
       directUrl: (json['directUrl'] ?? '').toString(),
+      headers: hdrs,
     );
   }
 }
@@ -391,6 +408,13 @@ class DownloadManager extends ChangeNotifier {
     return trimmed;
   }
 
+  static bool _isDashUrl(String raw) {
+    final lower = raw.trim().toLowerCase();
+    return lower.contains('.mpd') ||
+        lower.contains('/dash/') ||
+        lower.contains('format=dash');
+  }
+
   Future<void> enqueueMovieDownload({
     required String title,
     required AppServer server,
@@ -430,18 +454,21 @@ class DownloadManager extends ChangeNotifier {
     notifyListeners();
 
     var resolvedStreamHeaders = <String, String>{...stream.headers};
-    if (resolvedStreamUrl.isEmpty) {
+    if (resolvedStreamUrl.isEmpty || _isDashUrl(resolvedStreamUrl)) {
       final resolved = await _resolveMovieDownloadStream(seedTask);
       if (resolved != null) {
-        resolvedStreamUrl = _sanitizeRemoteUrl(resolved.effectiveDownloadUrl);
-        if (resolved.headers.isNotEmpty) {
-          resolvedStreamHeaders = {
-            ...resolvedStreamHeaders,
-            ...resolved.headers,
-          };
-        }
-        if (resolved.size > 0 && resolvedBytes == 0) {
-          resolvedBytes = resolved.size;
+        final candidateUrl = _sanitizeRemoteUrl(resolved.effectiveDownloadUrl);
+        if (candidateUrl.isNotEmpty && !_isDashUrl(candidateUrl)) {
+          resolvedStreamUrl = candidateUrl;
+          if (resolved.headers.isNotEmpty) {
+            resolvedStreamHeaders = {
+              ...resolvedStreamHeaders,
+              ...resolved.headers,
+            };
+          }
+          if (resolved.size > 0 && resolvedBytes == 0) {
+            resolvedBytes = resolved.size;
+          }
         }
       }
     }
@@ -584,7 +611,8 @@ class DownloadManager extends ChangeNotifier {
   Future<void> _preResolveMissingEpisodesForNative(DownloadTask task) async {
     final missingIndices = <int>[];
     for (var i = 0; i < task.episodes.length; i++) {
-      if (_sanitizeRemoteUrl(task.episodes[i].directUrl).isEmpty) {
+      final u = _sanitizeRemoteUrl(task.episodes[i].directUrl);
+      if (u.isEmpty || _isDashUrl(u)) {
         missingIndices.add(i);
       }
     }
@@ -608,16 +636,25 @@ class DownloadManager extends ChangeNotifier {
       await Future.wait(
         batch.map((idx) async {
           final target = task.episodes[idx];
-          final url = await _resolveEpisodeDownloadUrl(
+          final resolvedStream = await _resolveEpisodeDownloadStream(
             task: task,
             season: target.seasonNumber,
             episode: target.episodeNumber,
             cachedFreeReelsEpisodes: cachedFreeReelsEps,
             cachedStoryTvEpisodes: cachedStoryTvList,
           );
-          final safeUrl = _sanitizeRemoteUrl(url ?? '');
-          if (safeUrl.isNotEmpty) {
-            final resolved = target.copyWith(directUrl: safeUrl);
+          final safeUrl =
+              _sanitizeRemoteUrl(resolvedStream?.effectiveDownloadUrl ?? '');
+          if (safeUrl.isNotEmpty && !_isDashUrl(safeUrl)) {
+            final sanitizedHdrs = MovieBoxApiService.sanitizePlaybackHeaders(
+              safeUrl,
+              _effectiveHeaders(task),
+              streamHeaders: resolvedStream?.headers ?? target.headers,
+            );
+            final resolved = target.copyWith(
+              directUrl: safeUrl,
+              headers: sanitizedHdrs,
+            );
             task.episodes[idx] = resolved;
             updatedBatch.add(resolved);
           }
@@ -723,14 +760,20 @@ class DownloadManager extends ChangeNotifier {
       final dir = await _resolveDownloadDirectory();
       if (!task.isMultiEpisode) {
         var movieUrl = _sanitizeRemoteUrl(task.directUrl);
-        if (movieUrl.isEmpty) {
+        var movieHeaders = <String, String>{...task.headers};
+        if (movieUrl.isEmpty || _isDashUrl(movieUrl)) {
           final resolved = await _resolveMovieDownloadStream(task);
-          movieUrl = _sanitizeRemoteUrl(resolved?.effectiveDownloadUrl ?? '');
+          final candidateUrl =
+              _sanitizeRemoteUrl(resolved?.effectiveDownloadUrl ?? '');
+          if (candidateUrl.isNotEmpty) {
+            movieUrl = candidateUrl;
+            movieHeaders = {...movieHeaders, ...?resolved?.headers};
+          }
           if (resolved != null && resolved.size > 0 && task.totalBytes == 0) {
             task.totalBytes = resolved.size;
           }
         }
-        if (movieUrl.isEmpty) {
+        if (movieUrl.isEmpty || _isDashUrl(movieUrl)) {
           throw Exception('Stream unavailable');
         }
         final rawSafeName =
@@ -743,6 +786,7 @@ class DownloadManager extends ChangeNotifier {
         await _downloadSingleUrl(
           task: task,
           url: movieUrl,
+          extraHeaders: movieHeaders,
           targetFile: outFile,
           onFractionProgress: (frac) {
             task.progress = frac;
@@ -784,19 +828,23 @@ class DownloadManager extends ChangeNotifier {
         if (_cancelledIds.contains(task.id)) return;
         final target = task.episodes[i];
         var streamUrl = _sanitizeRemoteUrl(target.directUrl);
-        if (streamUrl.isEmpty) {
-          streamUrl = _sanitizeRemoteUrl(
-            await _resolveEpisodeDownloadUrl(
-                  task: task,
-                  season: target.seasonNumber,
-                  episode: target.episodeNumber,
-                  cachedFreeReelsEpisodes: cachedFreeReelsEps,
-                  cachedStoryTvEpisodes: cachedStoryTvList,
-                ) ??
-                '',
+        var streamHeaders = <String, String>{...target.headers};
+        if (streamUrl.isEmpty || _isDashUrl(streamUrl)) {
+          final resolvedStream = await _resolveEpisodeDownloadStream(
+            task: task,
+            season: target.seasonNumber,
+            episode: target.episodeNumber,
+            cachedFreeReelsEpisodes: cachedFreeReelsEps,
+            cachedStoryTvEpisodes: cachedStoryTvList,
           );
+          final candidateUrl =
+              _sanitizeRemoteUrl(resolvedStream?.effectiveDownloadUrl ?? '');
+          if (candidateUrl.isNotEmpty) {
+            streamUrl = candidateUrl;
+            streamHeaders = {...streamHeaders, ...?resolvedStream?.headers};
+          }
         }
-        if (streamUrl.isEmpty) {
+        if (streamUrl.isEmpty || _isDashUrl(streamUrl)) {
           throw Exception(
               'Stream unavailable for Episode ${target.episodeNumber}');
         }
@@ -811,6 +859,7 @@ class DownloadManager extends ChangeNotifier {
         final epBytes = await _downloadSingleUrl(
           task: task,
           url: streamUrl,
+          extraHeaders: streamHeaders,
           targetFile: outFile,
           append: task.allInOne && i > 0,
           baseBytes: accumulatedBytes,
@@ -868,19 +917,24 @@ class DownloadManager extends ChangeNotifier {
     final desiredRes = int.tryParse(targetDigits) ?? 1080;
     final sorted = List<MovieStream>.of(streams)
       ..sort((a, b) {
+        final aDash = _isDashUrl(a.effectiveDownloadUrl) ||
+            a.format.toUpperCase() == 'DASH';
+        final bDash = _isDashUrl(b.effectiveDownloadUrl) ||
+            b.format.toUpperCase() == 'DASH';
+        if (aDash != bDash) return aDash ? 1 : -1;
         if (preferHighest) {
           final resCmp = b.numericResolution.compareTo(a.numericResolution);
           if (resCmp != 0) return resCmp;
-          final aHls = a.url.toLowerCase().contains('.m3u8');
-          final bHls = b.url.toLowerCase().contains('.m3u8');
+          final aHls = a.effectiveDownloadUrl.toLowerCase().contains('.m3u8');
+          final bHls = b.effectiveDownloadUrl.toLowerCase().contains('.m3u8');
           if (aHls != bHls) return aHls ? 1 : -1;
           return b.bandwidth.compareTo(a.bandwidth);
         }
         final diffA = (a.numericResolution - desiredRes).abs();
         final diffB = (b.numericResolution - desiredRes).abs();
         if (diffA != diffB) return diffA.compareTo(diffB);
-        final aHls = a.url.toLowerCase().contains('.m3u8');
-        final bHls = b.url.toLowerCase().contains('.m3u8');
+        final aHls = a.effectiveDownloadUrl.toLowerCase().contains('.m3u8');
+        final bHls = b.effectiveDownloadUrl.toLowerCase().contains('.m3u8');
         if (aHls != bHls) return aHls ? 1 : -1;
         return b.numericResolution.compareTo(a.numericResolution);
       });
@@ -920,7 +974,7 @@ class DownloadManager extends ChangeNotifier {
     return _pickBestMatchingStream(streams, task.resolution);
   }
 
-  Future<String?> _resolveEpisodeDownloadUrl({
+  Future<MovieStream?> _resolveEpisodeDownloadStream({
     required DownloadTask task,
     required int season,
     required int episode,
@@ -955,7 +1009,14 @@ class DownloadManager extends ChangeNotifier {
         if (hls.isNotEmpty) {
           streams = hls;
         } else {
-          return _sanitizeRemoteUrl(rawUrl);
+          final safe = _sanitizeRemoteUrl(rawUrl);
+          if (safe.isEmpty) return null;
+          return MovieStream(
+            id: 'story_$episode',
+            resolution: task.resolution,
+            format: safe.toLowerCase().contains('.m3u8') ? 'HLS' : 'MP4',
+            url: safe,
+          );
         }
       }
     } else if (task.server == AppServer.server5) {
@@ -972,7 +1033,14 @@ class DownloadManager extends ChangeNotifier {
         } else if (ep.qualities.isNotEmpty) {
           streams = ep.qualities;
         } else if (ep.url.isNotEmpty) {
-          return _sanitizeRemoteUrl(ep.url);
+          final safe = _sanitizeRemoteUrl(ep.url);
+          if (safe.isEmpty) return null;
+          return MovieStream(
+            id: 'freereels_$episode',
+            resolution: task.resolution,
+            format: safe.toLowerCase().contains('.m3u8') ? 'HLS' : 'MP4',
+            url: safe,
+          );
         }
       }
     } else if (task.server == AppServer.server7) {
@@ -984,24 +1052,28 @@ class DownloadManager extends ChangeNotifier {
         if (hls.isNotEmpty) {
           streams = hls;
         } else {
-          return _sanitizeRemoteUrl(rawUrl);
+          final safe = _sanitizeRemoteUrl(rawUrl);
+          if (safe.isEmpty) return null;
+          return MovieStream(
+            id: 'kukutv_$episode',
+            resolution: task.resolution,
+            format: safe.toLowerCase().contains('.m3u8') ? 'HLS' : 'MP4',
+            url: safe,
+          );
         }
       }
     } else {
       final res = await MovieBoxApiService.fetchPlayStreams(
         subjectId: task.subjectId,
         detailPath: task.detailPath,
-        isShort: true,
+        isShort: task.isShort,
         season: season,
         episode: episode,
       );
       streams = res.streams;
     }
 
-    return _sanitizeRemoteUrl(
-      _pickBestMatchingStream(streams, task.resolution)?.effectiveDownloadUrl ??
-          '',
-    );
+    return _pickBestMatchingStream(streams, task.resolution);
   }
 
   Map<String, String> _effectiveHeadersForServer(AppServer server) {
@@ -1031,14 +1103,15 @@ class DownloadManager extends ChangeNotifier {
     required String url,
     required File targetFile,
     required ValueChanged<double> onFractionProgress,
+    Map<String, String> extraHeaders = const {},
     bool append = false,
     int baseBytes = 0,
     int completedEpIndex = 0,
     int totalEpisodesCount = 1,
   }) async {
     final safeUrl = _sanitizeRemoteUrl(url);
-    if (safeUrl.isEmpty) {
-      throw const HttpException('Stream URL unavailable');
+    if (safeUrl.isEmpty || _isDashUrl(safeUrl)) {
+      throw const HttpException('Direct downloadable stream unavailable');
     }
     final uri = Uri.parse(safeUrl);
     final client = HttpClient();
@@ -1051,6 +1124,7 @@ class DownloadManager extends ChangeNotifier {
           client: client,
           task: task,
           playlistUri: uri,
+          extraHeaders: extraHeaders,
           targetFile: targetFile,
           append: append,
           baseBytes: baseBytes,
@@ -1060,22 +1134,47 @@ class DownloadManager extends ChangeNotifier {
         );
       }
 
-      final req = await client.getUrl(uri);
-      MovieBoxApiService.sanitizePlaybackHeaders(
-        safeUrl,
-        _effectiveHeaders(task),
-      ).forEach((k, v) => req.headers.set(k, v));
-      final resp = await req.close();
-      if (resp.statusCode < 200 || resp.statusCode >= 400) {
-        throw HttpException('HTTP ${resp.statusCode}');
+      var currentUri = uri;
+      HttpClientResponse? resp;
+      for (var hop = 0; hop < 6; hop++) {
+        final req = await client.getUrl(currentUri);
+        req.followRedirects = false;
+        MovieBoxApiService.sanitizePlaybackHeaders(
+          currentUri.toString(),
+          _effectiveHeaders(task),
+          streamHeaders: extraHeaders,
+        ).forEach((k, v) => req.headers.set(k, v));
+        final candidate = await req.close();
+        final code = candidate.statusCode;
+        if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
+          final loc = candidate.headers.value(HttpHeaders.locationHeader);
+          await candidate.drain<void>();
+          if (loc == null || loc.trim().isEmpty) {
+            throw HttpException('Redirect without Location (HTTP $code)');
+          }
+          currentUri = currentUri.resolve(loc.trim());
+          continue;
+        }
+        resp = candidate;
+        break;
+      }
+      if (resp == null || resp.statusCode < 200 || resp.statusCode >= 400) {
+        final status = resp?.statusCode ?? 0;
+        await resp?.drain<void>();
+        throw HttpException('HTTP $status');
       }
       final contentType = resp.headers.contentType?.mimeType.toLowerCase() ?? '';
+      if (contentType.contains('dash+xml') || contentType.contains('text/html')) {
+        await resp.drain<void>();
+        throw HttpException('Unsupported content-type: $contentType');
+      }
       if (contentType.contains('mpegurl') || contentType.contains('m3u')) {
         await resp.drain<void>();
         return await _downloadHlsAsMp4(
           client: client,
           task: task,
-          playlistUri: uri,
+          playlistUri: currentUri,
+          extraHeaders: extraHeaders,
           targetFile: targetFile,
           append: append,
           baseBytes: baseBytes,
@@ -1162,6 +1261,7 @@ class DownloadManager extends ChangeNotifier {
     required File targetFile,
     required bool append,
     required ValueChanged<double> onFractionProgress,
+    Map<String, String> extraHeaders = const {},
     int baseBytes = 0,
     int completedEpIndex = 0,
     int totalEpisodesCount = 1,
@@ -1169,6 +1269,7 @@ class DownloadManager extends ChangeNotifier {
     final headers = MovieBoxApiService.sanitizePlaybackHeaders(
       playlistUri.toString(),
       _effectiveHeaders(task),
+      streamHeaders: extraHeaders,
     );
     var activeUri = playlistUri;
     var body = await _fetchHlsPlaylistBody(client, activeUri, headers);

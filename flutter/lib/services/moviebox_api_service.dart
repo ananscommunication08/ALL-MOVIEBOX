@@ -1015,18 +1015,16 @@ class MovieBoxApiService {
             final w = int.tryParse(dimMatch.group(1) ?? '') ?? 0;
             final h = int.tryParse(dimMatch.group(2) ?? '') ?? 0;
             final shortSide = w < h ? w : h;
-            if (shortSide >= 144 && shortSide <= 4320) {
+            if (shortSide >= 144 && shortSide <= 1080) {
               resSet.add(shortSide);
               continue;
             }
           }
           final lower = clean.toLowerCase();
-          if (RegExp(r'\b(?:8\s*k|fuhd)\b').hasMatch(lower)) {
-            resSet.add(4320);
-          } else if (RegExp(r'\b(?:4\s*k|uhd|ultra\s*hd)\b').hasMatch(lower)) {
-            resSet.add(2160);
-          } else if (RegExp(r'\b(?:2\s*k|w?qhd)\b').hasMatch(lower)) {
-            resSet.add(1440);
+          if (RegExp(r'\b(?:8\s*k|fuhd|4\s*k|uhd|ultra\s*hd|2\s*k|w?qhd)\b')
+              .hasMatch(lower)) {
+            // Hidden: qualities above 1080p are excluded.
+            continue;
           } else if (RegExp(r'\b(?:fhd|full\s*hd)\b').hasMatch(lower)) {
             resSet.add(1080);
           } else if (RegExp(r'\bhd\b').hasMatch(lower) &&
@@ -1042,7 +1040,7 @@ class MovieBoxApiService {
                 '',
               );
               final v = int.tryParse(stripped.replaceAll(RegExp(r'\D'), ''));
-              if (v != null && v >= 144 && v <= 4320) resSet.add(v);
+              if (v != null && v >= 144 && v <= 1080) resSet.add(v);
             }
           }
         }
@@ -1058,6 +1056,12 @@ class MovieBoxApiService {
       final codec = _str(item['codecName'], fallback: defaultCodec);
       final cleanSize = sizeVal >= 65536 ? sizeVal : 0;
       if (resList.isEmpty) {
+        if (RegExp(
+          r'\b(?:8\s*k|fuhd|4\s*k|uhd|ultra\s*hd|2\s*k|w?qhd|1440|2160|4320)\b',
+          caseSensitive: false,
+        ).hasMatch(rawRes)) {
+          continue;
+        }
         out.add(
           MovieStream(
             id: baseId,
