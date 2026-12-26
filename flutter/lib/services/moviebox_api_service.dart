@@ -809,7 +809,7 @@ class MovieBoxApiService {
             ? subjectId.trim()
             : '';
 
-    final baseUrls = const [_playUrl, _playUrlFallback];
+    const baseUrls = [_playUrl, _playUrlFallback];
     for (final baseUrl in baseUrls) {
       var requestUrl = validId.isNotEmpty
           ? '$baseUrl?subjectId=$validId&se=$season&ep=$episode'

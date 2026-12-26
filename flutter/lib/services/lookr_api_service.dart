@@ -120,7 +120,6 @@ class LookrApiService {
     return trimmed.startsWith('Bearer ') ? trimmed : 'Bearer $trimmed';
   }
 
-  @visibleForTesting
   static bool isJwtExpired(String bearerOrJwt, {int? nowSeconds}) {
     final raw = bearerOrJwt.replaceFirst(RegExp(r'^Bearer\s+'), '').trim();
     final parts = raw.split('.');
