@@ -1481,15 +1481,17 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
       final candidateUrl = rawStream != null
           ? _sanitizeRemoteDownloadUrl(rawStream.effectiveDownloadUrl)
           : '';
-      final cleanUrl =
-          candidateUrl.toLowerCase().contains('.mpd') ? '' : candidateUrl;
       final stream = rawStream != null
           ? MovieStream(
               id: rawStream.id,
               resolution: rawStream.resolution,
-              format: cleanUrl.isEmpty ? 'MP4' : rawStream.format,
-              url: cleanUrl,
-              downloadUrl: cleanUrl,
+              format: candidateUrl.isEmpty
+                  ? 'MP4'
+                  : (candidateUrl.toLowerCase().contains('.mpd')
+                      ? 'DASH'
+                      : rawStream.format),
+              url: candidateUrl,
+              downloadUrl: candidateUrl,
               size: rawStream.size,
               duration: rawStream.duration,
               codecName: rawStream.codecName,
@@ -1511,7 +1513,7 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
         isShort: _activeIsShort,
         posterUrl: _activePosterUrl,
         headers: MovieBoxApiService.sanitizePlaybackHeaders(
-          cleanUrl,
+          candidateUrl,
           _activeHeaders,
           streamHeaders: rawStream?.headers ?? const {},
         ),
@@ -1556,8 +1558,6 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
               resolvedUrl =
                   _sanitizeRemoteDownloadUrl(nonDash.first.effectiveDownloadUrl);
               resolvedHeaders = {...nonDash.first.headers};
-            } else {
-              resolvedUrl = '';
             }
           }
           if (resolvedUrl.isEmpty && dramaMatch != null) {
@@ -1569,10 +1569,7 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
                 )
                 .trim();
             if (resolvedUrl.isEmpty) {
-              final rawDramaUrl = _sanitizeRemoteDownloadUrl(dramaMatch.url);
-              if (!rawDramaUrl.toLowerCase().contains('.mpd')) {
-                resolvedUrl = rawDramaUrl;
-              }
+              resolvedUrl = _sanitizeRemoteDownloadUrl(dramaMatch.url);
             }
           }
           targets.add(

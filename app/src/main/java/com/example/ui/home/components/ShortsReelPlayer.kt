@@ -1188,7 +1188,7 @@ fun ShortsReelPlayer(
             didCapAdaptiveHeight = true
             exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
                 .buildUpon()
-                .setMaxVideoSize(Int.MAX_VALUE, 1080)
+                .setMaxVideoSize(2160, 2160)
                 .setMinVideoSize(0, 0)
                 .build()
         }
@@ -2035,20 +2035,20 @@ fun ShortsReelPlayer(
 
         val activeDigits = extractResolutionHeight(selectedQuality)
         if (activeDigits.isNotBlank()) {
-            val dim = activeDigits.toIntOrNull() ?: 1080
-            val longSide = when (dim) {
-                2160 -> 3840
-                1920, 1080 -> 1920
-                1440 -> 2560
-                1280, 720 -> 1280
-                854, 480 -> 854
-                640, 360 -> 640
-                else -> 1280
+            val dim = (activeDigits.toIntOrNull() ?: 1080).coerceAtMost(1080)
+            val longSide = when {
+                dim >= 1000 -> 2160
+                dim >= 700 -> 1400
+                dim >= 500 -> 1024
+                dim >= 440 -> 900
+                dim >= 300 -> 680
+                else -> maxOf(480, dim * 2)
             }
             try {
                 exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
                     .buildUpon()
                     .setMaxVideoSize(longSide, longSide)
+                    .setMinVideoSize(0, 0)
                     .build()
             } catch (_: Exception) {}
         }
@@ -2603,20 +2603,20 @@ fun ShortsReelPlayer(
                 if (currentPos > 0) exoPlayer.seekTo(currentPos)
                 exoPlayer.play()
             }
-            val dim = digits.toIntOrNull() ?: 1080
-            val longSide = when (dim) {
-                2160 -> 3840
-                1920, 1080 -> 1920
-                1440 -> 2560
-                1280, 720 -> 1280
-                854, 480 -> 854
-                640, 360 -> 640
-                else -> 1280
+            val dim = (digits.toIntOrNull() ?: 1080).coerceAtMost(1080)
+            val longSide = when {
+                dim >= 1000 -> 2160
+                dim >= 700 -> 1400
+                dim >= 500 -> 1024
+                dim >= 440 -> 900
+                dim >= 300 -> 680
+                else -> maxOf(480, dim * 2)
             }
             try {
                 exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
                     .buildUpon()
                     .setMaxVideoSize(longSide, longSide)
+                    .setMinVideoSize(0, 0)
                     .build()
             } catch (_: Exception) {}
         }

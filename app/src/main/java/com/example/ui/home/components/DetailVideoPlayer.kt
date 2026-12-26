@@ -1027,16 +1027,24 @@ fun DetailVideoPlayer(
         val builder = trackSelector.buildUponParameters()
             .setMaxVideoFrameRate(Int.MAX_VALUE)
             .setMaxVideoBitrate(Int.MAX_VALUE)
-            .setExceedVideoConstraintsIfNecessary(!isAdaptive)
-            .setExceedRendererCapabilitiesIfNecessary(!isAdaptive)
+            .setExceedVideoConstraintsIfNecessary(true)
+            .setExceedRendererCapabilitiesIfNecessary(true)
         val cappedHeight = if (isAdaptive) {
             if (height in 1..1080) height else 1080
         } else {
             height
         }
         if (cappedHeight > 0) {
+            val maxBox = when {
+                cappedHeight >= 1000 -> 2160
+                cappedHeight >= 700 -> 1400
+                cappedHeight >= 500 -> 1024
+                cappedHeight >= 440 -> 900
+                cappedHeight >= 300 -> 680
+                else -> maxOf(480, cappedHeight * 2)
+            }
             builder
-                .setMaxVideoSize(Int.MAX_VALUE, cappedHeight)
+                .setMaxVideoSize(maxBox, maxBox)
                 .setMinVideoSize(0, 0)
         } else {
             builder

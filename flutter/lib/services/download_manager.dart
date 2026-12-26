@@ -458,7 +458,8 @@ class DownloadManager extends ChangeNotifier {
       final resolved = await _resolveMovieDownloadStream(seedTask);
       if (resolved != null) {
         final candidateUrl = _sanitizeRemoteUrl(resolved.effectiveDownloadUrl);
-        if (candidateUrl.isNotEmpty && !_isDashUrl(candidateUrl)) {
+        if (candidateUrl.isNotEmpty &&
+            (resolvedStreamUrl.isEmpty || !_isDashUrl(candidateUrl))) {
           resolvedStreamUrl = candidateUrl;
           if (resolved.headers.isNotEmpty) {
             resolvedStreamHeaders = {
@@ -612,7 +613,7 @@ class DownloadManager extends ChangeNotifier {
     final missingIndices = <int>[];
     for (var i = 0; i < task.episodes.length; i++) {
       final u = _sanitizeRemoteUrl(task.episodes[i].directUrl);
-      if (u.isEmpty || _isDashUrl(u)) {
+      if (u.isEmpty) {
         missingIndices.add(i);
       }
     }
@@ -645,7 +646,7 @@ class DownloadManager extends ChangeNotifier {
           );
           final safeUrl =
               _sanitizeRemoteUrl(resolvedStream?.effectiveDownloadUrl ?? '');
-          if (safeUrl.isNotEmpty && !_isDashUrl(safeUrl)) {
+          if (safeUrl.isNotEmpty) {
             final sanitizedHdrs = MovieBoxApiService.sanitizePlaybackHeaders(
               safeUrl,
               _effectiveHeaders(task),
@@ -657,6 +658,8 @@ class DownloadManager extends ChangeNotifier {
             );
             task.episodes[idx] = resolved;
             updatedBatch.add(resolved);
+          } else {
+            updatedBatch.add(target.copyWith(directUrl: '__UNAVAILABLE__'));
           }
         }),
       );
@@ -897,7 +900,9 @@ class DownloadManager extends ChangeNotifier {
     } catch (e) {
       if (_cancelledIds.contains(task.id)) return;
       task.status = DownloadTaskStatus.failed;
-      task.errorMessage = 'Download failed';
+      final msg = e.toString().replaceFirst('Exception: ', '').trim();
+      task.errorMessage =
+          msg.isNotEmpty && msg.length <= 72 ? msg : 'Download failed';
       unawaited(_saveToFallbackDisk());
       notifyListeners();
     }

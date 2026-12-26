@@ -135,14 +135,15 @@ final class ClayExoInstance implements EventChannel.StreamHandler, Player.Listen
         DefaultTrackSelector.Parameters.Builder paramsBuilder = this.trackSelector.buildUponParameters()
                 .setMaxVideoFrameRate(Integer.MAX_VALUE)
                 .setMaxVideoBitrate(Integer.MAX_VALUE)
-                .setExceedVideoConstraintsIfNecessary(!this.isAdaptiveStream)
-                .setExceedRendererCapabilitiesIfNecessary(!this.isAdaptiveStream);
+                .setExceedVideoConstraintsIfNecessary(true)
+                .setExceedRendererCapabilitiesIfNecessary(true);
         int cappedMaxHeight = this.isAdaptiveStream
                 ? ((preferredMaxHeight > 0 && preferredMaxHeight <= 1080) ? preferredMaxHeight : 1080)
                 : preferredMaxHeight;
         if (cappedMaxHeight > 0) {
+            int maxBox = maxBoxSizeForShortSide(cappedMaxHeight);
             paramsBuilder
-                    .setMaxVideoSize(Integer.MAX_VALUE, cappedMaxHeight)
+                    .setMaxVideoSize(maxBox, maxBox)
                     .setMinVideoSize(0, 0);
         } else {
             paramsBuilder
@@ -346,6 +347,15 @@ final class ClayExoInstance implements EventChannel.StreamHandler, Player.Listen
         exoPlayer.setPlaybackSpeed(clamped);
     }
 
+    private static int maxBoxSizeForShortSide(int shortSide) {
+        if (shortSide >= 1000) return 2160; // Allows 1920x1080 & 1080x1920, blocks 1440p/4K/8K
+        if (shortSide >= 700) return 1400;  // Allows 1280x720 & 720x1280
+        if (shortSide >= 500) return 1024;  // Allows 960x540 & 540x960
+        if (shortSide >= 440) return 900;   // Allows 854x480 & 480x854
+        if (shortSide >= 300) return 680;   // Allows 640x360 & 360x640
+        return Math.max(480, shortSide * 2);
+    }
+
     void setPreferredVideoHeight(int maxHeight) {
         if (isDisposed) {
             return;
@@ -353,14 +363,15 @@ final class ClayExoInstance implements EventChannel.StreamHandler, Player.Listen
         DefaultTrackSelector.Parameters.Builder builder = trackSelector.buildUponParameters()
                 .setMaxVideoFrameRate(Integer.MAX_VALUE)
                 .setMaxVideoBitrate(Integer.MAX_VALUE)
-                .setExceedVideoConstraintsIfNecessary(!this.isAdaptiveStream)
-                .setExceedRendererCapabilitiesIfNecessary(!this.isAdaptiveStream);
+                .setExceedVideoConstraintsIfNecessary(true)
+                .setExceedRendererCapabilitiesIfNecessary(true);
         int cappedMaxHeight = this.isAdaptiveStream
                 ? ((maxHeight > 0 && maxHeight <= 1080) ? maxHeight : 1080)
                 : maxHeight;
         if (cappedMaxHeight > 0) {
+            int maxBox = maxBoxSizeForShortSide(cappedMaxHeight);
             builder
-                    .setMaxVideoSize(Integer.MAX_VALUE, cappedMaxHeight)
+                    .setMaxVideoSize(maxBox, maxBox)
                     .setMinVideoSize(0, 0);
         } else {
             builder
