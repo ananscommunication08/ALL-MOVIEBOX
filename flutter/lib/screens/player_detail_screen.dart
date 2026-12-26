@@ -1757,6 +1757,12 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
       _didAutoAdvance = false;
     });
 
+    final isAdaptive = effectiveFormat.toUpperCase() == 'DASH' ||
+        effectiveFormat.toUpperCase() == 'HLS' ||
+        url.toLowerCase().contains('.mpd') ||
+        url.toLowerCase().contains('.m3u8');
+    final preferredMaxHeight = isAdaptive && effectiveRes > 0 ? effectiveRes : 0;
+
     ClayVideoController? pendingCtrl;
     try {
       final ctrl = ClayVideoController.networkUrl(
@@ -1769,6 +1775,7 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
         formatHint: effectiveFormat,
         usePlatformView: usePlatformView,
         preferSoftwareDecoder: preferSoftwareDecoder,
+        preferredMaxHeight: preferredMaxHeight,
       );
       pendingCtrl = ctrl;
       await _initializeControllerWithTimeout(ctrl);
@@ -1798,6 +1805,7 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
             generation: activeGen,
             usedPlatformView: usePlatformView,
             usedSoftwareDecoder: preferSoftwareDecoder,
+            isDecoderError: true,
           )) {
             return;
           }
@@ -1847,9 +1855,10 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
         _isLoadingStream = false;
         _streamError = 'Unable to play this video source. Tap retry.';
       });
-    } catch (_) {
+    } catch (err) {
       unawaited(pendingCtrl?.dispose());
       if (!mounted || activeGen != _streamLoadGeneration) return;
+      final isDecoderErr = err is ClayPlaybackException && err.isDecoderError;
       if (await _recoverOrAdvanceStream(
         url: url,
         formatHint: effectiveFormat,
@@ -1859,6 +1868,7 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
         generation: activeGen,
         usedPlatformView: usePlatformView,
         usedSoftwareDecoder: preferSoftwareDecoder,
+        isDecoderError: isDecoderErr,
       )) {
         return;
       }
@@ -1878,9 +1888,12 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
     required int generation,
     required bool usedPlatformView,
     required bool usedSoftwareDecoder,
+    bool isDecoderError = false,
   }) async {
     if (!mounted || generation != _streamLoadGeneration) return false;
-    if (!usedSoftwareDecoder) {
+    // Only fall back to slow software decoding on actual decoder/codec failures,
+    // never on network/buffering glitches (keeps >1080p smooth on hardware MediaCodec).
+    if (isDecoderError && !usedSoftwareDecoder) {
       await _startStreamUrl(
         url,
         formatHint: formatHint,
@@ -1893,7 +1906,7 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
       );
       return true;
     }
-    if (usedPlatformView) {
+    if (usedPlatformView && isDecoderError) {
       await _startStreamUrl(
         url,
         formatHint: formatHint,
@@ -1902,7 +1915,7 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
         fallbackQueue: fallbackQueue,
         generation: generation,
         forcePlatformView: false,
-        preferSoftwareDecoder: true,
+        preferSoftwareDecoder: usedSoftwareDecoder,
       );
       return true;
     }
@@ -1938,6 +1951,7 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
       final activeRes = _activeStreamResolution;
       final queue = _activeFallbackQueue;
       final nextGen = ++_streamLoadGeneration;
+      final isDecoderErr = v.isDecoderError;
       _stopCurrentVideoImmediately();
       unawaited(
         _recoverOrAdvanceStream(
@@ -1949,6 +1963,7 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
           generation: nextGen,
           usedPlatformView: usedPlatformView,
           usedSoftwareDecoder: usedSoftware,
+          isDecoderError: isDecoderErr,
         ).then((recovered) {
           if (!recovered && mounted && nextGen == _streamLoadGeneration) {
             setState(() {
@@ -2241,7 +2256,22 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
           streams: _streams,
           selectedStream: _selectedStream,
           onSelectStream: (s) async {
-            final pos = _controller?.value.position ?? Duration.zero;
+            final ctrl = _controller;
+            final isAdaptive = s.format.toUpperCase() == 'DASH' ||
+                s.format.toUpperCase() == 'HLS' ||
+                s.url.toLowerCase().contains('.mpd') ||
+                s.url.toLowerCase().contains('.m3u8');
+            if (isAdaptive &&
+                ctrl != null &&
+                ctrl.value.isInitialized &&
+                s.url == _activeStreamUrl) {
+              setState(() => _selectedStream = s);
+              _activeStreamResolution = s.numericResolution;
+              _notifyLiveMetadata();
+              await ctrl.setMaxVideoHeight(s.numericResolution);
+              return;
+            }
+            final pos = ctrl?.value.position ?? Duration.zero;
             final nextGen = ++_streamLoadGeneration;
             setState(() => _selectedStream = s);
             _notifyLiveMetadata();
@@ -3917,7 +3947,26 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
                   streams: _streams,
                   selectedStream: _selectedStream,
                   onSelectStream: (s) async {
-                    final pos = _controller?.value.position ?? Duration.zero;
+                    final ctrl = _controller;
+                    final isAdaptive = s.format.toUpperCase() == 'DASH' ||
+                        s.format.toUpperCase() == 'HLS' ||
+                        s.url.toLowerCase().contains('.mpd') ||
+                        s.url.toLowerCase().contains('.m3u8');
+                    if (isAdaptive &&
+                        ctrl != null &&
+                        ctrl.value.isInitialized &&
+                        s.url == _activeStreamUrl) {
+                      setState(() {
+                        _selectedStream = s;
+                        _activePanel = _LandscapePanel.none;
+                      });
+                      _activeStreamResolution = s.numericResolution;
+                      _notifyLiveMetadata();
+                      await ctrl.setMaxVideoHeight(s.numericResolution);
+                      _scheduleHideControls();
+                      return;
+                    }
+                    final pos = ctrl?.value.position ?? Duration.zero;
                     final nextGen = ++_streamLoadGeneration;
                     setState(() {
                       _selectedStream = s;

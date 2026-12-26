@@ -990,30 +990,45 @@ class MovieBoxApiService {
         continue;
       }
       final rawRes = _firstNonEmpty([
-        _str(item['resolution']),
         _str(item['resolutions']),
+        _str(item['resolution']),
         _str(item['quality']),
       ]);
-      final digits = MovieStream.normalizeResolutionDigits(
-        rawRes.isNotEmpty ? rawRes : defaultRes,
-      );
+      final resSet = <int>{};
+      final sourceRes = rawRes.isNotEmpty ? rawRes : defaultRes;
+      for (final part in sourceRes.split(RegExp(r'[,/| ]+'))) {
+        final d = part.replaceAll(RegExp(r'\D'), '');
+        final v = int.tryParse(d);
+        if (v != null && v >= 144 && v <= 4320) resSet.add(v);
+      }
+      final resList = resSet.isNotEmpty
+          ? (resSet.toList()..sort((a, b) => b.compareTo(a)))
+          : [
+              int.tryParse(MovieStream.normalizeResolutionDigits(defaultRes)) ??
+                  720,
+            ];
       final signCookie = _str(item['signCookie']).trim();
       final streamHeaders = (signCookie.isNotEmpty &&
               signCookie.toLowerCase() != 'null')
           ? <String, String>{'Cookie': signCookie}
           : const <String, String>{};
-      out.add(
-        MovieStream(
-          id: _str(item['id'], fallback: '${prefix}_$i'),
-          resolution: digits.isNotEmpty ? digits : defaultRes,
-          format: _str(item['format'], fallback: defaultFormat),
-          url: url,
-          size: sizeVal,
-          duration: durVal,
-          codecName: _str(item['codecName'], fallback: defaultCodec),
-          headers: streamHeaders,
-        ),
-      );
+      final baseId = _str(item['id'], fallback: '${prefix}_$i');
+      final fmt = _str(item['format'], fallback: defaultFormat);
+      final codec = _str(item['codecName'], fallback: defaultCodec);
+      for (final r in resList) {
+        out.add(
+          MovieStream(
+            id: resList.length > 1 ? '${baseId}_${r}p' : baseId,
+            resolution: '$r',
+            format: fmt,
+            url: url,
+            size: sizeVal,
+            duration: durVal,
+            codecName: codec,
+            headers: streamHeaders,
+          ),
+        );
+      }
     }
   }
 

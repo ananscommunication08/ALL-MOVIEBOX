@@ -191,36 +191,10 @@ data class MovieItem(
                 return null
             }
 
-            if (language.isNotBlank()) {
-                val norm = normalizeLanguage(language) ?: languageFromCode(language)
-                if (norm != null) return norm
-            }
-
-            if (dubs.isNotEmpty()) {
-                val hasHindi = dubs.any {
-                    it.lanName.contains("hindi", ignoreCase = true) ||
-                        it.lanCode.equals("hi", ignoreCase = true) ||
-                        it.lanCode.equals("hin", ignoreCase = true)
-                }
-                if (hasHindi) return "Hindi"
-                for (d in dubs) {
-                    val norm = normalizeLanguage(d.lanName) ?: languageFromCode(d.lanCode)
-                    if (norm != null) return norm
-                }
-            }
-
             if (corner.isNotBlank()) {
-                val fromCorner = extractLanguageFromText(corner)
+                return extractLanguageFromText(corner)
                     ?: normalizeLanguage(corner)
                     ?: languageFromCode(corner)
-                if (fromCorner != null) return fromCorner
-            }
-
-            val fromText = extractLanguageFromText("$title $genre")
-            if (fromText != null) return fromText
-
-            if (isMovieContent) {
-                return languageFromCountry(country)
             }
             return null
         }

@@ -627,10 +627,11 @@ class MovieStream {
 
     final unique = <MovieStream>[];
     final seenRes = <int>{};
-    final seenUrls = <String>{};
+    final seenUrlRes = <String>{};
     for (final s in normalized) {
-      if (!seenUrls.add(s.url)) continue;
       final res = s.numericResolution;
+      final urlResKey = '${s.url}#$res';
+      if (!seenUrlRes.add(urlResKey)) continue;
       if (res > 0) {
         if (!seenRes.add(res)) continue;
       }
@@ -817,8 +818,9 @@ class MovieItem {
       !isShortsContent &&
       subjectType == 1;
 
-  /// Language badge shown on MovieBox / Lookr cards whenever the API
-  /// supplies language, dubs, or corner-tag language metadata (and movie country fallback).
+  /// Language badge shown on MovieBox / Lookr cards strictly when the API
+  /// explicitly supplies a corner language tag. Never guesses from country,
+  /// title, genre, dubs, or language fields.
   /// Never returns a badge for Story TV, FreeReels, KukuTV, or JioSaavn items.
   String? get movieLanguageBadge {
     if (isStoryTvServer ||
@@ -829,39 +831,10 @@ class MovieItem {
       return null;
     }
 
-    if (language.trim().isNotEmpty) {
-      final norm =
-          _normalizeLanguage(language) ?? _languageFromCode(language);
-      if (norm != null) return norm;
-    }
-
-    if (dubs.isNotEmpty) {
-      final hindiDub = dubs.where(
-        (d) =>
-            d.lanName.toLowerCase().contains('hindi') ||
-            d.lanCode.toLowerCase() == 'hi' ||
-            d.lanCode.toLowerCase() == 'hin',
-      );
-      if (hindiDub.isNotEmpty) return 'Hindi';
-      for (final d in dubs) {
-        final norm = _normalizeLanguage(d.lanName) ??
-            _languageFromCode(d.lanCode);
-        if (norm != null) return norm;
-      }
-    }
-
     if (corner.trim().isNotEmpty) {
-      final fromCorner = _extractLanguageFromText(corner) ??
+      return _extractLanguageFromText(corner) ??
           _normalizeLanguage(corner) ??
           _languageFromCode(corner);
-      if (fromCorner != null) return fromCorner;
-    }
-
-    final fromText = _extractLanguageFromText('$title $genre');
-    if (fromText != null) return fromText;
-
-    if (isMovieContent) {
-      return _languageFromCountry(country);
     }
     return null;
   }

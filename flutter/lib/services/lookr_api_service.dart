@@ -410,7 +410,7 @@ class LookrApiService {
           fallbackSubjectId: effectiveId,
           fallbackDetailPath: detailPath,
         );
-        var rawLang = _optCleanString(raw, 'language').isNotEmpty
+        final rawLang = _optCleanString(raw, 'language').isNotEmpty
             ? _optCleanString(raw, 'language')
             : (_optCleanString(raw, 'lanName').isNotEmpty
                 ? _optCleanString(raw, 'lanName')
@@ -421,9 +421,6 @@ class LookrApiService {
                         : (_optCleanString(raw, 'audio').isNotEmpty
                             ? _optCleanString(raw, 'audio')
                             : _optCleanString(raw, 'dubLanguage')))));
-        if (rawLang.isEmpty && subTag.toLowerCase().contains('bollywood')) {
-          rawLang = 'Hindi';
-        }
 
         final cornerEp = int.tryParse(
               RegExp(r'\b(\d+)\s*(?:EP|ep|Episodes|Ep)\b')
@@ -919,10 +916,11 @@ class LookrApiService {
     if (cleanPath.isEmpty && cleanSid.isEmpty) return null;
 
     // 1. Primary live gogo-bff endpoint (subject/get + season-info)
+    SubjectDetailResult? gogoDetail;
     if (cleanSid.isNotEmpty && cleanSid != '0') {
-      final gogoDetail = await _fetchGogoSubjectDetail(cleanSid, cleanPath);
-      if (gogoDetail != null && gogoDetail.title.isNotEmpty) {
-        return gogoDetail;
+      final fetched = await _fetchGogoSubjectDetail(cleanSid, cleanPath);
+      if (fetched != null && fetched.title.isNotEmpty) {
+        gogoDetail = fetched;
       }
     }
 
@@ -1145,12 +1143,68 @@ class LookrApiService {
       }
     }
 
-    var res = await runCall(cleanPath, cleanSid);
-    if (res == null && cleanPath.isNotEmpty && cleanSid.isNotEmpty) {
-      res = await runCall('', cleanSid);
-      res ??= await runCall(cleanPath, '');
+    SubjectDetailResult? h5Res;
+    final targetPath = (gogoDetail != null && gogoDetail.detailPath.isNotEmpty)
+        ? gogoDetail.detailPath
+        : cleanPath;
+    final targetSid = (gogoDetail != null && gogoDetail.subjectId.isNotEmpty)
+        ? gogoDetail.subjectId
+        : cleanSid;
+    if (gogoDetail == null ||
+        gogoDetail.dubs.isEmpty ||
+        gogoDetail.corner.isEmpty) {
+      h5Res = await runCall(targetPath, targetSid);
+      if (h5Res == null && targetPath.isNotEmpty && targetSid.isNotEmpty) {
+        h5Res = await runCall('', targetSid);
+        h5Res ??= await runCall(targetPath, '');
+      }
     }
-    return res;
+
+    if (gogoDetail != null) {
+      final mergedDubs =
+          gogoDetail.dubs.isNotEmpty ? gogoDetail.dubs : (h5Res?.dubs ?? const []);
+      final mergedCast =
+          gogoDetail.cast.isNotEmpty ? gogoDetail.cast : (h5Res?.cast ?? const []);
+      final mergedCorner = gogoDetail.corner.isNotEmpty
+          ? gogoDetail.corner
+          : (h5Res?.corner ?? '');
+      final mergedBackdrop = gogoDetail.backdropUrl.isNotEmpty
+          ? gogoDetail.backdropUrl
+          : (h5Res?.backdropUrl ?? gogoDetail.coverUrl);
+      final mergedSeasons = gogoDetail.seasons.isNotEmpty
+          ? gogoDetail.seasons
+          : (h5Res?.seasons ?? const []);
+      return SubjectDetailResult(
+        subjectId: gogoDetail.subjectId,
+        subjectType: gogoDetail.subjectType,
+        title: gogoDetail.title,
+        description: gogoDetail.description.isNotEmpty
+            ? gogoDetail.description
+            : (h5Res?.description ?? ''),
+        coverUrl: gogoDetail.coverUrl.isNotEmpty
+            ? gogoDetail.coverUrl
+            : (h5Res?.coverUrl ?? ''),
+        backdropUrl: mergedBackdrop,
+        releaseDate: gogoDetail.releaseDate,
+        releaseYear: gogoDetail.releaseYear,
+        genre: gogoDetail.genre,
+        country: gogoDetail.country,
+        rating: gogoDetail.rating,
+        durationFormatted: gogoDetail.durationFormatted,
+        corner: mergedCorner,
+        isSeries: gogoDetail.isSeries,
+        totalEpisodes: gogoDetail.isSeries
+            ? mergedSeasons.fold<int>(0, (sum, s) => sum + s.episodeCount)
+            : 0,
+        seasons: mergedSeasons,
+        cast: mergedCast,
+        detailPath: gogoDetail.detailPath,
+        hasResource: gogoDetail.hasResource,
+        source: gogoDetail.source,
+        dubs: mergedDubs,
+      );
+    }
+    return h5Res;
   }
 
   static List<DubLanguage> _parseLookrDubs(
@@ -1193,6 +1247,20 @@ class LookrApiService {
     return out;
   }
 
+  static List<int> _parseAllResolutions(String rawRes, {int fallback = 720}) {
+    final values = <int>{};
+    for (final part in rawRes.split(RegExp(r'[,/| ]+'))) {
+      final digits = part.replaceAll(RegExp(r'\D'), '');
+      final val = int.tryParse(digits);
+      if (val != null && val >= 144 && val <= 4320) {
+        values.add(val);
+      }
+    }
+    if (values.isEmpty) return [fallback];
+    final sorted = values.toList()..sort((a, b) => b.compareTo(a));
+    return sorted;
+  }
+
   static Future<List<MovieStream>> _fetchGogoPlayInfoStreams(
     String subjectId,
     int se,
@@ -1209,63 +1277,77 @@ class LookrApiService {
     if (root == null || root['code'] != 0) return const [];
     final data = root['data'];
     if (data is! Map<String, dynamic>) return const [];
-    final streamsArr = data['streams'];
-    if (streamsArr is! List) return const [];
 
     final out = <MovieStream>[];
-    for (var i = 0; i < streamsArr.length; i++) {
-      final sObj = streamsArr[i];
-      if (sObj is! Map<String, dynamic>) continue;
-      final streamUrl = _optCleanString(sObj, 'url');
-      if (streamUrl.isEmpty) continue;
-      final sizeVal = sObj['size'] is int
-          ? sObj['size'] as int
-          : int.tryParse((sObj['size'] ?? '').toString()) ?? 0;
-      final durVal = sObj['duration'] is int
-          ? sObj['duration'] as int
-          : int.tryParse((sObj['duration'] ?? '').toString()) ?? 0;
-      if (isPlaceholderOrDummyStream(
-        streamUrl,
-        size: sizeVal,
-        duration: durVal,
-      )) {
-        continue;
-      }
-
-      final rawRes = _optCleanString(sObj, 'resolutions').isNotEmpty
-          ? _optCleanString(sObj, 'resolutions')
-          : _optCleanString(sObj, 'resolution', fallback: '720');
-      var bestRes = 0;
-      for (final part in rawRes.split(',')) {
-        final digits = part.replaceAll(RegExp(r'\D'), '');
-        final val = int.tryParse(digits) ?? 0;
-        if (val > bestRes) bestRes = val;
-      }
-      final normRes = bestRes > 0
-          ? '$bestRes'
-          : MovieStream.normalizeResolutionDigits(rawRes);
-      final signCookie = _optCleanString(sObj, 'signCookie');
-      final streamHeaders = signCookie.isNotEmpty
-          ? <String, String>{'Cookie': signCookie}
-          : const <String, String>{};
-      final format = _optCleanString(sObj, 'format').isNotEmpty
-          ? _optCleanString(sObj, 'format')
-          : (streamUrl.toLowerCase().contains('.mpd')
-              ? 'DASH'
-              : (streamUrl.toLowerCase().contains('.m3u8') ? 'HLS' : 'MP4'));
-
-      out.add(
-        MovieStream(
-          id: _optCleanString(sObj, 'id', fallback: 'gogo_$i'),
-          resolution: normRes.isNotEmpty ? normRes : '720',
-          format: format,
-          url: streamUrl,
+    const sourceDefs = <(String, String)>[
+      ('streams', ''),
+      ('downloads', 'MP4'),
+      ('dash', 'DASH'),
+      ('hls', 'HLS'),
+    ];
+    for (final def in sourceDefs) {
+      final key = def.$1;
+      final defaultFmt = def.$2;
+      final arr = data[key];
+      if (arr is! List) continue;
+      for (var i = 0; i < arr.length; i++) {
+        final sObj = arr[i];
+        if (sObj is! Map<String, dynamic>) continue;
+        final streamUrl = _optCleanString(sObj, 'url');
+        if (streamUrl.isEmpty) continue;
+        final sizeVal = sObj['size'] is int
+            ? sObj['size'] as int
+            : int.tryParse((sObj['size'] ?? '').toString()) ?? 0;
+        final durVal = sObj['duration'] is int
+            ? sObj['duration'] as int
+            : int.tryParse((sObj['duration'] ?? '').toString()) ?? 0;
+        if (isPlaceholderOrDummyStream(
+          streamUrl,
           size: sizeVal,
           duration: durVal,
-          codecName: _optCleanString(sObj, 'codecName'),
-          headers: streamHeaders,
-        ),
-      );
+        )) {
+          continue;
+        }
+
+        final rawRes = _optCleanString(sObj, 'resolutions').isNotEmpty
+            ? _optCleanString(sObj, 'resolutions')
+            : (_optCleanString(sObj, 'resolution').isNotEmpty
+                ? _optCleanString(sObj, 'resolution')
+                : _optCleanString(sObj, 'quality'));
+        final resList = _parseAllResolutions(
+          rawRes,
+          fallback: key == 'dash' ? 1080 : 720,
+        );
+        final signCookie = _optCleanString(sObj, 'signCookie');
+        final streamHeaders = signCookie.isNotEmpty
+            ? <String, String>{'Cookie': signCookie}
+            : const <String, String>{};
+        final lowerUrl = streamUrl.toLowerCase();
+        final format = _optCleanString(sObj, 'format').isNotEmpty
+            ? _optCleanString(sObj, 'format')
+            : (defaultFmt.isNotEmpty
+                ? defaultFmt
+                : (lowerUrl.contains('.mpd')
+                    ? 'DASH'
+                    : (lowerUrl.contains('.m3u8') ? 'HLS' : 'MP4')));
+        final baseId = _optCleanString(sObj, 'id', fallback: 'gogo_${key}_$i');
+        final codecName = _optCleanString(sObj, 'codecName');
+
+        for (final res in resList) {
+          out.add(
+            MovieStream(
+              id: resList.length > 1 ? '${baseId}_${res}p' : baseId,
+              resolution: '$res',
+              format: format,
+              url: streamUrl,
+              size: sizeVal,
+              duration: durVal,
+              codecName: codecName,
+              headers: streamHeaders,
+            ),
+          );
+        }
+      }
     }
     return out;
   }
@@ -1279,7 +1361,7 @@ class LookrApiService {
     final targetSe = se < 0 ? 0 : se;
     final targetEp = ep < 0 ? 0 : ep;
 
-    for (var page = 1; page <= 4; page++) {
+    for (var page = 1; page <= 15; page++) {
       final uri = Uri.parse('$_gogoBffBaseUrl/subject/resource').replace(
         queryParameters: {
           'subjectId': subjectId,
@@ -1369,7 +1451,11 @@ class LookrApiService {
 
       final resourceStreams = await _fetchGogoResourceStreams(sid, se, ep);
       for (final rs in resourceStreams) {
-        if (!combined.any((c) => c.url == rs.url)) {
+        if (!combined.any(
+          (c) =>
+              c.url == rs.url &&
+              c.numericResolution == rs.numericResolution,
+        )) {
           combined.add(rs);
         }
       }

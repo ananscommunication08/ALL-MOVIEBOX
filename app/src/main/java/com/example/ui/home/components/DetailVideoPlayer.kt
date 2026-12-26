@@ -126,12 +126,14 @@ import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.dash.DashMediaSource
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.mp4.Mp4Extractor
 import androidx.media3.ui.AspectRatioFrameLayout
@@ -321,7 +323,7 @@ private fun createMediaSource(
     val httpDataSourceFactory = DefaultHttpDataSource.Factory()
         .setUserAgent(userAgent)
         .setConnectTimeoutMs(15000)
-        .setReadTimeoutMs(20000)
+        .setReadTimeoutMs(30000)
         .setAllowCrossProtocolRedirects(true)
         .setDefaultRequestProperties(requestHeaders)
 
@@ -988,16 +990,66 @@ fun DetailVideoPlayer(
         }
     }
 
-    // ExoPlayer instance
-    val exoPlayer = remember {
+    // TrackSelector + ExoPlayer instance tuned for silky-smooth >1080p hardware playback
+    val trackSelector = remember {
+        DefaultTrackSelector(context).apply {
+            parameters = buildUponParameters()
+                .setMaxVideoSize(Int.MAX_VALUE, Int.MAX_VALUE)
+                .setMaxVideoFrameRate(Int.MAX_VALUE)
+                .setMaxVideoBitrate(Int.MAX_VALUE)
+                .setExceedVideoConstraintsIfNecessary(true)
+                .setExceedRendererCapabilitiesIfNecessary(true)
+                .build()
+        }
+    }
+
+    fun applyTrackHeightCap(streamFormat: String, streamUrl: String, resolutionStr: String) {
+        val isAdaptive = streamFormat.equals("DASH", ignoreCase = true) ||
+            streamFormat.equals("HLS", ignoreCase = true) ||
+            streamUrl.contains(".mpd", ignoreCase = true) ||
+            streamUrl.contains(".m3u8", ignoreCase = true)
+        val height = extractResolutionHeight(resolutionStr).toIntOrNull() ?: 0
+        val builder = trackSelector.buildUponParameters()
+            .setMaxVideoFrameRate(Int.MAX_VALUE)
+            .setMaxVideoBitrate(Int.MAX_VALUE)
+            .setExceedVideoConstraintsIfNecessary(true)
+            .setExceedRendererCapabilitiesIfNecessary(true)
+        if (isAdaptive && height > 0) {
+            builder
+                .setMaxVideoSize(Int.MAX_VALUE, height)
+                .setMinVideoSize(0, 0)
+        } else {
+            builder
+                .setMaxVideoSize(Int.MAX_VALUE, Int.MAX_VALUE)
+                .setMinVideoSize(0, 0)
+        }
+        trackSelector.setParameters(builder.build())
+    }
+
+    val exoPlayer = remember(trackSelector) {
         val renderersFactory = DefaultRenderersFactory(context).apply {
             setEnableDecoderFallback(true)
-            setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
+            forceEnableMediaCodecAsynchronousQueueing()
+            setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
         }
-        ExoPlayer.Builder(context, renderersFactory).build().apply {
-            playWhenReady = true
-            videoScalingMode = C.VIDEO_SCALING_MODE_SCALE_TO_FIT
-        }
+        val loadControl = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(
+                30_000, // minBufferMs for smooth high-bitrate >1080p playback
+                90_000, // maxBufferMs
+                1_500,  // bufferForPlaybackMs
+                3_500   // bufferForPlaybackAfterRebufferMs
+            )
+            .setBackBuffer(10_000, true)
+            .setPrioritizeTimeOverSizeThresholds(true)
+            .build()
+        ExoPlayer.Builder(context, renderersFactory)
+            .setTrackSelector(trackSelector)
+            .setLoadControl(loadControl)
+            .build()
+            .apply {
+                playWhenReady = true
+                videoScalingMode = C.VIDEO_SCALING_MODE_SCALE_TO_FIT
+            }
     }
 
     val currentIsSeries by rememberUpdatedState(isSeries)
@@ -1509,6 +1561,7 @@ fun DetailVideoPlayer(
                 activeStreamHeaders = matchedStream.headers
                 activeFormat = matchedStream.format
                 activeStreamUrl = matchedStream.url
+                applyTrackHeightCap(matchedStream.format, matchedStream.url, matchedStream.resolution)
                 val matchedRes = extractResolutionHeight(matchedStream.resolution)
                 val displayOpt = formatResolutionDisplay(matchedRes)
                 currentActiveVideoQuality = displayOpt
@@ -1642,6 +1695,14 @@ fun DetailVideoPlayer(
         } ?: resolvedStreams.firstOrNull()
 
         if (stream != null && stream.url.isNotBlank()) {
+            val isAdaptive = stream.format.equals("DASH", ignoreCase = true) ||
+                stream.format.equals("HLS", ignoreCase = true) ||
+                stream.url.contains(".mpd", ignoreCase = true) ||
+                stream.url.contains(".m3u8", ignoreCase = true)
+            applyTrackHeightCap(stream.format, stream.url, stream.resolution)
+            if (isAdaptive && stream.url == activeStreamUrl && exoPlayer.mediaItemCount > 0) {
+                return
+            }
             val curPos = exoPlayer.currentPosition
             activeStreamHeaders = stream.headers
             activeFormat = stream.format
@@ -1764,6 +1825,7 @@ fun DetailVideoPlayer(
                         activeStreamHeaders = matched.headers
                         activeFormat = matched.format
                         activeStreamUrl = matched.url
+                        applyTrackHeightCap(matched.format, matched.url, matched.resolution)
                         val ms = createMediaSource(
                             context,
                             matched.url,

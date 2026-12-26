@@ -1464,86 +1464,77 @@ object MovieBoxApiClient {
                             val hasResource = dataObj.optBoolean("hasResource", false)
                             val streamList = mutableListOf<MovieStream>()
 
-                            // 1. Direct MP4 Streams (e.g. 2160, 1080, 720, 480)
-                            val streamsArray = dataObj.optJSONArray("streams") ?: JSONArray()
-                            for (i in 0 until streamsArray.length()) {
-                                val sObj = streamsArray.optJSONObject(i) ?: continue
-                                val sUrl = sObj.optString("url")
-                                if (sUrl.isNotBlank()) {
-                                    val resRaw = sObj.optString("resolution")
-                                        .ifBlank { sObj.optString("resolutions") }
-                                        .ifBlank { sObj.optInt("resolution", 0).takeIf { it > 0 }?.toString() ?: "720" }
-                                    val cleanRes = resRaw.split(",").firstOrNull()?.filter { it.isDigit() }?.ifBlank { "720" } ?: "720"
-                                    streamList.add(
-                                        MovieStream(
-                                            id = sObj.optString("id", "stream_$i"),
-                                            resolution = cleanRes,
-                                            format = sObj.optString("format", "MP4"),
-                                            url = sUrl,
-                                            size = sObj.optLong("size", 0L),
-                                            duration = sObj.optLong("duration", 0L),
-                                            codecName = sObj.optString("codecName", "h264")
+                            fun parseAllResolutions(raw: String, fallback: Int): List<Int> {
+                                val parsed = raw.split(",", "/", "|", " ")
+                                    .mapNotNull { it.filter { c -> c.isDigit() }.toIntOrNull() }
+                                    .filter { it in 144..4320 }
+                                    .distinct()
+                                    .sortedDescending()
+                                return if (parsed.isNotEmpty()) parsed else listOf(fallback)
+                            }
+
+                            fun collectFromArray(key: String, defaultFormat: String, defaultRes: Int, defaultCodec: String, idPrefix: String) {
+                                val arr = dataObj.optJSONArray(key) ?: return
+                                for (i in 0 until arr.length()) {
+                                    val obj = arr.optJSONObject(i) ?: continue
+                                    val sUrl = obj.optString("url").trim()
+                                    if (sUrl.isBlank()) continue
+                                    val sizeVal = obj.optLong("size", 0L)
+                                    val durVal = obj.optLong("duration", 0L)
+                                    if (LookrApiClient.isPlaceholderOrDummyStream(sUrl, sizeVal, durVal)) continue
+                                    val resRaw = obj.optString("resolutions")
+                                        .ifBlank { obj.optString("resolution") }
+                                        .ifBlank { obj.optInt("resolution", 0).takeIf { it > 0 }?.toString() ?: "" }
+                                    val resList = parseAllResolutions(resRaw, defaultRes)
+                                    val fmt = obj.optString("format", defaultFormat).ifBlank { defaultFormat }
+                                    val codec = obj.optString("codecName", defaultCodec).ifBlank { defaultCodec }
+                                    val signCookie = obj.optString("signCookie").trim().takeIf { it.isNotBlank() && !it.equals("null", ignoreCase = true) }
+                                    val streamHdrs = if (signCookie != null) mapOf("Cookie" to signCookie) else emptyMap()
+                                    val baseId = obj.optString("id", "${idPrefix}_$i")
+                                    for (r in resList) {
+                                        streamList.add(
+                                            MovieStream(
+                                                id = if (resList.size > 1) "${baseId}_${r}p" else baseId,
+                                                resolution = "$r",
+                                                format = fmt,
+                                                url = sUrl,
+                                                size = sizeVal,
+                                                duration = durVal,
+                                                codecName = codec,
+                                                headers = streamHdrs
+                                            )
                                         )
-                                    )
+                                    }
                                 }
                             }
 
+                            // 1. Direct MP4 Streams + Downloads
+                            collectFromArray("streams", "MP4", 720, "h264", "stream")
+                            collectFromArray("downloads", "MP4", 720, "h264", "dl")
                             // 2. DASH Streams (.mpd)
-                            val dashArray = dataObj.optJSONArray("dash") ?: JSONArray()
-                            for (i in 0 until dashArray.length()) {
-                                val dObj = dashArray.optJSONObject(i) ?: continue
-                                val dUrl = dObj.optString("url")
-                                if (dUrl.isNotBlank()) {
-                                    val resRaw = dObj.optString("resolution")
-                                        .ifBlank { dObj.optString("resolutions") }
-                                        .ifBlank { dObj.optInt("resolution", 0).takeIf { it > 0 }?.toString() ?: "1080" }
-                                    val cleanRes = resRaw.split(",").firstOrNull()?.filter { it.isDigit() }?.ifBlank { "1080" } ?: "1080"
-                                    streamList.add(
-                                        MovieStream(
-                                            id = dObj.optString("id", "dash_$i"),
-                                            resolution = cleanRes,
-                                            format = dObj.optString("format", "DASH"),
-                                            url = dUrl,
-                                            size = dObj.optLong("size", 0L),
-                                            duration = dObj.optLong("duration", 0L),
-                                            codecName = dObj.optString("codecName", "hevc")
-                                        )
-                                    )
-                                }
-                            }
-
+                            collectFromArray("dash", "DASH", 1080, "hevc", "dash")
                             // 3. HLS Streams (.m3u8)
-                            val hlsArray = dataObj.optJSONArray("hls") ?: JSONArray()
-                            for (i in 0 until hlsArray.length()) {
-                                val hObj = hlsArray.optJSONObject(i) ?: continue
-                                val hUrl = hObj.optString("url")
-                                if (hUrl.isNotBlank()) {
-                                    val resRaw = hObj.optString("resolution")
-                                        .ifBlank { hObj.optString("resolutions") }
-                                        .ifBlank { hObj.optInt("resolution", 0).takeIf { it > 0 }?.toString() ?: "1080" }
-                                    val cleanRes = resRaw.split(",").firstOrNull()?.filter { it.isDigit() }?.ifBlank { "1080" } ?: "1080"
-                                    streamList.add(
-                                        MovieStream(
-                                            id = hObj.optString("id", "hls_$i"),
-                                            resolution = cleanRes,
-                                            format = hObj.optString("format", "HLS"),
-                                            url = hUrl,
-                                            size = hObj.optLong("size", 0L),
-                                            duration = hObj.optLong("duration", 0L),
-                                            codecName = hObj.optString("codecName", "h264")
-                                        )
-                                    )
-                                }
-                            }
+                            collectFromArray("hls", "HLS", 1080, "h264", "hls")
 
                             val sorted = if (streamList.isNotEmpty()) {
-                                streamList.sortedWith(
+                                val rawSorted = streamList.sortedWith(
                                     compareByDescending<MovieStream> {
                                         it.resolution.filter { c -> c.isDigit() }.toIntOrNull() ?: 0
                                     }.thenBy {
                                         if (it.format.equals("MP4", ignoreCase = true)) 0 else 1
                                     }
                                 )
+                                val seenRes = mutableSetOf<Int>()
+                                val deduped = mutableListOf<MovieStream>()
+                                for (s in rawSorted) {
+                                    val r = s.resolution.filter { c -> c.isDigit() }.toIntOrNull() ?: 0
+                                    if (r > 0) {
+                                        if (seenRes.add(r)) deduped.add(s)
+                                    } else {
+                                        deduped.add(s)
+                                    }
+                                }
+                                deduped
                             } else emptyList()
 
                             // Default choose highest quality stream!

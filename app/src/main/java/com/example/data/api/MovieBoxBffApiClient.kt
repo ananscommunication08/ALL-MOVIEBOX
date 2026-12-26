@@ -1858,7 +1858,7 @@ object MovieBoxBffApiClient {
                 ?: ""
             val ratingCount = subj.optInt("imdbRatingCount", 0)
             val subtitles = subj.optString("subtitles")
-            val corner = subj.optString("corner").ifBlank { subj.optString("tag") }
+            val corner = subj.optString("corner")
             val hasResource = subj.optBoolean("hasResource", true)
             val resourceObj = dataObj.optJSONObject("resource") ?: subj.optJSONObject("resource")
             val source = subj.optString("source")

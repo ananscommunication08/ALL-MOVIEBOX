@@ -149,6 +149,15 @@ public final class ClayVideoPlayerPlugin
                 result.success(null);
                 break;
             }
+            case "setMaxVideoHeight": {
+                ClayExoInstance instance = findInstance(call);
+                Number h = call.argument("maxHeight");
+                if (instance != null && h != null) {
+                    instance.setPreferredVideoHeight(h.intValue());
+                }
+                result.success(null);
+                break;
+            }
             case "dispose": {
                 Number rawId = call.argument("playerId");
                 if (rawId != null) {
@@ -187,6 +196,8 @@ public final class ClayVideoPlayerPlugin
         boolean usePlatformView = Boolean.TRUE.equals(usePlatformViewArg);
         Boolean preferSoftwareArg = call.argument("preferSoftwareDecoder");
         boolean preferSoftwareDecoder = Boolean.TRUE.equals(preferSoftwareArg);
+        Number preferredMaxHeightArg = call.argument("preferredMaxHeight");
+        int preferredMaxHeight = preferredMaxHeightArg != null ? preferredMaxHeightArg.intValue() : 0;
 
         Map<String, String> headers = new HashMap<>();
         Object rawHeaders = call.argument("headers");
@@ -209,6 +220,7 @@ public final class ClayVideoPlayerPlugin
                 headers,
                 usePlatformView,
                 preferSoftwareDecoder,
+                preferredMaxHeight,
                 this::updateKeepScreenOnFlag);
         players.put(playerId, instance);
 

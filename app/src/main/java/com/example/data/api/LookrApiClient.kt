@@ -403,7 +403,7 @@ object LookrApiClient {
                         isShort = effectiveSubjectType == 7,
                         totalEpisodes = cornerEp,
                         isSeries = isSeries,
-                        corner = rawCorner.ifBlank { if (isSeries) "Series" else "" },
+                        corner = rawCorner,
                         customHeaders = LOOKR_VIDEO_HEADERS,
                         subjectType = effectiveSubjectType
                     )
@@ -675,9 +675,11 @@ object LookrApiClient {
         val cleanSubjectId = subjectId.trim().removePrefix("lookr_")
         if (detailPath.isBlank() && cleanSubjectId.isBlank()) return@withContext null
 
-        // 1. Primary live endpoint (H5 detail currently returns 403 invalid request)
-        if (cleanSubjectId.isNotBlank() && cleanSubjectId != "0") {
-            fetchGogoSubjectDetail(cleanSubjectId, detailPath)?.let { return@withContext it }
+        // 1. Primary live endpoint (H5 detail occasionally returns 403 invalid request, but still serves dubs)
+        val gogoDetail = if (cleanSubjectId.isNotBlank() && cleanSubjectId != "0") {
+            fetchGogoSubjectDetail(cleanSubjectId, detailPath)
+        } else {
+            null
         }
 
         fun executeDetailCall(dPath: String, sId: String): SubjectDetailResult? {
@@ -919,15 +921,66 @@ object LookrApiClient {
             }
         }
 
-        // 2. Fallback to H5 detail
-        var result = executeDetailCall(detailPath, cleanSubjectId)
-        if (result == null && detailPath.isNotBlank() && cleanSubjectId.isNotBlank()) {
-            result = executeDetailCall("", cleanSubjectId)
-            if (result == null) {
-                result = executeDetailCall(detailPath, "")
+        // 2. Fallback / dubs enrichment via H5 detail (gogo-bff /subject/get omits dubs!)
+        var h5Result: SubjectDetailResult? = null
+        val targetPath = gogoDetail?.detailPath?.ifBlank { detailPath } ?: detailPath
+        val targetSid = gogoDetail?.subjectId?.ifBlank { cleanSubjectId } ?: cleanSubjectId
+        if (gogoDetail == null || gogoDetail.dubs.isEmpty() || gogoDetail.corner.isBlank()) {
+            h5Result = executeDetailCall(targetPath, targetSid)
+            if (h5Result == null && targetPath.isNotBlank() && targetSid.isNotBlank()) {
+                h5Result = executeDetailCall("", targetSid)
+                if (h5Result == null) {
+                    h5Result = executeDetailCall(targetPath, "")
+                }
             }
         }
-        result
+
+        if (gogoDetail != null) {
+            var enrichedDubs = if (gogoDetail.dubs.isNotEmpty()) gogoDetail.dubs else h5Result?.dubs.orEmpty()
+            var enrichedCast = if (gogoDetail.cast.isNotEmpty()) gogoDetail.cast else h5Result?.cast.orEmpty()
+            var enrichedCorner = gogoDetail.corner.ifBlank { h5Result?.corner.orEmpty() }
+            var enrichedBackdrop = gogoDetail.backdropUrl.ifBlank { h5Result?.backdropUrl.orEmpty() }
+            var enrichedSeasons = if (gogoDetail.seasons.isNotEmpty()) gogoDetail.seasons else h5Result?.seasons.orEmpty()
+
+            if (enrichedDubs.isEmpty() && targetSid.isNotBlank() && targetSid != "0") {
+                val bffDetail = try {
+                    MovieBoxBffApiClient.fetchSubjectDetail(
+                        subjectId = targetSid,
+                        detailPathHint = targetPath
+                    )
+                } catch (_: Exception) {
+                    null
+                }
+                if (bffDetail != null) {
+                    if (bffDetail.dubs.isNotEmpty()) enrichedDubs = bffDetail.dubs
+                    if (enrichedCast.isEmpty() && bffDetail.cast.isNotEmpty()) enrichedCast = bffDetail.cast
+                    if (enrichedCorner.isBlank() && bffDetail.corner.isNotBlank()) enrichedCorner = bffDetail.corner
+                    if (enrichedBackdrop.isBlank() && bffDetail.backdropUrl.isNotBlank()) enrichedBackdrop = bffDetail.backdropUrl
+                    if (enrichedSeasons.isEmpty() && bffDetail.seasons.isNotEmpty()) enrichedSeasons = bffDetail.seasons
+                }
+            }
+
+            return@withContext gogoDetail.copy(
+                dubs = enrichedDubs,
+                cast = enrichedCast,
+                corner = enrichedCorner,
+                backdropUrl = enrichedBackdrop.ifBlank { gogoDetail.coverUrl },
+                seasons = enrichedSeasons,
+                totalEpisodes = if (gogoDetail.isSeries) enrichedSeasons.sumOf { it.episodeCount } else 0
+            )
+        }
+
+        if (h5Result != null) return@withContext h5Result
+        null
+    }
+
+    private fun parseAllResolutions(rawRes: String, fallback: Int = 720): List<Int> {
+        val parsed = rawRes.split(",", "/", "|", " ")
+            .mapNotNull { part -> part.filter { it.isDigit() }.toIntOrNull() }
+            .filter { it in 144..4320 }
+            .distinct()
+            .sortedDescending()
+        return if (parsed.isNotEmpty()) parsed else listOf(fallback)
     }
 
     private fun fetchGogoPlayInfoStreams(subjectId: String, se: Int, ep: Int): List<MovieStream> {
@@ -935,48 +988,58 @@ object LookrApiClient {
         val root = fetchGogoJson(url) ?: return emptyList()
         if (root.optInt("code", -1) != 0) return emptyList()
         val dataObj = root.optJSONObject("data") ?: return emptyList()
-        val streamsArray = dataObj.optJSONArray("streams") ?: return emptyList()
 
         val out = mutableListOf<MovieStream>()
-        for (i in 0 until streamsArray.length()) {
-            val sObj = streamsArray.optJSONObject(i) ?: continue
-            val streamUrl = sObj.optString("url")
-            if (streamUrl.isBlank()) continue
-            val streamSize = sObj.optLong("size", 0L)
-            val streamDuration = sObj.optLong("duration", 0L)
-            if (isPlaceholderOrDummyStream(streamUrl, streamSize, streamDuration)) continue
-            val rawRes = sObj.optString("resolutions")
-                .ifBlank { sObj.optString("resolution") }
-            val topRes = rawRes.split(",")
-                .mapNotNull { it.filter { c -> c.isDigit() }.toIntOrNull() }
-                .maxOrNull()
-                ?.let { "${it}P" }
-                ?: if (rawRes.endsWith("P", ignoreCase = true)) rawRes else "${rawRes.ifBlank { "720" }}P"
-            val signCookie = sObj.optCleanString("signCookie")
-            val streamHeaders = if (signCookie.isNotBlank()) {
-                mapOf("Cookie" to signCookie)
-            } else {
-                emptyMap()
-            }
-            val streamFormat = sObj.optCleanString("format").ifBlank {
-                when {
-                    streamUrl.contains(".mpd", ignoreCase = true) -> "DASH"
-                    streamUrl.contains(".m3u8", ignoreCase = true) -> "HLS"
-                    else -> "MP4"
+        val sourceKeys = listOf(
+            "streams" to "",
+            "downloads" to "MP4",
+            "dash" to "DASH",
+            "hls" to "HLS"
+        )
+        for ((key, defaultFmt) in sourceKeys) {
+            val arr = dataObj.optJSONArray(key) ?: continue
+            for (i in 0 until arr.length()) {
+                val sObj = arr.optJSONObject(i) ?: continue
+                val streamUrl = sObj.optString("url").trim()
+                if (streamUrl.isBlank()) continue
+                val streamSize = sObj.optLong("size", 0L)
+                val streamDuration = sObj.optLong("duration", 0L)
+                if (isPlaceholderOrDummyStream(streamUrl, streamSize, streamDuration)) continue
+                val rawRes = sObj.optCleanString("resolutions")
+                    .ifBlank { sObj.optCleanString("resolution") }
+                    .ifBlank { sObj.optCleanString("quality") }
+                val resList = parseAllResolutions(rawRes, if (key == "dash") 1080 else 720)
+                val signCookie = sObj.optCleanString("signCookie")
+                val streamHeaders = if (signCookie.isNotBlank()) {
+                    mapOf("Cookie" to signCookie)
+                } else {
+                    emptyMap()
+                }
+                val streamFormat = sObj.optCleanString("format").ifBlank {
+                    when {
+                        defaultFmt.isNotBlank() -> defaultFmt
+                        streamUrl.contains(".mpd", ignoreCase = true) -> "DASH"
+                        streamUrl.contains(".m3u8", ignoreCase = true) -> "HLS"
+                        else -> "MP4"
+                    }
+                }
+                val baseId = sObj.optCleanString("id", "gogo_${key}_$i")
+                val codecName = sObj.optCleanString("codecName")
+                for (res in resList) {
+                    out.add(
+                        MovieStream(
+                            id = if (resList.size > 1) "${baseId}_${res}p" else baseId,
+                            resolution = "${res}P",
+                            format = streamFormat,
+                            url = streamUrl,
+                            size = streamSize,
+                            duration = streamDuration,
+                            codecName = codecName,
+                            headers = streamHeaders
+                        )
+                    )
                 }
             }
-            out.add(
-                MovieStream(
-                    id = sObj.optCleanString("id", "gogo_$i"),
-                    resolution = topRes,
-                    format = streamFormat,
-                    url = streamUrl,
-                    size = streamSize,
-                    duration = streamDuration,
-                    codecName = sObj.optCleanString("codecName"),
-                    headers = streamHeaders
-                )
-            )
         }
         return out
     }
@@ -986,7 +1049,7 @@ object LookrApiClient {
         val targetSe = if (se < 0) 0 else se
         val targetEp = if (ep < 0) 0 else ep
 
-        for (page in 1..4) {
+        for (page in 1..15) {
             val url = "$GOGO_BFF_BASE_URL/subject/resource?subjectId=$subjectId&page=$page&perPage=20"
             val root = fetchGogoJson(url) ?: break
             if (root.optInt("code", -1) != 0) break
@@ -1051,19 +1114,33 @@ object LookrApiClient {
             // Supplement with direct signed MP4 resource streams for the exact (se, ep)
             val resourceStreams = fetchGogoResourceStreams(cleanSubjectId, se, ep)
             for (rs in resourceStreams) {
-                if (combined.none { it.url == rs.url }) {
+                val rsRes = rs.resolution.filter { it.isDigit() }.toIntOrNull() ?: 0
+                if (combined.none {
+                    it.url == rs.url && (it.resolution.filter { c -> c.isDigit() }.toIntOrNull() ?: 0) == rsRes
+                }) {
                     combined.add(rs)
                 }
             }
 
             if (combined.isNotEmpty()) {
-                return@withContext combined.sortedWith(
+                val sorted = combined.sortedWith(
                     compareByDescending<MovieStream> {
                         it.resolution.filter { c -> c.isDigit() }.toIntOrNull() ?: 0
                     }.thenBy {
                         if (it.format.equals("MP4", ignoreCase = true)) 0 else 1
                     }
                 )
+                val seenRes = mutableSetOf<Int>()
+                val deduped = mutableListOf<MovieStream>()
+                for (s in sorted) {
+                    val res = s.resolution.filter { c -> c.isDigit() }.toIntOrNull() ?: 0
+                    if (res > 0) {
+                        if (seenRes.add(res)) deduped.add(s)
+                    } else {
+                        deduped.add(s)
+                    }
+                }
+                return@withContext deduped
             }
         }
 
@@ -1299,7 +1376,7 @@ object LookrApiClient {
                         source = "lookr",
                         isShort = effectiveSubjectType == 7,
                         isSeries = isSeries,
-                        corner = rawCorner.ifBlank { if (isSeries) "Series" else "" },
+                        corner = rawCorner,
                         customHeaders = LOOKR_VIDEO_HEADERS,
                         subjectType = effectiveSubjectType
                     )

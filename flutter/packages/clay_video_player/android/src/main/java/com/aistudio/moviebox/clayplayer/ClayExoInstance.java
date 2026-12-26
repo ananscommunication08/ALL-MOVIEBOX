@@ -21,6 +21,7 @@ import androidx.media3.common.util.UnstableApi;
 import androidx.media3.datasource.DataSource;
 import androidx.media3.datasource.DefaultDataSource;
 import androidx.media3.datasource.DefaultHttpDataSource;
+import androidx.media3.exoplayer.DefaultLoadControl;
 import androidx.media3.exoplayer.DefaultRenderersFactory;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.mediacodec.MediaCodecInfo;
@@ -53,6 +54,7 @@ final class ClayExoInstance implements EventChannel.StreamHandler, Player.Listen
     private final long playerId;
     private final boolean usePlatformView;
     private final ExoPlayer exoPlayer;
+    private final DefaultTrackSelector trackSelector;
     private final EventChannel eventChannel;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final MediaSource mediaSource;
@@ -94,6 +96,7 @@ final class ClayExoInstance implements EventChannel.StreamHandler, Player.Listen
             @NonNull Map<String, String> headers,
             boolean usePlatformView,
             boolean preferSoftwareDecoder,
+            int preferredMaxHeight,
             @NonNull Runnable keepScreenOnChangedCallback) {
         this.context = context.getApplicationContext();
         this.playerId = playerId;
@@ -102,18 +105,37 @@ final class ClayExoInstance implements EventChannel.StreamHandler, Player.Listen
 
         DefaultRenderersFactory renderersFactory = new DefaultRenderersFactory(this.context)
                 .setEnableDecoderFallback(true)
-                .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
+                .forceEnableMediaCodecAsynchronousQueueing()
+                .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
                 .setMediaCodecSelector(buildCodecSelector(preferSoftwareDecoder));
 
-        DefaultTrackSelector trackSelector = new DefaultTrackSelector(this.context);
-        DefaultTrackSelector.Parameters trackParams = trackSelector.buildUponParameters()
-                .setMaxVideoSize(Integer.MAX_VALUE, Integer.MAX_VALUE)
+        this.trackSelector = new DefaultTrackSelector(this.context);
+        DefaultTrackSelector.Parameters.Builder paramsBuilder = this.trackSelector.buildUponParameters()
                 .setMaxVideoFrameRate(Integer.MAX_VALUE)
                 .setMaxVideoBitrate(Integer.MAX_VALUE)
                 .setExceedVideoConstraintsIfNecessary(true)
-                .setExceedRendererCapabilitiesIfNecessary(true)
+                .setExceedRendererCapabilitiesIfNecessary(true);
+        if (preferredMaxHeight > 0) {
+            paramsBuilder
+                    .setMaxVideoSize(Integer.MAX_VALUE, preferredMaxHeight)
+                    .setMinVideoSize(0, 0);
+        } else {
+            paramsBuilder
+                    .setMaxVideoSize(Integer.MAX_VALUE, Integer.MAX_VALUE)
+                    .setMinVideoSize(0, 0);
+        }
+        this.trackSelector.setParameters(paramsBuilder.build());
+
+        DefaultLoadControl loadControl = new DefaultLoadControl.Builder()
+                .setBufferDurationsMs(
+                        30_000, // minBufferMs for smooth high-bitrate >1080p playback
+                        90_000, // maxBufferMs
+                        1_500,  // bufferForPlaybackMs
+                        3_500   // bufferForPlaybackAfterRebufferMs
+                )
+                .setBackBuffer(10_000, true)
+                .setPrioritizeTimeOverSizeThresholds(true)
                 .build();
-        trackSelector.setParameters(trackParams);
 
         AudioAttributes audioAttributes = new AudioAttributes.Builder()
                 .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
@@ -121,7 +143,8 @@ final class ClayExoInstance implements EventChannel.StreamHandler, Player.Listen
                 .build();
 
         this.exoPlayer = new ExoPlayer.Builder(this.context, renderersFactory)
-                .setTrackSelector(trackSelector)
+                .setTrackSelector(this.trackSelector)
+                .setLoadControl(loadControl)
                 .setAudioAttributes(audioAttributes, true)
                 .setVideoScalingMode(C.VIDEO_SCALING_MODE_SCALE_TO_FIT)
                 .setHandleAudioBecomingNoisy(true)
@@ -218,6 +241,27 @@ final class ClayExoInstance implements EventChannel.StreamHandler, Player.Listen
         }
         float clamped = (float) Math.max(0.25, Math.min(4.0, speed));
         exoPlayer.setPlaybackSpeed(clamped);
+    }
+
+    void setPreferredVideoHeight(int maxHeight) {
+        if (isDisposed) {
+            return;
+        }
+        DefaultTrackSelector.Parameters.Builder builder = trackSelector.buildUponParameters()
+                .setMaxVideoFrameRate(Integer.MAX_VALUE)
+                .setMaxVideoBitrate(Integer.MAX_VALUE)
+                .setExceedVideoConstraintsIfNecessary(true)
+                .setExceedRendererCapabilitiesIfNecessary(true);
+        if (maxHeight > 0) {
+            builder
+                    .setMaxVideoSize(Integer.MAX_VALUE, maxHeight)
+                    .setMinVideoSize(0, 0);
+        } else {
+            builder
+                    .setMaxVideoSize(Integer.MAX_VALUE, Integer.MAX_VALUE)
+                    .setMinVideoSize(0, 0);
+        }
+        trackSelector.setParameters(builder.build());
     }
 
     void attachSurfaceView(@NonNull SurfaceView surfaceView) {

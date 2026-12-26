@@ -112,6 +112,7 @@ class ClayVideoController extends ValueNotifier<ClayVideoValue> {
     this.formatHint = '',
     this.usePlatformView = false,
     this.preferSoftwareDecoder = false,
+    this.preferredMaxHeight = 0,
   })  : dataSource = url.toString(),
         super(const ClayVideoValue());
 
@@ -119,6 +120,7 @@ class ClayVideoController extends ValueNotifier<ClayVideoValue> {
     File file, {
     this.usePlatformView = false,
     this.preferSoftwareDecoder = false,
+    this.preferredMaxHeight = 0,
   })  : dataSource = file.uri.toString(),
         httpHeaders = const {},
         formatHint = '',
@@ -135,6 +137,7 @@ class ClayVideoController extends ValueNotifier<ClayVideoValue> {
   final String formatHint;
   final bool usePlatformView;
   final bool preferSoftwareDecoder;
+  final int preferredMaxHeight;
 
   @visibleForTesting
   static bool debugForceChannelOnUnsupportedPlatform = false;
@@ -165,6 +168,7 @@ class ClayVideoController extends ValueNotifier<ClayVideoValue> {
         'headers': httpHeaders,
         'usePlatformView': usePlatformView,
         'preferSoftwareDecoder': preferSoftwareDecoder,
+        'preferredMaxHeight': preferredMaxHeight,
       },
     );
 
@@ -339,6 +343,16 @@ class ClayVideoController extends ValueNotifier<ClayVideoValue> {
       await _channel.invokeMethod<void>(
         'setPlaybackSpeed',
         {'playerId': _playerId, 'speed': clamped},
+      );
+    } catch (_) {}
+  }
+
+  Future<void> setMaxVideoHeight(int maxHeight) async {
+    if (_isDisposed || _playerId < 0) return;
+    try {
+      await _channel.invokeMethod<void>(
+        'setMaxVideoHeight',
+        {'playerId': _playerId, 'maxHeight': maxHeight < 0 ? 0 : maxHeight},
       );
     } catch (_) {}
   }
