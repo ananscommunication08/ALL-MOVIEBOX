@@ -23,8 +23,6 @@ class MovieBoxApiService {
       'https://h5-api.aoneroom.com/wefeed-h5api-bff/subject/search';
   static const String _detailUrl =
       'https://h5-api.aoneroom.com/wefeed-h5api-bff/detail';
-  static const String _detailUrlFallback =
-      'https://movieboxph.org/wefeed-h5api-bff/detail';
   static const String _playUrl =
       'https://movieboxph.org/wefeed-h5api-bff/subject/play';
   static const String _playUrlFallback =
