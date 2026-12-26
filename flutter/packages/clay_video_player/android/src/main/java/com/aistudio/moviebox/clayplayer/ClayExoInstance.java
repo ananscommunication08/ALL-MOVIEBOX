@@ -72,6 +72,8 @@ final class ClayExoInstance implements EventChannel.StreamHandler, Player.Listen
     private boolean isDisposed = false;
     private boolean isPrepared = false;
     private boolean initializedSent = false;
+    private boolean isAdaptiveStream = false;
+    private List<Integer> lastEmittedVideoTracks = new ArrayList<>();
 
     private final Runnable progressTicker = new Runnable() {
         @Override
@@ -103,10 +105,20 @@ final class ClayExoInstance implements EventChannel.StreamHandler, Player.Listen
         this.usePlatformView = usePlatformView;
         this.keepScreenOnChangedCallback = keepScreenOnChangedCallback;
 
+        String lowerFmt = formatHint.toLowerCase(Locale.ROOT);
+        String lowerUrl = url.toLowerCase(Locale.ROOT);
+        this.isAdaptiveStream = lowerFmt.contains("dash")
+                || lowerFmt.contains("hls")
+                || lowerFmt.contains("smooth")
+                || lowerUrl.contains(".mpd")
+                || lowerUrl.contains(".m3u8")
+                || lowerUrl.contains(".ism");
+
         DefaultRenderersFactory renderersFactory = new DefaultRenderersFactory(this.context)
                 .setEnableDecoderFallback(true)
                 .forceEnableMediaCodecAsynchronousQueueing()
-                .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
+                .setAllowedVideoJoiningTimeMs(5_000L)
+                .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF)
                 .setMediaCodecSelector(buildCodecSelector(preferSoftwareDecoder));
 
         this.trackSelector = new DefaultTrackSelector(this.context);
@@ -114,7 +126,7 @@ final class ClayExoInstance implements EventChannel.StreamHandler, Player.Listen
                 .setMaxVideoFrameRate(Integer.MAX_VALUE)
                 .setMaxVideoBitrate(Integer.MAX_VALUE)
                 .setExceedVideoConstraintsIfNecessary(true)
-                .setExceedRendererCapabilitiesIfNecessary(true);
+                .setExceedRendererCapabilitiesIfNecessary(!this.isAdaptiveStream);
         if (preferredMaxHeight > 0) {
             paramsBuilder
                     .setMaxVideoSize(Integer.MAX_VALUE, preferredMaxHeight)
@@ -128,13 +140,14 @@ final class ClayExoInstance implements EventChannel.StreamHandler, Player.Listen
 
         DefaultLoadControl loadControl = new DefaultLoadControl.Builder()
                 .setBufferDurationsMs(
-                        30_000, // minBufferMs for smooth high-bitrate >1080p playback
-                        90_000, // maxBufferMs
-                        1_500,  // bufferForPlaybackMs
-                        3_500   // bufferForPlaybackAfterRebufferMs
+                        15_000, // minBufferMs for smooth high-bitrate >1080p playback
+                        50_000, // maxBufferMs
+                        2_500,  // bufferForPlaybackMs
+                        5_000   // bufferForPlaybackAfterRebufferMs
                 )
+                .setTargetBufferBytes(96 * 1024 * 1024)
                 .setBackBuffer(10_000, true)
-                .setPrioritizeTimeOverSizeThresholds(true)
+                .setPrioritizeTimeOverSizeThresholds(false)
                 .build();
 
         AudioAttributes audioAttributes = new AudioAttributes.Builder()
@@ -147,6 +160,7 @@ final class ClayExoInstance implements EventChannel.StreamHandler, Player.Listen
                 .setLoadControl(loadControl)
                 .setAudioAttributes(audioAttributes, true)
                 .setVideoScalingMode(C.VIDEO_SCALING_MODE_SCALE_TO_FIT)
+                .setVideoChangeFrameRateStrategy(C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS)
                 .setHandleAudioBecomingNoisy(true)
                 .setWakeMode(C.WAKE_MODE_NETWORK)
                 .build();
@@ -251,7 +265,7 @@ final class ClayExoInstance implements EventChannel.StreamHandler, Player.Listen
                 .setMaxVideoFrameRate(Integer.MAX_VALUE)
                 .setMaxVideoBitrate(Integer.MAX_VALUE)
                 .setExceedVideoConstraintsIfNecessary(true)
-                .setExceedRendererCapabilitiesIfNecessary(true);
+                .setExceedRendererCapabilitiesIfNecessary(!this.isAdaptiveStream);
         if (maxHeight > 0) {
             builder
                     .setMaxVideoSize(Integer.MAX_VALUE, maxHeight)
@@ -375,13 +389,28 @@ final class ClayExoInstance implements EventChannel.StreamHandler, Player.Listen
         int effW = effectiveWidth(videoSize);
         int effH = effectiveHeight(videoSize);
         if (!usePlatformView && surfaceProducer != null && effW > 0 && effH > 0) {
-            surfaceProducer.setSize(effW, effH);
+            applyCappedTextureSize(effW, effH);
         }
         if (initializedSent && effW > 0 && effH > 0) {
             Map<String, Object> evt = new HashMap<>();
             evt.put("event", "videoSize");
             evt.put("width", effW);
             evt.put("height", effH);
+            sendEvent(evt);
+        }
+    }
+
+    @Override
+    public void onTracksChanged(@NonNull Tracks tracks) {
+        if (isDisposed || !initializedSent) {
+            return;
+        }
+        List<Integer> heights = extractVideoTrackHeights(tracks);
+        if (!heights.isEmpty() && !heights.equals(lastEmittedVideoTracks)) {
+            lastEmittedVideoTracks = new ArrayList<>(heights);
+            Map<String, Object> evt = new HashMap<>();
+            evt.put("event", "videoTracks");
+            evt.put("heights", heights);
             sendEvent(evt);
         }
     }
@@ -447,8 +476,11 @@ final class ClayExoInstance implements EventChannel.StreamHandler, Player.Listen
         }
 
         if (!usePlatformView && surfaceProducer != null && effW > 0 && effH > 0) {
-            surfaceProducer.setSize(effW, effH);
+            applyCappedTextureSize(effW, effH);
         }
+
+        List<Integer> videoHeights = extractVideoTrackHeights(tracks);
+        lastEmittedVideoTracks = new ArrayList<>(videoHeights);
 
         long rawDuration = exoPlayer.getDuration();
         long durationMs = rawDuration == C.TIME_UNSET ? 0L : Math.max(0L, rawDuration);
@@ -460,7 +492,46 @@ final class ClayExoInstance implements EventChannel.StreamHandler, Player.Listen
         evt.put("durationMs", durationMs);
         evt.put("hasVideoTrack", hasVideoTrack);
         evt.put("hasSelectedVideoTrack", hasSelectedVideoTrack);
+        evt.put("videoTracks", videoHeights);
         sendEvent(evt);
+    }
+
+    private void applyCappedTextureSize(int width, int height) {
+        if (surfaceProducer == null || width <= 0 || height <= 0) {
+            return;
+        }
+        int maxSide = 1920;
+        int w = width;
+        int h = height;
+        int longSide = Math.max(w, h);
+        if (longSide > maxSide) {
+            double scale = (double) maxSide / (double) longSide;
+            w = Math.max(1, (int) Math.round(w * scale));
+            h = Math.max(1, (int) Math.round(h * scale));
+        }
+        surfaceProducer.setSize(w, h);
+    }
+
+    @NonNull
+    private static List<Integer> extractVideoTrackHeights(@NonNull Tracks tracks) {
+        java.util.TreeSet<Integer> unique = new java.util.TreeSet<>(java.util.Collections.reverseOrder());
+        for (Tracks.Group group : tracks.getGroups()) {
+            if (group.getType() != C.TRACK_TYPE_VIDEO) {
+                continue;
+            }
+            for (int i = 0; i < group.length; i++) {
+                Format fmt = group.getTrackFormat(i);
+                int w = fmt.width;
+                int h = fmt.height;
+                if (w > 0 && h > 0) {
+                    int shortSide = Math.min(w, h);
+                    if (shortSide >= 144 && shortSide <= 4320) {
+                        unique.add(shortSide);
+                    }
+                }
+            }
+        }
+        return new ArrayList<>(unique);
     }
 
     private void emitPlaybackState() {

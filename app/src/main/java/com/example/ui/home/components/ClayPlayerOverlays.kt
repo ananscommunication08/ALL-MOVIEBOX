@@ -611,7 +611,7 @@ fun ClayLandscapeSettingsPanel(
     val sheetBg = if (clay.isDark) clay.surfaceElevated else ClayPalette.PlayerLavender
     val wellBg = if (clay.isDark) clay.canvasDeep else ClayPalette.PlayerLavenderDeep
     var tabIndex by remember { mutableIntStateOf(0) }
-    val safeQualities = qualityLabels.ifEmpty { listOf("720p") }
+    val safeQualities = qualityLabels.filter { it.isNotBlank() }
     val safeDubs = dubLabels.ifEmpty { listOf("Original") }
 
     Column(
@@ -642,32 +642,50 @@ fun ClayLandscapeSettingsPanel(
                 .padding(5.dp)
         ) {
             if (tabIndex == 0) {
-                val scrollState = rememberScrollState()
-                val useScroll = safeQualities.size > 5
-                Row(
-                    modifier = if (useScroll) Modifier.fillMaxWidth().horizontalScroll(scrollState) else Modifier.fillMaxWidth()
-                ) {
-                    safeQualities.forEachIndexed { idx, label ->
-                        val active = idx == selectedQualityIndex.coerceIn(0, safeQualities.lastIndex)
-                        val fg = if (active) ClayPalette.PlayerPlum else if (clay.isDark) clay.textPrimary else ClayPalette.PlayerPlum
-                        Box(
-                            modifier = (if (useScroll) Modifier.width(84.dp) else Modifier.weight(1f))
-                                .height(42.dp)
-                                .then(if (active) Modifier.clayCoralOrb(radius = 6.dp) else Modifier.clip(RoundedCornerShape(6.dp)))
-                                .clickable { onSelectQualityIndex(idx) }
-                                .padding(horizontal = 4.dp)
-                                .testTag("quality_option_$idx"),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = label,
-                                fontFamily = NunitoFontFamily,
-                                color = fg,
-                                fontSize = 13.5.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                if (safeQualities.isEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(42.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        val emptyFg = if (clay.isDark) clay.textSecondary else ClayPalette.PlayerPlum.copy(alpha = 0.7f)
+                        Text(
+                            text = "No qualities available",
+                            fontFamily = NunitoFontFamily,
+                            color = emptyFg,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                } else {
+                    val scrollState = rememberScrollState()
+                    val useScroll = safeQualities.size > 5
+                    Row(
+                        modifier = if (useScroll) Modifier.fillMaxWidth().horizontalScroll(scrollState) else Modifier.fillMaxWidth()
+                    ) {
+                        safeQualities.forEachIndexed { idx, label ->
+                            val active = idx == selectedQualityIndex.coerceIn(0, safeQualities.lastIndex)
+                            val fg = if (active) ClayPalette.PlayerPlum else if (clay.isDark) clay.textPrimary else ClayPalette.PlayerPlum
+                            Box(
+                                modifier = (if (useScroll) Modifier.width(84.dp) else Modifier.weight(1f))
+                                    .height(42.dp)
+                                    .then(if (active) Modifier.clayCoralOrb(radius = 6.dp) else Modifier.clip(RoundedCornerShape(6.dp)))
+                                    .clickable { onSelectQualityIndex(idx) }
+                                    .padding(horizontal = 4.dp)
+                                    .testTag("quality_option_$idx"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = label,
+                                    fontFamily = NunitoFontFamily,
+                                    color = fg,
+                                    fontSize = 13.5.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
                 }
@@ -769,7 +787,7 @@ fun ClayShortsSettingsSheet(
     val wellBg = if (clay.isDark) clay.canvasDeep else ClayPalette.PlayerLavenderDeep
     val handleColor = if (clay.isDark) clay.textMuted.copy(alpha = 0.45f) else Color(0xFFB7AEDF)
     var tabIndex by remember { mutableIntStateOf(0) }
-    val safeQualities = qualityLabels.ifEmpty { listOf("720p") }
+    val safeQualities = qualityLabels.filter { it.isNotBlank() }
     val safeDubs = dubLabels.ifEmpty { listOf("Original") }
 
     Column(
@@ -810,34 +828,31 @@ fun ClayShortsSettingsSheet(
                 .padding(6.dp)
         ) {
             if (tabIndex == 0) {
-                Row(modifier = Modifier.fillMaxWidth()) {
-                    safeQualities.forEachIndexed { idx, label ->
-                        val active = idx == selectedQualityIndex.coerceIn(0, safeQualities.lastIndex)
-                        val fg = if (active) ClayPalette.PlayerPlum else if (clay.isDark) clay.textPrimary else ClayPalette.PlayerPlum
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(44.dp)
-                                .then(if (active) Modifier.clayCoralOrb(radius = 6.dp) else Modifier.clip(RoundedCornerShape(6.dp)))
-                                .clickable {
-                                    onSelectQualityIndex(idx)
-                                    onDismiss()
-                                }
-                                .padding(horizontal = 4.dp)
-                                .testTag("shorts_quality_$idx"),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = label,
-                                fontFamily = NunitoFontFamily,
-                                color = fg,
-                                fontSize = 13.5.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
+                if (safeQualities.isEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(44.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        val emptyFg = if (clay.isDark) clay.textSecondary else ClayPalette.PlayerPlum.copy(alpha = 0.7f)
+                        Text(
+                            text = "No qualities available",
+                            fontFamily = NunitoFontFamily,
+                            color = emptyFg,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
                     }
+                } else {
+                    ClayMultiRowEqualGrid(
+                        labels = safeQualities,
+                        selectedIndex = selectedQualityIndex.coerceIn(0, safeQualities.lastIndex),
+                        onTapIndex = { idx ->
+                            onSelectQualityIndex(idx)
+                            onDismiss()
+                        }
+                    )
                 }
             } else {
                 ClayMultiRowEqualGrid(

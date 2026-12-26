@@ -168,8 +168,8 @@ fun DownloadPickerScreen(
     val activeSubjectId = activeDub?.subjectId?.ifBlank { null } ?: movie.id
     val activeDetailPath = activeDub?.detailPath?.ifBlank { null } ?: movie.detailPath
 
-    var availableQualities by remember { mutableStateOf(listOf("720p", "480p")) }
-    var selectedQuality by remember { mutableStateOf("720p") }
+    var availableQualities by remember { mutableStateOf<List<String>>(emptyList()) }
+    var selectedQuality by remember { mutableStateOf("") }
     var selectedMovieIncluded by remember { mutableStateOf(true) }
     var selectedEpisodes by remember(selectedSeason, episodeNumbers) {
         mutableStateOf(

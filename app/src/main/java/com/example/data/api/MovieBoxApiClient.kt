@@ -1464,16 +1464,44 @@ object MovieBoxApiClient {
                             val hasResource = dataObj.optBoolean("hasResource", false)
                             val streamList = mutableListOf<MovieStream>()
 
-                            fun parseAllResolutions(raw: String, fallback: Int): List<Int> {
-                                val parsed = raw.split(",", "/", "|", " ")
-                                    .mapNotNull { it.filter { c -> c.isDigit() }.toIntOrNull() }
-                                    .filter { it in 144..4320 }
-                                    .distinct()
-                                    .sortedDescending()
-                                return if (parsed.isNotEmpty()) parsed else listOf(fallback)
+                            fun parseAllResolutions(raw: String): List<Int> {
+                                if (raw.isBlank()) return emptyList()
+                                val values = mutableSetOf<Int>()
+                                for (part in raw.split(Regex("""[,/|;]+"""))) {
+                                    val clean = part.trim()
+                                    if (clean.isEmpty()) continue
+                                    val dimMatch = Regex("""(\d+)\s*[xX×]\s*(\d+)""").find(clean)
+                                    if (dimMatch != null) {
+                                        val w = dimMatch.groupValues[1].toIntOrNull() ?: 0
+                                        val h = dimMatch.groupValues[2].toIntOrNull() ?: 0
+                                        val shortSide = minOf(w, h)
+                                        if (shortSide in 144..4320) {
+                                            values.add(shortSide)
+                                            continue
+                                        }
+                                    }
+                                    val lower = clean.lowercase()
+                                    when {
+                                        Regex("""\b(?:8\s*k|fuhd)\b""").containsMatchIn(lower) -> values.add(4320)
+                                        Regex("""\b(?:4\s*k|uhd|ultra\s*hd)\b""").containsMatchIn(lower) -> values.add(2160)
+                                        Regex("""\b(?:2\s*k|w?qhd)\b""").containsMatchIn(lower) -> values.add(1440)
+                                        Regex("""\b(?:fhd|full\s*hd)\b""").containsMatchIn(lower) -> values.add(1080)
+                                        Regex("""\bhd\b""").containsMatchIn(lower) && !Regex("""\d{3,4}""").containsMatchIn(lower) -> values.add(720)
+                                        else -> {
+                                            for (sub in clean.split(Regex("""\s+"""))) {
+                                                val stripped = sub.replace(Regex("""(?i)\b(?:x264|x265|h\.?264|h\.?265|hevc|av1|vp9)\b"""), "")
+                                                val digits = stripped.filter { it.isDigit() }.toIntOrNull()
+                                                if (digits != null && digits in 144..4320) {
+                                                    values.add(digits)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                return values.sortedDescending()
                             }
 
-                            fun collectFromArray(key: String, defaultFormat: String, defaultRes: Int, defaultCodec: String, idPrefix: String) {
+                            fun collectFromArray(key: String, defaultFormat: String, defaultCodec: String, idPrefix: String) {
                                 val arr = dataObj.optJSONArray(key) ?: return
                                 for (i in 0 until arr.length()) {
                                     val obj = arr.optJSONObject(i) ?: continue
@@ -1484,18 +1512,19 @@ object MovieBoxApiClient {
                                     if (LookrApiClient.isPlaceholderOrDummyStream(sUrl, sizeVal, durVal)) continue
                                     val resRaw = obj.optString("resolutions")
                                         .ifBlank { obj.optString("resolution") }
+                                        .ifBlank { obj.optString("quality") }
                                         .ifBlank { obj.optInt("resolution", 0).takeIf { it > 0 }?.toString() ?: "" }
-                                    val resList = parseAllResolutions(resRaw, defaultRes)
+                                    val resList = parseAllResolutions(resRaw)
                                     val fmt = obj.optString("format", defaultFormat).ifBlank { defaultFormat }
                                     val codec = obj.optString("codecName", defaultCodec).ifBlank { defaultCodec }
                                     val signCookie = obj.optString("signCookie").trim().takeIf { it.isNotBlank() && !it.equals("null", ignoreCase = true) }
                                     val streamHdrs = if (signCookie != null) mapOf("Cookie" to signCookie) else emptyMap()
                                     val baseId = obj.optString("id", "${idPrefix}_$i")
-                                    for (r in resList) {
+                                    if (resList.isEmpty()) {
                                         streamList.add(
                                             MovieStream(
-                                                id = if (resList.size > 1) "${baseId}_${r}p" else baseId,
-                                                resolution = "$r",
+                                                id = baseId,
+                                                resolution = "",
                                                 format = fmt,
                                                 url = sUrl,
                                                 size = sizeVal,
@@ -1504,17 +1533,32 @@ object MovieBoxApiClient {
                                                 headers = streamHdrs
                                             )
                                         )
+                                    } else {
+                                        for (r in resList) {
+                                            streamList.add(
+                                                MovieStream(
+                                                    id = if (resList.size > 1) "${baseId}_${r}p" else baseId,
+                                                    resolution = "$r",
+                                                    format = fmt,
+                                                    url = sUrl,
+                                                    size = sizeVal,
+                                                    duration = durVal,
+                                                    codecName = codec,
+                                                    headers = streamHdrs
+                                                )
+                                            )
+                                        }
                                     }
                                 }
                             }
 
                             // 1. Direct MP4 Streams + Downloads
-                            collectFromArray("streams", "MP4", 720, "h264", "stream")
-                            collectFromArray("downloads", "MP4", 720, "h264", "dl")
+                            collectFromArray("streams", "MP4", "h264", "stream")
+                            collectFromArray("downloads", "MP4", "h264", "dl")
                             // 2. DASH Streams (.mpd)
-                            collectFromArray("dash", "DASH", 1080, "hevc", "dash")
+                            collectFromArray("dash", "DASH", "hevc", "dash")
                             // 3. HLS Streams (.m3u8)
-                            collectFromArray("hls", "HLS", 1080, "h264", "hls")
+                            collectFromArray("hls", "HLS", "h264", "hls")
 
                             val sorted = if (streamList.isNotEmpty()) {
                                 val rawSorted = streamList.sortedWith(

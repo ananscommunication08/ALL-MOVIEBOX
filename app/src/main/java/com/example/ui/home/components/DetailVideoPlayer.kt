@@ -416,28 +416,42 @@ private fun resolveDubLabel(lanName: String, lanCode: String, isOriginal: Boolea
 private fun extractResolutionHeight(qualityStr: String): String {
     val lower = qualityStr.lowercase()
     return when {
-        lower.contains("2160") || lower.contains("4k") -> "2160"
-        lower.contains("1440") || lower.contains("2k") -> "1440"
-        lower.contains("1080") -> "1080"
+        lower.contains("4320") || lower.contains("8k") || lower.contains("fuhd") -> "4320"
+        lower.contains("2160") || lower.contains("4k") || lower.contains("uhd") -> "2160"
+        lower.contains("1440") || lower.contains("2k") || lower.contains("qhd") -> "1440"
+        lower.contains("1080") || lower.contains("fhd") -> "1080"
         lower.contains("720") -> "720"
+        lower.contains("540") -> "540"
         lower.contains("480") -> "480"
         lower.contains("360") -> "360"
-        else -> qualityStr.split("x", "×", "p", " ").lastOrNull { part ->
-            part.filter { it.isDigit() }.isNotBlank()
-        }?.filter { it.isDigit() } ?: qualityStr.filter { it.isDigit() }
+        lower.contains("240") -> "240"
+        else -> {
+            val dimMatch = Regex("""(\d+)\s*[xX×]\s*(\d+)""").find(qualityStr)
+            if (dimMatch != null) {
+                val w = dimMatch.groupValues[1].toIntOrNull() ?: 0
+                val h = dimMatch.groupValues[2].toIntOrNull() ?: 0
+                if (w > 0 && h > 0) return minOf(w, h).toString()
+            }
+            qualityStr.split("x", "×", "p", " ").lastOrNull { part ->
+                part.filter { it.isDigit() }.isNotBlank()
+            }?.filter { it.isDigit() } ?: qualityStr.filter { it.isDigit() }
+        }
     }
 }
 
 private fun formatResolutionDisplay(heightStr: String): String {
     val clean = heightStr.filter { it.isDigit() }
     return when (clean) {
+        "4320" -> "7680 × 4320"
         "2160" -> "3840 × 2160"
         "1440" -> "2560 × 1440"
         "1080" -> "1920 × 1080"
         "720" -> "1280 × 720"
+        "540" -> "960 × 540"
         "480" -> "854 × 480"
         "360" -> "640 × 360"
-        else -> if (clean.isNotBlank()) "${clean}p" else "1920 × 1080"
+        "240" -> "426 × 240"
+        else -> if (clean.isNotBlank()) "${clean}p" else ""
     }
 }
 
@@ -1013,7 +1027,7 @@ fun DetailVideoPlayer(
             .setMaxVideoFrameRate(Int.MAX_VALUE)
             .setMaxVideoBitrate(Int.MAX_VALUE)
             .setExceedVideoConstraintsIfNecessary(true)
-            .setExceedRendererCapabilitiesIfNecessary(true)
+            .setExceedRendererCapabilitiesIfNecessary(!isAdaptive)
         if (isAdaptive && height > 0) {
             builder
                 .setMaxVideoSize(Int.MAX_VALUE, height)
@@ -1030,21 +1044,24 @@ fun DetailVideoPlayer(
         val renderersFactory = DefaultRenderersFactory(context).apply {
             setEnableDecoderFallback(true)
             forceEnableMediaCodecAsynchronousQueueing()
-            setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
+            setAllowedVideoJoiningTimeMs(5_000L)
+            setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF)
         }
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
-                30_000, // minBufferMs for smooth high-bitrate >1080p playback
-                90_000, // maxBufferMs
-                1_500,  // bufferForPlaybackMs
-                3_500   // bufferForPlaybackAfterRebufferMs
+                15_000, // minBufferMs for smooth high-bitrate >1080p playback
+                50_000, // maxBufferMs
+                2_500,  // bufferForPlaybackMs
+                5_000   // bufferForPlaybackAfterRebufferMs
             )
+            .setTargetBufferBytes(96 * 1024 * 1024)
             .setBackBuffer(10_000, true)
-            .setPrioritizeTimeOverSizeThresholds(true)
+            .setPrioritizeTimeOverSizeThresholds(false)
             .build()
         ExoPlayer.Builder(context, renderersFactory)
             .setTrackSelector(trackSelector)
             .setLoadControl(loadControl)
+            .setVideoChangeFrameRateStrategy(C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS)
             .build()
             .apply {
                 playWhenReady = true
@@ -1104,9 +1121,20 @@ fun DetailVideoPlayer(
 
             override fun onTracksChanged(tracks: Tracks) {
                 val list = mutableListOf<AudioTrackItem>()
+                val manifestHeights = sortedSetOf<Int>(compareByDescending { it })
                 var selectedInternalTrackId: String? = null
                 for ((groupIndex, group) in tracks.groups.withIndex()) {
-                    if (group.type == C.TRACK_TYPE_AUDIO) {
+                    if (group.type == C.TRACK_TYPE_VIDEO) {
+                        for (trackIndex in 0 until group.length) {
+                            val fmt = group.getTrackFormat(trackIndex)
+                            if (fmt.width > 0 && fmt.height > 0) {
+                                val shortSide = minOf(fmt.width, fmt.height)
+                                if (shortSide in 144..4320) {
+                                    manifestHeights.add(shortSide)
+                                }
+                            }
+                        }
+                    } else if (group.type == C.TRACK_TYPE_AUDIO) {
                         for (trackIndex in 0 until group.length) {
                             val format = group.getTrackFormat(trackIndex)
                             val langCode = format.language?.lowercase() ?: ""
@@ -1131,6 +1159,58 @@ fun DetailVideoPlayer(
                     }
                 }
                 internalAudioTracks = list
+                // Sync exact real qualities advertised by the active adaptive API manifest (DASH/HLS)
+                val isAdaptiveActive = activeFormat.equals("DASH", ignoreCase = true) ||
+                    activeFormat.equals("HLS", ignoreCase = true) ||
+                    activeStreamUrl.contains(".mpd", ignoreCase = true) ||
+                    activeStreamUrl.contains(".m3u8", ignoreCase = true)
+                if (isAdaptiveActive && activeStreamUrl.isNotBlank() && manifestHeights.isNotEmpty()) {
+                    val otherStreams = resolvedStreams.filter { it.url != activeStreamUrl }
+                    val manifestStreams = manifestHeights.map { h ->
+                        MovieStream(
+                            id = "manifest_${h}p",
+                            resolution = "${h}",
+                            format = activeFormat.ifBlank {
+                                if (activeStreamUrl.contains(".m3u8", ignoreCase = true)) "HLS" else "DASH"
+                            },
+                            url = activeStreamUrl,
+                            headers = activeStreamHeaders
+                        )
+                    }
+                    val merged = (otherStreams + manifestStreams)
+                        .sortedWith(
+                            compareByDescending<MovieStream> {
+                                extractResolutionHeight(it.resolution).toIntOrNull() ?: 0
+                            }.thenBy {
+                                if (it.format.equals("MP4", ignoreCase = true)) 0 else 1
+                            }
+                        )
+                    val seenRes = mutableSetOf<Int>()
+                    val deduped = mutableListOf<MovieStream>()
+                    for (s in merged) {
+                        val r = extractResolutionHeight(s.resolution).toIntOrNull() ?: 0
+                        if (r > 0) {
+                            if (seenRes.add(r)) deduped.add(s)
+                        } else {
+                            deduped.add(s)
+                        }
+                    }
+                    val curKeys = resolvedStreams.map { "${extractResolutionHeight(it.resolution)}_${it.url}" }
+                    val newKeys = deduped.map { "${extractResolutionHeight(it.resolution)}_${it.url}" }
+                    if (curKeys != newKeys) {
+                        resolvedStreams = deduped
+                        onAvailableQualitiesChanged(
+                            deduped.mapNotNull { s ->
+                                val h = extractResolutionHeight(s.resolution)
+                                if (h.isBlank()) null else when {
+                                    s.format.equals("DASH", ignoreCase = true) -> "${h}p (DASH)"
+                                    s.format.equals("HLS", ignoreCase = true) -> "${h}p (HLS)"
+                                    else -> "${h}p"
+                                }
+                            }.distinct()
+                        )
+                    }
+                }
                 // Do NOT overwrite with internal track if dub tracks exist or dub is already active
                 if (selectedInternalTrackId != null && !currentActiveAudioTrackId.startsWith("dub_") && currentDubs.isEmpty()) {
                     currentActiveAudioTrackId = selectedInternalTrackId
@@ -1525,16 +1605,16 @@ fun DetailVideoPlayer(
                 val sorted = validStreams.sortedByDescending { s ->
                     extractResolutionHeight(s.resolution).toIntOrNull() ?: 0
                 }
-                sorted.map { s ->
-                    val clean = extractResolutionHeight(s.resolution).ifBlank { "720" }
-                    when {
+                sorted.mapNotNull { s ->
+                    val clean = extractResolutionHeight(s.resolution)
+                    if (clean.isBlank()) null else when {
                         s.format.equals("DASH", ignoreCase = true) -> "${clean}p (DASH)"
                         s.format.equals("HLS", ignoreCase = true) -> "${clean}p (HLS)"
                         else -> "${clean}p"
                     }
                 }.distinct()
             } else {
-                listOf("2160p", "1080p", "720p", "480p")
+                emptyList()
             }
             onAvailableQualitiesChanged(qualities)
 
@@ -1885,8 +1965,8 @@ fun DetailVideoPlayer(
         }
     }
 
-    // Format display resolution options from streams (strictly NO "None" and NO "Auto")
-    // Highest quality is listed first (2160p (4K) -> 1440p -> 1080p -> 720p...)
+    // Format display resolution options strictly from real API streams (NO fake fallbacks)
+    // Highest quality is listed first (4320p -> 2160p -> 1440p -> 1080p -> 720p...)
     val videoResolutionOptions = remember(resolvedStreams) {
         val list = mutableListOf<String>()
         if (resolvedStreams.isNotEmpty()) {
@@ -1896,17 +1976,14 @@ fun DetailVideoPlayer(
                     extractResolutionHeight(s.resolution).toIntOrNull() ?: 0
                 }
             sortedStreams.forEach { s ->
-                val clean = extractResolutionHeight(s.resolution).ifBlank { "720" }
-                val display = formatResolutionDisplay(clean)
-                if (!list.contains(display)) {
-                    list.add(display)
+                val clean = extractResolutionHeight(s.resolution)
+                if (clean.isNotBlank()) {
+                    val display = formatResolutionDisplay(clean)
+                    if (display.isNotBlank() && !list.contains(display)) {
+                        list.add(display)
+                    }
                 }
             }
-        }
-        if (list.isEmpty()) {
-            list.add("3840 × 2160")
-            list.add("1920 × 1080")
-            list.add("1280 × 720")
         }
         list
     }
@@ -2764,15 +2841,24 @@ fun DetailVideoPlayer(
                                             when (activePanel) {
                                                 LandscapePanel.SETTINGS -> {
                                                     val qualityStreams = remember(resolvedStreams) {
-                                                        resolvedStreams.filter { it.url.isNotBlank() }
+                                                        resolvedStreams
+                                                            .filter { it.url.isNotBlank() && extractResolutionHeight(it.resolution).isNotBlank() }
+                                                            .sortedWith(
+                                                                compareByDescending<MovieStream> {
+                                                                    extractResolutionHeight(it.resolution).toIntOrNull() ?: 0
+                                                                }.thenBy {
+                                                                    if (it.format.equals("MP4", ignoreCase = true)) 0 else 1
+                                                                }
+                                                            )
+                                                            .distinctBy { extractResolutionHeight(it.resolution) }
                                                     }
                                                     val qualityLabels = remember(qualityStreams, videoResolutionOptions) {
                                                         if (qualityStreams.isNotEmpty()) {
-                                                            qualityStreams.map { it.clayDisplayLabel() }
+                                                            qualityStreams.map { "${extractResolutionHeight(it.resolution)}p" }
                                                         } else {
-                                                            videoResolutionOptions.map {
+                                                            videoResolutionOptions.mapNotNull {
                                                                 val h = extractResolutionHeight(it)
-                                                                if (h.isNotBlank()) "${h}p" else it
+                                                                if (h.isNotBlank()) "${h}p" else null
                                                             }
                                                         }
                                                     }
@@ -2793,10 +2879,10 @@ fun DetailVideoPlayer(
                                                         onSelectQualityIndex = { idx ->
                                                             if (idx in qualityStreams.indices) {
                                                                 val chosen = qualityStreams[idx]
-                                                                val resDisplay = formatResolutionDisplay(
-                                                                    extractResolutionHeight(chosen.resolution).ifBlank { "720" }
-                                                                )
-                                                                applyQualityChange(resDisplay)
+                                                                val h = extractResolutionHeight(chosen.resolution)
+                                                                if (h.isNotBlank()) {
+                                                                    applyQualityChange(formatResolutionDisplay(h))
+                                                                }
                                                             }
                                                             activePanel = LandscapePanel.NONE
                                                         },

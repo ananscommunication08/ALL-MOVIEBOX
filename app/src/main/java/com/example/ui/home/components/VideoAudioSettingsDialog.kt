@@ -86,20 +86,17 @@ fun VideoAudioSettingsDialog(
     val fgColor = if (clay.isDark) clay.textPrimary else ClayPalette.PlayerPlum
 
     val filteredResolutions = remember(videoResolutionOptions) {
-        val list = videoResolutionOptions.filter {
-            !it.equals("None", ignoreCase = true) && !it.equals("Auto", ignoreCase = true)
-        }
-        if (list.isEmpty()) {
-            listOf("3840 × 2160", "1920 × 1080", "1280 × 720")
-        } else {
-            list
+        videoResolutionOptions.filter {
+            it.isNotBlank() && !it.equals("None", ignoreCase = true) && !it.equals("Auto", ignoreCase = true)
         }
     }
 
     var activeTab by remember { mutableStateOf("VIDEO") }
     var tempSelectedQuality by remember(currentVideoQuality, filteredResolutions, show) {
-        val initial = if (currentVideoQuality.equals("Auto", ignoreCase = true) || currentVideoQuality.equals("None", ignoreCase = true)) {
-            filteredResolutions.firstOrNull() ?: "1920 × 1080"
+        val initial = if (filteredResolutions.isEmpty()) {
+            ""
+        } else if (currentVideoQuality.equals("Auto", ignoreCase = true) || currentVideoQuality.equals("None", ignoreCase = true)) {
+            filteredResolutions.firstOrNull().orEmpty()
         } else {
             val matching = filteredResolutions.firstOrNull { opt ->
                 val optClean = opt.filter { it.isDigit() }
@@ -107,7 +104,7 @@ fun VideoAudioSettingsDialog(
                 opt.equals(currentVideoQuality, ignoreCase = true) ||
                     (optClean.isNotBlank() && curClean.isNotBlank() && (optClean.contains(curClean) || curClean.contains(optClean)))
             }
-            matching ?: filteredResolutions.firstOrNull() ?: currentVideoQuality
+            matching ?: filteredResolutions.firstOrNull().orEmpty()
         }
         mutableStateOf(initial)
     }
@@ -232,37 +229,54 @@ fun VideoAudioSettingsDialog(
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     if (activeTab == "VIDEO") {
-                        filteredResolutions.forEach { opt ->
-                            val optDigits = opt.filter { it.isDigit() }
-                            val tempDigits = tempSelectedQuality.filter { it.isDigit() }
-                            val isSelected = tempSelectedQuality.equals(opt, ignoreCase = true) ||
-                                (optDigits.isNotBlank() && tempDigits.isNotBlank() && (optDigits.contains(tempDigits) || tempDigits.contains(optDigits)))
-
-                            val tileModifier = if (isSelected) {
-                                Modifier.clayCoralOrb(radius = 6.dp)
-                            } else if (clay.isDark) {
-                                Modifier.clayPuffy(clay, clay.surface, radius = 6.dp, depth = 0.55f)
-                            } else {
-                                Modifier.clayPlayerWhiteTile(radius = 6.dp)
-                            }
-
+                        if (filteredResolutions.isEmpty()) {
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(42.dp)
-                                    .then(tileModifier)
-                                    .clickable { tempSelectedQuality = opt }
                                     .padding(horizontal = 14.dp),
-                                contentAlignment = Alignment.CenterStart
+                                contentAlignment = Alignment.Center
                             ) {
                                 Text(
-                                    text = opt,
-                                    color = if (isSelected) ClayPalette.PlayerPlum else fgColor,
-                                    fontSize = 13.5.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    text = "No qualities available",
+                                    color = fgColor.copy(alpha = 0.7f),
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold
                                 )
+                            }
+                        } else {
+                            filteredResolutions.forEach { opt ->
+                                val optDigits = opt.filter { it.isDigit() }
+                                val tempDigits = tempSelectedQuality.filter { it.isDigit() }
+                                val isSelected = tempSelectedQuality.equals(opt, ignoreCase = true) ||
+                                    (optDigits.isNotBlank() && tempDigits.isNotBlank() && (optDigits.contains(tempDigits) || tempDigits.contains(optDigits)))
+
+                                val tileModifier = if (isSelected) {
+                                    Modifier.clayCoralOrb(radius = 6.dp)
+                                } else if (clay.isDark) {
+                                    Modifier.clayPuffy(clay, clay.surface, radius = 6.dp, depth = 0.55f)
+                                } else {
+                                    Modifier.clayPlayerWhiteTile(radius = 6.dp)
+                                }
+
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(42.dp)
+                                        .then(tileModifier)
+                                        .clickable { tempSelectedQuality = opt }
+                                        .padding(horizontal = 14.dp),
+                                    contentAlignment = Alignment.CenterStart
+                                ) {
+                                    Text(
+                                        text = opt,
+                                        color = if (isSelected) ClayPalette.PlayerPlum else fgColor,
+                                        fontSize = 13.5.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
                         }
                     } else {
@@ -359,7 +373,9 @@ fun VideoAudioSettingsDialog(
                             .height(42.dp)
                             .clayCoralOrb(radius = 8.dp)
                             .clickable {
-                                onVideoQualitySelected(tempSelectedQuality)
+                                if (tempSelectedQuality.isNotBlank()) {
+                                    onVideoQualitySelected(tempSelectedQuality)
+                                }
                                 if (tempSelectedAudioTrackId != currentAudioTrackId) {
                                     val selectedTrack = availableAudioTracks.firstOrNull { it.id == tempSelectedAudioTrackId }
                                         ?: PlayerAudioTrack(tempSelectedAudioTrackId, tempSelectedAudioTrackId)

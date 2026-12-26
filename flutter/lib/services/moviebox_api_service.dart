@@ -879,7 +879,6 @@ class MovieBoxApiService {
           dataObj['streams'],
           streams,
           defaultFormat: 'MP4',
-          defaultRes: '720',
           defaultCodec: 'h264',
           prefix: 'stream',
         );
@@ -887,7 +886,6 @@ class MovieBoxApiService {
           dataObj['downloads'],
           streams,
           defaultFormat: 'MP4',
-          defaultRes: '720',
           defaultCodec: 'h264',
           prefix: 'dl',
         );
@@ -895,7 +893,6 @@ class MovieBoxApiService {
           dataObj['dash'],
           streams,
           defaultFormat: 'DASH',
-          defaultRes: '1080',
           defaultCodec: 'hevc',
           prefix: 'dash',
         );
@@ -903,7 +900,6 @@ class MovieBoxApiService {
           dataObj['hls'],
           streams,
           defaultFormat: 'HLS',
-          defaultRes: '1080',
           defaultCodec: 'h264',
           prefix: 'hls',
         );
@@ -970,7 +966,6 @@ class MovieBoxApiService {
     dynamic arr,
     List<MovieStream> out, {
     required String defaultFormat,
-    required String defaultRes,
     required String defaultCodec,
     required String prefix,
   }) {
@@ -995,18 +990,48 @@ class MovieBoxApiService {
         _str(item['quality']),
       ]);
       final resSet = <int>{};
-      final sourceRes = rawRes.isNotEmpty ? rawRes : defaultRes;
-      for (final part in sourceRes.split(RegExp(r'[,/| ]+'))) {
-        final d = part.replaceAll(RegExp(r'\D'), '');
-        final v = int.tryParse(d);
-        if (v != null && v >= 144 && v <= 4320) resSet.add(v);
+      if (rawRes.isNotEmpty) {
+        for (final part in rawRes.split(RegExp(r'[,/|;]+'))) {
+          final clean = part.trim();
+          if (clean.isEmpty) continue;
+          final dimMatch = RegExp(r'(\d+)\s*[xX×]\s*(\d+)').firstMatch(clean);
+          if (dimMatch != null) {
+            final w = int.tryParse(dimMatch.group(1) ?? '') ?? 0;
+            final h = int.tryParse(dimMatch.group(2) ?? '') ?? 0;
+            final shortSide = w < h ? w : h;
+            if (shortSide >= 144 && shortSide <= 4320) {
+              resSet.add(shortSide);
+              continue;
+            }
+          }
+          final lower = clean.toLowerCase();
+          if (RegExp(r'\b(?:8\s*k|fuhd)\b').hasMatch(lower)) {
+            resSet.add(4320);
+          } else if (RegExp(r'\b(?:4\s*k|uhd|ultra\s*hd)\b').hasMatch(lower)) {
+            resSet.add(2160);
+          } else if (RegExp(r'\b(?:2\s*k|w?qhd)\b').hasMatch(lower)) {
+            resSet.add(1440);
+          } else if (RegExp(r'\b(?:fhd|full\s*hd)\b').hasMatch(lower)) {
+            resSet.add(1080);
+          } else if (RegExp(r'\bhd\b').hasMatch(lower) &&
+              !RegExp(r'\d{3,4}').hasMatch(lower)) {
+            resSet.add(720);
+          } else {
+            for (final sub in clean.split(RegExp(r'\s+'))) {
+              final stripped = sub.replaceAll(
+                RegExp(
+                  r'\b(?:x264|x265|h\.?264|h\.?265|hevc|av1|vp9)\b',
+                  caseSensitive: false,
+                ),
+                '',
+              );
+              final v = int.tryParse(stripped.replaceAll(RegExp(r'\D'), ''));
+              if (v != null && v >= 144 && v <= 4320) resSet.add(v);
+            }
+          }
+        }
       }
-      final resList = resSet.isNotEmpty
-          ? (resSet.toList()..sort((a, b) => b.compareTo(a)))
-          : [
-              int.tryParse(MovieStream.normalizeResolutionDigits(defaultRes)) ??
-                  720,
-            ];
+      final resList = resSet.toList()..sort((a, b) => b.compareTo(a));
       final signCookie = _str(item['signCookie']).trim();
       final streamHeaders = (signCookie.isNotEmpty &&
               signCookie.toLowerCase() != 'null')
@@ -1015,11 +1040,11 @@ class MovieBoxApiService {
       final baseId = _str(item['id'], fallback: '${prefix}_$i');
       final fmt = _str(item['format'], fallback: defaultFormat);
       final codec = _str(item['codecName'], fallback: defaultCodec);
-      for (final r in resList) {
+      if (resList.isEmpty) {
         out.add(
           MovieStream(
-            id: resList.length > 1 ? '${baseId}_${r}p' : baseId,
-            resolution: '$r',
+            id: baseId,
+            resolution: '',
             format: fmt,
             url: url,
             size: sizeVal,
@@ -1028,6 +1053,21 @@ class MovieBoxApiService {
             headers: streamHeaders,
           ),
         );
+      } else {
+        for (final r in resList) {
+          out.add(
+            MovieStream(
+              id: resList.length > 1 ? '${baseId}_${r}p' : baseId,
+              resolution: '$r',
+              format: fmt,
+              url: url,
+              size: sizeVal,
+              duration: durVal,
+              codecName: codec,
+              headers: streamHeaders,
+            ),
+          );
+        }
       }
     }
   }

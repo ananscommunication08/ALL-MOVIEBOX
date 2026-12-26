@@ -84,6 +84,7 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
   String _activeStreamFormat = '';
   int _activeStreamResolution = 0;
   List<MovieStream> _activeFallbackQueue = const [];
+  String _lastSyncedTrackKey = '';
 
   bool get _isOfflineMode => widget.localFilePaths.isNotEmpty;
   int _offlineCurrentIndex = 0;
@@ -965,15 +966,20 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
         await ctrl.dispose();
         return;
       }
-      if (!ctrl.value.hasSelectedVideoTrack ||
-          (ctrl.value.hasVideoTrack && ctrl.value.size == Size.zero)) {
+      // Only retry with software decoding when video track is truly missing
+      // or texture mode failed to decode a frame. On PlatformView (SurfaceView),
+      // size is often 0x0 until the view mounts right after initialization.
+      final needsFallbackCheck = !ctrl.value.hasVideoTrack ||
+          (!usePlatformView && ctrl.value.size == Size.zero);
+      if (needsFallbackCheck) {
         await Future<void>.delayed(const Duration(milliseconds: 220));
         if (!mounted || activeGen != _streamLoadGeneration) {
           await ctrl.dispose();
           return;
         }
-        if (!ctrl.value.hasSelectedVideoTrack ||
-            (ctrl.value.hasVideoTrack && ctrl.value.size == Size.zero)) {
+        final stillMissing = !ctrl.value.hasVideoTrack ||
+            (!usePlatformView && ctrl.value.size == Size.zero);
+        if (stillMissing) {
           await ctrl.dispose();
           pendingCtrl = null;
           if (!preferSoftwareDecoder) {
@@ -1743,13 +1749,15 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
     final effectiveRes = resolutionHint > 0
         ? resolutionHint
         : (matchedStream?.numericResolution ?? 0);
-    final usePlatformView =
-        forcePlatformView ?? (!_isShortsMode && effectiveRes > 1080);
+    // Always route >1080p directly through a hardware SurfaceView (PlatformView),
+    // even in Shorts mode, to avoid heavy 4K/8K GPU Texture frame copies.
+    final usePlatformView = forcePlatformView ?? (effectiveRes > 1080);
 
     _activeStreamUrl = url;
     _activeStreamFormat = effectiveFormat;
     _activeStreamResolution = effectiveRes;
     _activeFallbackQueue = fallbackQueue;
+    _lastSyncedTrackKey = '';
 
     setState(() {
       _isLoadingStream = true;
@@ -1784,16 +1792,24 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
         return;
       }
 
-      // Guard against audio-only stream decoding (HW decoder rejecting 4K High@L5.1 / HEVC)
-      if (!ctrl.value.hasSelectedVideoTrack ||
-          (ctrl.value.hasVideoTrack && ctrl.value.size == Size.zero)) {
+      // Guard against genuinely audio-only / failed-decode streams WITHOUT
+      // falsely switching >1080p hardware PlatformView playback to slow CPU
+      // software decoding (SurfaceView isn't mounted yet until setState below).
+      final needsPreMountCheck = !ctrl.value.hasVideoTrack ||
+          (!usePlatformView &&
+              (!ctrl.value.hasSelectedVideoTrack ||
+                  ctrl.value.size == Size.zero));
+      if (needsPreMountCheck) {
         await Future<void>.delayed(const Duration(milliseconds: 220));
         if (!mounted || activeGen != _streamLoadGeneration) {
           await ctrl.dispose();
           return;
         }
-        if (!ctrl.value.hasSelectedVideoTrack ||
-            (ctrl.value.hasVideoTrack && ctrl.value.size == Size.zero)) {
+        final stillFailed = !ctrl.value.hasVideoTrack ||
+            (!usePlatformView &&
+                (!ctrl.value.hasSelectedVideoTrack ||
+                    ctrl.value.size == Size.zero));
+        if (stillFailed) {
           await ctrl.dispose();
           pendingCtrl = null;
           if (await _recoverOrAdvanceStream(
@@ -1891,8 +1907,23 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
     bool isDecoderError = false,
   }) async {
     if (!mounted || generation != _streamLoadGeneration) return false;
-    // Only fall back to slow software decoding on actual decoder/codec failures,
-    // never on network/buffering glitches (keeps >1080p smooth on hardware MediaCodec).
+    final remaining = fallbackQueue.where((s) => s.url != url).toList();
+    // For >1080p streams that hit a real hardware codec failure, prefer switching
+    // to another hardware-playable stream first (smooth playback) instead of
+    // forcing CPU software decoding that lags badly at 2K/4K/8K.
+    if (isDecoderError && resolutionHint > 1080 && remaining.isNotEmpty) {
+      final next = remaining.first;
+      setState(() => _selectedStream = next);
+      await _startStreamUrl(
+        next.url,
+        formatHint: next.format,
+        resolutionHint: next.numericResolution,
+        seekTo: seekTo,
+        fallbackQueue: remaining,
+        generation: generation,
+      );
+      return true;
+    }
     if (isDecoderError && !usedSoftwareDecoder) {
       await _startStreamUrl(
         url,
@@ -1919,7 +1950,6 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
       );
       return true;
     }
-    final remaining = fallbackQueue.where((s) => s.url != url).toList();
     if (remaining.isNotEmpty) {
       final next = remaining.first;
       setState(() => _selectedStream = next);
@@ -1934,6 +1964,64 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
       return true;
     }
     return false;
+  }
+
+  void _syncAdaptiveManifestQualities(List<int> heights) {
+    if (heights.isEmpty || _activeStreamUrl.isEmpty || _isOfflineMode) return;
+    final lowerFmt = _activeStreamFormat.toUpperCase();
+    final lowerUrl = _activeStreamUrl.toLowerCase();
+    final isAdaptive = lowerFmt == 'DASH' ||
+        lowerFmt == 'HLS' ||
+        lowerUrl.contains('.mpd') ||
+        lowerUrl.contains('.m3u8');
+    if (!isAdaptive) return;
+
+    final trackKey = '$_activeStreamUrl|${heights.join(',')}';
+    if (trackKey == _lastSyncedTrackKey) return;
+    _lastSyncedTrackKey = trackKey;
+
+    final baseStream = _streams
+        .where((s) => s.url == _activeStreamUrl)
+        .firstOrNull;
+    final baseHeaders = baseStream?.headers ?? const <String, String>{};
+    final baseFmt = lowerFmt.isNotEmpty
+        ? lowerFmt
+        : (lowerUrl.contains('.m3u8') ? 'HLS' : 'DASH');
+
+    // Keep exact non-adaptive streams (e.g. direct MP4s from API) plus every
+    // real resolution advertised by the active adaptive API manifest.
+    final otherStreams = _streams.where((s) => s.url != _activeStreamUrl).toList();
+    final manifestStreams = heights
+        .where((h) => h >= 144 && h <= 4320)
+        .map(
+          (h) => MovieStream(
+            id: 'manifest_${h}p',
+            resolution: '$h',
+            format: baseFmt,
+            url: _activeStreamUrl,
+            headers: baseHeaders,
+          ),
+        )
+        .toList();
+
+    final merged = MovieStream.normalizeTopQualities([
+      ...otherStreams,
+      ...manifestStreams,
+    ]);
+    if (merged.isEmpty) return;
+
+    final selectedRes = _selectedStream?.numericResolution ?? _activeStreamResolution;
+    final nextSelected = (selectedRes > 0
+            ? merged.where((s) => s.numericResolution == selectedRes).firstOrNull
+            : null) ??
+        merged.where((s) => s.url == _activeStreamUrl).firstOrNull ??
+        merged.first;
+
+    setState(() {
+      _streams = merged;
+      _selectedStream = nextSelected;
+    });
+    _notifyLiveMetadata();
   }
 
   void _onVideoTick() {
@@ -2003,6 +2091,9 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
       dur: v.duration,
       buffering: v.isBuffering,
     );
+    if (v.availableVideoHeights.isNotEmpty) {
+      _syncAdaptiveManifestQualities(v.availableVideoHeights);
+    }
     if (v.isPlaying != _lastTickIsPlaying ||
         v.isBuffering != _lastTickIsBuffering) {
       _lastTickIsPlaying = v.isPlaying;

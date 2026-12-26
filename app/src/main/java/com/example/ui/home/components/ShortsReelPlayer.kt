@@ -794,18 +794,24 @@ fun ShortsReelPlayer(
     val exoPlayer = remember {
         val renderersFactory = DefaultRenderersFactory(context).apply {
             setEnableDecoderFallback(true)
-            setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
+            forceEnableMediaCodecAsynchronousQueueing()
+            setAllowedVideoJoiningTimeMs(5_000L)
+            setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF)
         }
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
-                10_000, // minBufferMs
-                30_000, // maxBufferMs
-                600,    // bufferForPlaybackMs (fast start for vertical reels)
-                1_200   // bufferForPlaybackAfterRebufferMs
+                12_000, // minBufferMs
+                35_000, // maxBufferMs
+                1_200,  // bufferForPlaybackMs (fast start for vertical reels)
+                2_500   // bufferForPlaybackAfterRebufferMs
             )
+            .setTargetBufferBytes(64 * 1024 * 1024)
+            .setBackBuffer(5_000, true)
+            .setPrioritizeTimeOverSizeThresholds(false)
             .build()
         ExoPlayer.Builder(context, renderersFactory)
             .setLoadControl(loadControl)
+            .setVideoChangeFrameRateStrategy(C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS)
             .build()
             .apply {
                 playWhenReady = true
@@ -1767,12 +1773,7 @@ fun ShortsReelPlayer(
                     extractResolutionHeight(q).toIntOrNull() ?: 0
                 }
 
-            availableVideoQualities = if (streamQualities.isNotEmpty()) {
-                streamQualities
-            } else {
-                val fallback = currentItem.defaultResolution.filter { it.isDigit() }.ifBlank { "720" }
-                listOf(formatResolutionDisplay(fallback))
-            }
+            availableVideoQualities = streamQualities
 
             // Requirement: Highest fetched quality is default selected
             val highestStream = resolvedStreams.maxByOrNull { s ->
@@ -1844,12 +1845,7 @@ fun ShortsReelPlayer(
                     extractResolutionHeight(q).toIntOrNull() ?: 0
                 }
 
-            availableVideoQualities = if (streamQualities.isNotEmpty()) {
-                streamQualities
-            } else {
-                val fallback = currentItem.defaultResolution.filter { it.isDigit() }.ifBlank { "720" }
-                listOf(formatResolutionDisplay(fallback))
-            }
+            availableVideoQualities = streamQualities
 
             // Requirement: MovieBox also defaults to highest fetched quality!
             val highestStream = resolvedStreams.maxByOrNull { s ->
@@ -2642,16 +2638,19 @@ fun ShortsReelPlayer(
         // MOBILE FLOATING CLAY SETTINGS SHEET
         if (!isTv && showSettingsDialog) {
             val streamOptions = remember(currentEpisodeStreams) {
-                currentEpisodeStreams.filter { it.url.isNotBlank() }.distinctBy { it.clayDisplayLabel() }
+                currentEpisodeStreams
+                    .filter { it.url.isNotBlank() && extractResolutionHeight(it.resolution).isNotBlank() }
+                    .sortedByDescending { extractResolutionHeight(it.resolution).toIntOrNull() ?: 0 }
+                    .distinctBy { extractResolutionHeight(it.resolution) }
             }
             val qualityLabels = remember(streamOptions, availableVideoQualities) {
                 if (streamOptions.isNotEmpty()) {
-                    streamOptions.map { it.clayDisplayLabel() }
+                    streamOptions.map { "${extractResolutionHeight(it.resolution)}p" }
                 } else {
-                    availableVideoQualities.map { q ->
+                    availableVideoQualities.mapNotNull { q ->
                         val h = extractResolutionHeight(q).toIntOrNull()
-                        if (h != null && h > 0) "${h}p" else q
-                    }.ifEmpty { listOf("720p") }
+                        if (h != null && h > 0) "${h}p" else null
+                    }
                 }
             }
             val activeQualityDigits = extractResolutionHeight(selectedQuality)

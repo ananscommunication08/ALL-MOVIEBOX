@@ -974,13 +974,41 @@ object LookrApiClient {
         null
     }
 
-    private fun parseAllResolutions(rawRes: String, fallback: Int = 720): List<Int> {
-        val parsed = rawRes.split(",", "/", "|", " ")
-            .mapNotNull { part -> part.filter { it.isDigit() }.toIntOrNull() }
-            .filter { it in 144..4320 }
-            .distinct()
-            .sortedDescending()
-        return if (parsed.isNotEmpty()) parsed else listOf(fallback)
+    private fun parseAllResolutions(rawRes: String): List<Int> {
+        if (rawRes.isBlank()) return emptyList()
+        val values = mutableSetOf<Int>()
+        for (part in rawRes.split(Regex("""[,/|;]+"""))) {
+            val clean = part.trim()
+            if (clean.isEmpty()) continue
+            val dimMatch = Regex("""(\d+)\s*[xX×]\s*(\d+)""").find(clean)
+            if (dimMatch != null) {
+                val w = dimMatch.groupValues[1].toIntOrNull() ?: 0
+                val h = dimMatch.groupValues[2].toIntOrNull() ?: 0
+                val shortSide = minOf(w, h)
+                if (shortSide in 144..4320) {
+                    values.add(shortSide)
+                    continue
+                }
+            }
+            val lower = clean.lowercase()
+            when {
+                Regex("""\b(?:8\s*k|fuhd)\b""").containsMatchIn(lower) -> values.add(4320)
+                Regex("""\b(?:4\s*k|uhd|ultra\s*hd)\b""").containsMatchIn(lower) -> values.add(2160)
+                Regex("""\b(?:2\s*k|w?qhd)\b""").containsMatchIn(lower) -> values.add(1440)
+                Regex("""\b(?:fhd|full\s*hd)\b""").containsMatchIn(lower) -> values.add(1080)
+                Regex("""\bhd\b""").containsMatchIn(lower) && !Regex("""\d{3,4}""").containsMatchIn(lower) -> values.add(720)
+                else -> {
+                    for (sub in clean.split(Regex("""\s+"""))) {
+                        val stripped = sub.replace(Regex("""(?i)\b(?:x264|x265|h\.?264|h\.?265|hevc|av1|vp9)\b"""), "")
+                        val digits = stripped.filter { it.isDigit() }.toIntOrNull()
+                        if (digits != null && digits in 144..4320) {
+                            values.add(digits)
+                        }
+                    }
+                }
+            }
+        }
+        return values.sortedDescending()
     }
 
     private fun fetchGogoPlayInfoStreams(subjectId: String, se: Int, ep: Int): List<MovieStream> {
@@ -1008,7 +1036,7 @@ object LookrApiClient {
                 val rawRes = sObj.optCleanString("resolutions")
                     .ifBlank { sObj.optCleanString("resolution") }
                     .ifBlank { sObj.optCleanString("quality") }
-                val resList = parseAllResolutions(rawRes, if (key == "dash") 1080 else 720)
+                val resList = parseAllResolutions(rawRes)
                 val signCookie = sObj.optCleanString("signCookie")
                 val streamHeaders = if (signCookie.isNotBlank()) {
                     mapOf("Cookie" to signCookie)
@@ -1025,11 +1053,11 @@ object LookrApiClient {
                 }
                 val baseId = sObj.optCleanString("id", "gogo_${key}_$i")
                 val codecName = sObj.optCleanString("codecName")
-                for (res in resList) {
+                if (resList.isEmpty()) {
                     out.add(
                         MovieStream(
-                            id = if (resList.size > 1) "${baseId}_${res}p" else baseId,
-                            resolution = "${res}P",
+                            id = baseId,
+                            resolution = "",
                             format = streamFormat,
                             url = streamUrl,
                             size = streamSize,
@@ -1038,6 +1066,21 @@ object LookrApiClient {
                             headers = streamHeaders
                         )
                     )
+                } else {
+                    for (res in resList) {
+                        out.add(
+                            MovieStream(
+                                id = if (resList.size > 1) "${baseId}_${res}p" else baseId,
+                                resolution = "${res}P",
+                                format = streamFormat,
+                                url = streamUrl,
+                                size = streamSize,
+                                duration = streamDuration,
+                                codecName = codecName,
+                                headers = streamHeaders
+                            )
+                        )
+                    }
                 }
             }
         }
@@ -1049,7 +1092,7 @@ object LookrApiClient {
         val targetSe = if (se < 0) 0 else se
         val targetEp = if (ep < 0) 0 else ep
 
-        for (page in 1..15) {
+        for (page in 1..40) {
             val url = "$GOGO_BFF_BASE_URL/subject/resource?subjectId=$subjectId&page=$page&perPage=20"
             val root = fetchGogoJson(url) ?: break
             if (root.optInt("code", -1) != 0) break
@@ -1068,20 +1111,48 @@ object LookrApiClient {
                 val resSize = item.optLong("size", 0L)
                 val resDuration = item.optLong("duration", 0L)
                 if (isPlaceholderOrDummyStream(resourceLink, resSize, resDuration)) continue
-                val resNum = item.optInt("resolution", 0)
-                val resStr = if (resNum > 0) "${resNum}P" else "720P"
-                matched.add(
-                    MovieStream(
-                        id = item.optString("resourceId", "res_${page}_$i"),
-                        resolution = resStr,
-                        format = if (resourceLink.contains(".m3u8")) "HLS" else if (resourceLink.contains(".mpd")) "DASH" else "MP4",
-                        url = resourceLink,
-                        size = resSize,
-                        duration = resDuration,
-                        codecName = item.optString("codecName", ""),
-                        headers = emptyMap()
+                val rawRes = item.optCleanString("resolutions")
+                    .ifBlank { item.optCleanString("resolution") }
+                    .ifBlank { item.optCleanString("quality") }
+                val resList = parseAllResolutions(rawRes)
+                val resFmt = if (resourceLink.contains(".m3u8", ignoreCase = true)) {
+                    "HLS"
+                } else if (resourceLink.contains(".mpd", ignoreCase = true)) {
+                    "DASH"
+                } else {
+                    "MP4"
+                }
+                val baseId = item.optString("resourceId", "res_${page}_$i")
+                val codec = item.optString("codecName", "")
+                if (resList.isEmpty()) {
+                    matched.add(
+                        MovieStream(
+                            id = baseId,
+                            resolution = "",
+                            format = resFmt,
+                            url = resourceLink,
+                            size = resSize,
+                            duration = resDuration,
+                            codecName = codec,
+                            headers = emptyMap()
+                        )
                     )
-                )
+                } else {
+                    for (r in resList) {
+                        matched.add(
+                            MovieStream(
+                                id = if (resList.size > 1) "${baseId}_${r}p" else baseId,
+                                resolution = "${r}P",
+                                format = resFmt,
+                                url = resourceLink,
+                                size = resSize,
+                                duration = resDuration,
+                                codecName = codec,
+                                headers = emptyMap()
+                            )
+                        )
+                    }
+                }
             }
             val pager = dataObj.optJSONObject("pager")
             val hasMore = pager?.optBoolean("hasMore", false) ?: false
@@ -1186,34 +1257,91 @@ object LookrApiClient {
                 val body = decodeResponseBody(bytes)
                 val root = JSONObject(body)
                 val dataObj = root.optJSONObject("data") ?: return emptyList()
-                val streamsArray = dataObj.optJSONArray("streams") ?: return emptyList()
 
                 val streams = mutableListOf<MovieStream>()
-                for (i in 0 until streamsArray.length()) {
-                    val sObj = streamsArray.optJSONObject(i) ?: continue
-                    val id = sObj.optString("id")
-                    val streamUrl = sObj.optString("url")
-                    val resolutions = sObj.optString("resolutions")
-                    val format = sObj.optString("format", "MP4")
-                    val size = sObj.optLong("size", 0L)
-                    val duration = sObj.optLong("duration", 0L)
-                    val codecName = sObj.optString("codecName", "")
-
-                    if (streamUrl.isNotBlank() && !isPlaceholderOrDummyStream(streamUrl, size, duration)) {
-                        streams.add(
-                            MovieStream(
-                                id = id,
-                                resolution = if (resolutions.endsWith("P", ignoreCase = true)) resolutions else "${resolutions}P",
-                                format = format,
-                                url = streamUrl,
-                                size = size,
-                                duration = duration,
-                                codecName = codecName
+                val sourceKeys = listOf(
+                    "streams" to "MP4",
+                    "downloads" to "MP4",
+                    "dash" to "DASH",
+                    "hls" to "HLS"
+                )
+                for ((key, defaultFmt) in sourceKeys) {
+                    val arr = dataObj.optJSONArray(key) ?: continue
+                    for (i in 0 until arr.length()) {
+                        val sObj = arr.optJSONObject(i) ?: continue
+                        val streamUrl = sObj.optString("url").trim()
+                        if (streamUrl.isBlank()) continue
+                        val size = sObj.optLong("size", 0L)
+                        val duration = sObj.optLong("duration", 0L)
+                        if (isPlaceholderOrDummyStream(streamUrl, size, duration)) continue
+                        val rawRes = sObj.optCleanString("resolutions")
+                            .ifBlank { sObj.optCleanString("resolution") }
+                            .ifBlank { sObj.optCleanString("quality") }
+                        val resList = parseAllResolutions(rawRes)
+                        val signCookie = sObj.optCleanString("signCookie")
+                        val streamHeaders = if (signCookie.isNotBlank()) {
+                            mapOf("Cookie" to signCookie)
+                        } else {
+                            emptyMap()
+                        }
+                        val format = sObj.optCleanString("format").ifBlank {
+                            when {
+                                streamUrl.contains(".mpd", ignoreCase = true) -> "DASH"
+                                streamUrl.contains(".m3u8", ignoreCase = true) -> "HLS"
+                                else -> defaultFmt
+                            }
+                        }
+                        val baseId = sObj.optCleanString("id", "h5_${key}_$i")
+                        val codecName = sObj.optCleanString("codecName")
+                        if (resList.isEmpty()) {
+                            streams.add(
+                                MovieStream(
+                                    id = baseId,
+                                    resolution = "",
+                                    format = format,
+                                    url = streamUrl,
+                                    size = size,
+                                    duration = duration,
+                                    codecName = codecName,
+                                    headers = streamHeaders
+                                )
                             )
-                        )
+                        } else {
+                            for (res in resList) {
+                                streams.add(
+                                    MovieStream(
+                                        id = if (resList.size > 1) "${baseId}_${res}p" else baseId,
+                                        resolution = "${res}P",
+                                        format = format,
+                                        url = streamUrl,
+                                        size = size,
+                                        duration = duration,
+                                        codecName = codecName,
+                                        headers = streamHeaders
+                                    )
+                                )
+                            }
+                        }
                     }
                 }
-                return streams
+                val sorted = streams.sortedWith(
+                    compareByDescending<MovieStream> {
+                        it.resolution.filter { c -> c.isDigit() }.toIntOrNull() ?: 0
+                    }.thenBy {
+                        if (it.format.equals("MP4", ignoreCase = true)) 0 else 1
+                    }
+                )
+                val seenRes = mutableSetOf<Int>()
+                val deduped = mutableListOf<MovieStream>()
+                for (s in sorted) {
+                    val res = s.resolution.filter { c -> c.isDigit() }.toIntOrNull() ?: 0
+                    if (res > 0) {
+                        if (seenRes.add(res)) deduped.add(s)
+                    } else {
+                        deduped.add(s)
+                    }
+                }
+                return deduped
             } catch (e: Exception) {
                 Log.e(TAG, "Error executing play call for sid=$sid, dpath=$dpath, se=$callSe, ep=$callEp", e)
                 return emptyList()

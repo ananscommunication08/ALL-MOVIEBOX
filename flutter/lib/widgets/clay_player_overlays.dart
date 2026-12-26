@@ -710,26 +710,53 @@ class _ClayShortsSettingsSheetState extends State<ClayShortsSettingsSheet> {
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: _tabIndex == 0
-                    ? _ClayMultiRowEqualGrid(
-                        labels: widget.streams.isNotEmpty
-                            ? widget.streams.map((s) => s.displayLabel).toList()
-                            : const ['720p'],
-                        selectedIndex: widget.streams.isNotEmpty
-                            ? widget.streams
-                                .indexWhere(
-                                    (s) => s.url == widget.selectedStream?.url)
-                                .clamp(0, widget.streams.length - 1)
-                            : 0,
-                        maxSingleRow: 4,
-                        itemHeight: 44,
-                        fontSize: 13.5,
-                        onTapIndex: (idx) {
-                          if (idx < widget.streams.length) {
-                            widget.onSelectStream(widget.streams[idx]);
-                          }
-                          Navigator.of(context).pop();
-                        },
-                      )
+                    ? (() {
+                        final realStreams = widget.streams
+                            .where((s) =>
+                                s.url.trim().isNotEmpty() &&
+                                s.numericResolution > 0)
+                            .toList();
+                        if (realStreams.isEmpty) {
+                          final emptyFg = clay.isDark
+                              ? clay.textSecondary
+                              : ClayPalette.playerPlum.withValues(alpha: 0.7);
+                          return SizedBox(
+                            height: 44,
+                            child: Center(
+                              child: Text(
+                                'No qualities available',
+                                style: TextStyle(
+                                  color: emptyFg,
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          );
+                        }
+                        final selIdx = realStreams
+                            .indexWhere(
+                              (s) =>
+                                  s.url == widget.selectedStream?.url &&
+                                  s.numericResolution ==
+                                      widget.selectedStream?.numericResolution,
+                            )
+                            .clamp(0, realStreams.length - 1);
+                        return _ClayMultiRowEqualGrid(
+                          labels:
+                              realStreams.map((s) => s.displayLabel).toList(),
+                          selectedIndex: selIdx,
+                          maxSingleRow: 4,
+                          itemHeight: 44,
+                          fontSize: 13.5,
+                          onTapIndex: (idx) {
+                            if (idx < realStreams.length) {
+                              widget.onSelectStream(realStreams[idx]);
+                            }
+                            Navigator.of(context).pop();
+                          },
+                        );
+                      })()
                     : _ClayMultiRowEqualGrid(
                         labels: dubLabels,
                         selectedIndex: widget.selectedDubIndex
@@ -903,13 +930,18 @@ class _ClayLandscapeSettingsPanelState
     final sheetBg =
         clay.isDark ? clay.surfaceElevated : ClayPalette.playerLavender;
     final wellBg = clay.isDark ? clay.canvasDeep : ClayPalette.playerLavenderDeep;
-    final qualityList = widget.streams;
-    final qualityLabels = qualityList.isNotEmpty
-        ? qualityList.map((s) => s.displayLabel).toList()
-        : const ['720p'];
+    final qualityList = widget.streams
+        .where((s) => s.url.trim().isNotEmpty && s.numericResolution > 0)
+        .toList();
+    final qualityLabels = qualityList.map((s) => s.displayLabel).toList();
     final selectedQualityIdx = qualityList.isNotEmpty
         ? qualityList
-            .indexWhere((s) => s.url == widget.selectedStream?.url)
+            .indexWhere(
+              (s) =>
+                  s.url == widget.selectedStream?.url &&
+                  s.numericResolution ==
+                      widget.selectedStream?.numericResolution,
+            )
             .clamp(0, qualityList.length - 1)
         : 0;
     final dubLabels = widget.dubs.isNotEmpty
@@ -949,18 +981,35 @@ class _ClayLandscapeSettingsPanelState
               borderRadius: BorderRadius.circular(8),
             ),
             child: _tabIndex == 0
-                ? _ClayMultiRowEqualGrid(
-                    labels: qualityLabels,
-                    selectedIndex: selectedQualityIdx,
-                    maxSingleRow: 6,
-                    itemHeight: 42,
-                    fontSize: 13.5,
-                    onTapIndex: (idx) {
-                      if (idx < qualityList.length) {
-                        widget.onSelectStream(qualityList[idx]);
-                      }
-                    },
-                  )
+                ? (qualityLabels.isEmpty
+                    ? SizedBox(
+                        height: 42,
+                        child: Center(
+                          child: Text(
+                            'No qualities available',
+                            style: TextStyle(
+                              color: clay.isDark
+                                  ? clay.textSecondary
+                                  : ClayPalette.playerPlum
+                                      .withValues(alpha: 0.7),
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      )
+                    : _ClayMultiRowEqualGrid(
+                        labels: qualityLabels,
+                        selectedIndex: selectedQualityIdx,
+                        maxSingleRow: 6,
+                        itemHeight: 42,
+                        fontSize: 13.5,
+                        onTapIndex: (idx) {
+                          if (idx < qualityList.length) {
+                            widget.onSelectStream(qualityList[idx]);
+                          }
+                        },
+                      ))
                 : _ClayMultiRowEqualGrid(
                     labels: dubLabels,
                     selectedIndex:

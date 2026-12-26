@@ -872,23 +872,23 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
 
   List<String> get _qualityLabels {
     final agg = _aggregatedQualityStreams;
-    if (agg.isNotEmpty) {
-      return agg.map((s) {
-        final n = s.numericResolution;
-        return n > 0 ? '${n}p' : s.displayLabel;
-      }).toList();
-    }
-    return const ['1080p', '720p', '540p', '480p'];
+    return agg
+        .where((s) => s.numericResolution > 0)
+        .map((s) => '${s.numericResolution}p')
+        .toList();
   }
 
   String get _activeQualityLabel {
     final labels = _qualityLabels;
+    if (labels.isEmpty) return '';
     return labels[_selectedQualityIndex.clamp(0, labels.length - 1)];
   }
 
   int get _activeQualityNumeric {
-    final norm = MovieStream.normalizeResolutionDigits(_activeQualityLabel);
-    return int.tryParse(norm) ?? 720;
+    final lbl = _activeQualityLabel;
+    if (lbl.isEmpty) return 0;
+    final norm = MovieStream.normalizeResolutionDigits(lbl);
+    return int.tryParse(norm) ?? 0;
   }
 
   MovieStream? get _activeStream {
@@ -1484,7 +1484,9 @@ class _DownloadPickerScreenState extends State<DownloadPickerScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        '$_activeTitle$langTag • ${_activeQualityLabel.toLowerCase()}',
+                        _activeQualityLabel.isNotEmpty
+                            ? '$_activeTitle$langTag • ${_activeQualityLabel.toLowerCase()}'
+                            : '$_activeTitle$langTag',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(

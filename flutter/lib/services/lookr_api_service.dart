@@ -1247,16 +1247,51 @@ class LookrApiService {
     return out;
   }
 
-  static List<int> _parseAllResolutions(String rawRes, {int fallback = 720}) {
+  static List<int> _parseAllResolutions(String rawRes) {
     final values = <int>{};
-    for (final part in rawRes.split(RegExp(r'[,/| ]+'))) {
-      final digits = part.replaceAll(RegExp(r'\D'), '');
-      final val = int.tryParse(digits);
-      if (val != null && val >= 144 && val <= 4320) {
-        values.add(val);
+    if (rawRes.trim().isEmpty) return const [];
+    for (final part in rawRes.split(RegExp(r'[,/|;]+'))) {
+      final clean = part.trim();
+      if (clean.isEmpty) continue;
+      final dimMatch = RegExp(r'(\d+)\s*[xX×]\s*(\d+)').firstMatch(clean);
+      if (dimMatch != null) {
+        final w = int.tryParse(dimMatch.group(1) ?? '') ?? 0;
+        final h = int.tryParse(dimMatch.group(2) ?? '') ?? 0;
+        final shortSide = w < h ? w : h;
+        if (shortSide >= 144 && shortSide <= 4320) {
+          values.add(shortSide);
+          continue;
+        }
+      }
+      final lower = clean.toLowerCase();
+      if (RegExp(r'\b(?:8\s*k|fuhd)\b').hasMatch(lower)) {
+        values.add(4320);
+      } else if (RegExp(r'\b(?:4\s*k|uhd|ultra\s*hd)\b').hasMatch(lower)) {
+        values.add(2160);
+      } else if (RegExp(r'\b(?:2\s*k|w?qhd)\b').hasMatch(lower)) {
+        values.add(1440);
+      } else if (RegExp(r'\b(?:fhd|full\s*hd)\b').hasMatch(lower)) {
+        values.add(1080);
+      } else if (RegExp(r'\bhd\b').hasMatch(lower) &&
+          !RegExp(r'\d{3,4}').hasMatch(lower)) {
+        values.add(720);
+      } else {
+        for (final sub in clean.split(RegExp(r'\s+'))) {
+          final stripped = sub.replaceAll(
+            RegExp(
+              r'\b(?:x264|x265|h\.?264|h\.?265|hevc|av1|vp9)\b',
+              caseSensitive: false,
+            ),
+            '',
+          );
+          final val = int.tryParse(stripped.replaceAll(RegExp(r'\D'), ''));
+          if (val != null && val >= 144 && val <= 4320) {
+            values.add(val);
+          }
+        }
       }
     }
-    if (values.isEmpty) return [fallback];
+    if (values.isEmpty) return const [];
     final sorted = values.toList()..sort((a, b) => b.compareTo(a));
     return sorted;
   }
@@ -1314,10 +1349,7 @@ class LookrApiService {
             : (_optCleanString(sObj, 'resolution').isNotEmpty
                 ? _optCleanString(sObj, 'resolution')
                 : _optCleanString(sObj, 'quality'));
-        final resList = _parseAllResolutions(
-          rawRes,
-          fallback: key == 'dash' ? 1080 : 720,
-        );
+        final resList = _parseAllResolutions(rawRes);
         final signCookie = _optCleanString(sObj, 'signCookie');
         final streamHeaders = signCookie.isNotEmpty
             ? <String, String>{'Cookie': signCookie}
@@ -1333,11 +1365,11 @@ class LookrApiService {
         final baseId = _optCleanString(sObj, 'id', fallback: 'gogo_${key}_$i');
         final codecName = _optCleanString(sObj, 'codecName');
 
-        for (final res in resList) {
+        if (resList.isEmpty) {
           out.add(
             MovieStream(
-              id: resList.length > 1 ? '${baseId}_${res}p' : baseId,
-              resolution: '$res',
+              id: baseId,
+              resolution: '',
               format: format,
               url: streamUrl,
               size: sizeVal,
@@ -1346,6 +1378,21 @@ class LookrApiService {
               headers: streamHeaders,
             ),
           );
+        } else {
+          for (final res in resList) {
+            out.add(
+              MovieStream(
+                id: resList.length > 1 ? '${baseId}_${res}p' : baseId,
+                resolution: '$res',
+                format: format,
+                url: streamUrl,
+                size: sizeVal,
+                duration: durVal,
+                codecName: codecName,
+                headers: streamHeaders,
+              ),
+            );
+          }
         }
       }
     }
@@ -1361,7 +1408,7 @@ class LookrApiService {
     final targetSe = se < 0 ? 0 : se;
     final targetEp = ep < 0 ? 0 : ep;
 
-    for (var page = 1; page <= 15; page++) {
+    for (var page = 1; page <= 40; page++) {
       final uri = Uri.parse('$_gogoBffBaseUrl/subject/resource').replace(
         queryParameters: {
           'subjectId': subjectId,
@@ -1402,24 +1449,45 @@ class LookrApiService {
         )) {
           continue;
         }
-        final resNum = item['resolution'] is int
-            ? item['resolution'] as int
-            : (int.tryParse('${item['resolution'] ?? 0}') ?? 0);
-        final resStr = resNum > 0 ? '$resNum' : '720';
+        final rawRes = _optCleanString(item, 'resolutions').isNotEmpty
+            ? _optCleanString(item, 'resolutions')
+            : (_optCleanString(item, 'resolution').isNotEmpty
+                ? _optCleanString(item, 'resolution')
+                : _optCleanString(item, 'quality'));
+        final resList = _parseAllResolutions(rawRes);
         final lowerLink = resourceLink.toLowerCase();
-        matched.add(
-          MovieStream(
-            id: _optCleanString(item, 'resourceId', fallback: 'res_${page}_$i'),
-            resolution: resStr,
-            format: lowerLink.contains('.m3u8')
-                ? 'HLS'
-                : (lowerLink.contains('.mpd') ? 'DASH' : 'MP4'),
-            url: resourceLink,
-            size: sizeVal,
-            duration: durVal,
-            codecName: _optCleanString(item, 'codecName'),
-          ),
-        );
+        final fmt = lowerLink.contains('.m3u8')
+            ? 'HLS'
+            : (lowerLink.contains('.mpd') ? 'DASH' : 'MP4');
+        final baseId = _optCleanString(item, 'resourceId', fallback: 'res_${page}_$i');
+        final codecName = _optCleanString(item, 'codecName');
+        if (resList.isEmpty) {
+          matched.add(
+            MovieStream(
+              id: baseId,
+              resolution: '',
+              format: fmt,
+              url: resourceLink,
+              size: sizeVal,
+              duration: durVal,
+              codecName: codecName,
+            ),
+          );
+        } else {
+          for (final res in resList) {
+            matched.add(
+              MovieStream(
+                id: resList.length > 1 ? '${baseId}_${res}p' : baseId,
+                resolution: '$res',
+                format: fmt,
+                url: resourceLink,
+                size: sizeVal,
+                duration: durVal,
+                codecName: codecName,
+              ),
+            );
+          }
+        }
       }
 
       final pager = data['pager'];
@@ -1528,35 +1596,55 @@ class LookrApiService {
             )) {
               continue;
             }
-            final rawRes = (sRaw['resolutions'] ??
-                    sRaw['resolution'] ??
-                    sRaw['quality'] ??
-                    '720')
-                .toString();
-            final normRes = MovieStream.normalizeResolutionDigits(rawRes);
+            final rawRes = _optCleanString(sRaw, 'resolutions').isNotEmpty
+                ? _optCleanString(sRaw, 'resolutions')
+                : (_optCleanString(sRaw, 'resolution').isNotEmpty
+                    ? _optCleanString(sRaw, 'resolution')
+                    : _optCleanString(sRaw, 'quality'));
+            final resList = _parseAllResolutions(rawRes);
             final signCookie = _optCleanString(sRaw, 'signCookie');
             final streamHeaders = signCookie.isNotEmpty
                 ? <String, String>{'Cookie': signCookie}
                 : const <String, String>{};
-            streams.add(
-              MovieStream(
-                id: (sRaw['id'] ?? '${defaultFormat.toLowerCase()}_$i')
-                    .toString(),
-                resolution: normRes.isNotEmpty ? normRes : '720',
-                format: (sRaw['format'] ??
-                        (url.toLowerCase().contains('.m3u8')
-                            ? 'HLS'
-                            : (url.toLowerCase().contains('.mpd')
-                                ? 'DASH'
-                                : defaultFormat)))
-                    .toString(),
-                url: url,
-                size: sizeVal,
-                duration: durVal,
-                codecName: (sRaw['codecName'] ?? '').toString(),
-                headers: streamHeaders,
-              ),
-            );
+            final fmt = (sRaw['format'] ??
+                    (url.toLowerCase().contains('.m3u8')
+                        ? 'HLS'
+                        : (url.toLowerCase().contains('.mpd')
+                            ? 'DASH'
+                            : defaultFormat)))
+                .toString();
+            final baseId = (sRaw['id'] ?? '${defaultFormat.toLowerCase()}_$i')
+                .toString();
+            final codecName = (sRaw['codecName'] ?? '').toString();
+            if (resList.isEmpty) {
+              streams.add(
+                MovieStream(
+                  id: baseId,
+                  resolution: '',
+                  format: fmt,
+                  url: url,
+                  size: sizeVal,
+                  duration: durVal,
+                  codecName: codecName,
+                  headers: streamHeaders,
+                ),
+              );
+            } else {
+              for (final res in resList) {
+                streams.add(
+                  MovieStream(
+                    id: resList.length > 1 ? '${baseId}_${res}p' : baseId,
+                    resolution: '$res',
+                    format: fmt,
+                    url: url,
+                    size: sizeVal,
+                    duration: durVal,
+                    codecName: codecName,
+                    headers: streamHeaders,
+                  ),
+                );
+              }
+            }
           }
         }
 

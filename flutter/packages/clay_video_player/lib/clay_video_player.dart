@@ -39,6 +39,7 @@ class ClayVideoValue {
     this.keepScreenOn = false,
     this.errorDescription,
     this.isDecoderError = false,
+    this.availableVideoHeights = const [],
   });
 
   final Duration duration;
@@ -55,6 +56,7 @@ class ClayVideoValue {
   final bool keepScreenOn;
   final String? errorDescription;
   final bool isDecoderError;
+  final List<int> availableVideoHeights;
 
   bool get hasError =>
       errorDescription != null && errorDescription!.isNotEmpty;
@@ -82,6 +84,7 @@ class ClayVideoValue {
     String? errorDescription,
     bool clearError = false,
     bool? isDecoderError,
+    List<int>? availableVideoHeights,
   }) {
     return ClayVideoValue(
       duration: duration ?? this.duration,
@@ -101,6 +104,8 @@ class ClayVideoValue {
           clearError ? null : (errorDescription ?? this.errorDescription),
       isDecoderError:
           clearError ? false : (isDecoderError ?? this.isDecoderError),
+      availableVideoHeights:
+          availableVideoHeights ?? this.availableVideoHeights,
     );
   }
 }
@@ -208,12 +213,24 @@ class ClayVideoController extends ValueNotifier<ClayVideoValue> {
           final hasVideoTrack = evt['hasVideoTrack'] as bool? ?? true;
           final hasSelectedVideoTrack =
               evt['hasSelectedVideoTrack'] as bool? ?? true;
+          final rawTracks = evt['videoTracks'];
+          final parsedHeights = <int>[];
+          if (rawTracks is List) {
+            for (final item in rawTracks) {
+              final h = (item as num?)?.toInt() ?? 0;
+              if (h >= 144 && h <= 4320 && !parsedHeights.contains(h)) {
+                parsedHeights.add(h);
+              }
+            }
+            parsedHeights.sort((a, b) => b.compareTo(a));
+          }
           value = value.copyWith(
             isInitialized: true,
             size: Size(w, h),
             duration: Duration(milliseconds: durMs < 0 ? 0 : durMs),
             hasVideoTrack: hasVideoTrack,
             hasSelectedVideoTrack: hasSelectedVideoTrack,
+            availableVideoHeights: parsedHeights,
             clearError: true,
           );
           if (!initCompleter.isCompleted) {
@@ -224,6 +241,21 @@ class ClayVideoController extends ValueNotifier<ClayVideoValue> {
           final h = (evt['height'] as num?)?.toDouble() ?? 0.0;
           if (w > 0 && h > 0) {
             value = value.copyWith(size: Size(w, h));
+          }
+        } else if (type == 'videoTracks') {
+          final rawTracks = evt['heights'];
+          if (rawTracks is List) {
+            final parsedHeights = <int>[];
+            for (final item in rawTracks) {
+              final h = (item as num?)?.toInt() ?? 0;
+              if (h >= 144 && h <= 4320 && !parsedHeights.contains(h)) {
+                parsedHeights.add(h);
+              }
+            }
+            parsedHeights.sort((a, b) => b.compareTo(a));
+            if (parsedHeights.isNotEmpty) {
+              value = value.copyWith(availableVideoHeights: parsedHeights);
+            }
           }
         } else if (type == 'state') {
           final posMs = (evt['positionMs'] as num?)?.toInt() ?? 0;
