@@ -21,15 +21,19 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.xmlpull.v1.XmlPullParser
 import java.io.BufferedInputStream
+import java.io.BufferedOutputStream
 import java.io.File
 import java.io.FileOutputStream
+import java.io.RandomAccessFile
 import java.io.StringReader
 import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URL
 import java.nio.ByteBuffer
+import java.util.concurrent.Callable
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicLong
 import javax.crypto.Cipher
 import javax.crypto.spec.IvParameterSpec
 import javax.crypto.spec.SecretKeySpec
@@ -300,11 +304,34 @@ class DownloadForegroundService : Service() {
     }
 
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val executor = Executors.newFixedThreadPool(2)
+    private val executor = Executors.newFixedThreadPool(4)
+    private val segmentExecutor = Executors.newFixedThreadPool(8)
     private val pausedOrRemovedIds = ConcurrentHashMap.newKeySet<String>()
     private val activeConnections = ConcurrentHashMap<String, HttpURLConnection>()
+    private val taskConnections = ConcurrentHashMap<String, MutableSet<HttpURLConnection>>()
     private lateinit var notificationManager: NotificationManager
     private var lastNotificationUpdateMs: Long = 0L
+
+    private fun registerConn(taskId: String, conn: HttpURLConnection) {
+        activeConnections[taskId] = conn
+        val set = taskConnections.getOrPut(taskId) { ConcurrentHashMap.newKeySet() }
+        set.add(conn)
+    }
+
+    private fun unregisterConn(taskId: String, conn: HttpURLConnection?) {
+        if (conn == null) return
+        taskConnections[taskId]?.remove(conn)
+        if (activeConnections[taskId] === conn) {
+            activeConnections.remove(taskId)
+        }
+    }
+
+    private fun abortTaskConnections(taskId: String) {
+        try { activeConnections.remove(taskId)?.disconnect() } catch (_: Exception) {}
+        taskConnections.remove(taskId)?.forEach { c ->
+            try { c.disconnect() } catch (_: Exception) {}
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -394,9 +421,7 @@ class DownloadForegroundService : Service() {
                 val taskId = intent.getStringExtra(EXTRA_TASK_ID) ?: ""
                 if (taskId.isNotEmpty()) {
                     pausedOrRemovedIds.add(taskId)
-                    try {
-                        activeConnections.remove(taskId)?.disconnect()
-                    } catch (_: Exception) {}
+                    abortTaskConnections(taskId)
                     synchronized(lock) {
                         ensureLoadedLocked(this)
                         persistedTasks.firstOrNull { it.id == taskId }?.let {
@@ -439,9 +464,7 @@ class DownloadForegroundService : Service() {
                 val taskId = intent.getStringExtra(EXTRA_TASK_ID) ?: ""
                 if (taskId.isNotEmpty()) {
                     pausedOrRemovedIds.add(taskId)
-                    try {
-                        activeConnections.remove(taskId)?.disconnect()
-                    } catch (_: Exception) {}
+                    abortTaskConnections(taskId)
                     val pathsToDelete = mutableListOf<String>()
                     synchronized(lock) {
                         ensureLoadedLocked(this)
@@ -479,6 +502,7 @@ class DownloadForegroundService : Service() {
 
     override fun onDestroy() {
         executor.shutdownNow()
+        segmentExecutor.shutdownNow()
         super.onDestroy()
     }
 
@@ -921,6 +945,44 @@ class DownloadForegroundService : Service() {
         var overrideUa: String? = null
         var disableRange = false
 
+        // Fast path: 8-connection parallel HTTP Range download for fresh MP4 files >= 2 MB
+        if (!append && existingBytes == 0L) {
+            val fastBytes = tryParallelRangeDownload(
+                taskId = task.id,
+                startUrl = url,
+                baseHeaders = baseHeaders,
+                extraHeaders = extraHeaders,
+                targetFile = targetFile,
+                onProgress = { got, total ->
+                    updateTaskByteProgress(
+                        task = task,
+                        baseBytes = baseBytes,
+                        currentReceived = got,
+                        currentTotalOrEstimate = total,
+                        completedEpIndex = completedEpIndex,
+                        totalEpisodesCount = totalEpisodesCount,
+                    )
+                    if (total > 0L) {
+                        onFraction((got.toDouble() / total.toDouble()).coerceIn(0.0, 0.99))
+                    }
+                },
+            )
+            if (fastBytes != null && fastBytes > 0L) {
+                if (!pausedOrRemovedIds.contains(task.id)) {
+                    updateTaskByteProgress(
+                        task = task,
+                        baseBytes = baseBytes,
+                        currentReceived = fastBytes,
+                        currentTotalOrEstimate = fastBytes,
+                        completedEpIndex = completedEpIndex,
+                        totalEpisodesCount = totalEpisodesCount,
+                    )
+                }
+                return fastBytes
+            }
+            if (pausedOrRemovedIds.contains(task.id)) return 0L
+        }
+
         for (attempt in 1..5) {
             if (pausedOrRemovedIds.contains(task.id)) return received
 
@@ -939,7 +1001,7 @@ class DownloadForegroundService : Service() {
                     overrideUserAgent = overrideUa,
                 )
                 conn = openedConn
-                activeConnections[task.id] = openedConn
+                registerConn(task.id, openedConn)
 
                 val code = openedConn.responseCode
                 if ((code == 416 || code == 400) && existingBytes > 0L) {
@@ -969,7 +1031,7 @@ class DownloadForegroundService : Service() {
                     throw IllegalStateException("Unsupported content type: $ct")
                 }
                 if (ct.contains("dash+xml")) {
-                    activeConnections.remove(task.id)
+                    unregisterConn(task.id, openedConn)
                     try { openedConn.disconnect() } catch (_: Exception) {}
                     conn = null
                     return downloadDashAsMp4(
@@ -984,7 +1046,7 @@ class DownloadForegroundService : Service() {
                     )
                 }
                 if (ct.contains("mpegurl") || ct.contains("m3u")) {
-                    activeConnections.remove(task.id)
+                    unregisterConn(task.id, openedConn)
                     try { openedConn.disconnect() } catch (_: Exception) {}
                     conn = null
                     return downloadHlsAsMp4(
@@ -1031,26 +1093,26 @@ class DownloadForegroundService : Service() {
                     )
                 }
 
-                val buf = ByteArray(64 * 1024)
-                BufferedInputStream(openedConn.inputStream, 64 * 1024).use { input ->
-                    FileOutputStream(targetFile, useAppend).use { out ->
+                val buf = ByteArray(256 * 1024)
+                BufferedInputStream(openedConn.inputStream, 256 * 1024).use { input ->
+                    BufferedOutputStream(FileOutputStream(targetFile, useAppend), 256 * 1024).use { out ->
                         while (!pausedOrRemovedIds.contains(task.id)) {
                             val read = input.read(buf)
                             if (read == -1) break
                             out.write(buf, 0, read)
                             received += read
-                            updateTaskByteProgress(
-                                task = task,
-                                baseBytes = baseBytes,
-                                currentReceived = received,
-                                currentTotalOrEstimate = expectedTotalLen,
-                                completedEpIndex = completedEpIndex,
-                                totalEpisodesCount = totalEpisodesCount,
-                            )
                             val now = System.currentTimeMillis()
-                            if (now - lastEmitMs >= 300L) {
+                            if (now - lastEmitMs >= 250L) {
                                 lastEmitMs = now
-                                if (received - lastPersistBytes >= 512 * 1024) {
+                                updateTaskByteProgress(
+                                    task = task,
+                                    baseBytes = baseBytes,
+                                    currentReceived = received,
+                                    currentTotalOrEstimate = expectedTotalLen,
+                                    completedEpIndex = completedEpIndex,
+                                    totalEpisodesCount = totalEpisodesCount,
+                                )
+                                if (received - lastPersistBytes >= 2L * 1024 * 1024) {
                                     lastPersistBytes = received
                                     synchronized(lock) {
                                         writeIndexLocked(this)
@@ -1069,7 +1131,7 @@ class DownloadForegroundService : Service() {
             } catch (e: Exception) {
                 streamError = e
             } finally {
-                activeConnections.remove(task.id)
+                unregisterConn(task.id, conn)
                 try { conn?.disconnect() } catch (_: Exception) {}
             }
 
@@ -1406,61 +1468,82 @@ class DownloadForegroundService : Service() {
         progressSpan: Double,
         onProgress: (Double, Long) -> Unit,
     ): Pair<List<File>, Long> {
-        val keyCache = mutableMapOf<String, ByteArray>()
-        val initCache = mutableMapOf<String, ByteArray>()
+        val keyCache = ConcurrentHashMap<String, ByteArray>()
+        val initCache = ConcurrentHashMap<String, ByteArray>()
         val chunkFiles = mutableListOf<File>()
         var currentGroup = -1
-        var currentOut: FileOutputStream? = null
+        var currentOut: BufferedOutputStream? = null
         var received = 0L
+        var lastEmitMs = 0L
+        val batchSize = 8
 
         try {
-            for (idx in segments.indices) {
-                if (pausedOrRemovedIds.contains(task.id)) break
-                val seg = segments[idx]
-                if (seg.discontinuityGroup != currentGroup || currentOut == null) {
-                    currentOut?.flush()
-                    currentOut?.close()
-                    currentGroup = seg.discontinuityGroup
-                    val chunkFile = File(tempDir, "${prefix}_$currentGroup.bin")
-                    chunkFiles.add(chunkFile)
-                    currentOut = FileOutputStream(chunkFile, false)
+            var offset = 0
+            while (offset < segments.size && !pausedOrRemovedIds.contains(task.id)) {
+                val endIdx = minOf(offset + batchSize, segments.size)
+                val batch = segments.subList(offset, endIdx)
 
-                    val mapUrl = seg.initMapUrl
-                    if (!mapUrl.isNullOrEmpty()) {
-                        val mapKey = "$mapUrl|${seg.initMapRangeStart}|${seg.initMapRangeEnd}"
-                        val mapBytes = initCache[mapKey] ?: fetchBytesWithRetry(
+                val futures = batch.map { seg ->
+                    segmentExecutor.submit(Callable {
+                        if (pausedOrRemovedIds.contains(task.id)) return@Callable ByteArray(0)
+                        var data = fetchBytesWithRetry(
                             taskId = task.id,
-                            uriStr = mapUrl,
+                            uriStr = seg.url,
                             headers = headers,
-                            rangeStart = seg.initMapRangeStart,
-                            rangeEnd = seg.initMapRangeEnd,
-                        ).also { initCache[mapKey] = it }
-                        currentOut.write(mapBytes)
-                        received += mapBytes.size
-                    }
+                            rangeStart = seg.rangeStart,
+                            rangeEnd = seg.rangeEnd,
+                        )
+                        if (seg.keyMethod == "AES-128" && !seg.keyUri.isNullOrEmpty()) {
+                            val keyBytes = keyCache[seg.keyUri]
+                                ?: fetchBytesWithRetry(task.id, seg.keyUri, headers).also {
+                                    keyCache[seg.keyUri] = it
+                                }
+                            val iv = seg.explicitIv ?: sequenceIv(seg.mediaSeqIndex)
+                            val cipher = Cipher.getInstance("AES/CBC/PKCS5Padding")
+                            cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(keyBytes, "AES"), IvParameterSpec(iv))
+                            data = cipher.doFinal(data)
+                        }
+                        data
+                    })
                 }
 
-                var data = fetchBytesWithRetry(
-                    taskId = task.id,
-                    uriStr = seg.url,
-                    headers = headers,
-                    rangeStart = seg.rangeStart,
-                    rangeEnd = seg.rangeEnd,
-                )
-                if (seg.keyMethod == "AES-128" && !seg.keyUri.isNullOrEmpty()) {
-                    val keyBytes = keyCache[seg.keyUri]
-                        ?: fetchBytesWithRetry(task.id, seg.keyUri, headers).also {
-                            keyCache[seg.keyUri] = it
+                for (j in batch.indices) {
+                    val data = futures[j].get()
+                    if (pausedOrRemovedIds.contains(task.id)) break
+                    val seg = batch[j]
+                    if (seg.discontinuityGroup != currentGroup || currentOut == null) {
+                        currentOut?.flush()
+                        currentOut?.close()
+                        currentGroup = seg.discontinuityGroup
+                        val chunkFile = File(tempDir, "${prefix}_$currentGroup.bin")
+                        chunkFiles.add(chunkFile)
+                        currentOut = BufferedOutputStream(FileOutputStream(chunkFile, false), 256 * 1024)
+
+                        val mapUrl = seg.initMapUrl
+                        if (!mapUrl.isNullOrEmpty()) {
+                            val mapKey = "$mapUrl|${seg.initMapRangeStart}|${seg.initMapRangeEnd}"
+                            val mapBytes = initCache[mapKey] ?: fetchBytesWithRetry(
+                                taskId = task.id,
+                                uriStr = mapUrl,
+                                headers = headers,
+                                rangeStart = seg.initMapRangeStart,
+                                rangeEnd = seg.initMapRangeEnd,
+                            ).also { initCache[mapKey] = it }
+                            currentOut?.write(mapBytes)
+                            received += mapBytes.size
                         }
-                    val iv = seg.explicitIv ?: sequenceIv(seg.mediaSeqIndex)
-                    val cipher = Cipher.getInstance("AES/CBC/PKCS5Padding")
-                    cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(keyBytes, "AES"), IvParameterSpec(iv))
-                    data = cipher.doFinal(data)
+                    }
+                    currentOut?.write(data)
+                    received += data.size
                 }
-                currentOut.write(data)
-                received += data.size
-                val frac = progressBase + (((idx + 1).toDouble() / segments.size.toDouble()) * progressSpan)
-                onProgress(frac.coerceIn(0.0, 0.99), received)
+
+                offset = endIdx
+                val now = System.currentTimeMillis()
+                if (now - lastEmitMs >= 200L || offset >= segments.size) {
+                    lastEmitMs = now
+                    val frac = progressBase + ((offset.toDouble() / segments.size.toDouble()) * progressSpan)
+                    onProgress(frac.coerceIn(0.0, 0.99), received)
+                }
             }
             currentOut?.flush()
         } finally {
@@ -2440,6 +2523,190 @@ class DownloadForegroundService : Service() {
         return null to emptyList()
     }
 
+    private fun parseContentRangeTotal(contentRange: String?): Long {
+        if (contentRange.isNullOrBlank()) return -1L
+        val slash = contentRange.lastIndexOf('/')
+        if (slash < 0 || slash >= contentRange.length - 1) return -1L
+        val raw = contentRange.substring(slash + 1).trim()
+        return if (raw == "*") -1L else raw.toLongOrNull() ?: -1L
+    }
+
+    /**
+     * Multi-connection parallel HTTP Range downloader (up to 8 concurrent streams) writing
+     * directly to exact byte offsets via FileChannel. Returns total bytes downloaded, or null
+     * if the server doesn't support byte ranges or the file is too small (< 2 MB).
+     */
+    private fun tryParallelRangeDownload(
+        taskId: String,
+        startUrl: String,
+        baseHeaders: Map<String, String>,
+        extraHeaders: Map<String, String>,
+        targetFile: File,
+        onProgress: (Long, Long) -> Unit,
+    ): Long? {
+        var resolvedUrl = startUrl
+        var totalLen = -1L
+        var useMinimal = false
+        var useUa: String? = null
+        var probeOk = false
+
+        for (pAttempt in 1..2) {
+            if (pausedOrRemovedIds.contains(taskId)) return 0L
+            var probeConn: HttpURLConnection? = null
+            try {
+                val (finalUrl, opened) = openConnectionFollowingRedirects(
+                    startUrl = startUrl,
+                    baseHeaders = baseHeaders,
+                    extraHeaders = extraHeaders,
+                    rangeHeader = "bytes=0-0",
+                    connectTimeoutMs = 12000,
+                    readTimeoutMs = 15000,
+                    forceMinimalHeaders = useMinimal,
+                    overrideUserAgent = useUa,
+                )
+                probeConn = opened
+                registerConn(taskId, opened)
+                val code = opened.responseCode
+                if (code == 403 || code == 428 || code == 429) {
+                    if (!useMinimal) useMinimal = true else useUa = "ktor-client"
+                    continue
+                }
+                val ct = (opened.contentType ?: "").lowercase()
+                if (ct.contains("dash+xml") || ct.contains("mpegurl") || ct.contains("m3u") || ct.contains("text/html")) {
+                    return null
+                }
+                if (code == HttpURLConnection.HTTP_PARTIAL) {
+                    totalLen = parseContentRangeTotal(opened.getHeaderField("Content-Range"))
+                    if (totalLen >= 2L * 1024 * 1024) {
+                        resolvedUrl = finalUrl
+                        probeOk = true
+                    }
+                }
+                break
+            } catch (_: Exception) {
+                return null
+            } finally {
+                unregisterConn(taskId, probeConn)
+                try { probeConn?.disconnect() } catch (_: Exception) {}
+            }
+        }
+
+        if (!probeOk || totalLen < 2L * 1024 * 1024) return null
+
+        val workers = if (totalLen >= 8L * 1024 * 1024) 8 else 4
+        val chunkSize = (totalLen + workers - 1L) / workers
+        val parent = targetFile.parentFile
+        if (parent != null && !parent.exists()) parent.mkdirs()
+
+        val downloaded = AtomicLong(0L)
+        val lastEmitMs = AtomicLong(0L)
+        var raf: RandomAccessFile? = null
+        try {
+            if (targetFile.exists()) targetFile.delete()
+            raf = RandomAccessFile(targetFile, "rw")
+            raf.setLength(totalLen)
+            val channel = raf.channel
+
+            val futures = (0 until workers).mapNotNull { idx ->
+                val start = idx.toLong() * chunkSize
+                if (start >= totalLen) return@mapNotNull null
+                val end = minOf(totalLen - 1L, start + chunkSize - 1L)
+                segmentExecutor.submit(Callable {
+                    var pos = start
+                    var minHdr = useMinimal
+                    var uaHdr = useUa
+                    var lastErr: Exception? = null
+                    val buf = ByteArray(256 * 1024)
+                    for (attempt in 1..4) {
+                        if (pausedOrRemovedIds.contains(taskId)) return@Callable true
+                        if (pos > end) return@Callable true
+                        var conn: HttpURLConnection? = null
+                        try {
+                            val (_, opened) = openConnectionFollowingRedirects(
+                                startUrl = resolvedUrl,
+                                baseHeaders = baseHeaders,
+                                extraHeaders = extraHeaders,
+                                rangeHeader = "bytes=$pos-$end",
+                                connectTimeoutMs = 15000,
+                                readTimeoutMs = 25000,
+                                forceMinimalHeaders = minHdr,
+                                overrideUserAgent = uaHdr,
+                            )
+                            conn = opened
+                            registerConn(taskId, opened)
+                            val code = opened.responseCode
+                            if (code == 403 || code == 428 || code == 429) {
+                                if (!minHdr) minHdr = true else uaHdr = "ktor-client"
+                                throw IllegalStateException("HTTP $code")
+                            }
+                            if (code != HttpURLConnection.HTTP_PARTIAL && !(code == HttpURLConnection.HTTP_OK && start == 0L && end == totalLen - 1L)) {
+                                throw IllegalStateException("Range HTTP $code")
+                            }
+                            BufferedInputStream(opened.inputStream, 256 * 1024).use { inp ->
+                                while (!pausedOrRemovedIds.contains(taskId) && pos <= end) {
+                                    val maxRead = minOf(buf.size.toLong(), end - pos + 1L).toInt()
+                                    val n = inp.read(buf, 0, maxRead)
+                                    if (n == -1) break
+                                    val bb = ByteBuffer.wrap(buf, 0, n)
+                                    var off = pos
+                                    while (bb.hasRemaining()) {
+                                        off += channel.write(bb, off)
+                                    }
+                                    pos += n
+                                    val got = downloaded.addAndGet(n.toLong())
+                                    val now = System.currentTimeMillis()
+                                    val prev = lastEmitMs.get()
+                                    if (now - prev >= 220L && lastEmitMs.compareAndSet(prev, now)) {
+                                        onProgress(got, totalLen)
+                                    }
+                                }
+                            }
+                            if (pos > end) return@Callable true
+                            lastErr = IllegalStateException("Truncated range chunk")
+                        } catch (e: Exception) {
+                            lastErr = e
+                            if (attempt < 4 && !pausedOrRemovedIds.contains(taskId)) {
+                                try { Thread.sleep(250L * attempt) } catch (_: InterruptedException) {}
+                            }
+                        } finally {
+                            unregisterConn(taskId, conn)
+                            try { conn?.disconnect() } catch (_: Exception) {}
+                        }
+                    }
+                    if (!pausedOrRemovedIds.contains(taskId) && pos <= end) {
+                        throw (lastErr ?: IllegalStateException("Parallel chunk failed"))
+                    }
+                    true
+                })
+            }
+
+            var anyFailed = false
+            for (f in futures) {
+                try {
+                    f.get()
+                } catch (_: Exception) {
+                    anyFailed = true
+                }
+            }
+            if (pausedOrRemovedIds.contains(taskId)) return downloaded.get()
+            if (anyFailed || downloaded.get() < totalLen) {
+                try { raf.close() } catch (_: Exception) {}
+                raf = null
+                try { targetFile.delete() } catch (_: Exception) {}
+                return null
+            }
+            onProgress(totalLen, totalLen)
+            return totalLen
+        } catch (_: Exception) {
+            try { raf?.close() } catch (_: Exception) {}
+            raf = null
+            try { targetFile.delete() } catch (_: Exception) {}
+            return null
+        } finally {
+            try { raf?.close() } catch (_: Exception) {}
+        }
+    }
+
     private fun streamRemoteFileToDisk(
         taskId: String,
         url: String,
@@ -2447,6 +2714,17 @@ class DownloadForegroundService : Service() {
         outFile: File,
         onBytes: (Long, Long) -> Unit,
     ): Long {
+        val fastBytes = tryParallelRangeDownload(
+            taskId = taskId,
+            startUrl = url,
+            baseHeaders = headers,
+            extraHeaders = emptyMap(),
+            targetFile = outFile,
+            onProgress = onBytes,
+        )
+        if (fastBytes != null && fastBytes > 0L) return fastBytes
+        if (pausedOrRemovedIds.contains(taskId)) return 0L
+
         var existingBytes = 0L
         var expectedTotalLen = 0L
         var received = 0L
@@ -2470,7 +2748,7 @@ class DownloadForegroundService : Service() {
                     overrideUserAgent = overrideUa,
                 )
                 conn = opened
-                activeConnections[taskId] = opened
+                registerConn(taskId, opened)
                 val code = opened.responseCode
                 if ((code == 416 || code == 400) && existingBytes > 0L) {
                     if (code == 416 && expectedTotalLen > 0L && existingBytes >= expectedTotalLen) {
@@ -2506,17 +2784,17 @@ class DownloadForegroundService : Service() {
                     else -> expectedTotalLen
                 }
                 if (totalLen > 0L) expectedTotalLen = totalLen
-                val buf = ByteArray(64 * 1024)
+                val buf = ByteArray(256 * 1024)
                 var lastEmit = 0L
-                BufferedInputStream(opened.inputStream, 64 * 1024).use { inp ->
-                    FileOutputStream(outFile, useAppend).use { out ->
+                BufferedInputStream(opened.inputStream, 256 * 1024).use { inp ->
+                    BufferedOutputStream(FileOutputStream(outFile, useAppend), 256 * 1024).use { out ->
                         while (!pausedOrRemovedIds.contains(taskId)) {
                             val n = inp.read(buf)
                             if (n == -1) break
                             out.write(buf, 0, n)
                             received += n
                             val now = System.currentTimeMillis()
-                            if (now - lastEmit >= 250L) {
+                            if (now - lastEmit >= 220L) {
                                 lastEmit = now
                                 onBytes(received, expectedTotalLen)
                             }
@@ -2528,7 +2806,7 @@ class DownloadForegroundService : Service() {
             } catch (e: Exception) {
                 streamError = e
             } finally {
-                activeConnections.remove(taskId)
+                unregisterConn(taskId, conn)
                 try { conn?.disconnect() } catch (_: Exception) {}
             }
             if (pausedOrRemovedIds.contains(taskId)) return received
@@ -2537,7 +2815,7 @@ class DownloadForegroundService : Service() {
             existingBytes = if (outFile.exists()) outFile.length() else received
             received = existingBytes
             if (attempt < 5) {
-                try { Thread.sleep(400L) } catch (_: InterruptedException) {}
+                try { Thread.sleep(350L) } catch (_: InterruptedException) {}
             } else {
                 throw (streamError ?: IllegalStateException("Incomplete DASH stream"))
             }
@@ -2570,7 +2848,9 @@ class DownloadForegroundService : Service() {
             throw IllegalStateException("No DASH segments found")
         }
         var received = 0L
-        FileOutputStream(outFile, false).use { out ->
+        var lastEmitMs = 0L
+        val batchSize = 8
+        BufferedOutputStream(FileOutputStream(outFile, false), 256 * 1024).use { out ->
             if (initRef != null) {
                 val initBytes = fetchBytesWithRetry(
                     taskId = task.id,
@@ -2582,21 +2862,36 @@ class DownloadForegroundService : Service() {
                 out.write(initBytes)
                 received += initBytes.size
             }
-            for (idx in segs.indices) {
-                if (pausedOrRemovedIds.contains(task.id)) break
-                val seg = segs[idx]
-                val data = fetchBytesWithRetry(
-                    taskId = task.id,
-                    uriStr = seg.url,
-                    headers = headers,
-                    rangeStart = seg.rangeStart,
-                    rangeEnd = seg.rangeEnd,
-                )
-                out.write(data)
-                received += data.size
-                val frac = (idx + 1).toDouble() / segs.size.toDouble()
-                val estTotal = if (frac > 0.0) (received / frac).toLong() else 0L
-                onProgress(frac.coerceIn(0.0, 1.0), received, estTotal)
+            var offset = 0
+            while (offset < segs.size && !pausedOrRemovedIds.contains(task.id)) {
+                val endIdx = minOf(offset + batchSize, segs.size)
+                val batch = segs.subList(offset, endIdx)
+                val futures = batch.map { seg ->
+                    segmentExecutor.submit(Callable {
+                        if (pausedOrRemovedIds.contains(task.id)) return@Callable ByteArray(0)
+                        fetchBytesWithRetry(
+                            taskId = task.id,
+                            uriStr = seg.url,
+                            headers = headers,
+                            rangeStart = seg.rangeStart,
+                            rangeEnd = seg.rangeEnd,
+                        )
+                    })
+                }
+                for (f in futures) {
+                    val data = f.get()
+                    if (pausedOrRemovedIds.contains(task.id)) break
+                    out.write(data)
+                    received += data.size
+                }
+                offset = endIdx
+                val now = System.currentTimeMillis()
+                if (now - lastEmitMs >= 220L || offset >= segs.size) {
+                    lastEmitMs = now
+                    val frac = offset.toDouble() / segs.size.toDouble()
+                    val estTotal = if (frac > 0.0) (received / frac).toLong() else 0L
+                    onProgress(frac.coerceIn(0.0, 1.0), received, estTotal)
+                }
             }
             out.flush()
         }
