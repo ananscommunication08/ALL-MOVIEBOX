@@ -58,8 +58,12 @@ import java.io.FileOutputStream
 import java.io.RandomAccessFile
 import java.net.URI
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 
 private const val TAG = "MovieDownloadManager"
 private const val DOWNLOAD_USER_AGENT =
@@ -121,13 +125,13 @@ class MovieDownloadManager private constructor(private val context: Context) {
 
     private val okHttpClient = OkHttpClient.Builder()
         .dispatcher(Dispatcher().apply {
-            maxRequests = 64
-            maxRequestsPerHost = 24
+            maxRequests = 96
+            maxRequestsPerHost = 32
         })
-        .connectionPool(ConnectionPool(24, 5, TimeUnit.MINUTES))
+        .connectionPool(ConnectionPool(32, 5, TimeUnit.MINUTES))
         .retryOnConnectionFailure(true)
-        .connectTimeout(20, TimeUnit.SECONDS)
-        .readTimeout(45, TimeUnit.SECONDS)
+        .connectTimeout(12, TimeUnit.SECONDS)
+        .readTimeout(20, TimeUnit.SECONDS)
         .followRedirects(true)
         .followSslRedirects(true)
         .build()
@@ -1059,7 +1063,7 @@ class MovieDownloadManager private constructor(private val context: Context) {
             if (item.status == DownloadStatus.COMPLETED) return@launch
 
             val tempFile = File("${item.localFilePath}.download")
-            val currentBytes = if (tempFile.exists()) tempFile.length() else item.downloadedBytes
+            val currentBytes = getTrueDownloadedBytes(tempFile, item.downloadedBytes)
             val progress = if (item.totalBytes > 0) {
                 (currentBytes.toFloat() / item.totalBytes).coerceIn(0f, 1f)
             } else {
@@ -1090,7 +1094,7 @@ class MovieDownloadManager private constructor(private val context: Context) {
             val tempFile = File("${item.localFilePath}.download")
             targetFile.parentFile?.mkdirs()
 
-            val downloadedSoFar = if (tempFile.exists()) tempFile.length() else item.downloadedBytes
+            val downloadedSoFar = getTrueDownloadedBytes(tempFile, item.downloadedBytes)
             val progress = if (item.totalBytes > 0) {
                 (downloadedSoFar.toFloat() / item.totalBytes).coerceIn(0f, 1f)
             } else {
@@ -1135,6 +1139,13 @@ class MovieDownloadManager private constructor(private val context: Context) {
                     if (file.exists()) file.delete()
                     val temp = File("${item.localFilePath}.download")
                     if (temp.exists()) temp.delete()
+                    File("${temp.absolutePath}.parts").delete()
+                    File("${temp.absolutePath}.parts.tmp").delete()
+                    val stableKey = item.id.hashCode().toUInt().toString(16)
+                    file.parentFile?.let { p ->
+                        File(p, "${file.nameWithoutExtension}_${stableKey}_hls_tmp").deleteRecursively()
+                        File(p, "${file.nameWithoutExtension}_${stableKey}_dash_tmp").deleteRecursively()
+                    }
 
                     val displayName = if (file.name.endsWith(".mp4", ignoreCase = true)) file.name else "${file.nameWithoutExtension}.mp4"
                     try {
@@ -1164,7 +1175,7 @@ class MovieDownloadManager private constructor(private val context: Context) {
     private suspend fun ensurePausedState(id: String, tempFile: File? = null) {
         val dbItem = dao.getDownloadById(id) ?: return
         if (dbItem.status == DownloadStatus.COMPLETED) return
-        val downloaded = if (tempFile != null && tempFile.exists()) tempFile.length() else dbItem.downloadedBytes
+        val downloaded = if (tempFile != null) getTrueDownloadedBytes(tempFile, dbItem.downloadedBytes) else dbItem.downloadedBytes
         val progress = if (dbItem.totalBytes > 0) {
             (downloaded.toFloat() / dbItem.totalBytes).coerceIn(0f, 1f)
         } else {
@@ -1981,10 +1992,11 @@ class MovieDownloadManager private constructor(private val context: Context) {
     ) {
         var existingBytes = if (tempFile.exists()) tempFile.length() else 0L
 
-        // Fast path: 8-connection parallel HTTP Range download for fresh files >= 2 MB
-        if (existingBytes == 0L) {
+        val partsMeta = File("${tempFile.absolutePath}.parts")
+        // Fast path: 16-connection work-stealing parallel HTTP Range download with exact resume (.parts sidecar)
+        if (partsMeta.exists() || existingBytes == 0L) {
             val speedSampleAt = AtomicLong(System.currentTimeMillis())
-            val bytesAtSample = AtomicLong(0L)
+            val bytesAtSample = AtomicLong(readParallelCompletedBytes(partsMeta) ?: 0L)
             var currentSpeed = "0 KB/s"
             val fastBytes = tryParallelRangeDownload(
                 itemId = item.id,
@@ -1994,10 +2006,10 @@ class MovieDownloadManager private constructor(private val context: Context) {
                 onProgress = { got, total ->
                     val now = System.currentTimeMillis()
                     val prevT = speedSampleAt.get()
-                    if (now - prevT >= 600L && speedSampleAt.compareAndSet(prevT, now)) {
+                    if (now - prevT >= 550L && speedSampleAt.compareAndSet(prevT, now)) {
                         val prevB = bytesAtSample.getAndSet(got)
                         val secs = (now - prevT) / 1000.0
-                        if (secs > 0.0) currentSpeed = formatSpeed(((got - prevB) / secs).toLong())
+                        if (secs > 0.0 && got >= prevB) currentSpeed = formatSpeed(((got - prevB) / secs).toLong())
                     }
                     val progress = if (total > 0L) (got.toFloat() / total).coerceIn(0f, 0.99f) else 0f
                     dao.update(
@@ -2033,6 +2045,9 @@ class MovieDownloadManager private constructor(private val context: Context) {
                 dao.update(completedItem)
                 exportVideoToGallery(File(finalPath), completedItem)
                 return
+            }
+            if (partsMeta.exists()) {
+                throw IllegalStateException("Download interrupted — tap Resume to continue")
             }
             existingBytes = if (tempFile.exists()) tempFile.length() else 0L
         }
@@ -2082,6 +2097,59 @@ class MovieDownloadManager private constructor(private val context: Context) {
         processBodyStream(item, body, tempFile, targetFile, resumeOffset, totalLength)
     }
 
+    private fun computeParallelPartSize(totalLen: Long): Long = when {
+        totalLen <= 32L * 1024 * 1024 -> 1L * 1024 * 1024
+        totalLen <= 160L * 1024 * 1024 -> 2L * 1024 * 1024
+        else -> 4L * 1024 * 1024
+    }
+
+    private fun readParallelCompletedBytes(metaFile: File): Long? {
+        if (!metaFile.exists()) return null
+        return try {
+            val lines = metaFile.readLines(Charsets.UTF_8)
+            if (lines.size < 2) return null
+            val hdr = lines[0].split(":")
+            if (hdr.size < 3) return null
+            val totalLen = hdr[0].toLongOrNull() ?: return null
+            val partSize = hdr[1].toLongOrNull() ?: return null
+            val partCount = hdr[2].toIntOrNull() ?: return null
+            val bits = lines[1].trim()
+            if (totalLen <= 0L || partSize <= 0L || partCount <= 0 || bits.length < partCount) return null
+            var bytes = 0L
+            for (i in 0 until partCount) {
+                if (bits[i] == '1') {
+                    val start = i.toLong() * partSize
+                    val end = minOf(totalLen - 1L, start + partSize - 1L)
+                    bytes += (end - start + 1L)
+                }
+            }
+            bytes
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun getTrueDownloadedBytes(tempFile: File, fallback: Long): Long {
+        val meta = File("${tempFile.absolutePath}.parts")
+        val fromMeta = readParallelCompletedBytes(meta)
+        if (fromMeta != null) return fromMeta
+        return if (tempFile.exists()) tempFile.length() else fallback
+    }
+
+    private fun writeParallelMeta(metaFile: File, totalLen: Long, partSize: Long, done: BooleanArray) {
+        try {
+            val sb = StringBuilder(done.size + 48)
+            sb.append(totalLen).append(':').append(partSize).append(':').append(done.size).append('\n')
+            for (b in done) sb.append(if (b) '1' else '0')
+            val tmp = File("${metaFile.absolutePath}.tmp")
+            tmp.writeText(sb.toString(), Charsets.UTF_8)
+            if (!tmp.renameTo(metaFile)) {
+                metaFile.writeText(sb.toString(), Charsets.UTF_8)
+                tmp.delete()
+            }
+        } catch (_: Exception) {}
+    }
+
     private suspend fun tryParallelRangeDownload(
         itemId: String,
         url: String,
@@ -2089,6 +2157,11 @@ class MovieDownloadManager private constructor(private val context: Context) {
         outFile: File,
         onProgress: suspend (Long, Long) -> Unit
     ): Long? {
+        val metaFile = File("${outFile.absolutePath}.parts")
+        if (!metaFile.exists() && outFile.exists() && outFile.length() > 0L) {
+            return null
+        }
+
         var totalLen = -1L
         var resolvedUrl = url
         try {
@@ -2104,7 +2177,7 @@ class MovieDownloadManager private constructor(private val context: Context) {
                 val slash = cr.lastIndexOf('/')
                 if (slash < 0 || slash >= cr.length - 1) return null
                 totalLen = cr.substring(slash + 1).trim().toLongOrNull() ?: return null
-                if (totalLen < 2L * 1024 * 1024) return null
+                if (totalLen < 1L * 1024 * 1024) return null
                 resolvedUrl = probeResp.request.url.toString()
             } finally {
                 probeResp.close()
@@ -2113,95 +2186,159 @@ class MovieDownloadManager private constructor(private val context: Context) {
             return null
         }
 
-        val workers = if (totalLen >= 8L * 1024 * 1024) 8 else 4
-        val chunkSize = (totalLen + workers - 1L) / workers
         val parent = outFile.parentFile
         if (parent != null && !parent.exists()) parent.mkdirs()
 
-        val downloaded = AtomicLong(0L)
+        var partSize = computeParallelPartSize(totalLen)
+        var partCount = ((totalLen + partSize - 1L) / partSize).toInt()
+        var done = BooleanArray(partCount)
+        var resumed = false
+
+        if (metaFile.exists() && outFile.exists() && outFile.length() == totalLen) {
+            try {
+                val lines = metaFile.readLines(Charsets.UTF_8)
+                if (lines.size >= 2) {
+                    val hdr = lines[0].split(":")
+                    if (hdr.size >= 3) {
+                        val savedTotal = hdr[0].toLongOrNull() ?: -1L
+                        val savedPartSize = hdr[1].toLongOrNull() ?: -1L
+                        val savedCount = hdr[2].toIntOrNull() ?: -1
+                        val bits = lines[1].trim()
+                        if (savedTotal == totalLen && savedPartSize > 0L && savedCount > 0 && bits.length >= savedCount) {
+                            partSize = savedPartSize
+                            partCount = savedCount
+                            done = BooleanArray(partCount) { i -> bits[i] == '1' }
+                            resumed = true
+                        }
+                    }
+                }
+            } catch (_: Exception) {}
+        }
+
+        val pendingQueue = ConcurrentLinkedQueue<Int>()
+        var initialDoneBytes = 0L
+        for (i in 0 until partCount) {
+            if (done[i]) {
+                val s = i.toLong() * partSize
+                val e = minOf(totalLen - 1L, s + partSize - 1L)
+                initialDoneBytes += (e - s + 1L)
+            } else {
+                pendingQueue.add(i)
+            }
+        }
+        if (pendingQueue.isEmpty()) {
+            try { metaFile.delete() } catch (_: Exception) {}
+            onProgress(totalLen, totalLen)
+            return totalLen
+        }
+
+        val downloaded = AtomicLong(initialDoneBytes)
         val lastEmitMs = AtomicLong(0L)
+        val metaLock = Any()
+        val anyFailed = AtomicBoolean(false)
         var raf: RandomAccessFile? = null
         return try {
-            if (outFile.exists()) outFile.delete()
-            raf = RandomAccessFile(outFile, "rw")
-            raf.setLength(totalLen)
+            if (!resumed) {
+                if (outFile.exists()) outFile.delete()
+                raf = RandomAccessFile(outFile, "rw")
+                raf.setLength(totalLen)
+                writeParallelMeta(metaFile, totalLen, partSize, done)
+            } else {
+                raf = RandomAccessFile(outFile, "rw")
+                onProgress(initialDoneBytes, totalLen)
+            }
             val channel = raf.channel
+            val workerCount = minOf(16, pendingQueue.size)
 
-            val results = coroutineScope {
-                (0 until workers).mapNotNull { idx ->
-                    val start = idx.toLong() * chunkSize
-                    if (start >= totalLen) return@mapNotNull null
-                    val end = minOf(totalLen - 1L, start + chunkSize - 1L)
+            coroutineScope {
+                (0 until workerCount).map {
                     async(Dispatchers.IO) {
-                        var pos = start
                         val buf = ByteArray(256 * 1024)
-                        var ok = false
-                        for (attempt in 1..4) {
-                            if (pausedItemIds.contains(itemId) || !isActive) return@async false
-                            if (pos > end) return@async true
-                            val rangeHdrs = extraHeaders + ("Range" to "bytes=$pos-$end")
-                            val resp = executeWithHeaderFallback(resolvedUrl, 0L, rangeHdrs)
-                            try {
-                                if (resp.code != 206 && !(resp.code == 200 && start == 0L && end == totalLen - 1L)) {
-                                    throw IllegalStateException("Range HTTP ${resp.code}")
-                                }
-                                val body = resp.body ?: throw IllegalStateException("Empty body")
-                                BufferedInputStream(body.byteStream(), 256 * 1024).use { inp ->
-                                    while (isActive && !pausedItemIds.contains(itemId) && pos <= end) {
-                                        val maxRead = minOf(buf.size.toLong(), end - pos + 1L).toInt()
-                                        val n = inp.read(buf, 0, maxRead)
-                                        if (n == -1) break
-                                        val bb = ByteBuffer.wrap(buf, 0, n)
-                                        var off = pos
-                                        while (bb.hasRemaining()) {
-                                            off += channel.write(bb, off)
-                                        }
-                                        pos += n
-                                        val got = downloaded.addAndGet(n.toLong())
-                                        val now = System.currentTimeMillis()
-                                        val prev = lastEmitMs.get()
-                                        if (now - prev >= 550L && lastEmitMs.compareAndSet(prev, now)) {
-                                            onProgress(got, totalLen)
-                                        }
-                                    }
-                                }
+                        while (isActive && !pausedItemIds.contains(itemId)) {
+                            val idx = pendingQueue.poll() ?: break
+                            val start = idx.toLong() * partSize
+                            val end = minOf(totalLen - 1L, start + partSize - 1L)
+                            var pos = start
+                            var partOk = false
+                            var partAddedBytes = 0L
+                            for (attempt in 1..4) {
+                                if (pausedItemIds.contains(itemId) || !isActive) break
                                 if (pos > end) {
-                                    ok = true
+                                    partOk = true
                                     break
                                 }
-                            } catch (ce: CancellationException) {
-                                throw ce
-                            } catch (_: Exception) {
-                                if (attempt < 4 && !pausedItemIds.contains(itemId)) {
-                                    delay(250L * attempt)
+                                val rangeHdrs = extraHeaders + ("Range" to "bytes=$pos-$end")
+                                val resp = executeWithHeaderFallback(resolvedUrl, 0L, rangeHdrs)
+                                try {
+                                    if (resp.code != 206 && !(resp.code == 200 && start == 0L && end == totalLen - 1L)) {
+                                        throw IllegalStateException("Range HTTP ${resp.code}")
+                                    }
+                                    val body = resp.body ?: throw IllegalStateException("Empty body")
+                                    BufferedInputStream(body.byteStream(), 256 * 1024).use { inp ->
+                                        while (isActive && !pausedItemIds.contains(itemId) && pos <= end) {
+                                            val maxRead = minOf(buf.size.toLong(), end - pos + 1L).toInt()
+                                            val n = inp.read(buf, 0, maxRead)
+                                            if (n == -1) break
+                                            val bb = ByteBuffer.wrap(buf, 0, n)
+                                            var off = pos
+                                            while (bb.hasRemaining()) {
+                                                off += channel.write(bb, off)
+                                            }
+                                            pos += n
+                                            partAddedBytes += n
+                                            val got = downloaded.addAndGet(n.toLong())
+                                            val now = System.currentTimeMillis()
+                                            val prev = lastEmitMs.get()
+                                            if (now - prev >= 500L && lastEmitMs.compareAndSet(prev, now)) {
+                                                onProgress(got.coerceAtMost(totalLen), totalLen)
+                                            }
+                                        }
+                                    }
+                                    if (pos > end) {
+                                        partOk = true
+                                        break
+                                    }
+                                } catch (ce: CancellationException) {
+                                    throw ce
+                                } catch (_: Exception) {
+                                    if (attempt < 4 && !pausedItemIds.contains(itemId)) {
+                                        delay(220L * attempt)
+                                    }
+                                } finally {
+                                    resp.close()
                                 }
-                            } finally {
-                                resp.close()
+                            }
+                            if (partOk) {
+                                synchronized(metaLock) {
+                                    done[idx] = true
+                                    writeParallelMeta(metaFile, totalLen, partSize, done)
+                                }
+                            } else {
+                                if (partAddedBytes > 0L) downloaded.addAndGet(-partAddedBytes)
+                                if (!pausedItemIds.contains(itemId) && isActive) {
+                                    anyFailed.set(true)
+                                }
+                                break
                             }
                         }
-                        ok
                     }
                 }.awaitAll()
             }
 
             if (pausedItemIds.contains(itemId) || !currentCoroutineContext().isActive) {
-                return downloaded.get()
+                return readParallelCompletedBytes(metaFile) ?: downloaded.get()
             }
-            if (results.any { !it } || downloaded.get() < totalLen) {
-                try { raf.close() } catch (_: Exception) {}
-                raf = null
-                try { outFile.delete() } catch (_: Exception) {}
+            if (anyFailed.get() || done.any { !it }) {
+                // Keep partial file and .parts sidecar so Resume / Retry picks up from exact %!
                 null
             } else {
+                try { metaFile.delete() } catch (_: Exception) {}
                 onProgress(totalLen, totalLen)
                 totalLen
             }
         } catch (ce: CancellationException) {
             throw ce
         } catch (_: Exception) {
-            try { raf?.close() } catch (_: Exception) {}
-            raf = null
-            try { outFile.delete() } catch (_: Exception) {}
             null
         } finally {
             try { raf?.close() } catch (_: Exception) {}
@@ -2421,127 +2558,164 @@ class MovieDownloadManager private constructor(private val context: Context) {
         }
 
         val totalSegments = segmentUrls.size
-        // Start downloading segments
-        var downloadedBytes = 0L
-        if (tempFile.exists()) {
-            downloadedBytes = tempFile.length()
-        }
+        val stableKey = item.id.hashCode().toUInt().toString(16)
+        val segDir = File(targetFile.parentFile, "${targetFile.nameWithoutExtension}_${stableKey}_hls_tmp")
+        if (!segDir.exists()) segDir.mkdirs()
 
-        var lastSpeedSampleTime = System.currentTimeMillis()
-        var bytesAtLastSample = downloadedBytes
-        var lastDbUpdateTime = System.currentTimeMillis()
+        val downloadedAtomic = AtomicLong(0L)
+        val completedCount = AtomicInteger(0)
+        val speedSampleAt = AtomicLong(System.currentTimeMillis())
+        val bytesAtSample = AtomicLong(0L)
+        val lastDbUpdateAt = AtomicLong(0L)
         var currentSpeedStr = "0 KB/s"
+        val pendingQueue = ConcurrentLinkedQueue<Int>()
 
+        for (idx in segmentUrls.indices) {
+            val f = File(segDir, "s_%05d.bin".format(idx))
+            if (f.exists() && f.length() > 0L) {
+                downloadedAtomic.addAndGet(f.length())
+                completedCount.incrementAndGet()
+            } else {
+                pendingQueue.add(idx)
+            }
+        }
+        bytesAtSample.set(downloadedAtomic.get())
+
+        val firstError = AtomicReference<Throwable?>(null)
+        var hlsSucceeded = false
         try {
-            BufferedOutputStream(FileOutputStream(tempFile, downloadedBytes > 0), 256 * 1024).use { output ->
-                val batchSize = 8
-                var offset = 0
-                while (offset < segmentUrls.size) {
-                    if (pausedItemIds.contains(item.id) || !scope.isActive || !currentCoroutineContext().isActive) {
-                        output.flush()
-                        ensurePausedState(item.id, tempFile)
-                        return
-                    }
-                    val endIdx = minOf(offset + batchSize, segmentUrls.size)
-                    val batch = segmentUrls.subList(offset, endIdx)
-
-                    val batchBytes = coroutineScope {
-                        batch.map { segUrl ->
-                            async(Dispatchers.IO) {
-                                var data: ByteArray? = null
-                                for (attempt in 1..2) {
-                                    if (pausedItemIds.contains(item.id) || !isActive) return@async ByteArray(0)
-                                    val segResp = executeWithHeaderFallback(segUrl, 0L, extraHeaders)
-                                    try {
-                                        if (segResp.isSuccessful && segResp.body != null) {
-                                            data = segResp.body!!.bytes()
-                                            break
-                                        }
-                                    } finally {
-                                        segResp.close()
-                                    }
-                                    if (attempt < 2) delay(250)
+            val workerCount = minOf(16, pendingQueue.size)
+            if (workerCount > 0) {
+                coroutineScope {
+                    (0 until workerCount).map {
+                        async(Dispatchers.IO) {
+                            while (isActive && !pausedItemIds.contains(item.id) && firstError.get() == null) {
+                                val idx = pendingQueue.poll() ?: break
+                                val dest = File(segDir, "s_%05d.bin".format(idx))
+                                if (dest.exists() && dest.length() > 0L) {
+                                    downloadedAtomic.addAndGet(dest.length())
+                                    completedCount.incrementAndGet()
+                                    continue
                                 }
-                                data ?: ByteArray(0)
+                                var data: ByteArray? = null
+                                for (attempt in 1..4) {
+                                    if (pausedItemIds.contains(item.id) || !isActive) break
+                                    try {
+                                        val segResp = executeWithHeaderFallback(segmentUrls[idx], 0L, extraHeaders)
+                                        try {
+                                            if (segResp.isSuccessful && segResp.body != null) {
+                                                data = segResp.body!!.bytes()
+                                                break
+                                            }
+                                        } finally {
+                                            segResp.close()
+                                        }
+                                    } catch (ce: CancellationException) {
+                                        throw ce
+                                    } catch (_: Exception) {}
+                                    if (attempt < 4 && !pausedItemIds.contains(item.id)) delay(220L * attempt)
+                                }
+                                if (pausedItemIds.contains(item.id) || !isActive) break
+                                val segBytes = data
+                                if (segBytes == null || segBytes.isEmpty()) {
+                                    firstError.compareAndSet(null, IllegalStateException("Segment $idx failed"))
+                                    break
+                                }
+                                val tmp = File(segDir, "s_%05d.tmp".format(idx))
+                                tmp.writeBytes(segBytes)
+                                if (!tmp.renameTo(dest)) {
+                                    dest.writeBytes(segBytes)
+                                    tmp.delete()
+                                }
+                                val got = downloadedAtomic.addAndGet(segBytes.size.toLong())
+                                val done = completedCount.incrementAndGet()
+                                val now = System.currentTimeMillis()
+                                val prevS = speedSampleAt.get()
+                                if (now - prevS >= 550L && speedSampleAt.compareAndSet(prevS, now)) {
+                                    val prevB = bytesAtSample.getAndSet(got)
+                                    val secs = (now - prevS) / 1000.0
+                                    if (secs > 0.0 && got >= prevB) {
+                                        currentSpeedStr = formatSpeed(((got - prevB) / secs).toLong())
+                                    }
+                                }
+                                val prevDb = lastDbUpdateAt.get()
+                                if (done >= totalSegments || (now - prevDb >= 600L && lastDbUpdateAt.compareAndSet(prevDb, now))) {
+                                    val progress = (done.toFloat() / totalSegments).coerceIn(0f, 0.99f)
+                                    val estTotal = if (progress > 0f) (got / progress).toLong() else 0L
+                                    dao.update(
+                                        item.copy(
+                                            downloadedBytes = got,
+                                            totalBytes = estTotal,
+                                            progress = progress,
+                                            speedFormatted = currentSpeedStr,
+                                            status = DownloadStatus.DOWNLOADING,
+                                            errorMessage = null
+                                        )
+                                    )
+                                }
                             }
-                        }.awaitAll()
-                    }
-
-                    if (pausedItemIds.contains(item.id) || !currentCoroutineContext().isActive) {
-                        output.flush()
-                        ensurePausedState(item.id, tempFile)
-                        return
-                    }
-                    for (segBytes in batchBytes) {
-                        if (segBytes.isNotEmpty()) {
-                            output.write(segBytes)
-                            downloadedBytes += segBytes.size
                         }
-                    }
-                    offset = endIdx
+                    }.awaitAll()
+                }
+            }
 
-                    val now = System.currentTimeMillis()
-                    if (now - lastSpeedSampleTime >= 600) {
-                        val bytesDelta = downloadedBytes - bytesAtLastSample
-                        val timeSeconds = (now - lastSpeedSampleTime) / 1000.0
-                        if (timeSeconds > 0) {
-                            val speedBytesPerSec = (bytesDelta / timeSeconds).toLong()
-                            currentSpeedStr = formatSpeed(speedBytesPerSec)
+            if (pausedItemIds.contains(item.id) || !currentCoroutineContext().isActive) {
+                val cur = downloadedAtomic.get()
+                val progress = (completedCount.get().toFloat() / totalSegments).coerceIn(0f, 0.99f)
+                dao.update(item.copy(status = DownloadStatus.PAUSED, downloadedBytes = cur, progress = progress, speedFormatted = "", errorMessage = null))
+                return
+            }
+            firstError.get()?.let { throw it }
+
+            var downloadedBytes = 0L
+            val copyBuf = ByteArray(256 * 1024)
+            BufferedOutputStream(FileOutputStream(tempFile, false), 256 * 1024).use { output ->
+                for (idx in segmentUrls.indices) {
+                    val f = File(segDir, "s_%05d.bin".format(idx))
+                    if (f.exists() && f.length() > 0L) {
+                        BufferedInputStream(f.inputStream(), 256 * 1024).use { inp ->
+                            while (true) {
+                                val n = inp.read(copyBuf)
+                                if (n == -1) break
+                                output.write(copyBuf, 0, n)
+                                downloadedBytes += n
+                            }
                         }
-                        lastSpeedSampleTime = now
-                        bytesAtLastSample = downloadedBytes
-                    }
-
-                    if (now - lastDbUpdateTime >= 700 || offset >= totalSegments) {
-                        val progress = (offset.toFloat() / totalSegments).coerceIn(0f, 1f)
-                        val estimatedTotal = if (progress > 0) (downloadedBytes / progress).toLong() else 0L
-                        dao.update(
-                            item.copy(
-                                downloadedBytes = downloadedBytes,
-                                totalBytes = estimatedTotal,
-                                progress = progress,
-                                speedFormatted = currentSpeedStr,
-                                status = DownloadStatus.DOWNLOADING,
-                                errorMessage = null
-                            )
-                        )
-                        lastDbUpdateTime = now
                     }
                 }
                 output.flush()
             }
+
+            if (targetFile.exists()) targetFile.delete()
+            val success = tempFile.renameTo(targetFile)
+            val finalPath = if (success) targetFile.absolutePath else tempFile.absolutePath
+            hlsSucceeded = true
+
+            val completedItem = item.copy(
+                downloadedBytes = downloadedBytes,
+                totalBytes = downloadedBytes,
+                progress = 1.0f,
+                speedFormatted = "",
+                localFilePath = finalPath,
+                status = DownloadStatus.COMPLETED,
+                completedAt = System.currentTimeMillis(),
+                errorMessage = null
+            )
+            dao.update(completedItem)
+            exportVideoToGallery(File(finalPath), completedItem)
         } catch (e: Throwable) {
             if (e is CancellationException || pausedItemIds.contains(item.id) || !currentCoroutineContext().isActive) {
-                ensurePausedState(item.id, tempFile)
+                val cur = downloadedAtomic.get()
+                val progress = (completedCount.get().toFloat() / totalSegments).coerceIn(0f, 0.99f)
+                dao.update(item.copy(status = DownloadStatus.PAUSED, downloadedBytes = cur, progress = progress, speedFormatted = "", errorMessage = null))
                 return
             }
             throw e
+        } finally {
+            if (hlsSucceeded) {
+                try { segDir.deleteRecursively() } catch (_: Exception) {}
+            }
         }
-
-        if (pausedItemIds.contains(item.id) || !currentCoroutineContext().isActive) {
-            ensurePausedState(item.id, tempFile)
-            return
-        }
-
-        // Rename temp to target
-        if (targetFile.exists()) targetFile.delete()
-        val success = tempFile.renameTo(targetFile)
-        val finalPath = if (success) targetFile.absolutePath else tempFile.absolutePath
-
-        val completedItem = item.copy(
-            downloadedBytes = downloadedBytes,
-            totalBytes = downloadedBytes,
-            progress = 1.0f,
-            speedFormatted = "",
-            localFilePath = finalPath,
-            status = DownloadStatus.COMPLETED,
-            completedAt = System.currentTimeMillis(),
-            errorMessage = null
-        )
-        dao.update(completedItem)
-
-        // Export to phone Gallery so it shows up in user's Gallery app immediately!
-        exportVideoToGallery(File(finalPath), completedItem)
     }
 
     private data class DashTimelineItem(val t: Long, val d: Long, val r: Long)
@@ -2654,6 +2828,13 @@ class MovieDownloadManager private constructor(private val context: Context) {
         onProgress: suspend (Float, Long) -> Unit
     ): Long {
         if (rep.singleFile) {
+            val doneMarker = File("${outFile.absolutePath}.done")
+            val partsMeta = File("${outFile.absolutePath}.parts")
+            if (outFile.exists() && outFile.length() > 0L && !partsMeta.exists() && doneMarker.exists()) {
+                val len = outFile.length()
+                onProgress(1f, len)
+                return len
+            }
             val fastBytes = tryParallelRangeDownload(
                 itemId = item.id,
                 url = rep.baseUrl,
@@ -2664,8 +2845,18 @@ class MovieDownloadManager private constructor(private val context: Context) {
                     onProgress(f, got)
                 }
             )
-            if (fastBytes != null && fastBytes > 0L) return fastBytes
-            if (pausedItemIds.contains(item.id) || !currentCoroutineContext().isActive) return 0L
+            if (fastBytes != null && fastBytes > 0L) {
+                if (!pausedItemIds.contains(item.id) && currentCoroutineContext().isActive) {
+                    try { doneMarker.writeText("ok") } catch (_: Exception) {}
+                }
+                return fastBytes
+            }
+            if (pausedItemIds.contains(item.id) || !currentCoroutineContext().isActive) {
+                return readParallelCompletedBytes(partsMeta) ?: 0L
+            }
+            if (partsMeta.exists()) {
+                throw IllegalStateException("Download interrupted — tap Resume to continue")
+            }
 
             var written = 0L
             val resp = executeWithHeaderFallback(rep.baseUrl, 0L, headers)
@@ -2740,42 +2931,112 @@ class MovieDownloadManager private constructor(private val context: Context) {
         }
         if (segs.isEmpty()) throw IllegalStateException("No DASH segments found")
 
-        var written = 0L
-        var lastEmitMs = 0L
-        val batchSize = 8
-        BufferedOutputStream(FileOutputStream(outFile, false), 256 * 1024).use { out ->
-            if (initSeg != null) {
-                val b = downloadDashBytes(initSeg.url, headers, initSeg.rangeStart, initSeg.rangeEnd)
-                out.write(b)
-                written += b.size
+        val segDir = File(outFile.parentFile, "${outFile.nameWithoutExtension}_segs")
+        if (!segDir.exists()) segDir.mkdirs()
+
+        val downloadedAtomic = AtomicLong(0L)
+        val completedCount = AtomicInteger(0)
+        val lastEmitMs = AtomicLong(0L)
+        val firstError = AtomicReference<Throwable?>(null)
+        val pendingQueue = ConcurrentLinkedQueue<Int>()
+
+        val initFile = File(segDir, "init.bin")
+        if (initSeg != null && (!initFile.exists() || initFile.length() == 0L)) {
+            val b = downloadDashBytes(initSeg.url, headers, initSeg.rangeStart, initSeg.rangeEnd)
+            initFile.writeBytes(b)
+        }
+        if (initFile.exists()) downloadedAtomic.addAndGet(initFile.length())
+
+        for (idx in segs.indices) {
+            val f = File(segDir, "d_%05d.bin".format(idx))
+            if (f.exists() && f.length() > 0L) {
+                downloadedAtomic.addAndGet(f.length())
+                completedCount.incrementAndGet()
+            } else {
+                pendingQueue.add(idx)
             }
-            var offset = 0
-            while (offset < segs.size && !pausedItemIds.contains(item.id) && currentCoroutineContext().isActive) {
-                val endIdx = minOf(offset + batchSize, segs.size)
-                val batch = segs.subList(offset, endIdx)
-                val batchBytes = coroutineScope {
-                    batch.map { seg ->
-                        async(Dispatchers.IO) {
-                            if (pausedItemIds.contains(item.id) || !isActive) return@async ByteArray(0)
-                            downloadDashBytes(seg.url, headers, seg.rangeStart, seg.rangeEnd)
+        }
+        if (completedCount.get() > 0) {
+            onProgress((completedCount.get().toFloat() / segs.size.toFloat()).coerceIn(0f, 1f), downloadedAtomic.get())
+        }
+
+        val workerCount = minOf(16, pendingQueue.size)
+        if (workerCount > 0) {
+            coroutineScope {
+                (0 until workerCount).map {
+                    async(Dispatchers.IO) {
+                        while (isActive && !pausedItemIds.contains(item.id) && firstError.get() == null) {
+                            val idx = pendingQueue.poll() ?: break
+                            val seg = segs[idx]
+                            val dest = File(segDir, "d_%05d.bin".format(idx))
+                            if (dest.exists() && dest.length() > 0L) {
+                                downloadedAtomic.addAndGet(dest.length())
+                                completedCount.incrementAndGet()
+                                continue
+                            }
+                            try {
+                                val data = downloadDashBytes(seg.url, headers, seg.rangeStart, seg.rangeEnd)
+                                if (pausedItemIds.contains(item.id) || !isActive) break
+                                val tmp = File(segDir, "d_%05d.tmp".format(idx))
+                                tmp.writeBytes(data)
+                                if (!tmp.renameTo(dest)) {
+                                    dest.writeBytes(data)
+                                    tmp.delete()
+                                }
+                                val got = downloadedAtomic.addAndGet(data.size.toLong())
+                                val done = completedCount.incrementAndGet()
+                                val now = System.currentTimeMillis()
+                                val prev = lastEmitMs.get()
+                                if (done >= segs.size || (now - prev >= 450L && lastEmitMs.compareAndSet(prev, now))) {
+                                    onProgress((done.toFloat() / segs.size.toFloat()).coerceIn(0f, 1f), got)
+                                }
+                            } catch (ce: CancellationException) {
+                                throw ce
+                            } catch (e: Throwable) {
+                                if (!pausedItemIds.contains(item.id) && isActive) {
+                                    firstError.compareAndSet(null, e)
+                                }
+                                break
+                            }
                         }
-                    }.awaitAll()
+                    }
+                }.awaitAll()
+            }
+        }
+        if (pausedItemIds.contains(item.id) || !currentCoroutineContext().isActive) {
+            return downloadedAtomic.get()
+        }
+        firstError.get()?.let { throw it }
+
+        var written = 0L
+        val copyBuf = ByteArray(256 * 1024)
+        BufferedOutputStream(FileOutputStream(outFile, false), 256 * 1024).use { out ->
+            if (initFile.exists() && initFile.length() > 0L) {
+                BufferedInputStream(initFile.inputStream(), 256 * 1024).use { inp ->
+                    while (true) {
+                        val n = inp.read(copyBuf)
+                        if (n == -1) break
+                        out.write(copyBuf, 0, n)
+                        written += n
+                    }
                 }
-                for (b in batchBytes) {
-                    if (pausedItemIds.contains(item.id) || !currentCoroutineContext().isActive) break
-                    out.write(b)
-                    written += b.size
-                }
-                offset = endIdx
-                val now = System.currentTimeMillis()
-                if (now - lastEmitMs >= 500L || offset >= segs.size) {
-                    lastEmitMs = now
-                    onProgress(offset.toFloat() / segs.size.toFloat(), written)
+            }
+            for (idx in segs.indices) {
+                val f = File(segDir, "d_%05d.bin".format(idx))
+                if (f.exists() && f.length() > 0L) {
+                    BufferedInputStream(f.inputStream(), 256 * 1024).use { inp ->
+                        while (true) {
+                            val n = inp.read(copyBuf)
+                            if (n == -1) break
+                            out.write(copyBuf, 0, n)
+                            written += n
+                        }
+                    }
                 }
             }
             out.flush()
         }
-        return written
+        return if (outFile.exists() && outFile.length() > 0L) outFile.length() else written
     }
 
     private fun extractMuxTrackFormat(file: File, prefix: String): MediaFormat? {
@@ -3038,8 +3299,10 @@ class MovieDownloadManager private constructor(private val context: Context) {
         ).firstOrNull()
 
         val durSec = if (periodDur > 0.0) periodDur else mpdDur
-        val tmpDir = File(targetFile.parentFile, "${targetFile.nameWithoutExtension}_dash_${System.nanoTime()}")
+        val stableKey = item.id.hashCode().toUInt().toString(16)
+        val tmpDir = File(targetFile.parentFile, "${targetFile.nameWithoutExtension}_${stableKey}_dash_tmp")
         if (!tmpDir.exists()) tmpDir.mkdirs()
+        var dashSucceeded = false
         try {
             val vFile = File(tmpDir, "video.bin")
             val vBytes = downloadDashRepFile(item, selV, durSec, extraHeaders, vFile) { frac, got ->
@@ -3088,6 +3351,7 @@ class MovieDownloadManager private constructor(private val context: Context) {
             }
 
             val finalSize = if (targetFile.exists() && targetFile.length() > 0L) targetFile.length() else totalBytes
+            dashSucceeded = true
             val completedItem = item.copy(
                 downloadedBytes = finalSize,
                 totalBytes = finalSize,
@@ -3101,7 +3365,10 @@ class MovieDownloadManager private constructor(private val context: Context) {
             dao.update(completedItem)
             exportVideoToGallery(targetFile, completedItem)
         } finally {
-            try { tmpDir.deleteRecursively() } catch (_: Exception) {}
+            // Only remove tmpDir once final MP4 completed; keep segments/parts on pause/failure for instant resume!
+            if (dashSucceeded) {
+                try { tmpDir.deleteRecursively() } catch (_: Exception) {}
+            }
         }
     }
 
