@@ -1757,16 +1757,19 @@ class DownloadForegroundService : Service() {
         muxTrackIndex: Int,
         selectAudioInsteadOfVideo: Boolean,
         initialAnchorUs: Long? = null,
+        onBytesAdvanced: ((Long) -> Unit)? = null,
     ) {
-        var buf = ByteBuffer.allocateDirect(2 * 1024 * 1024)
+        var buf = ByteBuffer.allocateDirect(4 * 1024 * 1024)
         val info = MediaCodec.BufferInfo()
         var runningMaxPtsUs = 0L
         var isFirstWrittenChunk = true
+        var lastReportMs = 0L
+        var approxProcessed = 0L
 
         for (chunk in chunkFiles) {
             if (pausedOrRemovedIds.contains(taskId)) break
             val prefix = if (selectAudioInsteadOfVideo) "audio/" else "video/"
-            val minPtsUs = probeFirstMinPtsUs(chunk, prefix)
+            val minPtsUs = if (chunkFiles.size == 1) 0L else probeFirstMinPtsUs(chunk, prefix)
             val extractor = MediaExtractor()
             try {
                 extractor.setDataSource(chunk.absolutePath)
@@ -1782,12 +1785,13 @@ class DownloadForegroundService : Service() {
                 if (srcTrack < 0) continue
                 extractor.selectTrack(srcTrack)
 
-                val chunkOffsetUs = if (isFirstWrittenChunk) {
-                    isFirstWrittenChunk = false
+                var chunkOffsetUs = if (isFirstWrittenChunk) {
                     if (initialAnchorUs != null) -initialAnchorUs else -minPtsUs
                 } else {
                     (runningMaxPtsUs + 33_333L) - minPtsUs
                 }
+                var offsetResolved = !isFirstWrittenChunk || initialAnchorUs != null || chunkFiles.size > 1
+                isFirstWrittenChunk = false
 
                 var chunkMaxWrittenUs = runningMaxPtsUs
                 while (!pausedOrRemovedIds.contains(taskId)) {
@@ -1796,12 +1800,16 @@ class DownloadForegroundService : Service() {
                     if (idx == srcTrack) {
                         val needed = extractor.sampleSize.toInt()
                         if (needed > buf.capacity()) {
-                            buf = ByteBuffer.allocateDirect(needed + 65536)
+                            buf = ByteBuffer.allocateDirect(needed + 131072)
                         }
                         buf.clear()
                         val sampleSize = extractor.readSampleData(buf, 0)
                         if (sampleSize < 0) break
                         val rawPts = extractor.sampleTime
+                        if (!offsetResolved && rawPts >= 0L) {
+                            chunkOffsetUs = -rawPts
+                            offsetResolved = true
+                        }
                         val shifted = (if (rawPts >= 0L) rawPts + chunkOffsetUs else runningMaxPtsUs)
                             .coerceAtLeast(0L)
                         info.offset = 0
@@ -1815,6 +1823,14 @@ class DownloadForegroundService : Service() {
                             }
                         muxer.writeSampleData(muxTrackIndex, buf, info)
                         if (shifted > chunkMaxWrittenUs) chunkMaxWrittenUs = shifted
+                        approxProcessed += sampleSize
+                        if (onBytesAdvanced != null) {
+                            val now = System.currentTimeMillis()
+                            if (now - lastReportMs >= 250L) {
+                                lastReportMs = now
+                                onBytesAdvanced(approxProcessed)
+                            }
+                        }
                     }
                     if (!extractor.advance()) break
                 }
@@ -1823,6 +1839,7 @@ class DownloadForegroundService : Service() {
                 try { extractor.release() } catch (_: Exception) {}
             }
         }
+        onBytesAdvanced?.invoke(approxProcessed)
     }
 
     private fun inspectTrackFormat(file: File, prefix: String): MediaFormat? {
@@ -1874,11 +1891,183 @@ class DownloadForegroundService : Service() {
         }
     }
 
+    /**
+     * Timestamp-interleaved single-pass MP4 muxer for single video.bin + audio.bin files.
+     * Avoids redundant MediaExtractor scans and prevents Android MediaMuxer from stalling
+     * on muxer.stop() when 2GB+ of video precedes audio.
+     */
+    private fun remuxInterleavedSingleFiles(
+        taskId: String,
+        videoFile: File,
+        audioFile: File?,
+        targetFile: File,
+        onProgress: ((Double) -> Unit)? = null,
+    ): Boolean {
+        val tmpOut = File(targetFile.parentFile, "${targetFile.name}.remux.tmp.mp4")
+        if (tmpOut.exists()) tmpOut.delete()
+
+        val vEx = MediaExtractor()
+        val aEx = if (audioFile != null && audioFile.exists() && audioFile.length() > 0L) MediaExtractor() else null
+        var muxer: MediaMuxer? = null
+        var muxerStarted = false
+        try {
+            vEx.setDataSource(videoFile.absolutePath)
+            var vSrc = -1
+            var vFmt: MediaFormat? = null
+            for (t in 0 until vEx.trackCount) {
+                val fmt = vEx.getTrackFormat(t)
+                if ((fmt.getString(MediaFormat.KEY_MIME) ?: "").startsWith("video/")) {
+                    vSrc = t
+                    vFmt = fmt
+                    break
+                }
+            }
+            if (vSrc < 0 || vFmt == null) return false
+            vEx.selectTrack(vSrc)
+
+            var aSrc = -1
+            var aFmt: MediaFormat? = null
+            if (aEx != null && audioFile != null) {
+                aEx.setDataSource(audioFile.absolutePath)
+                for (t in 0 until aEx.trackCount) {
+                    val fmt = aEx.getTrackFormat(t)
+                    if ((fmt.getString(MediaFormat.KEY_MIME) ?: "").startsWith("audio/")) {
+                        aSrc = t
+                        aFmt = fmt
+                        break
+                    }
+                }
+                if (aSrc >= 0) aEx.selectTrack(aSrc)
+            }
+
+            muxer = MediaMuxer(tmpOut.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+            val vMux = muxer.addTrack(vFmt)
+            val aMux = if (aSrc >= 0 && aFmt != null) {
+                try { muxer.addTrack(aFmt) } catch (_: Exception) { -1 }
+            } else {
+                -1
+            }
+            muxer.start()
+            muxerStarted = true
+
+            val totalBytes = (videoFile.length() + (if (aMux >= 0 && audioFile != null) audioFile.length() else 0L)).coerceAtLeast(1L)
+            var processedBytes = 0L
+            var lastEmitMs = 0L
+            var buf = ByteBuffer.allocateDirect(4 * 1024 * 1024)
+            val info = MediaCodec.BufferInfo()
+
+            var vDone = false
+            var aDone = (aMux < 0 || aEx == null)
+            var vPts = if (!vDone && vEx.sampleTrackIndex >= 0) vEx.sampleTime.coerceAtLeast(0L) else Long.MAX_VALUE
+            if (vPts == Long.MAX_VALUE) vDone = true
+            var aPts = if (!aDone && aEx != null && aEx.sampleTrackIndex >= 0) aEx.sampleTime.coerceAtLeast(0L) else Long.MAX_VALUE
+            if (aPts == Long.MAX_VALUE) aDone = true
+
+            val anchorUs = if (!vDone && !aDone && kotlin.math.abs(vPts - aPts) < 10_000_000L) minOf(vPts, aPts) else if (!vDone) vPts else 0L
+            var lastVPts = -1L
+            var lastAPts = -1L
+
+            while (!pausedOrRemovedIds.contains(taskId) && (!vDone || !aDone)) {
+                val pickVideo = !vDone && (aDone || vPts <= aPts)
+                if (pickVideo) {
+                    val needed = vEx.sampleSize.toInt()
+                    if (needed > buf.capacity()) buf = ByteBuffer.allocateDirect(needed + 131072)
+                    buf.clear()
+                    val size = vEx.readSampleData(buf, 0)
+                    if (size < 0) {
+                        vDone = true
+                    } else {
+                        var pts = (vPts - anchorUs).coerceAtLeast(0L)
+                        if (pts <= lastVPts) pts = lastVPts + 1L
+                        lastVPts = pts
+                        info.offset = 0
+                        info.size = size
+                        info.presentationTimeUs = pts
+                        info.flags = if ((vEx.sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC) != 0) MediaCodec.BUFFER_FLAG_KEY_FRAME else 0
+                        muxer.writeSampleData(vMux, buf, info)
+                        processedBytes += size
+                        if (!vEx.advance() || vEx.sampleTrackIndex < 0) {
+                            vDone = true
+                            vPts = Long.MAX_VALUE
+                        } else {
+                            vPts = vEx.sampleTime.coerceAtLeast(0L)
+                        }
+                    }
+                } else if (aEx != null) {
+                    val needed = aEx.sampleSize.toInt()
+                    if (needed > buf.capacity()) buf = ByteBuffer.allocateDirect(needed + 131072)
+                    buf.clear()
+                    val size = aEx.readSampleData(buf, 0)
+                    if (size < 0) {
+                        aDone = true
+                    } else {
+                        var pts = (aPts - anchorUs).coerceAtLeast(0L)
+                        if (pts <= lastAPts) pts = lastAPts + 1L
+                        lastAPts = pts
+                        info.offset = 0
+                        info.size = size
+                        info.presentationTimeUs = pts
+                        info.flags = if ((aEx.sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC) != 0) MediaCodec.BUFFER_FLAG_KEY_FRAME else 0
+                        muxer.writeSampleData(aMux, buf, info)
+                        processedBytes += size
+                        if (!aEx.advance() || aEx.sampleTrackIndex < 0) {
+                            aDone = true
+                            aPts = Long.MAX_VALUE
+                        } else {
+                            aPts = aEx.sampleTime.coerceAtLeast(0L)
+                        }
+                    }
+                } else {
+                    aDone = true
+                }
+
+                if (onProgress != null) {
+                    val now = System.currentTimeMillis()
+                    if (now - lastEmitMs >= 250L) {
+                        lastEmitMs = now
+                        onProgress((processedBytes.toDouble() / totalBytes.toDouble()).coerceIn(0.0, 1.0))
+                    }
+                }
+            }
+
+            if (pausedOrRemovedIds.contains(taskId)) {
+                try { if (muxerStarted) muxer.stop() } catch (_: Exception) {}
+                muxerStarted = false
+                if (tmpOut.exists()) tmpOut.delete()
+                return false
+            }
+            muxer.stop()
+            muxerStarted = false
+            muxer.release()
+            muxer = null
+
+            onProgress?.invoke(1.0)
+            if (tmpOut.exists() && tmpOut.length() > 0L) {
+                if (targetFile.exists()) targetFile.delete()
+                if (!tmpOut.renameTo(targetFile)) {
+                    tmpOut.copyTo(targetFile, overwrite = true)
+                    tmpOut.delete()
+                }
+                return true
+            }
+            return false
+        } finally {
+            try { vEx.release() } catch (_: Exception) {}
+            try { aEx?.release() } catch (_: Exception) {}
+            try { if (muxerStarted) muxer?.stop() } catch (_: Exception) {}
+            try { muxer?.release() } catch (_: Exception) {}
+            if (tmpOut.exists() && !pausedOrRemovedIds.contains(taskId)) {
+                try { tmpOut.delete() } catch (_: Exception) {}
+            }
+        }
+    }
+
     private fun remuxChunksToMp4(
         taskId: String,
         videoChunks: List<File>,
         audioChunks: List<File>,
         targetFile: File,
+        onProgress: ((Double) -> Unit)? = null,
     ) {
         if (videoChunks.isEmpty()) throw IllegalStateException("No video chunks")
 
@@ -1893,7 +2082,25 @@ class DownloadForegroundService : Service() {
                 src.copyTo(targetFile, overwrite = true)
                 src.delete()
             }
+            onProgress?.invoke(1.0)
             return
+        }
+
+        // Fast path for single video.bin (+ optional audio.bin): interleaved single-pass muxer
+        if (videoChunks.size == 1 && audioChunks.size <= 1) {
+            val ok = try {
+                remuxInterleavedSingleFiles(
+                    taskId = taskId,
+                    videoFile = videoChunks.first(),
+                    audioFile = audioChunks.firstOrNull(),
+                    targetFile = targetFile,
+                    onProgress = onProgress,
+                )
+            } catch (e: Exception) {
+                if (audioChunks.isNotEmpty()) throw e
+                false
+            }
+            if (ok || pausedOrRemovedIds.contains(taskId)) return
         }
 
         val tmpOut = File(targetFile.parentFile, "${targetFile.name}.remux.tmp.mp4")
@@ -1908,9 +2115,9 @@ class DownloadForegroundService : Service() {
 
         if (videoFmt == null && audioFmt == null) {
             // Fallback raw copy if container cannot be parsed by MediaExtractor
-            FileOutputStream(tmpOut, false).use { out ->
+            BufferedOutputStream(FileOutputStream(tmpOut, false), 256 * 1024).use { out ->
                 videoChunks.forEach { chunk ->
-                    chunk.inputStream().use { inp -> inp.copyTo(out) }
+                    BufferedInputStream(chunk.inputStream(), 256 * 1024).use { inp -> inp.copyTo(out) }
                 }
             }
             if (targetFile.exists()) targetFile.delete()
@@ -1918,8 +2125,12 @@ class DownloadForegroundService : Service() {
                 tmpOut.copyTo(targetFile, overwrite = true)
                 tmpOut.delete()
             }
+            onProgress?.invoke(1.0)
             return
         }
+
+        val totalInputBytes = (videoChunks.sumOf { it.length() } + audioChunks.sumOf { it.length() }).coerceAtLeast(1L)
+        var videoProcessed = 0L
 
         var remuxSucceeded = false
         val muxer = MediaMuxer(tmpOut.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
@@ -1934,7 +2145,7 @@ class DownloadForegroundService : Service() {
             muxerStarted = true
 
             val audioSrcChunks = if (audioChunks.isNotEmpty()) audioChunks else videoChunks
-            val sharedAnchorUs: Long? = if (muxVideoTrack >= 0 && muxAudioTrack >= 0) {
+            val sharedAnchorUs: Long? = if (muxVideoTrack >= 0 && muxAudioTrack >= 0 && videoChunks.size > 1) {
                 val vMin = probeFirstMinPtsUs(videoChunks.first(), "video/")
                 val aMin = probeFirstMinPtsUs(audioSrcChunks.first(), "audio/")
                 if (vMin > 0L && aMin > 0L && kotlin.math.abs(vMin - aMin) < 10_000_000L) {
@@ -1954,6 +2165,10 @@ class DownloadForegroundService : Service() {
                     muxTrackIndex = muxVideoTrack,
                     selectAudioInsteadOfVideo = false,
                     initialAnchorUs = sharedAnchorUs,
+                    onBytesAdvanced = { b ->
+                        videoProcessed = b
+                        onProgress?.invoke((b.toDouble() / totalInputBytes.toDouble()).coerceIn(0.0, 0.99))
+                    },
                 )
             }
             if (muxAudioTrack >= 0 && !pausedOrRemovedIds.contains(taskId)) {
@@ -1964,6 +2179,9 @@ class DownloadForegroundService : Service() {
                     muxTrackIndex = muxAudioTrack,
                     selectAudioInsteadOfVideo = true,
                     initialAnchorUs = sharedAnchorUs,
+                    onBytesAdvanced = { b ->
+                        onProgress?.invoke(((videoProcessed + b).toDouble() / totalInputBytes.toDouble()).coerceIn(0.0, 1.0))
+                    },
                 )
             }
             remuxSucceeded = !pausedOrRemovedIds.contains(taskId)
@@ -1973,9 +2191,9 @@ class DownloadForegroundService : Service() {
                 try { if (muxerStarted) muxer.stop() } catch (_: Exception) {}
                 try { muxer.release() } catch (_: Exception) {}
                 if (tmpOut.exists()) tmpOut.delete()
-                FileOutputStream(tmpOut, false).use { out ->
+                BufferedOutputStream(FileOutputStream(tmpOut, false), 256 * 1024).use { out ->
                     videoChunks.forEach { chunk ->
-                        chunk.inputStream().use { inp -> inp.copyTo(out) }
+                        BufferedInputStream(chunk.inputStream(), 256 * 1024).use { inp -> inp.copyTo(out) }
                     }
                 }
                 remuxSucceeded = true
@@ -1984,6 +2202,7 @@ class DownloadForegroundService : Service() {
                     tmpOut.copyTo(targetFile, overwrite = true)
                     tmpOut.delete()
                 }
+                onProgress?.invoke(1.0)
                 return
             }
             throw e
@@ -1998,6 +2217,7 @@ class DownloadForegroundService : Service() {
                 tmpOut.copyTo(targetFile, overwrite = true)
                 tmpOut.delete()
             }
+            onProgress?.invoke(1.0)
         } else {
             if (tmpOut.exists()) tmpOut.delete()
         }
@@ -2218,12 +2438,23 @@ class DownloadForegroundService : Service() {
             }
             if (pausedOrRemovedIds.contains(task.id)) return totalBytesDownloaded
 
+            updateTaskByteProgress(
+                task = task,
+                baseBytes = baseBytes,
+                currentReceived = totalBytesDownloaded,
+                currentTotalOrEstimate = totalBytesDownloaded,
+                completedEpIndex = completedEpIndex,
+                totalEpisodesCount = totalEpisodesCount,
+            )
             onFraction(0.95)
             remuxChunksToMp4(
                 taskId = task.id,
                 videoChunks = videoChunks,
                 audioChunks = audioChunks,
                 targetFile = targetFile,
+                onProgress = { muxFrac ->
+                    onFraction((0.95 + muxFrac * 0.049).coerceIn(0.95, 0.999))
+                },
             )
 
             val finalSize = if (targetFile.exists() && targetFile.length() > 0L) targetFile.length() else totalBytesDownloaded
@@ -3245,6 +3476,12 @@ class DownloadForegroundService : Service() {
                 },
             )
         }
+        val doneMarker = File("${outFile.absolutePath}.done")
+        if (outFile.exists() && outFile.length() > 0L && doneMarker.exists()) {
+            val len = outFile.length()
+            onProgress(1.0, len, len)
+            return len
+        }
         val (initRef, segs) = buildDashSegmentPlan(rep, durationSeconds)
         if (segs.isEmpty()) {
             throw IllegalStateException("No DASH segments found")
@@ -3442,7 +3679,11 @@ class DownloadForegroundService : Service() {
             }
             out.flush()
         }
-        return if (outFile.exists() && outFile.length() > 0L) outFile.length() else written
+        val finalLen = if (outFile.exists() && outFile.length() > 0L) outFile.length() else written
+        if (!pausedOrRemovedIds.contains(task.id) && finalLen > 0L) {
+            try { doneMarker.writeText("ok") } catch (_: Exception) {}
+        }
+        return finalLen
     }
 
     private fun downloadDashAsMp4(
@@ -3522,13 +3763,16 @@ class DownloadForegroundService : Service() {
         var succeeded = false
         try {
             val videoFile = File(tempDir, "video.bin")
-            val videoSpan = if (selectedAudio != null) 0.78 else 0.92
+            val totalBw = selectedVideo.bandwidth + (selectedAudio?.bandwidth ?: 0L)
+            val videoSpan = when {
+                selectedAudio == null -> 0.94
+                totalBw > 0L && selectedVideo.bandwidth > 0L -> (selectedVideo.bandwidth.toDouble() / totalBw.toDouble() * 0.94).coerceIn(0.75, 0.91)
+                else -> 0.84
+            }
+            val audioSpan = (0.94 - videoSpan).coerceAtLeast(0.03)
             var estTotalBytes = 0L
-            if (parsed.durationSeconds > 0.0) {
-                val totalBw = selectedVideo.bandwidth + (selectedAudio?.bandwidth ?: 0L)
-                if (totalBw > 0L) {
-                    estTotalBytes = ((totalBw / 8.0) * parsed.durationSeconds).toLong()
-                }
+            if (parsed.durationSeconds > 0.0 && totalBw > 0L) {
+                estTotalBytes = ((totalBw / 8.0) * parsed.durationSeconds).toLong()
             }
 
             val videoBytes = downloadDashRepToFile(
@@ -3552,6 +3796,9 @@ class DownloadForegroundService : Service() {
             )
             if (pausedOrRemovedIds.contains(task.id)) return videoBytes
 
+            // Free raw video segment files now that video.bin is assembled (prevents flash write slowdown during mux)
+            try { File(tempDir, "video_segs").deleteRecursively() } catch (_: Exception) {}
+
             var audioFile: File? = null
             var totalBytes = videoBytes
             if (selectedAudio != null) {
@@ -3572,28 +3819,37 @@ class DownloadForegroundService : Service() {
                             completedEpIndex = completedEpIndex,
                             totalEpisodesCount = totalEpisodesCount,
                         )
-                        onFraction((0.78 + frac * 0.16).coerceIn(0.0, 0.94))
+                        onFraction((videoSpan + frac * audioSpan).coerceIn(0.0, 0.94))
                     },
                 )
                 if (af.exists() && af.length() > 0L) {
                     audioFile = af
                 }
                 totalBytes += audioBytes
+                try { File(tempDir, "audio_segs").deleteRecursively() } catch (_: Exception) {}
             }
             if (pausedOrRemovedIds.contains(task.id)) return totalBytes
 
+            // Snap downloaded/total bytes before merging so UI shows Finalizing video... cleanly
+            updateTaskByteProgress(
+                task = task,
+                baseBytes = baseBytes,
+                currentReceived = totalBytes,
+                currentTotalOrEstimate = totalBytes,
+                completedEpIndex = completedEpIndex,
+                totalEpisodesCount = totalEpisodesCount,
+            )
             onFraction(0.95)
-            val muxAudioChunks = if (audioFile != null && inspectTrackFormat(audioFile, "audio/") != null) {
-                listOf(audioFile)
-            } else {
-                emptyList()
-            }
+            val muxAudioChunks = if (audioFile != null) listOf(audioFile) else emptyList()
             try {
                 remuxChunksToMp4(
                     taskId = task.id,
                     videoChunks = listOf(videoFile),
                     audioChunks = muxAudioChunks,
                     targetFile = targetFile,
+                    onProgress = { muxFrac ->
+                        onFraction((0.95 + muxFrac * 0.049).coerceIn(0.95, 0.999))
+                    },
                 )
             } catch (muxErr: Exception) {
                 if (muxAudioChunks.isNotEmpty()) {
@@ -3603,6 +3859,9 @@ class DownloadForegroundService : Service() {
                         videoChunks = listOf(videoFile),
                         audioChunks = emptyList(),
                         targetFile = targetFile,
+                        onProgress = { muxFrac ->
+                            onFraction((0.95 + muxFrac * 0.049).coerceIn(0.95, 0.999))
+                        },
                     )
                 } else {
                     throw muxErr

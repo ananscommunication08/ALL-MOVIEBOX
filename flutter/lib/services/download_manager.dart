@@ -130,6 +130,11 @@ class DownloadTask {
         if (isMultiEpisode && completedEpisodes > 0) {
           return 'Downloaded $completedEpisodes/$totalEpisodes episodes';
         }
+        if (progress >= 0.945 &&
+            totalBytes > 0 &&
+            downloadedBytes >= (totalBytes * 0.99).round()) {
+          return 'Finalizing video...';
+        }
         return 'Downloading';
       case DownloadTaskStatus.paused:
         return 'Paused';
