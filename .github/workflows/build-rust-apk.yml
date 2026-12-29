@@ -1,0 +1,77 @@
+name: Build MovieBox Rust + Media3 APK
+
+on:
+  push:
+    paths:
+      - 'rust/**'
+      - '.github/workflows/build-rust-apk.yml'
+  pull_request:
+    paths:
+      - 'rust/**'
+      - '.github/workflows/build-rust-apk.yml'
+  workflow_dispatch:
+
+jobs:
+  build_rust_apk:
+    name: Build Android APK (Rust Core + Native Media3 1.11.2)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+          cache: 'gradle'
+
+      - name: Set up Android SDK & NDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android NDK 27
+        run: |
+          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+          sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;27.2.12479018"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> $GITHUB_ENV
+
+      - name: Set up Rust Toolchain & Android Targets
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi
+
+      - name: Cache Cargo Registry & Build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk --locked
+
+      - name: Compile Rust Core (libmoviebox_rust.so)
+        working-directory: rust
+        run: |
+          cargo ndk \
+            -t arm64-v8a \
+            -t armeabi-v7a \
+            -o android/app/src/main/jniLibs \
+            build --release
+
+      - name: Set up Gradle 8.11.1
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+
+      - name: Build Android APK
+        working-directory: rust/android
+        run: |
+          gradle assembleRelease --no-daemon
+
+      - name: Upload Rust + Media3 APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: moviebox-rust-media3-apk
+          path: rust/android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+          retention-days: 30
