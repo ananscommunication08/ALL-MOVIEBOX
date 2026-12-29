@@ -165,7 +165,9 @@ impl<T> ApiEnvelope<T> {
         })
         .unwrap_or_else(|_| r#"{"ok":false,"data":null,"error":"serialization error"}"#.to_string())
     }
+}
 
+impl ApiEnvelope<serde_json::Value> {
     pub fn err(msg: impl Into<String>) -> String {
         serde_json::to_string(&ApiEnvelope::<serde_json::Value> {
             ok: false,

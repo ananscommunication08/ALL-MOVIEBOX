@@ -9,7 +9,7 @@ name = "moviebox_rust"
 crate-type = ["cdylib"]
 
 [dependencies]
-tokio = { version = "1.43", features = ["rt-multi-thread", "fs", "io-util", "time", "sync"] }
+tokio = { version = "1.43", features = ["rt-multi-thread", "macros", "fs", "io-util", "time", "sync"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "gzip", "stream"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"

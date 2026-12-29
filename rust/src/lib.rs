@@ -50,7 +50,7 @@ pub extern "system" fn Java_com_aistudio_moviebox_rust_RustBridge_nativeFetchHom
     let json = RT.block_on(async {
         match api::fetch_home_feed(&tab_s).await {
             Ok(feed) => ApiEnvelope::success(feed),
-            Err(e) => ApiEnvelope::err(e),
+            Err(e) => ApiEnvelope::<serde_json::Value>::err(e),
         }
     });
     out_jstr(&env, json)
@@ -71,7 +71,7 @@ pub extern "system" fn Java_com_aistudio_moviebox_rust_RustBridge_nativeFetchCol
     let json = RT.block_on(async {
         match api::fetch_recommend(&tag_s, &sub_s, &op_s, page, 30).await {
             Ok(items) => ApiEnvelope::success(items),
-            Err(e) => ApiEnvelope::err(e),
+            Err(e) => ApiEnvelope::<serde_json::Value>::err(e),
         }
     });
     out_jstr(&env, json)
@@ -88,7 +88,7 @@ pub extern "system" fn Java_com_aistudio_moviebox_rust_RustBridge_nativeSearch(
     let json = RT.block_on(async {
         match api::search_movies(&kw, page, 24).await {
             Ok(items) => ApiEnvelope::success(items),
-            Err(e) => ApiEnvelope::err(e),
+            Err(e) => ApiEnvelope::<serde_json::Value>::err(e),
         }
     });
     out_jstr(&env, json)
@@ -104,7 +104,7 @@ pub extern "system" fn Java_com_aistudio_moviebox_rust_RustBridge_nativeFetchDet
     let json = RT.block_on(async {
         match api::fetch_subject_detail(&sid).await {
             Ok(detail) => ApiEnvelope::success(detail),
-            Err(e) => ApiEnvelope::err(e),
+            Err(e) => ApiEnvelope::<serde_json::Value>::err(e),
         }
     });
     out_jstr(&env, json)
@@ -122,7 +122,7 @@ pub extern "system" fn Java_com_aistudio_moviebox_rust_RustBridge_nativeFetchStr
     let json = RT.block_on(async {
         match api::fetch_streams(&sid, season, episode).await {
             Ok(res) => ApiEnvelope::success(res),
-            Err(e) => ApiEnvelope::err(e),
+            Err(e) => ApiEnvelope::<serde_json::Value>::err(e),
         }
     });
     out_jstr(&env, json)
@@ -144,7 +144,7 @@ pub extern "system" fn Java_com_aistudio_moviebox_rust_RustBridge_nativeFetchAct
     let json = RT.block_on(async {
         match api::fetch_actor_profile(&sid, &nm, &av, &rl).await {
             Ok(profile) => ApiEnvelope::success(profile),
-            Err(e) => ApiEnvelope::err(e),
+            Err(e) => ApiEnvelope::<serde_json::Value>::err(e),
         }
     });
     out_jstr(&env, json)
