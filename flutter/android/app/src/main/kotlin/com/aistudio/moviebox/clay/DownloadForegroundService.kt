@@ -1523,20 +1523,74 @@ class DownloadForegroundService : Service() {
             onProgress(frac.coerceIn(0.0, 0.99), downloadedBytes.get())
         }
 
-        // Continuous sliding window: up to 16 workers pulling next segment with zero batch barrier
-        val workerCount = minOf(16, pendingQueue.size)
+        // Continuous sliding window + tail speculative hedge racing (keeps speed flat through 80-100%)
+        val inFlight = ConcurrentHashMap<Int, LongArray>() // idx -> [startedAtMs, lastHedgeAtMs, hedgeCount, activeWorkers]
+        val completedFlags = Array(segments.size) { i ->
+            val f = File(segDir, "s_%05d.bin".format(i))
+            AtomicBoolean(f.exists() && f.length() > 0L)
+        }
+        val workerCount = minOf(16, maxOf(pendingQueue.size, if (pendingQueue.isNotEmpty()) 2 else 0))
         if (workerCount > 0) {
             val futures = (0 until workerCount).map {
                 segmentExecutor.submit(Callable {
                     while (!pausedOrRemovedIds.contains(task.id) && firstError.get() == null) {
-                        val idx = pendingQueue.poll() ?: break
-                        val seg = segments[idx]
-                        val dest = File(segDir, "s_%05d.bin".format(idx))
-                        if (dest.exists() && dest.length() > 0L) {
-                            downloadedBytes.addAndGet(dest.length())
-                            completedCount.incrementAndGet()
+                        var isHedge = false
+                        var hedgeTag = 0
+                        var activeIdx = -1
+                        val queuedIdx = pendingQueue.poll()
+                        if (queuedIdx != null) {
+                            val now = System.currentTimeMillis()
+                            inFlight[queuedIdx] = longArrayOf(now, now, 0L, 1L)
+                            activeIdx = queuedIdx
+                        } else {
+                            if (inFlight.isEmpty()) break
+                            val now = System.currentTimeMillis()
+                            var bestIdx = -1
+                            var bestAge = -1L
+                            for ((candIdx, meta) in inFlight.entries) {
+                                if (completedFlags[candIdx].get()) continue
+                                synchronized(meta) {
+                                    val age = now - meta[0]
+                                    val sinceHedge = now - meta[1]
+                                    if (meta[2] < 2L && age >= 500L && sinceHedge >= 450L && age > bestAge) {
+                                        bestAge = age
+                                        bestIdx = candIdx
+                                    }
+                                }
+                            }
+                            if (bestIdx >= 0) {
+                                val meta = inFlight[bestIdx]
+                                if (meta != null) {
+                                    synchronized(meta) {
+                                        if (!completedFlags[bestIdx].get() && meta[2] < 2L) {
+                                            meta[2] += 1L
+                                            meta[3] += 1L
+                                            meta[1] = now
+                                            hedgeTag = meta[2].toInt()
+                                            activeIdx = bestIdx
+                                            isHedge = true
+                                        }
+                                    }
+                                }
+                            }
+                            if (activeIdx < 0) {
+                                if (inFlight.isEmpty()) break
+                                try { Thread.sleep(80L) } catch (_: InterruptedException) {}
+                                continue
+                            }
+                        }
+
+                        val seg = segments[activeIdx]
+                        val dest = File(segDir, "s_%05d.bin".format(activeIdx))
+                        if (completedFlags[activeIdx].get() || (dest.exists() && dest.length() > 0L)) {
+                            if (completedFlags[activeIdx].compareAndSet(false, true)) {
+                                downloadedBytes.addAndGet(dest.length())
+                                completedCount.incrementAndGet()
+                            }
+                            inFlight.remove(activeIdx)
                             continue
                         }
+                        var segErr: Exception? = null
                         try {
                             var data = fetchBytesWithRetry(
                                 taskId = task.id,
@@ -1545,6 +1599,11 @@ class DownloadForegroundService : Service() {
                                 rangeStart = seg.rangeStart,
                                 rangeEnd = seg.rangeEnd,
                             )
+                            if (pausedOrRemovedIds.contains(task.id)) break
+                            if (completedFlags[activeIdx].get()) {
+                                inFlight.remove(activeIdx)
+                                continue
+                            }
                             if (seg.keyMethod == "AES-128" && !seg.keyUri.isNullOrEmpty()) {
                                 val keyBytes = keyCache[seg.keyUri]
                                     ?: fetchBytesWithRetry(task.id, seg.keyUri, headers).also {
@@ -1556,26 +1615,42 @@ class DownloadForegroundService : Service() {
                                 data = cipher.doFinal(data)
                             }
                             if (pausedOrRemovedIds.contains(task.id)) break
-                            val tmp = File(segDir, "s_%05d.tmp".format(idx))
-                            tmp.writeBytes(data)
-                            if (!tmp.renameTo(dest)) {
-                                dest.writeBytes(data)
-                                tmp.delete()
-                            }
-                            val got = downloadedBytes.addAndGet(data.size.toLong())
-                            val done = completedCount.incrementAndGet()
-                            val now = System.currentTimeMillis()
-                            val prev = lastEmitMs.get()
-                            if (done >= segments.size || (now - prev >= 200L && lastEmitMs.compareAndSet(prev, now))) {
-                                val frac = progressBase + ((done.toDouble() / segments.size.toDouble()) * progressSpan)
-                                onProgress(frac.coerceIn(0.0, 0.99), got)
+                            if (completedFlags[activeIdx].compareAndSet(false, true)) {
+                                inFlight.remove(activeIdx)
+                                val tmp = File(segDir, "s_%05d_h$hedgeTag.tmp".format(activeIdx))
+                                tmp.writeBytes(data)
+                                if (!tmp.renameTo(dest)) {
+                                    dest.writeBytes(data)
+                                    tmp.delete()
+                                }
+                                val got = downloadedBytes.addAndGet(data.size.toLong())
+                                val done = completedCount.incrementAndGet()
+                                val now = System.currentTimeMillis()
+                                val prev = lastEmitMs.get()
+                                if (done >= segments.size || (now - prev >= 200L && lastEmitMs.compareAndSet(prev, now))) {
+                                    val frac = progressBase + ((done.toDouble() / segments.size.toDouble()) * progressSpan)
+                                    onProgress(frac.coerceIn(0.0, 0.99), got)
+                                }
                             }
                         } catch (e: Exception) {
-                            if (!pausedOrRemovedIds.contains(task.id)) {
-                                firstError.compareAndSet(null, e)
+                            segErr = e
+                        } finally {
+                            val meta = inFlight[activeIdx]
+                            if (meta != null && !completedFlags[activeIdx].get()) {
+                                var left = 0L
+                                synchronized(meta) {
+                                    meta[3] -= 1L
+                                    left = meta[3]
+                                }
+                                if (left <= 0L && !completedFlags[activeIdx].get()) {
+                                    inFlight.remove(activeIdx)
+                                    if (!pausedOrRemovedIds.contains(task.id) && segErr != null) {
+                                        firstError.compareAndSet(null, segErr)
+                                    }
+                                }
                             }
-                            break
                         }
+                        if (segErr != null && firstError.get() != null) break
                     }
                     true
                 })
@@ -2628,8 +2703,9 @@ class DownloadForegroundService : Service() {
     }
 
     private fun computeParallelPartSize(totalLen: Long): Long = when {
-        totalLen <= 32L * 1024 * 1024 -> 1L * 1024 * 1024
-        totalLen <= 160L * 1024 * 1024 -> 2L * 1024 * 1024
+        totalLen <= 24L * 1024 * 1024 -> 512L * 1024
+        totalLen <= 128L * 1024 * 1024 -> 1L * 1024 * 1024
+        totalLen <= 1024L * 1024 * 1024 -> 2L * 1024 * 1024
         else -> 4L * 1024 * 1024
     }
 
@@ -2804,7 +2880,42 @@ class DownloadForegroundService : Service() {
             }
             val channel = raf.channel
 
-            val workerCount = minOf(16, pendingQueue.size)
+            class InFlightPart(
+                val idx: Int,
+                val start: Long,
+                val end: Long,
+                val partLen: Long,
+            ) {
+                val primaryPos = AtomicLong(start)
+                val maxWritten = AtomicLong(0L)
+                val startedAtMs = System.currentTimeMillis()
+                val lastHedgeAtMs = AtomicLong(startedAtMs)
+                val hedgeCount = AtomicInteger(0)
+                val activeWorkers = AtomicInteger(1)
+                val completed = AtomicBoolean(false)
+                val conns = ConcurrentHashMap.newKeySet<HttpURLConnection>()
+
+                fun addProgressUpTo(bytesFromStart: Long, globalDownloaded: AtomicLong): Long {
+                    val clamped = bytesFromStart.coerceIn(0L, partLen)
+                    while (true) {
+                        val prev = maxWritten.get()
+                        if (clamped <= prev) return globalDownloaded.get()
+                        if (maxWritten.compareAndSet(prev, clamped)) {
+                            return globalDownloaded.addAndGet(clamped - prev)
+                        }
+                    }
+                }
+
+                fun abortAll() {
+                    conns.forEach { c ->
+                        try { c.disconnect() } catch (_: Exception) {}
+                    }
+                    conns.clear()
+                }
+            }
+
+            val inFlight = ConcurrentHashMap<Int, InFlightPart>()
+            val workerCount = minOf(16, maxOf(pendingQueue.size, 3))
             val anyFailed = AtomicBoolean(false)
             val futures = (0 until workerCount).map {
                 segmentExecutor.submit(Callable {
@@ -2812,14 +2923,59 @@ class DownloadForegroundService : Service() {
                     var uaHdr = useUa
                     val buf = ByteArray(256 * 1024)
                     while (!pausedOrRemovedIds.contains(taskId)) {
-                        val idx = pendingQueue.poll() ?: break
-                        val start = idx.toLong() * partSize
-                        val end = minOf(totalLen - 1L, start + partSize - 1L)
-                        var pos = start
+                        var isHedge = false
+                        var part: InFlightPart? = null
+                        val queuedIdx = pendingQueue.poll()
+                        if (queuedIdx != null) {
+                            val s = queuedIdx.toLong() * partSize
+                            val e = minOf(totalLen - 1L, s + partSize - 1L)
+                            part = InFlightPart(queuedIdx, s, e, e - s + 1L)
+                            inFlight[queuedIdx] = part
+                        } else {
+                            // Tail work-stealing hedge: idle workers race the slowest remaining chunks
+                            if (inFlight.isEmpty()) break
+                            val now = System.currentTimeMillis()
+                            var best: InFlightPart? = null
+                            var bestRemaining = -1L
+                            for (cand in inFlight.values) {
+                                if (cand.completed.get()) continue
+                                val rem = cand.end - cand.primaryPos.get() + 1L
+                                if (rem < 128L * 1024) continue
+                                if (cand.hedgeCount.get() >= 2) continue
+                                val sinceHedge = now - cand.lastHedgeAtMs.get()
+                                val age = now - cand.startedAtMs
+                                if (age >= 350L && sinceHedge >= 400L && rem > bestRemaining) {
+                                    bestRemaining = rem
+                                    best = cand
+                                }
+                            }
+                            if (best != null) {
+                                val prevHedge = best.lastHedgeAtMs.get()
+                                if (best.lastHedgeAtMs.compareAndSet(prevHedge, now)) {
+                                    val hc = best.hedgeCount.incrementAndGet()
+                                    if (hc <= 2 && !best.completed.get()) {
+                                        best.activeWorkers.incrementAndGet()
+                                        part = best
+                                        isHedge = true
+                                    }
+                                }
+                            }
+                            if (part == null) {
+                                if (inFlight.isEmpty()) break
+                                try { Thread.sleep(70L) } catch (_: InterruptedException) {}
+                                continue
+                            }
+                        }
+
+                        val active = part
+                        val start = active.start
+                        val end = active.end
+                        // Hedges start strictly at primary's contiguous flushed offset so zero gaps are ever possible
+                        var pos = if (isHedge) active.primaryPos.get().coerceIn(start, end) else start
                         var partOk = false
-                        var partAddedBytes = 0L
-                        for (attempt in 1..4) {
-                            if (pausedOrRemovedIds.contains(taskId)) break
+                        val maxAttempts = if (isHedge) 1 else 4
+                        for (attempt in 1..maxAttempts) {
+                            if (pausedOrRemovedIds.contains(taskId) || active.completed.get()) break
                             if (pos > end) {
                                 partOk = true
                                 break
@@ -2831,23 +2987,28 @@ class DownloadForegroundService : Service() {
                                     baseHeaders = baseHeaders,
                                     extraHeaders = extraHeaders,
                                     rangeHeader = "bytes=$pos-$end",
-                                    connectTimeoutMs = 12000,
-                                    readTimeoutMs = 18000,
+                                    connectTimeoutMs = 10000,
+                                    readTimeoutMs = 12000,
                                     forceMinimalHeaders = minHdr,
                                     overrideUserAgent = uaHdr,
                                 )
                                 conn = opened
+                                if (active.completed.get() || pausedOrRemovedIds.contains(taskId)) {
+                                    try { opened.disconnect() } catch (_: Exception) {}
+                                    break
+                                }
+                                active.conns.add(opened)
                                 registerConn(taskId, opened)
                                 val code = opened.responseCode
                                 if (code == 403 || code == 428 || code == 429) {
                                     if (!minHdr) minHdr = true else uaHdr = "ktor-client"
                                     throw IllegalStateException("HTTP $code")
                                 }
-                                if (code != HttpURLConnection.HTTP_PARTIAL && !(code == HttpURLConnection.HTTP_OK && start == 0L && end == totalLen - 1L)) {
+                                if (code != HttpURLConnection.HTTP_PARTIAL && !(code == HttpURLConnection.HTTP_OK && pos == 0L && end == totalLen - 1L)) {
                                     throw IllegalStateException("Range HTTP $code")
                                 }
                                 BufferedInputStream(opened.inputStream, 256 * 1024).use { inp ->
-                                    while (!pausedOrRemovedIds.contains(taskId) && pos <= end) {
+                                    while (!pausedOrRemovedIds.contains(taskId) && !active.completed.get() && pos <= end) {
                                         val maxRead = minOf(buf.size.toLong(), end - pos + 1L).toInt()
                                         val n = inp.read(buf, 0, maxRead)
                                         if (n == -1) break
@@ -2857,11 +3018,13 @@ class DownloadForegroundService : Service() {
                                             off += channel.write(bb, off)
                                         }
                                         pos += n
-                                        partAddedBytes += n
-                                        val got = downloaded.addAndGet(n.toLong())
+                                        if (!isHedge) {
+                                            active.primaryPos.set(pos)
+                                        }
+                                        val got = active.addProgressUpTo(pos - start, downloaded)
                                         val now = System.currentTimeMillis()
                                         val prev = lastEmitMs.get()
-                                        if (now - prev >= 200L && lastEmitMs.compareAndSet(prev, now)) {
+                                        if (now - prev >= 180L && lastEmitMs.compareAndSet(prev, now)) {
                                             onProgress(got.coerceAtMost(totalLen), totalLen)
                                         }
                                     }
@@ -2871,26 +3034,38 @@ class DownloadForegroundService : Service() {
                                     break
                                 }
                             } catch (_: Exception) {
-                                if (attempt < 4 && !pausedOrRemovedIds.contains(taskId)) {
-                                    try { Thread.sleep(220L * attempt) } catch (_: InterruptedException) {}
+                                if (!isHedge && attempt < maxAttempts && !active.completed.get() && !pausedOrRemovedIds.contains(taskId)) {
+                                    try { Thread.sleep(200L * attempt) } catch (_: InterruptedException) {}
                                 }
                             } finally {
+                                if (conn != null) active.conns.remove(conn)
                                 unregisterConn(taskId, conn)
                                 try { conn?.disconnect() } catch (_: Exception) {}
                             }
                         }
                         if (partOk) {
-                            synchronized(metaLock) {
-                                done[idx] = true
-                                writeParallelMeta(metaFile, totalLen, partSize, done)
+                            if (active.completed.compareAndSet(false, true)) {
+                                inFlight.remove(active.idx)
+                                active.abortAll()
+                                val got = active.addProgressUpTo(active.partLen, downloaded)
+                                synchronized(metaLock) {
+                                    done[active.idx] = true
+                                    writeParallelMeta(metaFile, totalLen, partSize, done)
+                                }
+                                val now = System.currentTimeMillis()
+                                val prev = lastEmitMs.get()
+                                if (now - prev >= 180L && lastEmitMs.compareAndSet(prev, now)) {
+                                    onProgress(got.coerceAtMost(totalLen), totalLen)
+                                }
                             }
-                        } else {
-                            // Roll back partial in-flight bytes for uncompleted chunk so progress matches saved state
-                            if (partAddedBytes > 0L) downloaded.addAndGet(-partAddedBytes)
-                            if (!pausedOrRemovedIds.contains(taskId)) {
+                        } else if (!active.completed.get()) {
+                            val left = active.activeWorkers.decrementAndGet()
+                            if (pausedOrRemovedIds.contains(taskId)) break
+                            if (left <= 0 && !active.completed.get()) {
+                                inFlight.remove(active.idx)
                                 anyFailed.set(true)
+                                break
                             }
-                            break
                         }
                     }
                     true
@@ -3113,20 +3288,74 @@ class DownloadForegroundService : Service() {
             onProgress(frac.coerceIn(0.0, 1.0), cur, estTotal)
         }
 
-        // Continuous sliding window: up to 16 workers pulling next segment without waiting for batches
-        val workerCount = minOf(16, pendingQueue.size)
+        // Continuous sliding window + tail speculative hedge racing (keeps speed flat through 80-100%)
+        val inFlight = ConcurrentHashMap<Int, LongArray>() // idx -> [startedAtMs, lastHedgeAtMs, hedgeCount, activeWorkers]
+        val completedFlags = Array(segs.size) { i ->
+            val f = File(segDir, "d_%05d.bin".format(i))
+            AtomicBoolean(f.exists() && f.length() > 0L)
+        }
+        val workerCount = minOf(16, maxOf(pendingQueue.size, if (pendingQueue.isNotEmpty()) 2 else 0))
         if (workerCount > 0) {
             val futures = (0 until workerCount).map {
                 segmentExecutor.submit(Callable {
                     while (!pausedOrRemovedIds.contains(task.id) && firstError.get() == null) {
-                        val idx = pendingQueue.poll() ?: break
-                        val seg = segs[idx]
-                        val dest = File(segDir, "d_%05d.bin".format(idx))
-                        if (dest.exists() && dest.length() > 0L) {
-                            downloadedBytes.addAndGet(dest.length())
-                            completedCount.incrementAndGet()
+                        var isHedge = false
+                        var hedgeTag = 0
+                        var activeIdx = -1
+                        val queuedIdx = pendingQueue.poll()
+                        if (queuedIdx != null) {
+                            val now = System.currentTimeMillis()
+                            inFlight[queuedIdx] = longArrayOf(now, now, 0L, 1L)
+                            activeIdx = queuedIdx
+                        } else {
+                            if (inFlight.isEmpty()) break
+                            val now = System.currentTimeMillis()
+                            var bestIdx = -1
+                            var bestAge = -1L
+                            for ((candIdx, meta) in inFlight.entries) {
+                                if (completedFlags[candIdx].get()) continue
+                                synchronized(meta) {
+                                    val age = now - meta[0]
+                                    val sinceHedge = now - meta[1]
+                                    if (meta[2] < 2L && age >= 500L && sinceHedge >= 450L && age > bestAge) {
+                                        bestAge = age
+                                        bestIdx = candIdx
+                                    }
+                                }
+                            }
+                            if (bestIdx >= 0) {
+                                val meta = inFlight[bestIdx]
+                                if (meta != null) {
+                                    synchronized(meta) {
+                                        if (!completedFlags[bestIdx].get() && meta[2] < 2L) {
+                                            meta[2] += 1L
+                                            meta[3] += 1L
+                                            meta[1] = now
+                                            hedgeTag = meta[2].toInt()
+                                            activeIdx = bestIdx
+                                            isHedge = true
+                                        }
+                                    }
+                                }
+                            }
+                            if (activeIdx < 0) {
+                                if (inFlight.isEmpty()) break
+                                try { Thread.sleep(80L) } catch (_: InterruptedException) {}
+                                continue
+                            }
+                        }
+
+                        val seg = segs[activeIdx]
+                        val dest = File(segDir, "d_%05d.bin".format(activeIdx))
+                        if (completedFlags[activeIdx].get() || (dest.exists() && dest.length() > 0L)) {
+                            if (completedFlags[activeIdx].compareAndSet(false, true)) {
+                                downloadedBytes.addAndGet(dest.length())
+                                completedCount.incrementAndGet()
+                            }
+                            inFlight.remove(activeIdx)
                             continue
                         }
+                        var segErr: Exception? = null
                         try {
                             val data = fetchBytesWithRetry(
                                 taskId = task.id,
@@ -3136,27 +3365,43 @@ class DownloadForegroundService : Service() {
                                 rangeEnd = seg.rangeEnd,
                             )
                             if (pausedOrRemovedIds.contains(task.id)) break
-                            val tmp = File(segDir, "d_%05d.tmp".format(idx))
-                            tmp.writeBytes(data)
-                            if (!tmp.renameTo(dest)) {
-                                dest.writeBytes(data)
-                                tmp.delete()
-                            }
-                            val got = downloadedBytes.addAndGet(data.size.toLong())
-                            val done = completedCount.incrementAndGet()
-                            val now = System.currentTimeMillis()
-                            val prev = lastEmitMs.get()
-                            if (done >= segs.size || (now - prev >= 200L && lastEmitMs.compareAndSet(prev, now))) {
-                                val frac = done.toDouble() / segs.size.toDouble()
-                                val estTotal = if (frac > 0.0) (got / frac).toLong() else 0L
-                                onProgress(frac.coerceIn(0.0, 1.0), got, estTotal)
+                            if (completedFlags[activeIdx].compareAndSet(false, true)) {
+                                inFlight.remove(activeIdx)
+                                val tmp = File(segDir, "d_%05d_h$hedgeTag.tmp".format(activeIdx))
+                                tmp.writeBytes(data)
+                                if (!tmp.renameTo(dest)) {
+                                    dest.writeBytes(data)
+                                    tmp.delete()
+                                }
+                                val got = downloadedBytes.addAndGet(data.size.toLong())
+                                val done = completedCount.incrementAndGet()
+                                val now = System.currentTimeMillis()
+                                val prev = lastEmitMs.get()
+                                if (done >= segs.size || (now - prev >= 200L && lastEmitMs.compareAndSet(prev, now))) {
+                                    val frac = done.toDouble() / segs.size.toDouble()
+                                    val estTotal = if (frac > 0.0) (got / frac).toLong() else 0L
+                                    onProgress(frac.coerceIn(0.0, 1.0), got, estTotal)
+                                }
                             }
                         } catch (e: Exception) {
-                            if (!pausedOrRemovedIds.contains(task.id)) {
-                                firstError.compareAndSet(null, e)
+                            segErr = e
+                        } finally {
+                            val meta = inFlight[activeIdx]
+                            if (meta != null && !completedFlags[activeIdx].get()) {
+                                var left = 0L
+                                synchronized(meta) {
+                                    meta[3] -= 1L
+                                    left = meta[3]
+                                }
+                                if (left <= 0L && !completedFlags[activeIdx].get()) {
+                                    inFlight.remove(activeIdx)
+                                    if (!pausedOrRemovedIds.contains(task.id) && segErr != null) {
+                                        firstError.compareAndSet(null, segErr)
+                                    }
+                                }
                             }
-                            break
                         }
+                        if (segErr != null && firstError.get() != null) break
                     }
                     true
                 })
