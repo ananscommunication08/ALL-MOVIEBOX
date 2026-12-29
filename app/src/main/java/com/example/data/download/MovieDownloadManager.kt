@@ -3295,10 +3295,45 @@ class MovieDownloadManager private constructor(private val context: Context) {
         return finalLen
     }
 
+    private fun probeFirstMinPtsUs(file: File, prefix: String): Long {
+        val probe = MediaExtractor()
+        return try {
+            probe.setDataSource(file.absolutePath)
+            var track = -1
+            for (t in 0 until probe.trackCount) {
+                val mime = probe.getTrackFormat(t).getString(MediaFormat.KEY_MIME) ?: ""
+                if (mime.startsWith(prefix)) {
+                    track = t
+                    break
+                }
+            }
+            if (track < 0) return 0L
+            probe.selectTrack(track)
+            var minPts = Long.MAX_VALUE
+            var seen = 0
+            while (seen < 32) {
+                val idx = probe.sampleTrackIndex
+                if (idx < 0) break
+                if (idx == track) {
+                    val t = probe.sampleTime
+                    if (t >= 0L && t < minPts) minPts = t
+                    seen++
+                }
+                if (!probe.advance()) break
+            }
+            if (minPts == Long.MAX_VALUE) 0L else minPts
+        } catch (_: Exception) {
+            0L
+        } finally {
+            try { probe.release() } catch (_: Exception) {}
+        }
+    }
+
     /**
      * Timestamp-interleaved single-pass MP4 muxer for DASH video.bin (+ optional audio.bin).
      * Opens each MediaExtractor only once and interleaves samples by PTS so Android MediaMuxer
-     * finishes muxer.stop() in seconds instead of stalling on 2GB+ movies.
+     * finishes muxer.stop() in seconds instead of stalling on 2GB+ movies while preserving
+     * genuine H.264/H.265 B-frame presentation timestamps.
      */
     private suspend fun remuxInterleavedDashFiles(
         itemId: String,
@@ -3311,7 +3346,9 @@ class MovieDownloadManager private constructor(private val context: Context) {
         if (tmpOut.exists()) tmpOut.delete()
 
         val vEx = MediaExtractor()
-        val aEx = if (audioFile != null && audioFile.exists() && audioFile.length() > 0L) MediaExtractor() else null
+        val hasSeparateAudio = audioFile != null && audioFile.exists() && audioFile.length() > 0L
+        val actualAudioFile = if (hasSeparateAudio) audioFile else videoFile
+        var aEx: MediaExtractor? = null
         var muxer: MediaMuxer? = null
         var muxerStarted = false
         try {
@@ -3331,17 +3368,27 @@ class MovieDownloadManager private constructor(private val context: Context) {
 
             var aSrc = -1
             var aFmt: MediaFormat? = null
-            if (aEx != null && audioFile != null) {
-                aEx.setDataSource(audioFile.absolutePath)
-                for (t in 0 until aEx.trackCount) {
-                    val fmt = aEx.getTrackFormat(t)
-                    if ((fmt.getString(MediaFormat.KEY_MIME) ?: "").startsWith("audio/")) {
-                        aSrc = t
-                        aFmt = fmt
-                        break
+            if (actualAudioFile != null && actualAudioFile.exists() && actualAudioFile.length() > 0L) {
+                val candidateAEx = MediaExtractor()
+                try {
+                    candidateAEx.setDataSource(actualAudioFile.absolutePath)
+                    for (t in 0 until candidateAEx.trackCount) {
+                        val fmt = candidateAEx.getTrackFormat(t)
+                        if ((fmt.getString(MediaFormat.KEY_MIME) ?: "").startsWith("audio/")) {
+                            aSrc = t
+                            aFmt = fmt
+                            break
+                        }
                     }
+                    if (aSrc >= 0) {
+                        candidateAEx.selectTrack(aSrc)
+                        aEx = candidateAEx
+                    } else {
+                        try { candidateAEx.release() } catch (_: Exception) {}
+                    }
+                } catch (_: Exception) {
+                    try { candidateAEx.release() } catch (_: Exception) {}
                 }
-                if (aSrc >= 0) aEx.selectTrack(aSrc)
             }
 
             muxer = MediaMuxer(tmpOut.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
@@ -3354,7 +3401,7 @@ class MovieDownloadManager private constructor(private val context: Context) {
             muxer.start()
             muxerStarted = true
 
-            val totalBytes = (videoFile.length() + (if (aMux >= 0 && audioFile != null) audioFile.length() else 0L)).coerceAtLeast(1L)
+            val totalBytes = (videoFile.length() + (if (aMux >= 0 && hasSeparateAudio && audioFile != null) audioFile.length() else 0L)).coerceAtLeast(1L)
             var processedBytes = 0L
             var lastEmitMs = 0L
             var buf = ByteBuffer.allocateDirect(4 * 1024 * 1024)
@@ -3362,17 +3409,44 @@ class MovieDownloadManager private constructor(private val context: Context) {
 
             var vDone = false
             var aDone = (aMux < 0 || aEx == null)
-            var vPts = if (vEx.sampleTrackIndex >= 0) vEx.sampleTime.coerceAtLeast(0L) else Long.MAX_VALUE
+            val vMinPts = probeFirstMinPtsUs(videoFile, "video/")
+            val aMinPts = if (!aDone && actualAudioFile != null) probeFirstMinPtsUs(actualAudioFile, "audio/") else 0L
+            val shareAnchor = !vDone && !aDone && kotlin.math.abs(vMinPts - aMinPts) < 10_000_000L
+            val vAnchorUs = if (shareAnchor) minOf(vMinPts, aMinPts) else vMinPts
+            val aAnchorUs = if (shareAnchor) minOf(vMinPts, aMinPts) else aMinPts
+
+            var lastRawVPts = vMinPts
+            var lastRawAPts = aMinPts
+            var vPts = if (vEx.sampleTrackIndex >= 0) {
+                val t = vEx.sampleTime
+                if (t >= 0L) {
+                    lastRawVPts = t
+                    t
+                } else {
+                    lastRawVPts
+                }
+            } else {
+                Long.MAX_VALUE
+            }
             if (vPts == Long.MAX_VALUE) vDone = true
-            var aPts = if (!aDone && aEx != null && aEx.sampleTrackIndex >= 0) aEx.sampleTime.coerceAtLeast(0L) else Long.MAX_VALUE
+
+            var aPts = if (!aDone && aEx != null && aEx.sampleTrackIndex >= 0) {
+                val t = aEx.sampleTime
+                if (t >= 0L) {
+                    lastRawAPts = t
+                    t
+                } else {
+                    lastRawAPts
+                }
+            } else {
+                Long.MAX_VALUE
+            }
             if (aPts == Long.MAX_VALUE) aDone = true
 
-            val anchorUs = if (!vDone && !aDone && kotlin.math.abs(vPts - aPts) < 10_000_000L) minOf(vPts, aPts) else if (!vDone) vPts else 0L
-            var lastVPts = -1L
             var lastAPts = -1L
 
             while (!pausedItemIds.contains(itemId) && currentCoroutineContext().isActive && (!vDone || !aDone)) {
-                val pickVideo = !vDone && (aDone || vPts <= aPts)
+                val pickVideo = !vDone && (aDone || (vPts - vAnchorUs) <= (aPts - aAnchorUs))
                 if (pickVideo) {
                     val needed = vEx.sampleSize.toInt()
                     if (needed > buf.capacity()) buf = ByteBuffer.allocateDirect(needed + 131072)
@@ -3381,9 +3455,8 @@ class MovieDownloadManager private constructor(private val context: Context) {
                     if (size < 0) {
                         vDone = true
                     } else {
-                        var pts = (vPts - anchorUs).coerceAtLeast(0L)
-                        if (pts <= lastVPts) pts = lastVPts + 1L
-                        lastVPts = pts
+                        // Preserve genuine H.264/H.265 B-frame PTS ordering (do NOT force monotonic +1us).
+                        val pts = (vPts - vAnchorUs).coerceAtLeast(0L)
                         info.offset = 0
                         info.size = size
                         info.presentationTimeUs = pts
@@ -3394,7 +3467,13 @@ class MovieDownloadManager private constructor(private val context: Context) {
                             vDone = true
                             vPts = Long.MAX_VALUE
                         } else {
-                            vPts = vEx.sampleTime.coerceAtLeast(0L)
+                            val nextT = vEx.sampleTime
+                            if (nextT >= 0L) {
+                                lastRawVPts = nextT
+                                vPts = nextT
+                            } else {
+                                vPts = lastRawVPts
+                            }
                         }
                     }
                 } else if (aEx != null) {
@@ -3405,7 +3484,7 @@ class MovieDownloadManager private constructor(private val context: Context) {
                     if (size < 0) {
                         aDone = true
                     } else {
-                        var pts = (aPts - anchorUs).coerceAtLeast(0L)
+                        var pts = (aPts - aAnchorUs).coerceAtLeast(0L)
                         if (pts <= lastAPts) pts = lastAPts + 1L
                         lastAPts = pts
                         info.offset = 0
@@ -3418,7 +3497,13 @@ class MovieDownloadManager private constructor(private val context: Context) {
                             aDone = true
                             aPts = Long.MAX_VALUE
                         } else {
-                            aPts = aEx.sampleTime.coerceAtLeast(0L)
+                            val nextT = aEx.sampleTime
+                            if (nextT >= 0L) {
+                                lastRawAPts = nextT
+                                aPts = nextT
+                            } else {
+                                aPts = lastRawAPts
+                            }
                         }
                     }
                 } else {
