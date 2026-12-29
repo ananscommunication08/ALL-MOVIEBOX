@@ -123,7 +123,7 @@ data class SavedDownload(
     val state: String, // "downloading" | "paused" | "completed" | "failed"
     val downloadedBytes: Long,
     val totalBytes: Long,
-    val speedBytesPerSec: Long,
+    val speedBytesPerSec: Long = 0L,
     val error: String = ""
 )
 

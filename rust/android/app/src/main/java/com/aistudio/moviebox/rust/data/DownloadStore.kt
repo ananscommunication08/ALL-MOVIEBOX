@@ -62,7 +62,8 @@ object DownloadStore {
             filePath = file.absolutePath,
             state = "downloading",
             downloadedBytes = if (file.exists()) file.length() else 0L,
-            totalBytes = stream.sizeBytes
+            totalBytes = stream.sizeBytes,
+            speedBytesPerSec = 0L
         )
         val next = _items.value.filterNot { it.id == id } + item
         _items.value = next.sortedByDescending { it.state == "downloading" }
