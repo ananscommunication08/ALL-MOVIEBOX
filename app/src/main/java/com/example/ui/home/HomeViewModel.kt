@@ -90,6 +90,11 @@ sealed interface AppScreen {
         val categoryType: String,
         val title: String = "Category"
     ) : AppScreen
+    data class MobileFilter(
+        val filterKey: String,
+        val title: String = "Filter",
+        val tabId: String = "0"
+    ) : AppScreen
     data class StarProfile(
         val staffId: String,
         val name: String = "",
@@ -207,6 +212,17 @@ data class HomeUiState(
     val isMobileCategoryLoadingMore: Boolean = false,
     val mobileCategoryHasMore: Boolean = false,
     val mobileCategoryPage: Int = 1,
+    // Dedicated Filter Page (for filter / unknown block cards — never opens Search)
+    val mobileFilterTitle: String = "Filter",
+    val mobileFilterKey: String = "",
+    val mobileFilterTabId: String = "0",
+    val mobileFilterChips: List<com.example.data.model.MobileFilterChip> = emptyList(),
+    val selectedMobileFilterChipId: String = "",
+    val mobileFilterItems: List<MovieItem> = emptyList(),
+    val isMobileFilterLoading: Boolean = false,
+    val isMobileFilterLoadingMore: Boolean = false,
+    val mobileFilterHasMore: Boolean = false,
+    val mobileFilterPage: Int = 1,
     // Dedicated Star / Actor Profile & Filmography Page
     val starProfileId: String = "",
     val starProfileInfo: StaffProfileInfo? = null,
@@ -237,6 +253,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     private var mobileTabLoadJobs: MutableMap<MovieBoxBffTab, Job> = mutableMapOf()
     private var mobileRankingJob: Job? = null
     private var mobileCategoryJob: Job? = null
+    private var mobileFilterJob: Job? = null
     private var starProfileJob: Job? = null
     private var movieBoxSearchPage = 1
     private var movieBoxSearchHasMore = false
@@ -920,10 +937,11 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
             null -> {
-                if (fallbackTitle.isNotBlank()) {
-                    openSearchWithQuery(fallbackTitle)
-                    submitSearch(fallbackTitle)
-                }
+                openFilterPage(
+                    filterKey = fallbackGenreTopId.ifBlank { rawDeepLink.ifBlank { fallbackTitle } },
+                    title = fallbackTitle.ifBlank { "Filter" },
+                    tabId = fallbackTabId
+                )
             }
         }
     }
@@ -1100,14 +1118,39 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             } catch (_: Exception) {
                 GenreTopPageResult()
             }
-            _uiState.update {
-                it.copy(
-                    mobileCategoryDesc = res.desc,
-                    mobileCategoryItems = res.items,
-                    isMobileCategoryLoading = false,
-                    mobileCategoryHasMore = res.hasMore && res.items.isNotEmpty(),
-                    mobileCategoryPage = 1
-                )
+            if (res.items.isNotEmpty()) {
+                _uiState.update {
+                    it.copy(
+                        mobileCategoryDesc = res.desc,
+                        mobileCategoryItems = res.items,
+                        isMobileCategoryLoading = false,
+                        mobileCategoryHasMore = res.hasMore && res.items.isNotEmpty(),
+                        mobileCategoryPage = 1
+                    )
+                }
+            } else {
+                val targetTab = resolveFilterTargetTab(title, _uiState.value.activeMobileTab.operatingTabId)
+                val sessionId = _uiState.value.mobileTabStates[targetTab]?.sessionId
+                    ?: java.util.UUID.randomUUID().toString()
+                val (fallbackItems, fallbackHasMore) = try {
+                    repository.fetchMobileBffTrendingV2(
+                        tab = targetTab,
+                        page = 1,
+                        perPage = 12,
+                        sessionId = sessionId
+                    )
+                } catch (_: Exception) {
+                    Pair(emptyList(), false)
+                }
+                _uiState.update {
+                    it.copy(
+                        mobileCategoryDesc = res.desc,
+                        mobileCategoryItems = fallbackItems,
+                        isMobileCategoryLoading = false,
+                        mobileCategoryHasMore = fallbackHasMore && fallbackItems.isNotEmpty(),
+                        mobileCategoryPage = 1
+                    )
+                }
             }
         }
     }
@@ -1123,17 +1166,274 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             } catch (_: Exception) {
                 GenreTopPageResult()
             }
+            val nextItems = if (res.items.isNotEmpty()) {
+                res.items to res.hasMore
+            } else {
+                val targetTab = resolveFilterTargetTab(state.mobileCategoryTitle, state.activeMobileTab.operatingTabId)
+                val sessionId = state.mobileTabStates[targetTab]?.sessionId
+                    ?: java.util.UUID.randomUUID().toString()
+                try {
+                    repository.fetchMobileBffTrendingV2(
+                        tab = targetTab,
+                        page = nextPage,
+                        perPage = 12,
+                        sessionId = sessionId
+                    )
+                } catch (_: Exception) {
+                    Pair(emptyList(), false)
+                }
+            }
             _uiState.update { current ->
                 val existingKeys = current.mobileCategoryItems.map { it.id.ifBlank { it.title } }.toSet()
-                val unique = res.items.filter { it.id.ifBlank { it.title } !in existingKeys }
+                val unique = nextItems.first.filter { it.id.ifBlank { it.title } !in existingKeys }
                 current.copy(
                     mobileCategoryItems = current.mobileCategoryItems + unique,
                     isMobileCategoryLoadingMore = false,
-                    mobileCategoryHasMore = res.hasMore && res.items.isNotEmpty(),
+                    mobileCategoryHasMore = nextItems.second && nextItems.first.isNotEmpty(),
                     mobileCategoryPage = nextPage
                 )
             }
         }
+    }
+
+    private fun resolveFilterTargetTab(title: String, tabId: String): MovieBoxBffTab {
+        val t = title.trim().lowercase()
+        return when {
+            t.contains("short") -> MovieBoxBffTab.SHORTS
+            t.contains("anime") -> MovieBoxBffTab.ANIME
+            t.contains("movie") && !t.contains("drama") && !t.contains("series") -> MovieBoxBffTab.MOVIES
+            t.contains("drama") || t.contains("tv") || t.contains("series") -> MovieBoxBffTab.TV_SERIES
+            t.contains("indian") || t.contains("punjabi") || t.contains("hindi") ||
+                t.contains("tamil") || t.contains("telugu") || t.contains("bollywood") ||
+                t.contains("south") || t.contains("bengali") || t.contains("marathi") ||
+                t.contains("malayalam") || t.contains("kannada") || t.contains("bhojpuri") -> MovieBoxBffTab.INDIAN
+            else -> MovieBoxBffTab.entries.find { it.operatingTabId == tabId }
+                ?: _uiState.value.activeMobileTab
+        }
+    }
+
+    private fun collectSiblingFilterChips(
+        title: String,
+        filterKey: String
+    ): List<com.example.data.model.MobileFilterChip> {
+        val activeState = _uiState.value.mobileTabStates[_uiState.value.activeMobileTab] ?: return emptyList()
+        val filterBlockChips = activeState.blocks
+            .filterIsInstance<MobileBffBlock.FilterBarBlock>()
+            .firstOrNull { block ->
+                block.filters.any {
+                    (title.isNotBlank() && it.title.equals(title, ignoreCase = true)) ||
+                        (filterKey.isNotBlank() && (it.categoryType == filterKey || it.deepLink == filterKey || it.id == filterKey))
+                }
+            }?.filters
+        if (!filterBlockChips.isNullOrEmpty()) return filterBlockChips
+
+        val customBlockChips = activeState.blocks
+            .filterIsInstance<MobileBffBlock.CustomGridBlock>()
+            .firstOrNull { block ->
+                block.title.equals(title, ignoreCase = true) || block.items.any {
+                    (title.isNotBlank() && it.title.equals(title, ignoreCase = true)) ||
+                        (filterKey.isNotBlank() && it.deepLink == filterKey)
+                }
+            }?.items
+            ?.filter { it.title.isNotBlank() }
+            ?.map { item ->
+                com.example.data.model.MobileFilterChip(
+                    id = item.id,
+                    title = item.title,
+                    deepLink = item.deepLink,
+                    categoryType = "",
+                    imageUrl = item.imageUrl
+                )
+            }
+        if (!customBlockChips.isNullOrEmpty()) return customBlockChips
+
+        return activeState.blocks
+            .filterIsInstance<MobileBffBlock.FilterBarBlock>()
+            .firstOrNull()
+            ?.filters
+            .orEmpty()
+    }
+
+    fun openFilterPage(
+        filterKey: String,
+        title: String = "Filter",
+        tabId: String = _uiState.value.activeMobileTab.operatingTabId
+    ) {
+        val resolvedTitle = title.ifBlank { "Filter" }
+        val siblingChips = collectSiblingFilterChips(resolvedTitle, filterKey)
+        val matchedChip = siblingChips.firstOrNull {
+            (filterKey.isNotBlank() && (it.categoryType == filterKey || it.deepLink == filterKey || it.id == filterKey)) ||
+                it.title.equals(resolvedTitle, ignoreCase = true)
+        }
+        val activeChipId = matchedChip?.id.orEmpty()
+        _uiState.update {
+            it.copy(
+                mobileFilterTitle = resolvedTitle,
+                mobileFilterKey = filterKey,
+                mobileFilterTabId = tabId,
+                mobileFilterChips = siblingChips,
+                selectedMobileFilterChipId = activeChipId,
+                mobileFilterItems = emptyList(),
+                isMobileFilterLoading = true,
+                isMobileFilterLoadingMore = false,
+                mobileFilterHasMore = false,
+                mobileFilterPage = 1,
+                screenStack = it.screenStack + AppScreen.MobileFilter(
+                    filterKey = filterKey,
+                    title = resolvedTitle,
+                    tabId = tabId
+                )
+            )
+        }
+        loadMobileFilterPage(
+            filterKey = matchedChip?.categoryType?.ifBlank { matchedChip.deepLink } ?: filterKey,
+            title = matchedChip?.title?.ifBlank { resolvedTitle } ?: resolvedTitle,
+            tabId = tabId,
+            page = 1,
+            reset = true
+        )
+    }
+
+    fun selectMobileFilterChip(chip: com.example.data.model.MobileFilterChip) {
+        val state = _uiState.value
+        val chipKey = chip.categoryType.ifBlank { chip.deepLink.ifBlank { chip.title } }
+        val chipTitle = chip.title.ifBlank { state.mobileFilterTitle }
+        _uiState.update {
+            it.copy(
+                selectedMobileFilterChipId = chip.id,
+                mobileFilterTitle = chipTitle,
+                mobileFilterKey = chipKey,
+                mobileFilterItems = emptyList(),
+                isMobileFilterLoading = true,
+                isMobileFilterLoadingMore = false,
+                mobileFilterHasMore = false,
+                mobileFilterPage = 1
+            )
+        }
+        loadMobileFilterPage(
+            filterKey = chipKey,
+            title = chipTitle,
+            tabId = state.mobileFilterTabId,
+            page = 1,
+            reset = true
+        )
+    }
+
+    fun retryMobileFilterPage() {
+        val state = _uiState.value
+        _uiState.update {
+            it.copy(
+                isMobileFilterLoading = true,
+                isMobileFilterLoadingMore = false,
+                mobileFilterHasMore = false,
+                mobileFilterPage = 1
+            )
+        }
+        loadMobileFilterPage(
+            filterKey = state.mobileFilterKey,
+            title = state.mobileFilterTitle,
+            tabId = state.mobileFilterTabId,
+            page = 1,
+            reset = true
+        )
+    }
+
+    fun loadMoreMobileFilterPage() {
+        val state = _uiState.value
+        if (state.isMobileFilterLoading || state.isMobileFilterLoadingMore || !state.mobileFilterHasMore) return
+        val nextPage = state.mobileFilterPage + 1
+        _uiState.update { it.copy(isMobileFilterLoadingMore = true) }
+        loadMobileFilterPage(
+            filterKey = state.mobileFilterKey,
+            title = state.mobileFilterTitle,
+            tabId = state.mobileFilterTabId,
+            page = nextPage,
+            reset = false
+        )
+    }
+
+    private fun loadMobileFilterPage(
+        filterKey: String,
+        title: String,
+        tabId: String,
+        page: Int,
+        reset: Boolean
+    ) {
+        if (reset) mobileFilterJob?.cancel()
+        val job = viewModelScope.launch {
+            val parsedParams = MovieBoxDeepLinkParser.parseParams(filterKey)
+            val candidateCategoryType = parsedParams["categoryType"]?.ifBlank { null }
+                ?: parsedParams["categoryId"]?.ifBlank { null }
+                ?: parsedParams["genreTopId"]?.ifBlank { null }
+                ?: parsedParams["collectionId"]?.ifBlank { null }
+                ?: parsedParams["topicId"]?.ifBlank { null }
+                ?: filterKey.takeIf {
+                    it.isNotBlank() &&
+                        !it.startsWith("http", ignoreCase = true) &&
+                        !it.contains("://") &&
+                        !it.contains("/") &&
+                        !it.equals(title, ignoreCase = true)
+                }.orEmpty()
+
+            var loadedItems = emptyList<MovieItem>()
+            var hasMore = false
+
+            if (candidateCategoryType.isNotBlank()) {
+                val genreRes = try {
+                    repository.fetchMobileBffGenreTop(
+                        categoryType = candidateCategoryType,
+                        page = page,
+                        perPage = 18
+                    )
+                } catch (_: Exception) {
+                    GenreTopPageResult()
+                }
+                if (genreRes.items.isNotEmpty()) {
+                    loadedItems = genreRes.items
+                    hasMore = genreRes.hasMore
+                }
+            }
+
+            if (loadedItems.isEmpty()) {
+                val targetTab = resolveFilterTargetTab(title, tabId)
+                val sessionId = _uiState.value.mobileTabStates[targetTab]?.sessionId
+                    ?: java.util.UUID.randomUUID().toString()
+                val trendingRes = try {
+                    repository.fetchMobileBffTrendingV2(
+                        tab = targetTab,
+                        page = page,
+                        perPage = 18,
+                        sessionId = sessionId
+                    )
+                } catch (_: Exception) {
+                    Pair(emptyList(), false)
+                }
+                loadedItems = trendingRes.first
+                hasMore = trendingRes.second
+            }
+
+            _uiState.update { current ->
+                if (reset) {
+                    current.copy(
+                        mobileFilterItems = loadedItems,
+                        isMobileFilterLoading = false,
+                        isMobileFilterLoadingMore = false,
+                        mobileFilterHasMore = hasMore && loadedItems.isNotEmpty(),
+                        mobileFilterPage = page
+                    )
+                } else {
+                    val existingKeys = current.mobileFilterItems.map { it.id.ifBlank { it.title } }.toSet()
+                    val unique = loadedItems.filter { it.id.ifBlank { it.title } !in existingKeys }
+                    current.copy(
+                        mobileFilterItems = current.mobileFilterItems + unique,
+                        isMobileFilterLoadingMore = false,
+                        mobileFilterHasMore = hasMore && loadedItems.isNotEmpty(),
+                        mobileFilterPage = page
+                    )
+                }
+            }
+        }
+        if (reset) mobileFilterJob = job
     }
 
     fun openStarProfile(staffId: String, name: String = "", avatarUrl: String = "") {

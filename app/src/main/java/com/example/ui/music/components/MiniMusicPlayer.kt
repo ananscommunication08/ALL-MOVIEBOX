@@ -145,7 +145,7 @@ fun MiniMusicPlayer(
                                     .crossfade(false)
                                     .build(),
                                 contentDescription = cleanMiniTitle,
-                                contentScale = ContentScale.Crop,
+                                contentScale = ContentScale.FillBounds,
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .clip(CircleShape)

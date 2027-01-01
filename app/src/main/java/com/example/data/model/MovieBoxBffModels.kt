@@ -374,7 +374,8 @@ sealed interface MobileBffBlock {
     @Immutable
     data class FilterBarBlock(
         override val blockId: String,
-        val filters: List<MobileFilterChip>
+        val filters: List<MobileFilterChip>,
+        val title: String = "Categories"
     ) : MobileBffBlock
 
     @Immutable

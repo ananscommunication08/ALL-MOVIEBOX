@@ -753,7 +753,7 @@ fun JioSaavnSearchScreen(
                             AsyncImage(
                                 model = item.getHighQualityImage(),
                                 contentDescription = item.title,
-                                contentScale = ContentScale.Crop,
+                                contentScale = ContentScale.FillBounds,
                                 modifier = Modifier
                                     .size(58.dp)
                                     .clip(RoundedCornerShape(8.dp))

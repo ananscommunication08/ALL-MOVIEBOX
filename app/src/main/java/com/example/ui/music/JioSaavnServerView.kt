@@ -400,7 +400,7 @@ fun JioSaavnServerView(
                                 AsyncImage(
                                     model = song.image,
                                     contentDescription = song.title,
-                                    contentScale = ContentScale.Crop,
+                                    contentScale = ContentScale.FillBounds,
                                     modifier = Modifier
                                         .size(54.dp)
                                         .clip(RoundedCornerShape(8.dp))
@@ -511,7 +511,7 @@ fun JioSaavnServerView(
                                     AsyncImage(
                                         model = item.getHighQualityImage(),
                                         contentDescription = item.title,
-                                        contentScale = ContentScale.Crop,
+                                        contentScale = ContentScale.FillBounds,
                                         modifier = Modifier
                                             .size(64.dp)
                                             .clip(RoundedCornerShape(8.dp))
@@ -620,7 +620,7 @@ fun JioSaavnServerView(
                                                     AsyncImage(
                                                         model = song.image,
                                                         contentDescription = song.title,
-                                                        contentScale = ContentScale.Crop,
+                                                        contentScale = ContentScale.FillBounds,
                                                         modifier = Modifier
                                                             .size(44.dp)
                                                             .clip(RoundedCornerShape(8.dp))
@@ -751,7 +751,7 @@ private fun TopArtistDetailView(
                 AsyncImage(
                     model = hdArtistImage,
                     contentDescription = artist.name,
-                    contentScale = ContentScale.Crop,
+                    contentScale = ContentScale.FillBounds,
                     modifier = Modifier.fillMaxSize()
                 )
                 Box(
@@ -883,7 +883,7 @@ private fun TopArtistDetailView(
                             AsyncImage(
                                 model = song.image,
                                 contentDescription = song.title,
-                                contentScale = ContentScale.Crop,
+                                contentScale = ContentScale.FillBounds,
                                 modifier = Modifier
                                     .size(44.dp)
                                     .clip(RoundedCornerShape(8.dp))
@@ -994,7 +994,7 @@ private fun TopArtistDetailView(
                                 val albumPainter = if (albumRequest != null && !albumError) {
                                     rememberAsyncImagePainter(
                                         model = albumRequest,
-                                        contentScale = ContentScale.Crop,
+                                        contentScale = ContentScale.FillBounds,
                                         onError = { albumError = true }
                                     )
                                 } else {
@@ -1016,7 +1016,7 @@ private fun TopArtistDetailView(
                                         Image(
                                             painter = albumPainter,
                                             contentDescription = album.title,
-                                            contentScale = ContentScale.Crop,
+                                            contentScale = ContentScale.FillBounds,
                                             modifier = Modifier.fillMaxSize()
                                         )
                                     }

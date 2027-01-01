@@ -177,7 +177,7 @@ fun SaavnCollectionScreen(
                             AsyncImage(
                                 model = ImageRequest.Builder(context).data(displayImage).crossfade(false).build(),
                                 contentDescription = displayTitle,
-                                contentScale = ContentScale.Crop,
+                                contentScale = ContentScale.FillBounds,
                                 placeholder = if (!isHeroLoaded) coverPlaceholder else null,
                                 onSuccess = { isHeroLoaded = true },
                                 modifier = Modifier.fillMaxSize()
@@ -313,7 +313,7 @@ fun SaavnCollectionScreen(
                                         AsyncImage(
                                             model = ImageRequest.Builder(context).data(song.image).crossfade(false).build(),
                                             contentDescription = song.title,
-                                            contentScale = ContentScale.Crop,
+                                            contentScale = ContentScale.FillBounds,
                                             placeholder = if (!isThumbLoaded) placeholder else null,
                                             onSuccess = { isThumbLoaded = true },
                                             modifier = Modifier.fillMaxSize()

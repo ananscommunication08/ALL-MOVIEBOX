@@ -19,6 +19,14 @@ object ClayPalette {
     val Amber = Color(0xFFF59E0B)
     val Rose = Color(0xFFFF4757)
 
+    // Brand Obsidian + Emerald Mint Theme Tokens (matching redesigned MovieBox UI)
+    val BrandEmerald = Color(0xFF20E0A0)
+    val BrandEmeraldLight = Color(0xFF5AF0BE)
+    val BrandEmeraldDark = Color(0xFF0E9F72)
+    val BrandCyan = Color(0xFF22C3E8)
+    val BrandCardFooter = Color(0xFF1E1F23)
+    val BrandChipActive = Color(0xFF282C35)
+
     // Claymorphism Player Coral Pink & Pastel Lavender Tokens
     val CoralPinkLight = Color(0xFFFFB4C6)
     val CoralPink = Color(0xFFFF88A7)
@@ -78,22 +86,22 @@ data class ClayColors(
 
         val Dark = ClayColors(
             isDark = true,
-            canvas = Color(0xFF161724),
-            canvasDeep = Color(0xFF10111B),
-            surface = Color(0xFF212336),
-            surfaceElevated = Color(0xFF292C44),
-            surfaceBright = Color(0xFF323654),
-            highlightShadow = Color(0x5E3E4266),
-            deepShadow = Color(0xD9080910),
-            specularBorder = Color(0x1FFFFFFF),
-            insetBorder = Color(0x12FFFFFF),
-            insetHighlight = Color(0x283E4266),
-            insetShadow = Color(0x8C000000),
-            textPrimary = Color(0xFFF7F8FC),
-            textSecondary = Color(0xFFA7ABC2),
-            textMuted = Color(0xFF6E738E),
-            badgeFill = Color(0xD910111B),
-            badgeText = Color(0xFFF7F8FC)
+            canvas = Color(0xFF0C0E12),
+            canvasDeep = Color(0xFF07080B),
+            surface = Color(0xFF15181E),
+            surfaceElevated = Color(0xFF1C1F26),
+            surfaceBright = Color(0xFF282C35),
+            highlightShadow = Color(0x33353A47),
+            deepShadow = Color(0xE6040507),
+            specularBorder = Color(0x18FFFFFF),
+            insetBorder = Color(0x14FFFFFF),
+            insetHighlight = Color(0x1F353A47),
+            insetShadow = Color(0x99000000),
+            textPrimary = Color(0xFFFFFFFF),
+            textSecondary = Color(0xFFB0B5BE),
+            textMuted = Color(0xFF737882),
+            badgeFill = Color(0xB3000000),
+            badgeText = Color(0xFFFFFFFF)
         )
     }
 }

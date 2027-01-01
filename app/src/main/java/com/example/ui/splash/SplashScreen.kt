@@ -89,7 +89,8 @@ fun SplashScreen(
                 .background(
                     Brush.radialGradient(
                         colors = listOf(
-                            ClayPalette.MovieBoxRed.copy(alpha = 0.14f),
+                            ClayPalette.BrandEmerald.copy(alpha = 0.18f),
+                            ClayPalette.BrandCyan.copy(alpha = 0.06f),
                             Color.Transparent
                         )
                     )
@@ -148,7 +149,7 @@ fun SplashScreen(
 
             CircularProgressIndicator(
                 modifier = Modifier.size(24.dp),
-                color = ClayPalette.MovieBoxRed,
+                color = ClayPalette.BrandEmerald,
                 strokeWidth = 2.5.dp
             )
         }
@@ -185,7 +186,8 @@ fun SplashScreen(
                     Box(
                         modifier = Modifier
                             .size(8.dp)
-                            .clayCrimsonOrb(radius = 99.dp)
+                            .clip(RoundedCornerShape(99.dp))
+                            .background(ClayPalette.BrandEmerald)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(

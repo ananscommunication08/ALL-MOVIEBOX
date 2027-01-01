@@ -38,11 +38,17 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import android.content.Context
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
+import androidx.compose.material.icons.outlined.HelpOutline
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.MovieCreation
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -75,6 +81,7 @@ import com.example.data.download.DownloadItem
 import com.example.data.model.DubLanguage
 import com.example.data.model.MovieItem
 import com.example.data.model.SeasonInfo
+import com.example.data.model.StreamPlayResult
 import com.example.data.model.SubjectDetailResult
 import com.example.data.model.SubjectTypeInfo
 import com.example.data.music.MusicPlayerManager
@@ -169,6 +176,8 @@ fun MovieDetailScreen(
 
     // Dynamic detail fetch state from MovieBox API
     var detailedInfo by remember(activeMovie.id, activeMovie.detailPath) { mutableStateOf<SubjectDetailResult?>(null) }
+    var detailLoadCompleted by remember(activeMovie.id, activeMovie.detailPath) { mutableStateOf(false) }
+    var streamFetchResult by remember(movie.id, activeMovie.id) { mutableStateOf<StreamPlayResult?>(null) }
 
     var activeInitialSeekMs by remember(movie.id) { mutableStateOf(initialSeekMs) }
     var hasAppliedInitialSeason by remember(movie.id, downloadedSeason) { mutableStateOf(false) }
@@ -176,63 +185,75 @@ fun MovieDetailScreen(
 
     fun switchDubLanguage(dub: DubLanguage) {
         currentSelectedDub = dub
+        streamFetchResult = null
+        detailLoadCompleted = false
         val targetSubjId = dub.subjectId.ifBlank {
             if (dub.original) movie.id else ""
         }
         val targetPath = dub.detailPath
         coroutineScope.launch {
-            val newDetail = if (activeMovie.source.equals("lookr", ignoreCase = true)) {
-                com.example.data.api.LookrApiClient.fetchSubjectDetail(
-                    detailPath = targetPath,
-                    subjectId = targetSubjId
-                )
-            } else {
-                MovieBoxApiClient.fetchSubjectDetail(
-                    context = context,
-                    detailPath = targetPath,
-                    fallbackSubjectId = targetSubjId
-                )
-            }
-            if (newDetail != null) {
-                detailedInfo = newDetail
-                activeMovie = activeMovie.copy(
-                    id = newDetail.subjectId.ifBlank { activeMovie.id },
-                    title = newDetail.title.ifBlank { activeMovie.title },
-                    description = newDetail.description.ifBlank { activeMovie.description },
-                    coverUrl = newDetail.coverUrl.ifBlank { activeMovie.coverUrl },
-                    backdropUrl = newDetail.backdropUrl.ifBlank { activeMovie.backdropUrl },
-                    rating = newDetail.rating.ifBlank { activeMovie.rating },
-                    ratingCount = if (newDetail.ratingCount > 0) newDetail.ratingCount else activeMovie.ratingCount,
-                    releaseDate = newDetail.releaseDate.ifBlank { activeMovie.releaseDate },
-                    releaseYear = newDetail.releaseYear.ifBlank { activeMovie.releaseYear },
-                    genre = newDetail.genre.ifBlank { activeMovie.genre },
-                    country = newDetail.country.ifBlank { activeMovie.country },
-                    duration = newDetail.durationFormatted.ifBlank { activeMovie.duration },
-                    detailPath = newDetail.detailPath.ifBlank { activeMovie.detailPath },
-                    corner = newDetail.corner.ifBlank { activeMovie.corner },
-                    dubs = if (newDetail.dubs.isNotEmpty()) newDetail.dubs else activeMovie.dubs
-                )
+            try {
+                val newDetail = if (activeMovie.source.equals("lookr", ignoreCase = true)) {
+                    com.example.data.api.LookrApiClient.fetchSubjectDetail(
+                        detailPath = targetPath,
+                        subjectId = targetSubjId
+                    )
+                } else {
+                    MovieBoxApiClient.fetchSubjectDetail(
+                        context = context,
+                        detailPath = targetPath,
+                        fallbackSubjectId = targetSubjId
+                    )
+                }
+                if (newDetail != null) {
+                    detailedInfo = newDetail
+                    activeMovie = activeMovie.copy(
+                        id = newDetail.subjectId.ifBlank { activeMovie.id },
+                        title = newDetail.title.ifBlank { activeMovie.title },
+                        description = newDetail.description.ifBlank { activeMovie.description },
+                        coverUrl = newDetail.coverUrl.ifBlank { activeMovie.coverUrl },
+                        backdropUrl = newDetail.backdropUrl.ifBlank { activeMovie.backdropUrl },
+                        rating = newDetail.rating.ifBlank { activeMovie.rating },
+                        ratingCount = if (newDetail.ratingCount > 0) newDetail.ratingCount else activeMovie.ratingCount,
+                        releaseDate = newDetail.releaseDate.ifBlank { activeMovie.releaseDate },
+                        releaseYear = newDetail.releaseYear.ifBlank { activeMovie.releaseYear },
+                        genre = newDetail.genre.ifBlank { activeMovie.genre },
+                        country = newDetail.country.ifBlank { activeMovie.country },
+                        duration = newDetail.durationFormatted.ifBlank { activeMovie.duration },
+                        detailPath = newDetail.detailPath.ifBlank { activeMovie.detailPath },
+                        corner = newDetail.corner.ifBlank { activeMovie.corner },
+                        dubs = if (newDetail.dubs.isNotEmpty()) newDetail.dubs else activeMovie.dubs
+                    )
+                }
+            } finally {
+                detailLoadCompleted = true
             }
         }
     }
 
     LaunchedEffect(activeMovie.detailPath, activeMovie.id, isDownloaded) {
         if (!isDownloaded && (activeMovie.detailPath.isNotBlank() || activeMovie.id.isNotBlank())) {
-            val res = if (activeMovie.source.equals("lookr", ignoreCase = true)) {
-                com.example.data.api.LookrApiClient.fetchSubjectDetail(
-                    detailPath = activeMovie.detailPath,
-                    subjectId = activeMovie.id
-                )
-            } else {
-                MovieBoxApiClient.fetchSubjectDetail(
-                    context = context,
-                    detailPath = activeMovie.detailPath,
-                    fallbackSubjectId = activeMovie.id
-                )
+            try {
+                val res = if (activeMovie.source.equals("lookr", ignoreCase = true)) {
+                    com.example.data.api.LookrApiClient.fetchSubjectDetail(
+                        detailPath = activeMovie.detailPath,
+                        subjectId = activeMovie.id
+                    )
+                } else {
+                    MovieBoxApiClient.fetchSubjectDetail(
+                        context = context,
+                        detailPath = activeMovie.detailPath,
+                        fallbackSubjectId = activeMovie.id
+                    )
+                }
+                if (res != null) {
+                    detailedInfo = res
+                }
+            } finally {
+                detailLoadCompleted = true
             }
-            if (res != null) {
-                detailedInfo = res
-            }
+        } else {
+            detailLoadCompleted = true
         }
     }
 
@@ -468,6 +489,27 @@ fun MovieDetailScreen(
         ) {
             val playerHeight = maxWidth * 9f / 16f
 
+            val streamHasPlayable = remember(streamFetchResult) {
+                streamFetchResult?.let { it.hasResource || it.streams.isNotEmpty() }
+            }
+            val detailHasResource = detailedInfo?.hasResource
+            val isStreamUnavailable = remember(
+                isDownloaded,
+                streamHasPlayable,
+                detailHasResource,
+                detailLoadCompleted,
+                effectiveMovie.isComingSoon
+            ) {
+                !isDownloaded && when {
+                    streamHasPlayable == true -> false
+                    streamHasPlayable == false -> true
+                    detailHasResource == true -> false
+                    detailHasResource == false -> true
+                    detailLoadCompleted && effectiveMovie.isComingSoon -> true
+                    else -> false
+                }
+            }
+
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -576,81 +618,101 @@ fun MovieDetailScreen(
                 if (localPath.isNotBlank()) effectiveMovie.copy(directUrl = localPath) else effectiveMovie
             }
 
-            DetailVideoPlayer(
-                movie = effectiveMovieForPlayer,
-                onBackClick = onBackClick,
-                isSeries = isSeries,
-                selectedSeason = if (isSeries) selectedSeason else 0,
-                selectedEpisode = if (isSeries) (selectedEpisode.toIntOrNull() ?: 1) else 0,
-                selectedQuality = selectedQuality,
-                dubs = detailedInfo?.dubs?.takeIf { it.isNotEmpty() } ?: effectiveMovie.dubs,
-                selectedDub = currentSelectedDub,
-                onDubSelected = { dub -> currentSelectedDub = dub },
-                onDubsListUpdated = { newDubs ->
-                    if (detailedInfo != null) {
-                        detailedInfo = detailedInfo?.copy(dubs = newDubs)
-                    }
-                },
-                onQualitySelected = { q -> selectedQuality = q },
-                isFullscreen = isFullscreen,
-                onFullscreenChanged = { fs -> isFullscreen = fs },
-                isFromShortsPage = isShortsContent,
-                isDownloaded = isDownloaded,
-                isLastEpisodeOfLastSeason = isLastEpisodeOfLastSeason,
-                onPlayNext = playNextEpisode,
-                hasPrevEpisode = hasPrevEpisode,
-                onPlayPrev = playPrevEpisode,
-                externalOpenDownloadTrigger = downloadTriggerCount,
-                externalOpenEpisodesClick = if (isSeries && (!isDownloaded || episodes.size > 1)) ({
-                    val currentIdx = episodes.indexOf(selectedEpisode).coerceAtLeast(0)
-                    selectedChunkIndex = (currentIdx / chunkSize).coerceIn(0, (episodeChunks.size - 1).coerceAtLeast(0))
-                    showAllEpisodesSheet = true
-                }) else null,
-                onOpenDownloadPicker = onOpenDownloadPicker,
-                onPlaybackEnded = playNextEpisode,
-                availableSeasons = availableSeasons,
-                seasonsInfo = detailedInfo?.seasons ?: emptyList(),
-                initialSeekMs = activeInitialSeekMs,
-                onProgressUpdate = { pos, dur ->
-                    miniPlayerPosMs = pos
-                    miniPlayerDurMs = dur
-                },
-                externalSeekTrigger = miniPlayerSeekTrigger,
-                onSeasonEpisodeSelected = { se, ep ->
-                    hasAppliedInitialSeason = true
-                    hasAppliedInitialEpisode = true
-                    activeInitialSeekMs = 0L
-                    selectedSeason = se
-                    selectedEpisode = String.format("%02d", ep)
-                },
-                onSubjectDetailUpdated = { newDetail ->
-                    detailedInfo = newDetail
-                    activeMovie = activeMovie.copy(
-                        id = newDetail.subjectId.ifBlank { activeMovie.id },
-                        title = newDetail.title.ifBlank { activeMovie.title },
-                        description = newDetail.description.ifBlank { activeMovie.description },
-                        coverUrl = newDetail.coverUrl.ifBlank { activeMovie.coverUrl },
-                        backdropUrl = newDetail.backdropUrl.ifBlank { activeMovie.backdropUrl },
-                        rating = newDetail.rating.ifBlank { activeMovie.rating },
-                        ratingCount = if (newDetail.ratingCount > 0) newDetail.ratingCount else activeMovie.ratingCount,
-                        releaseDate = newDetail.releaseDate.ifBlank { activeMovie.releaseDate },
-                        releaseYear = newDetail.releaseYear.ifBlank { activeMovie.releaseYear },
-                        genre = newDetail.genre.ifBlank { activeMovie.genre },
-                        country = newDetail.country.ifBlank { activeMovie.country },
-                        duration = newDetail.durationFormatted.ifBlank { activeMovie.duration },
-                        detailPath = newDetail.detailPath.ifBlank { activeMovie.detailPath },
-                        corner = newDetail.corner.ifBlank { activeMovie.corner },
-                        dubs = if (newDetail.dubs.isNotEmpty()) newDetail.dubs else activeMovie.dubs
-                    )
-                },
-                modifier = if (isFullscreen) {
-                    Modifier.fillMaxSize()
-                } else {
-                    Modifier
+            LaunchedEffect(isStreamUnavailable) {
+                if (isStreamUnavailable && isFullscreen) {
+                    isFullscreen = false
+                }
+            }
+
+            if (isStreamUnavailable) {
+                ComingSoonDetailBanner(
+                    imageUrl = effectiveMovie.backdropUrl.ifBlank { effectiveMovie.coverUrl },
+                    title = displayTitle,
+                    modifier = Modifier
                         .fillMaxWidth()
                         .aspectRatio(16f / 9f)
-                }
-            )
+                )
+            } else {
+                DetailVideoPlayer(
+                    movie = effectiveMovieForPlayer,
+                    onBackClick = onBackClick,
+                    isSeries = isSeries,
+                    selectedSeason = if (isSeries) selectedSeason else 0,
+                    selectedEpisode = if (isSeries) (selectedEpisode.toIntOrNull() ?: 1) else 0,
+                    selectedQuality = selectedQuality,
+                    dubs = detailedInfo?.dubs?.takeIf { it.isNotEmpty() } ?: effectiveMovie.dubs,
+                    selectedDub = currentSelectedDub,
+                    onDubSelected = { dub -> currentSelectedDub = dub },
+                    onDubsListUpdated = { newDubs ->
+                        if (detailedInfo != null) {
+                            detailedInfo = detailedInfo?.copy(dubs = newDubs)
+                        }
+                    },
+                    onQualitySelected = { q -> selectedQuality = q },
+                    isFullscreen = isFullscreen,
+                    onFullscreenChanged = { fs -> isFullscreen = fs },
+                    isFromShortsPage = isShortsContent,
+                    isDownloaded = isDownloaded,
+                    isLastEpisodeOfLastSeason = isLastEpisodeOfLastSeason,
+                    onPlayNext = playNextEpisode,
+                    hasPrevEpisode = hasPrevEpisode,
+                    onPlayPrev = playPrevEpisode,
+                    externalOpenDownloadTrigger = downloadTriggerCount,
+                    externalOpenEpisodesClick = if (isSeries && (!isDownloaded || episodes.size > 1)) ({
+                        val currentIdx = episodes.indexOf(selectedEpisode).coerceAtLeast(0)
+                        selectedChunkIndex = (currentIdx / chunkSize).coerceIn(0, (episodeChunks.size - 1).coerceAtLeast(0))
+                        showAllEpisodesSheet = true
+                    }) else null,
+                    onOpenDownloadPicker = onOpenDownloadPicker,
+                    onPlaybackEnded = playNextEpisode,
+                    availableSeasons = availableSeasons,
+                    seasonsInfo = detailedInfo?.seasons ?: emptyList(),
+                    initialSeekMs = activeInitialSeekMs,
+                    onProgressUpdate = { pos, dur ->
+                        miniPlayerPosMs = pos
+                        miniPlayerDurMs = dur
+                    },
+                    onStreamResultFetched = { result ->
+                        streamFetchResult = result
+                    },
+                    externalSeekTrigger = miniPlayerSeekTrigger,
+                    onSeasonEpisodeSelected = { se, ep ->
+                        hasAppliedInitialSeason = true
+                        hasAppliedInitialEpisode = true
+                        activeInitialSeekMs = 0L
+                        streamFetchResult = null
+                        selectedSeason = se
+                        selectedEpisode = String.format("%02d", ep)
+                    },
+                    onSubjectDetailUpdated = { newDetail ->
+                        detailedInfo = newDetail
+                        activeMovie = activeMovie.copy(
+                            id = newDetail.subjectId.ifBlank { activeMovie.id },
+                            title = newDetail.title.ifBlank { activeMovie.title },
+                            description = newDetail.description.ifBlank { activeMovie.description },
+                            coverUrl = newDetail.coverUrl.ifBlank { activeMovie.coverUrl },
+                            backdropUrl = newDetail.backdropUrl.ifBlank { activeMovie.backdropUrl },
+                            rating = newDetail.rating.ifBlank { activeMovie.rating },
+                            ratingCount = if (newDetail.ratingCount > 0) newDetail.ratingCount else activeMovie.ratingCount,
+                            releaseDate = newDetail.releaseDate.ifBlank { activeMovie.releaseDate },
+                            releaseYear = newDetail.releaseYear.ifBlank { activeMovie.releaseYear },
+                            genre = newDetail.genre.ifBlank { activeMovie.genre },
+                            country = newDetail.country.ifBlank { activeMovie.country },
+                            duration = newDetail.durationFormatted.ifBlank { activeMovie.duration },
+                            detailPath = newDetail.detailPath.ifBlank { activeMovie.detailPath },
+                            corner = newDetail.corner.ifBlank { activeMovie.corner },
+                            dubs = if (newDetail.dubs.isNotEmpty()) newDetail.dubs else activeMovie.dubs
+                        )
+                    },
+                    modifier = if (isFullscreen) {
+                        Modifier.fillMaxSize()
+                    } else {
+                        Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(16f / 9f)
+                    }
+                )
+            }
 
             // 2. DETAIL SECTION (BELOW PLAYER) - Matches Flutter's _buildPortraitDetailScaffold
             if (!isFullscreen) {
@@ -984,6 +1046,21 @@ fun MovieDetailScreen(
                         }
                     }
 
+                    // Coming Soon Resource Request Card (ONLY when stream is actually unavailable)
+                    if (isStreamUnavailable) {
+                        Spacer(modifier = Modifier.height(18.dp))
+                        ComingSoonResourceCard(
+                            subjectId = effectiveMovie.id.ifBlank { detailedInfo?.subjectId.orEmpty() },
+                            bookedCount = maxOf(
+                                detailedInfo?.bookedCount ?: 0L,
+                                effectiveMovie.bookedCount
+                            ),
+                            appointmentDate = detailedInfo?.appointmentDate
+                                ?.ifBlank { effectiveMovie.appointmentDate }
+                                ?: effectiveMovie.appointmentDate
+                        )
+                    }
+
                     // Cast Grid (4 cols mobile / 6 cols tablet, matching Flutter)
                     val castList = detailedInfo?.cast.orEmpty()
                     if (!isDownloaded && castList.isNotEmpty()) {
@@ -1041,7 +1118,7 @@ fun MovieDetailScreen(
                                                             placeholder = if (!actorLoaded) ColorPainter(clay.canvasDeep) else null,
                                                             onSuccess = { actorLoaded = true },
                                                             onError = { actorPhotoFailed = true },
-                                                            contentScale = ContentScale.Crop,
+                                                            contentScale = ContentScale.FillBounds,
                                                             alignment = Alignment.TopCenter,
                                                             modifier = Modifier.fillMaxSize()
                                                         )
@@ -1083,8 +1160,8 @@ fun MovieDetailScreen(
             }
         }
 
-            // Thin seam seekbar straddling bottom edge of 16:9 mini-player (matching Flutter's Positioned top: playerHeight - 8)
-            if (!isFullscreen) {
+            // Thin seam seekbar straddling bottom edge of 16:9 mini-player (hidden when no stream is available)
+            if (!isFullscreen && !isStreamUnavailable) {
                 ClayThinSeekBar(
                     positionMs = miniPlayerPosMs,
                     durationMs = miniPlayerDurMs,
@@ -1204,3 +1281,196 @@ fun MovieDetailScreen(
         }
     }
 }
+
+@Composable
+private fun ComingSoonDetailBanner(
+    imageUrl: String,
+    title: String,
+    modifier: Modifier = Modifier
+) {
+    val clay = ClayTheme.colors
+    Box(
+        modifier = modifier.background(Color(0xFF14171D))
+    ) {
+        if (imageUrl.isNotBlank()) {
+            AsyncImage(
+                model = imageUrl,
+                contentDescription = title,
+                contentScale = ContentScale.FillBounds,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.MovieCreation,
+                    contentDescription = title,
+                    tint = clay.textMuted,
+                    modifier = Modifier.size(44.dp)
+                )
+            }
+        }
+
+        // Gentle bottom edge blend into canvas (keeps banner artwork bright & clean)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(44.dp)
+                .align(Alignment.BottomCenter)
+                .background(
+                    Brush.verticalGradient(
+                        0f to Color.Transparent,
+                        1f to clay.canvas
+                    )
+                )
+        )
+    }
+}
+
+@Composable
+private fun ComingSoonResourceCard(
+    subjectId: String,
+    bookedCount: Long,
+    appointmentDate: String
+) {
+    val clay = ClayTheme.colors
+    val context = LocalContext.current
+    val prefs = remember(context) {
+        context.getSharedPreferences("coming_soon_requests", Context.MODE_PRIVATE)
+    }
+    val prefKey = remember(subjectId) { "requested_${subjectId.ifBlank { "default" }}" }
+    var isRequested by remember(prefKey) {
+        mutableStateOf(prefs.getBoolean(prefKey, false))
+    }
+    var showHelpTip by remember { mutableStateOf(false) }
+
+    val cardBg = if (clay.isDark) Color(0xFF1A1C20) else clay.surfaceElevated
+    val innerBoxBg = if (clay.isDark) Color(0xFF3A3D42) else clay.canvasDeep
+
+    Column(modifier = Modifier.fillMaxWidth()) {
+        // Header: Resource (?)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 10.dp)
+        ) {
+            Text(
+                text = "Resource",
+                color = clay.textPrimary,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.ExtraBold
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Box(
+                modifier = Modifier
+                    .size(28.dp)
+                    .clickable(interactionSource = null, indication = null) {
+                        showHelpTip = !showHelpTip
+                    }
+                    .testTag("coming_soon_help_button"),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.HelpOutline,
+                    contentDescription = "About Resource",
+                    tint = clay.textSecondary,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+
+        if (showHelpTip) {
+            Text(
+                text = "Tap Give Me It to get notified as soon as this title becomes available.",
+                color = clay.textSecondary,
+                fontSize = 12.sp,
+                modifier = Modifier.padding(bottom = 8.dp)
+            )
+        }
+
+        // Main dark card container
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(8.dp))
+                .background(cardBg)
+                .padding(horizontal = 16.dp, vertical = 18.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                text = "Coming soon",
+                color = if (clay.isDark) Color(0xFFE6E8EC) else clay.textPrimary,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Medium,
+                textAlign = TextAlign.Center
+            )
+            if (appointmentDate.isNotBlank()) {
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "Release: $appointmentDate",
+                    color = ClayPalette.BrandEmerald,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    textAlign = TextAlign.Center
+                )
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            // Inner status message box
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(innerBoxBg)
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "We got your request! We are on it. Once available, we'll notify you.",
+                    color = if (clay.isDark) Color(0xFFBFC4CC) else clay.textSecondary,
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp,
+                    textAlign = TextAlign.Center
+                )
+            }
+
+            Spacer(modifier = Modifier.height(20.dp))
+
+            // White "Give Me It" button
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(Color.White)
+                    .clickable(interactionSource = null, indication = null) {
+                        val next = !isRequested
+                        isRequested = next
+                        prefs.edit().putBoolean(prefKey, next).apply()
+                    }
+                    .testTag("coming_soon_give_me_it_button"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
+            ) {
+                Icon(
+                    imageVector = if (isRequested) Icons.Rounded.CheckCircle else Icons.Rounded.NotificationsActive,
+                    contentDescription = null,
+                    tint = if (isRequested) Color(0xFF16A34A) else Color(0xFFFFB300),
+                    modifier = Modifier.size(21.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = if (isRequested) "Requested" else "Give Me It",
+                    color = Color(0xFF16181D),
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+    }
+}
+

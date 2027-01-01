@@ -10,6 +10,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -31,16 +33,27 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.PersonOutline
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -52,9 +65,17 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.data.api.KukuTvGenreFilter
 import com.example.data.api.KukuTvTab
 import com.example.data.api.LookrCategory
@@ -551,6 +572,29 @@ fun HomeScreen(
                     )
                 }
 
+                is AppScreen.MobileFilter -> {
+                    MobileFilterScreen(
+                        title = uiState.mobileFilterTitle.ifBlank { screen.title },
+                        filterChips = uiState.mobileFilterChips,
+                        selectedChipId = uiState.selectedMobileFilterChipId,
+                        items = uiState.mobileFilterItems,
+                        isLoading = uiState.isMobileFilterLoading,
+                        isLoadingMore = uiState.isMobileFilterLoadingMore,
+                        hasMore = uiState.mobileFilterHasMore,
+                        onSelectChip = { chip -> viewModel.selectMobileFilterChip(chip) },
+                        onMovieClick = { movie, list, _ ->
+                            if (movie.subjectType == 7 || movie.isStoryTvServer || movie.isFreeReelsServer || movie.isKukuTvServer || movie.isVskitServer) {
+                                viewModel.openShortsPlayer(movie, list)
+                            } else {
+                                viewModel.openMovieDetail(movie, playlist = list)
+                            }
+                        },
+                        onLoadMore = { viewModel.loadMoreMobileFilterPage() },
+                        onRetry = { viewModel.retryMobileFilterPage() },
+                        onBackClick = { viewModel.navigateBack() }
+                    )
+                }
+
                 is AppScreen.StarProfile -> {
                     StarProfileScreen(
                         staffInfo = uiState.starProfileInfo,
@@ -649,9 +693,14 @@ private fun HomeMainFeedView(
 ) {
     val clay = ClayTheme.colors
     var isServerSheetOpen by remember { mutableStateOf(false) }
+    var isSettingsSheetOpen by remember { mutableStateOf(false) }
 
-    BackHandler(enabled = isServerSheetOpen) {
-        isServerSheetOpen = false
+    BackHandler(enabled = isServerSheetOpen || isSettingsSheetOpen) {
+        if (isSettingsSheetOpen) {
+            isSettingsSheetOpen = false
+        } else {
+            isServerSheetOpen = false
+        }
     }
 
     val scrollState = rememberLazyListState()
@@ -675,11 +724,19 @@ private fun HomeMainFeedView(
         }
     }
 
+    val activeMobileStateForInsets = uiState.mobileTabStates[uiState.activeMobileTab]
+        ?: MobileBffTabFeedState(tab = uiState.activeMobileTab)
+    val isMovieBoxFullBleed = uiState.activeServer == AppServer.SERVER_1 &&
+        !uiState.useMobileBffFallback &&
+        (uiState.isMobileBffActive ||
+            activeMobileStateForInsets.isLoadingInitial ||
+            activeMobileStateForInsets.hasLoadedOnce)
+
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(clay.canvas)
-            .statusBarPaddingIfNoMiniPlayer()
+            .then(if (isMovieBoxFullBleed) Modifier else Modifier.statusBarPaddingIfNoMiniPlayer())
             .navigationBarsPadding()
     ) {
         AnimatedContent(
@@ -859,7 +916,7 @@ private fun HomeMainFeedView(
                                             contentAlignment = Alignment.Center
                                         ) {
                                             CircularProgressIndicator(
-                                                color = ClayPalette.MovieBoxRed,
+                                                color = ClayPalette.BrandEmerald,
                                                 strokeWidth = 2.5.dp,
                                                 modifier = Modifier.size(28.dp)
                                             )
@@ -898,7 +955,9 @@ private fun HomeMainFeedView(
                             onPlayBanner = onPlayBanner,
                             onMovieClick = onMovieClick,
                             onViewMoreSection = onViewMoreClick,
-                            onDeepLinkClick = onDeepLinkClick
+                            onDeepLinkClick = onDeepLinkClick,
+                            onOpenSearch = onOpenSearch,
+                            onOpenServerSheet = { isServerSheetOpen = true }
                         )
                     } else {
                         val hasAnyData = uiState.filteredSections.isNotEmpty() ||
@@ -916,7 +975,7 @@ private fun HomeMainFeedView(
                                 ) {
                                     ClayServerEmptyRetryCard(
                                         icon = Icons.Rounded.CloudOff,
-                                        accentColor = ClayPalette.MovieBoxRed,
+                                        accentColor = ClayPalette.BrandEmerald,
                                         title = "Could not load MovieBox catalog",
                                         subtitle = "Check your internet connection and tap retry.",
                                         onRetry = onRefreshMobileTab,
@@ -1020,18 +1079,16 @@ private fun HomeMainFeedView(
             }
         }
 
-        // Floating Clay Pill Dock matching Flutter _buildClayFloatingBottomNav
-        ClayFloatingBottomNav(
+        // Docked notched bottom tab bar with center active server logo
+        ClayDockedBottomNav(
             activeServer = uiState.activeServer,
-            isDarkTheme = isDarkTheme,
+            isSettingsOpen = isSettingsSheetOpen,
             onOpenSearch = onOpenSearch,
             onOpenWatchHistory = onOpenWatchHistory,
             onOpenServerSheet = { isServerSheetOpen = true },
             onOpenDownloads = onOpenDownloads,
-            onToggleTheme = onToggleTheme,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(bottom = 10.dp)
+            onOpenSettings = { isSettingsSheetOpen = true },
+            modifier = Modifier.align(Alignment.BottomCenter)
         )
     }
 
@@ -1042,95 +1099,507 @@ private fun HomeMainFeedView(
             onDismiss = { isServerSheetOpen = false }
         )
     }
-}
 
-@Composable
-private fun ClayFloatingBottomNav(
-    activeServer: AppServer,
-    isDarkTheme: Boolean,
-    onOpenSearch: () -> Unit,
-    onOpenWatchHistory: () -> Unit,
-    onOpenServerSheet: () -> Unit,
-    onOpenDownloads: () -> Unit,
-    onToggleTheme: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val clay = ClayTheme.colors
-    Surface(
-        shape = RoundedCornerShape(28.dp),
-        color = clay.surfaceElevated.copy(alpha = 0.94f),
-        border = BorderStroke(1.dp, clay.specularBorder),
-        shadowElevation = 6.dp,
-        modifier = modifier
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            ClayIconButton(
-                icon = Icons.Rounded.Search,
-                contentDescription = "Search",
-                size = 38.dp,
-                onClick = onOpenSearch,
-                modifier = Modifier.testTag("search_toggle_button")
-            )
-            ClayIconButton(
-                icon = Icons.Rounded.History,
-                contentDescription = "Watch History",
-                size = 38.dp,
-                onClick = onOpenWatchHistory,
-                modifier = Modifier.testTag("home_history_button")
-            )
-            Spacer(modifier = Modifier.width(2.dp))
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(CircleShape)
-                    .clickable(
-                        interactionSource = null,
-                        indication = null,
-                        onClick = onOpenServerSheet
-                    )
-                    .testTag("server_switcher_button"),
-                contentAlignment = Alignment.Center
-            ) {
-                ClayServerBadgeIcon(
-                    server = activeServer,
-                    size = 46.dp,
-                    circular = true
-                )
-            }
-            Spacer(modifier = Modifier.width(2.dp))
-            HomeDownloadsBadgeButton(onOpenDownloads = onOpenDownloads)
-            ClayIconButton(
-                icon = if (isDarkTheme) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
-                contentDescription = "Toggle Theme",
-                size = 38.dp,
-                iconColor = if (isDarkTheme) ClayPalette.Gold else ClayPalette.Purple,
-                onClick = onToggleTheme,
-                modifier = Modifier.testTag("theme_toggle_button")
-            )
-        }
+    if (isSettingsSheetOpen) {
+        MeSettingsBottomSheet(
+            activeServer = uiState.activeServer,
+            isDarkTheme = isDarkTheme,
+            onToggleTheme = onToggleTheme,
+            onOpenServerSheet = {
+                isSettingsSheetOpen = false
+                isServerSheetOpen = true
+            },
+            onOpenWatchHistory = {
+                isSettingsSheetOpen = false
+                onOpenWatchHistory()
+            },
+            onOpenDownloads = {
+                isSettingsSheetOpen = false
+                onOpenDownloads()
+            },
+            onDismiss = { isSettingsSheetOpen = false }
+        )
     }
 }
 
 @Composable
-private fun HomeDownloadsBadgeButton(
-    onOpenDownloads: () -> Unit
+private fun ClayDockedBottomNav(
+    activeServer: AppServer,
+    isSettingsOpen: Boolean,
+    onOpenSearch: () -> Unit,
+    onOpenWatchHistory: () -> Unit,
+    onOpenServerSheet: () -> Unit,
+    onOpenDownloads: () -> Unit,
+    onOpenSettings: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
+    val clay = ClayTheme.colors
     val appContext = LocalContext.current.applicationContext
     val downloadManager = remember(appContext) { MovieDownloadManager.getInstance(appContext) }
     val downloads by downloadManager.downloads.collectAsState()
     val activeDownloadsCount = remember(downloads) {
         downloads.count { it.status == DownloadStatus.DOWNLOADING }
     }
-    ClayIconButton(
-        icon = Icons.Rounded.Download,
-        contentDescription = "Downloads",
-        size = 38.dp,
-        badgeCount = activeDownloadsCount,
-        onClick = onOpenDownloads,
-        modifier = Modifier.testTag("home_downloads_button")
-    )
+
+    val barBg = if (clay.isDark) Color(0xFF202227) else clay.surfaceElevated
+    val barBorder = if (clay.isDark) Color.White.copy(alpha = 0.08f) else clay.specularBorder
+    val inactiveTint = if (clay.isDark) Color(0xFFD6DAE2) else clay.textPrimary
+    val activeTint = ClayPalette.BrandEmerald
+
+    val totalHeight = 76.dp
+    val bodyHeight = 62.dp
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(totalHeight)
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+            val bodyTop = h - bodyHeight.toPx()
+            val cornerR = 14.dp.toPx()
+            val cx = w / 2f
+            val notchHalf = 46.dp.toPx()
+            val shoulderCtrl = 14.dp.toPx()
+            val cradleDepth = 27.dp.toPx()
+            val cradleCtrl = 30.dp.toPx()
+
+            val topStrokePath = Path().apply {
+                moveTo(0f, bodyTop + cornerR)
+                quadraticTo(0f, bodyTop, cornerR, bodyTop)
+                lineTo(cx - notchHalf, bodyTop)
+                cubicTo(
+                    cx - notchHalf + shoulderCtrl, bodyTop,
+                    cx - cradleCtrl, bodyTop + cradleDepth,
+                    cx, bodyTop + cradleDepth
+                )
+                cubicTo(
+                    cx + cradleCtrl, bodyTop + cradleDepth,
+                    cx + notchHalf - shoulderCtrl, bodyTop,
+                    cx + notchHalf, bodyTop
+                )
+                lineTo(w - cornerR, bodyTop)
+                quadraticTo(w, bodyTop, w, bodyTop + cornerR)
+            }
+
+            val fillPath = Path().apply {
+                addPath(topStrokePath)
+                lineTo(w, h)
+                lineTo(0f, h)
+                close()
+            }
+
+            drawPath(path = fillPath, color = barBg)
+            drawPath(
+                path = topStrokePath,
+                color = barBorder,
+                style = Stroke(width = 1.dp.toPx())
+            )
+        }
+
+        Row(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .height(bodyHeight)
+                .padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                DockedNavItem(
+                    icon = Icons.Rounded.Search,
+                    label = "Search",
+                    tint = inactiveTint,
+                    onClick = onOpenSearch,
+                    testTag = "search_toggle_button",
+                    modifier = Modifier.weight(1f)
+                )
+                DockedNavItem(
+                    icon = Icons.Rounded.History,
+                    label = "History",
+                    tint = inactiveTint,
+                    onClick = onOpenWatchHistory,
+                    testTag = "home_history_button",
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            Spacer(modifier = Modifier.width(82.dp))
+
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                DockedNavItem(
+                    icon = Icons.Outlined.Download,
+                    label = "Downloads",
+                    tint = inactiveTint,
+                    showBadgeDot = activeDownloadsCount > 0,
+                    onClick = onOpenDownloads,
+                    testTag = "home_downloads_button",
+                    modifier = Modifier.weight(1f)
+                )
+                DockedNavItem(
+                    icon = Icons.Outlined.PersonOutline,
+                    label = "Me",
+                    tint = if (isSettingsOpen) activeTint else inactiveTint,
+                    onClick = onOpenSettings,
+                    testTag = "home_me_settings_button",
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+
+        // Protruding center active server logo (replaces VIP emblem)
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = 6.dp)
+                .size(56.dp)
+                .clip(CircleShape)
+                .clickable(
+                    interactionSource = null,
+                    indication = null,
+                    role = Role.Button,
+                    onClick = onOpenServerSheet
+                )
+                .testTag("server_switcher_button"),
+            contentAlignment = Alignment.Center
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = if (clay.isDark) Color(0xFF14161B) else clay.surface,
+                border = BorderStroke(1.5.dp, barBorder),
+                shadowElevation = 6.dp,
+                modifier = Modifier.size(52.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    ClayServerBadgeIcon(
+                        server = activeServer,
+                        size = 48.dp,
+                        circular = true
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DockedNavItem(
+    icon: ImageVector,
+    label: String,
+    tint: Color,
+    onClick: () -> Unit,
+    testTag: String,
+    modifier: Modifier = Modifier,
+    showBadgeDot: Boolean = false
+) {
+    Column(
+        modifier = modifier
+            .fillMaxHeight()
+            .clickable(
+                interactionSource = null,
+                indication = null,
+                role = Role.Tab,
+                onClick = onClick
+            )
+            .testTag(testTag),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Box(contentAlignment = Alignment.TopEnd) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = tint,
+                modifier = Modifier.size(23.dp)
+            )
+            if (showBadgeDot) {
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFFFF3B30))
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(3.dp))
+        Text(
+            text = label,
+            color = tint,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun MeSettingsBottomSheet(
+    activeServer: AppServer,
+    isDarkTheme: Boolean,
+    onToggleTheme: () -> Unit,
+    onOpenServerSheet: () -> Unit,
+    onOpenWatchHistory: () -> Unit,
+    onOpenDownloads: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val clay = ClayTheme.colors
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val appContext = LocalContext.current.applicationContext
+    val downloadManager = remember(appContext) { MovieDownloadManager.getInstance(appContext) }
+    val downloads by downloadManager.downloads.collectAsState()
+    val activeDownloadsCount = remember(downloads) {
+        downloads.count { it.status == DownloadStatus.DOWNLOADING }
+    }
+
+    val sheetBg = if (clay.isDark) Color(0xFF14161A) else clay.canvas
+    val cardBg = if (clay.isDark) Color(0xFF1F2229) else clay.surfaceElevated
+    val dividerColor = if (clay.isDark) Color.White.copy(alpha = 0.07f) else clay.specularBorder
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = sheetBg,
+        dragHandle = null,
+        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+        tonalElevation = 0.dp
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 16.dp, vertical = 12.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterHorizontally)
+                    .width(42.dp)
+                    .height(4.dp)
+                    .clip(RoundedCornerShape(99.dp))
+                    .background(if (clay.isDark) Color.White.copy(alpha = 0.22f) else clay.textMuted.copy(alpha = 0.35f))
+            )
+            Spacer(modifier = Modifier.height(14.dp))
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Settings,
+                    contentDescription = null,
+                    tint = clay.textPrimary,
+                    modifier = Modifier.size(22.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "Settings",
+                    color = clay.textPrimary,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.ExtraBold
+                )
+            }
+            Spacer(modifier = Modifier.height(14.dp))
+
+            // Server Switcher Card
+            Surface(
+                color = cardBg,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(
+                        interactionSource = null,
+                        indication = null,
+                        role = Role.Button,
+                        onClick = onOpenServerSheet
+                    )
+                    .testTag("settings_server_row")
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    ClayServerBadgeIcon(
+                        server = activeServer,
+                        size = 40.dp,
+                        circular = true
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = activeServer.title,
+                            color = clay.textPrimary,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "Tap to switch server",
+                            color = clay.textSecondary,
+                            fontSize = 12.sp
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = clay.textMuted,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            // Library Group Card
+            Surface(
+                color = cardBg,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    SettingsActionRow(
+                        icon = Icons.Rounded.History,
+                        title = "Watch History",
+                        onClick = onOpenWatchHistory,
+                        testTag = "settings_history_row"
+                    )
+                    HorizontalDivider(
+                        color = dividerColor,
+                        thickness = 1.dp,
+                        modifier = Modifier.padding(horizontal = 14.dp)
+                    )
+                    SettingsActionRow(
+                        icon = Icons.Outlined.Download,
+                        title = "Downloads",
+                        trailingText = if (activeDownloadsCount > 0) activeDownloadsCount.toString() else null,
+                        onClick = onOpenDownloads,
+                        testTag = "settings_downloads_row"
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            // Appearance Card
+            Surface(
+                color = cardBg,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(
+                        interactionSource = null,
+                        indication = null,
+                        onClick = onToggleTheme
+                    )
+                    .testTag("settings_theme_toggle_row")
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = if (isDarkTheme) Icons.Rounded.DarkMode else Icons.Rounded.LightMode,
+                        contentDescription = null,
+                        tint = if (isDarkTheme) ClayPalette.BrandEmerald else ClayPalette.BrandCyan,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Text(
+                        text = if (isDarkTheme) "Dark Mode" else "Light Mode",
+                        color = clay.textPrimary,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Switch(
+                        checked = isDarkTheme,
+                        onCheckedChange = { onToggleTheme() },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = Color.White,
+                            checkedTrackColor = ClayPalette.BrandEmerald
+                        ),
+                        modifier = Modifier.testTag("theme_toggle_button")
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+        }
+    }
+}
+
+@Composable
+private fun SettingsActionRow(
+    icon: ImageVector,
+    title: String,
+    onClick: () -> Unit,
+    testTag: String,
+    trailingText: String? = null
+) {
+    val clay = ClayTheme.colors
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(54.dp)
+            .clickable(
+                interactionSource = null,
+                indication = null,
+                role = Role.Button,
+                onClick = onClick
+            )
+            .padding(horizontal = 14.dp)
+            .testTag(testTag),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = title,
+            tint = clay.textPrimary,
+            modifier = Modifier.size(22.dp)
+        )
+        Spacer(modifier = Modifier.width(12.dp))
+        Text(
+            text = title,
+            color = clay.textPrimary,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.weight(1f)
+        )
+        if (!trailingText.isNullOrBlank()) {
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(99.dp))
+                    .background(ClayPalette.BrandEmerald.copy(alpha = 0.2f))
+                    .padding(horizontal = 8.dp, vertical = 2.dp)
+            ) {
+                Text(
+                    text = trailingText,
+                    color = ClayPalette.BrandEmerald,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            Spacer(modifier = Modifier.width(6.dp))
+        }
+        Icon(
+            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+            contentDescription = null,
+            tint = clay.textMuted,
+            modifier = Modifier.size(22.dp)
+        )
+    }
 }

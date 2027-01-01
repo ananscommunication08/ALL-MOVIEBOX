@@ -28,7 +28,11 @@ fun MovieRow(
     onViewMoreClick: ((CategorySection) -> Unit)? = null,
     modifier: Modifier = Modifier,
     isLandscape: Boolean = false,
-    compactCards: Boolean = false
+    compactCards: Boolean = false,
+    portraitCardWidth: Dp? = null,
+    portraitCardHeight: Dp? = null,
+    landscapeCardWidth: Dp? = null,
+    landscapeCardHeight: Dp? = null
 ) {
     val visibleItems = remember(section.items) {
         section.items.filter { it.coverUrl.isNotBlank() || it.backdropUrl.isNotBlank() }
@@ -57,19 +61,23 @@ fun MovieRow(
         if (section.title.isNotBlank()) {
             ClaySectionHeader(
                 title = section.title,
-                padding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                padding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                 onViewMoreClick = viewMoreClickCallback
             )
         }
 
-        val portraitWidth = if (compactCards) 90.dp else 128.dp
-        val portraitHeight = if (compactCards) 135.dp else 192.dp
-        val landscapeWidth = if (compactCards) 176.dp else 210.dp
-        val landscapeHeight = if (compactCards) 99.dp else 118.dp
+        val portraitWidth = portraitCardWidth ?: if (compactCards) 88.dp else 104.dp
+        val portraitHeight = portraitCardHeight ?: (portraitWidth * 1.403f)
+        val landscapeWidth = landscapeCardWidth ?: if (compactCards) 144.dp else 164.dp
+        val landscapeHeight = landscapeCardHeight ?: (landscapeWidth * 0.5625f)
+
+        val allUntitled = remember(visibleItems) {
+            visibleItems.isNotEmpty() && visibleItems.all { it.title.isBlank() }
+        }
 
         LazyRow(
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
             itemsIndexed(
@@ -84,7 +92,8 @@ fun MovieRow(
                         onClick = itemClick,
                         useFixedDimension = true,
                         cardWidth = landscapeWidth,
-                        cardHeight = landscapeHeight
+                        cardHeight = landscapeHeight,
+                        transparentBgAfterLoad = allUntitled
                     )
                 } else {
                     ClayPortraitMovieCard(
@@ -92,7 +101,8 @@ fun MovieRow(
                         onClick = itemClick,
                         useFixedDimension = true,
                         cardWidth = portraitWidth,
-                        cardHeight = portraitHeight
+                        cardHeight = portraitHeight,
+                        transparentBgAfterLoad = allUntitled
                     )
                 }
             }
@@ -106,10 +116,10 @@ fun MovieCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     useFixedDimension: Boolean = true,
-    cardWidth: Dp = 128.dp,
-    cardHeight: Dp = 192.dp,
+    cardWidth: Dp = 104.dp,
+    cardHeight: Dp = 146.dp,
     @Suppress("UNUSED_PARAMETER") forceShortsTag: Boolean = false,
-    @Suppress("UNUSED_PARAMETER") rank: Int? = null,
+    rank: Int? = null,
     isCollectionTile: Boolean = false
 ) {
     ClayPortraitMovieCard(
@@ -119,7 +129,8 @@ fun MovieCard(
         useFixedDimension = useFixedDimension,
         cardWidth = cardWidth,
         cardHeight = cardHeight,
-        isCollectionTile = isCollectionTile
+        isCollectionTile = isCollectionTile,
+        rank = rank
     )
 }
 

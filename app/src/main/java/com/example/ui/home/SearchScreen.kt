@@ -187,7 +187,7 @@ fun SearchScreen(
                         fontSize = 14.sp,
                         fontWeight = FontWeight.SemiBold
                     ),
-                    cursorBrush = SolidColor(ClayPalette.MovieBoxRed),
+                    cursorBrush = SolidColor(ClayPalette.BrandEmerald),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(onSearch = {
                         focusManager.clearFocus()
@@ -212,7 +212,7 @@ fun SearchScreen(
 
                 if (isSearchingSuggestions) {
                     CircularProgressIndicator(
-                        color = ClayPalette.MovieBoxRed,
+                        color = ClayPalette.BrandEmerald,
                         strokeWidth = 2.dp,
                         modifier = Modifier
                             .size(16.dp)
@@ -242,11 +242,12 @@ fun SearchScreen(
 
             Spacer(modifier = Modifier.width(8.dp))
 
-            // Crimson Orb "Go" Button matching Flutter
+            // Emerald Orb "Go" Button matching obsidian theme
             Box(
                 modifier = Modifier
                     .height(44.dp)
-                    .clayCrimsonOrb(radius = 15.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(ClayPalette.BrandEmerald)
                     .clickable {
                         focusManager.clearFocus()
                         onSubmitSearch(null)
@@ -256,8 +257,8 @@ fun SearchScreen(
             ) {
                 Text(
                     text = "Go",
-                    color = Color.White,
-                    fontSize = 13.sp,
+                    color = Color(0xFF062319),
+                    fontSize = 13.5.sp,
                     fontWeight = FontWeight.ExtraBold
                 )
             }
@@ -277,7 +278,7 @@ fun SearchScreen(
                     ClayPillChip(
                         label = tab.label,
                         selected = selectedMovieBoxSearchTab == tab,
-                        accentColor = ClayPalette.MovieBoxRed,
+                        accentColor = ClayPalette.BrandEmerald,
                         borderRadius = 8.dp,
                         onClick = { onSelectMovieBoxSearchTab(tab) },
                         modifier = Modifier
@@ -343,7 +344,7 @@ fun SearchScreen(
                                     label = suggestion,
                                     selected = false,
                                     borderRadius = 8.dp,
-                                    accentColor = ClayPalette.MovieBoxRed,
+                                    accentColor = ClayPalette.BrandEmerald,
                                     onClick = {
                                         focusManager.clearFocus()
                                         onSubmitSearch(suggestion)
@@ -395,7 +396,7 @@ fun SearchScreen(
                                     Icon(
                                         imageVector = Icons.Rounded.SearchOff,
                                         contentDescription = null,
-                                        tint = ClayPalette.MovieBoxRed,
+                                        tint = ClayPalette.BrandEmerald,
                                         modifier = Modifier.size(42.dp)
                                     )
                                     Spacer(modifier = Modifier.height(12.dp))
@@ -446,7 +447,7 @@ fun SearchScreen(
                                         isLoadingMore = true,
                                         hasMore = false,
                                         onLoadMore = null,
-                                        accentColor = ClayPalette.MovieBoxRed
+                                        accentColor = ClayPalette.BrandEmerald
                                     )
                                 }
                             }
@@ -490,7 +491,7 @@ fun SearchScreen(
                                         label = query,
                                         selected = false,
                                         borderRadius = 8.dp,
-                                        accentColor = ClayPalette.MovieBoxRed,
+                                        accentColor = ClayPalette.BrandEmerald,
                                         onClick = {
                                             focusManager.clearFocus()
                                             onSelectRecentSearch(query)

@@ -237,7 +237,7 @@ fun FullScreenMusicPlayer(
                     .crossfade(true)
                     .build(),
                 contentDescription = null,
-                contentScale = ContentScale.Crop,
+                contentScale = ContentScale.FillBounds,
                 modifier = Modifier
                     .fillMaxSize()
                     .blur(12.dp)
@@ -352,7 +352,7 @@ fun FullScreenMusicPlayer(
                                 .crossfade(true)
                                 .build(),
                             contentDescription = cleanSongTitle,
-                            contentScale = ContentScale.Crop,
+                            contentScale = ContentScale.FillBounds,
                             modifier = Modifier
                                 .fillMaxSize()
                                 .clip(CircleShape)
@@ -946,7 +946,7 @@ fun FullScreenMusicPlayer(
                                             AsyncImage(
                                                 model = item.image,
                                                 contentDescription = item.title,
-                                                contentScale = ContentScale.Crop,
+                                                contentScale = ContentScale.FillBounds,
                                                 modifier = Modifier.fillMaxSize()
                                             )
                                         } else {

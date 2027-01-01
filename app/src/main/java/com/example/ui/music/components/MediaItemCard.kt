@@ -128,7 +128,7 @@ fun MediaItemCard(
                 AsyncImage(
                     model = request,
                     contentDescription = item.title,
-                    contentScale = ContentScale.Crop,
+                    contentScale = ContentScale.FillBounds,
                     placeholder = if (!isImageLoaded) placeholderPainter else null,
                     onSuccess = { isImageLoaded = true },
                     modifier = Modifier.fillMaxSize()

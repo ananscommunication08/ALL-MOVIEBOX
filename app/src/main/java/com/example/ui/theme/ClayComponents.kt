@@ -34,12 +34,20 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.rounded.Dns
+import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.MovieCreation
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import java.text.NumberFormat
+import java.util.Locale
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -69,6 +77,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -86,7 +95,18 @@ import coil.size.Scale
 import com.example.data.model.AppServer
 import com.example.data.model.MovieItem
 
-private val CardPosterShape = RoundedCornerShape(6.dp)
+private val CardPosterShape = RoundedCornerShape(4.dp)
+private val ComingSoonDateShape = GenericShape { size, _ ->
+    val w = size.width
+    val h = size.height
+    val cut = h * 0.16f
+    moveTo(0f, 0f)
+    lineTo(w, 0f)
+    lineTo(w, h - cut)
+    lineTo(w - cut, h)
+    lineTo(0f, h)
+    close()
+}
 
 val AppServer.clayAccentColor: Color
     get() = Color(clayAccentHex)
@@ -406,10 +426,10 @@ fun ClayPillChip(
 fun ClaySectionHeader(
     title: String,
     modifier: Modifier = Modifier,
-    padding: PaddingValues = PaddingValues(start = 16.dp, top = 14.dp, end = 16.dp, bottom = 10.dp),
+    padding: PaddingValues = PaddingValues(start = 14.dp, top = 16.dp, end = 14.dp, bottom = 8.dp),
     accentBarColor: Color? = null,
     onViewMoreClick: (() -> Unit)? = null,
-    actionLabel: String = "View More"
+    actionLabel: String = "All"
 ) {
     if (title.isBlank()) return
     val clay = ClayTheme.colors
@@ -422,42 +442,43 @@ fun ClaySectionHeader(
         if (accentBarColor != null) {
             Box(
                 modifier = Modifier
-                    .width(5.dp)
-                    .height(20.dp)
+                    .width(4.dp)
+                    .height(17.dp)
                     .clip(RoundedCornerShape(99.dp))
                     .background(accentBarColor)
             )
-        } else {
-            Box(
-                modifier = Modifier
-                    .width(5.dp)
-                    .height(20.dp)
-                    .clayCrimsonOrb(radius = 99.dp)
-            )
+            Spacer(modifier = Modifier.width(8.dp))
         }
-        Spacer(modifier = Modifier.width(10.dp))
         Text(
             text = title,
             color = clay.textPrimary,
-            fontSize = 16.5.sp,
+            fontSize = 15.5.sp,
             fontWeight = FontWeight.ExtraBold,
+            letterSpacing = (-0.2).sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f)
         )
         if (onViewMoreClick != null) {
             Spacer(modifier = Modifier.width(8.dp))
-            Box(
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(RoundedCornerShape(4.dp))
                     .clickable(role = Role.Button, onClick = onViewMoreClick)
-                    .padding(horizontal = 6.dp, vertical = 10.dp)
+                    .padding(horizontal = 4.dp, vertical = 10.dp)
             ) {
                 Text(
                     text = actionLabel,
-                    color = ClayPalette.MovieBoxRed,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.ExtraBold
+                    color = clay.textSecondary,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium
+                )
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                    contentDescription = actionLabel,
+                    tint = clay.textSecondary,
+                    modifier = Modifier.size(15.dp)
                 )
             }
         }
@@ -466,27 +487,41 @@ fun ClaySectionHeader(
 
 @Composable
 fun ClayMovieBoxLogo(
-    size: Dp = 36.dp,
+    size: Dp = 34.dp,
     modifier: Modifier = Modifier
 ) {
-    Box(
-        modifier = modifier
-            .size(size)
-            .clayCrimsonOrb(radius = size * 0.34f),
-        contentAlignment = Alignment.Center
-    ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val cx = this.size.width * 0.53f
-            val cy = this.size.height * 0.5f
-            val r = this.size.width * 0.24f
-            val path = Path().apply {
-                moveTo(cx - r * 0.65f, cy - r * 0.9f)
-                lineTo(cx + r * 0.95f, cy)
-                lineTo(cx - r * 0.65f, cy + r * 0.9f)
-                close()
-            }
-            drawPath(path = path, color = Color.White)
+    Canvas(modifier = modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val playPath = Path().apply {
+            moveTo(w * 0.16f, h * 0.10f)
+            lineTo(w * 0.88f, h * 0.50f)
+            lineTo(w * 0.16f, h * 0.90f)
+            close()
         }
+        drawPath(
+            path = playPath,
+            brush = Brush.linearGradient(
+                colors = listOf(
+                    Color(0xFF2B8CFF),
+                    ClayPalette.BrandCyan,
+                    ClayPalette.BrandEmerald
+                ),
+                start = Offset(0f, 0f),
+                end = Offset(w, h)
+            )
+        )
+        val innerArrow = Path().apply {
+            moveTo(w * 0.38f, h * 0.28f)
+            lineTo(w * 0.38f, h * 0.56f)
+            lineTo(w * 0.25f, h * 0.52f)
+            lineTo(w * 0.44f, h * 0.72f)
+            lineTo(w * 0.62f, h * 0.52f)
+            lineTo(w * 0.50f, h * 0.56f)
+            lineTo(w * 0.50f, h * 0.28f)
+            close()
+        }
+        drawPath(path = innerArrow, color = Color.White.copy(alpha = 0.92f))
     }
 }
 
@@ -551,7 +586,7 @@ fun ClayServerBadgeIcon(
         AsyncImage(
             model = request,
             contentDescription = server.title,
-            contentScale = if (circular) ContentScale.Crop else ContentScale.Fit,
+            contentScale = if (circular) ContentScale.FillBounds else ContentScale.Fit,
             modifier = Modifier
                 .fillMaxSize()
                 .clip(RoundedCornerShape(innerRadius))
@@ -593,17 +628,17 @@ fun ClayLanguageTag(
 ) {
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(5.dp))
-            .background(Color.Black.copy(alpha = 0.42f))
-            .padding(horizontal = 7.dp, vertical = 3.dp)
+            .clip(RoundedCornerShape(bottomStart = 3.dp))
+            .background(Color.Black.copy(alpha = 0.70f))
+            .padding(horizontal = 5.dp, vertical = 1.5.dp)
     ) {
         Text(
             text = language,
             style = TextStyle(
                 fontFamily = NunitoFontFamily,
-                color = ClayPalette.MovieBoxRed,
-                fontSize = 9.5.sp,
-                fontWeight = FontWeight.ExtraBold
+                color = Color.White,
+                fontSize = 9.sp,
+                fontWeight = FontWeight.SemiBold
             ),
             maxLines = 1
         )
@@ -616,13 +651,15 @@ fun ClayPortraitMovieCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     useFixedDimension: Boolean = true,
-    cardWidth: Dp = 128.dp,
-    cardHeight: Dp = 192.dp,
-    isCollectionTile: Boolean = false
+    cardWidth: Dp = 104.dp,
+    cardHeight: Dp = 146.dp,
+    isCollectionTile: Boolean = false,
+    rank: Int? = null,
+    transparentBgAfterLoad: Boolean = false
 ) {
     val clay = ClayTheme.colors
     val appContext = LocalContext.current.applicationContext
-    val isCompact = useFixedDimension && cardWidth <= 105.dp
+    val isCompact = useFixedDimension && cardWidth <= 102.dp
     val isStaff = movie.source.equals("staff", ignoreCase = true)
     val imageUrl = movie.coverUrl.ifBlank { movie.backdropUrl }.trim()
     if (imageUrl.isBlank() && !isStaff) return
@@ -641,7 +678,7 @@ fun ClayPortraitMovieCard(
         if (isCollectionTile || isStaff) null else movie.movieLanguageBadge
     }
     val decodeW = if (isCompact) 180 else 260
-    val decodeH = if (isCompact) 270 else 390
+    val decodeH = if (isCompact) 252 else 365
     val imageRequest = remember(imageUrl, appContext, decodeW, decodeH) {
         if (imageUrl.isBlank()) {
             null
@@ -667,9 +704,14 @@ fun ClayPortraitMovieCard(
         null
     }
     val placeholderBg = clay.surfaceElevated
+    val footerBg = if (clay.isDark) ClayPalette.BrandCardFooter else clay.surfaceElevated
+    val isTransparentCard = transparentBgAfterLoad || movie.title.isBlank()
+    val cardBg = if (isTransparentCard) Color.Transparent else footerBg
 
     Column(
         modifier = (if (useFixedDimension) modifier.width(cardWidth) else modifier.fillMaxWidth())
+            .clip(CardPosterShape)
+            .background(cardBg)
             .clickable(
                 interactionSource = null,
                 indication = null,
@@ -677,7 +719,7 @@ fun ClayPortraitMovieCard(
                 onClick = onClick
             )
             .testTag("movie_card_${movie.id}"),
-        horizontalAlignment = Alignment.CenterHorizontally
+        horizontalAlignment = Alignment.Start
     ) {
         Box(
             modifier = (if (useFixedDimension) {
@@ -687,9 +729,8 @@ fun ClayPortraitMovieCard(
             } else {
                 Modifier
                     .fillMaxWidth()
-                    .aspectRatio(2f / 3f)
+                    .aspectRatio(1f / 1.403f)
             })
-                .clip(CardPosterShape)
                 .drawBehind {
                     if (painter == null || painter.state !is AsyncImagePainter.State.Success) {
                         drawRect(placeholderBg)
@@ -713,13 +754,156 @@ fun ClayPortraitMovieCard(
                 )
             }
 
-            if (!languageBadge.isNullOrBlank()) {
-                ClayLanguageTag(
-                    language = languageBadge,
+            if (movie.isComingSoon && !isCollectionTile && !isStaff) {
+                val (monthLabel, dayLabel) = remember(movie.appointmentDate, movie.releaseDate) {
+                    movie.comingSoonBadgeParts
+                }
+                val bookedLabel = remember(movie.bookedCount) {
+                    if (movie.bookedCount > 0L) {
+                        val formatted = NumberFormat.getNumberInstance(Locale.US).format(movie.bookedCount)
+                        "$formatted booked"
+                    } else {
+                        "Coming soon"
+                    }
+                }
+
+                // Top-left compact slanted emerald date ribbon badge
+                Column(
                     modifier = Modifier
                         .align(Alignment.TopStart)
-                        .padding(6.dp)
+                        .clip(ComingSoonDateShape)
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(Color(0xFF14B87A), Color(0xFF0B7D52))
+                            )
+                        )
+                        .padding(start = 5.dp, end = 5.dp, top = 2.5.dp, bottom = 5.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(0.dp)
+                ) {
+                    Text(
+                        text = monthLabel,
+                        style = TextStyle(
+                            color = Color.White,
+                            fontSize = if (isCompact) 8.sp else 8.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            lineHeight = if (isCompact) 9.sp else 9.5.sp,
+                            platformStyle = PlatformTextStyle(includeFontPadding = false)
+                        ),
+                        maxLines = 1
+                    )
+                    if (dayLabel.isNotBlank()) {
+                        Text(
+                            text = dayLabel,
+                            style = TextStyle(
+                                color = Color.White,
+                                fontSize = if (isCompact) 10.sp else 11.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                lineHeight = if (isCompact) 11.sp else 12.sp,
+                                platformStyle = PlatformTextStyle(includeFontPadding = false)
+                            ),
+                            maxLines = 1
+                        )
+                    }
+                }
+
+                // Top-right compact circular dark-translucent bell badge
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 4.dp, end = 4.dp)
+                        .size(if (isCompact) 22.dp else 24.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(Color.Black.copy(alpha = 0.50f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Notifications,
+                        contentDescription = "Coming Soon Reminder",
+                        tint = Color.White,
+                        modifier = Modifier.size(if (isCompact) 13.dp else 14.5.dp)
+                    )
+                }
+
+                // Sleek bottom dark scrim overlay with booked count / Coming soon label
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .background(
+                            Brush.verticalGradient(
+                                0f to Color.Transparent,
+                                0.45f to Color.Black.copy(alpha = 0.58f),
+                                1f to Color.Black.copy(alpha = 0.88f)
+                            )
+                        )
+                        .padding(top = 9.dp, bottom = 3.dp, start = 4.dp, end = 4.dp),
+                    contentAlignment = Alignment.BottomCenter
+                ) {
+                    Text(
+                        text = bookedLabel,
+                        style = TextStyle(
+                            color = Color.White.copy(alpha = 0.96f),
+                            fontSize = if (isCompact) 8.5.sp else 9.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            lineHeight = 10.sp,
+                            platformStyle = PlatformTextStyle(includeFontPadding = false)
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            } else if (!languageBadge.isNullOrBlank()) {
+                ClayLanguageTag(
+                    language = languageBadge,
+                    modifier = Modifier.align(Alignment.TopEnd)
                 )
+            }
+
+            if (rank != null && rank in 1..15 && !isCollectionTile && !isStaff) {
+                val isDoubleDigit = rank >= 10
+                val rankFontSize = when {
+                    isCompact && isDoubleDigit -> 34.sp
+                    isCompact -> 42.sp
+                    isDoubleDigit -> 42.sp
+                    else -> 52.sp
+                }
+                val rankLetterSpacing = if (isDoubleDigit) (-3.5).sp else (-2).sp
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(end = 3.dp)
+                        .offset(y = 8.dp)
+                ) {
+                    Text(
+                        text = rank.toString(),
+                        maxLines = 1,
+                        softWrap = false,
+                        style = TextStyle(
+                            fontFamily = NunitoFontFamily,
+                            fontSize = rankFontSize,
+                            fontWeight = FontWeight.Black,
+                            color = Color.White.copy(alpha = 0.24f),
+                            letterSpacing = rankLetterSpacing
+                        )
+                    )
+                    Text(
+                        text = rank.toString(),
+                        maxLines = 1,
+                        softWrap = false,
+                        style = TextStyle(
+                            fontFamily = NunitoFontFamily,
+                            fontSize = rankFontSize,
+                            fontWeight = FontWeight.Black,
+                            color = Color.White.copy(alpha = 0.66f),
+                            letterSpacing = rankLetterSpacing,
+                            drawStyle = Stroke(
+                                width = 2.6f,
+                                join = StrokeJoin.Round
+                            )
+                        )
+                    )
+                }
             }
 
             if (movie.titleImageUrl.isNotBlank() && !isCollectionTile && !isStaff) {
@@ -744,7 +928,7 @@ fun ClayPortraitMovieCard(
                         .fillMaxWidth()
                         .height(if (isCompact) 42.dp else 54.dp)
                         .background(
-                            androidx.compose.ui.graphics.Brush.verticalGradient(
+                            Brush.verticalGradient(
                                 0f to Color.Transparent,
                                 1f to Color.Black.copy(alpha = 0.55f)
                             )
@@ -763,16 +947,18 @@ fun ClayPortraitMovieCard(
         }
 
         if (movie.title.isNotBlank()) {
-            Spacer(modifier = Modifier.height(6.dp))
             Text(
                 text = movie.title,
-                color = clay.textPrimary,
-                fontSize = if (isCompact) 11.5.sp else 12.5.sp,
-                fontWeight = FontWeight.Bold,
+                color = clay.textPrimary.copy(alpha = 0.92f),
+                fontSize = if (isCompact) 9.5.sp else 10.sp,
+                fontWeight = FontWeight.Medium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(footerBg)
+                    .padding(horizontal = 5.dp, vertical = 4.dp)
             )
         }
     }
@@ -784,9 +970,10 @@ fun ClayLandscapeMovieCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     useFixedDimension: Boolean = true,
-    cardWidth: Dp = 210.dp,
-    cardHeight: Dp = 118.dp,
-    isCollectionTile: Boolean = false
+    cardWidth: Dp = 200.dp,
+    cardHeight: Dp = 112.dp,
+    isCollectionTile: Boolean = false,
+    transparentBgAfterLoad: Boolean = false
 ) {
     val clay = ClayTheme.colors
     val appContext = LocalContext.current.applicationContext
@@ -824,9 +1011,14 @@ fun ClayLandscapeMovieCard(
         contentScale = ContentScale.FillBounds
     )
     val placeholderBg = clay.surfaceElevated
+    val footerBg = if (clay.isDark) ClayPalette.BrandCardFooter else clay.surfaceElevated
+    val isTransparentCard = transparentBgAfterLoad || movie.title.isBlank()
+    val cardBg = if (isTransparentCard) Color.Transparent else footerBg
 
     Column(
         modifier = (if (useFixedDimension) modifier.width(cardWidth) else modifier.fillMaxWidth())
+            .clip(CardPosterShape)
+            .background(cardBg)
             .clickable(
                 interactionSource = null,
                 indication = null,
@@ -834,7 +1026,7 @@ fun ClayLandscapeMovieCard(
                 onClick = onClick
             )
             .testTag("movie_landscape_card_${movie.id}"),
-        horizontalAlignment = Alignment.CenterHorizontally
+        horizontalAlignment = Alignment.Start
     ) {
         Box(
             modifier = (if (useFixedDimension) {
@@ -846,7 +1038,6 @@ fun ClayLandscapeMovieCard(
                     .fillMaxWidth()
                     .aspectRatio(16f / 9f)
             })
-                .clip(CardPosterShape)
                 .drawBehind {
                     if (painter.state !is AsyncImagePainter.State.Success) {
                         drawRect(placeholderBg)
@@ -864,24 +1055,24 @@ fun ClayLandscapeMovieCard(
             if (!languageBadge.isNullOrBlank()) {
                 ClayLanguageTag(
                     language = languageBadge,
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(6.dp)
+                    modifier = Modifier.align(Alignment.TopEnd)
                 )
             }
         }
 
         if (movie.title.isNotBlank()) {
-            Spacer(modifier = Modifier.height(6.dp))
             Text(
                 text = movie.title,
-                color = clay.textPrimary,
-                fontSize = if (isCompact) 12.sp else 12.5.sp,
-                fontWeight = FontWeight.Bold,
+                color = clay.textPrimary.copy(alpha = 0.92f),
+                fontSize = if (isCompact) 9.5.sp else 10.sp,
+                fontWeight = FontWeight.Medium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(footerBg)
+                    .padding(horizontal = 5.dp, vertical = 4.dp)
             )
         }
     }

@@ -61,7 +61,7 @@ class MainActivity : ComponentActivity() {
         val initialDarkTheme = isTv || ClayThemePrefs.isDarkTheme(applicationContext)
         window.setBackgroundDrawable(
             android.graphics.drawable.ColorDrawable(
-                if (initialDarkTheme) 0xFF161724.toInt() else 0xFFEFEAFF.toInt()
+                if (initialDarkTheme) 0xFF0C0E12.toInt() else 0xFFEFEAFF.toInt()
             )
         )
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)

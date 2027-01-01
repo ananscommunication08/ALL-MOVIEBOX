@@ -2,6 +2,7 @@ package com.example.ui.home
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -31,7 +33,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.MovieFilter
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -58,9 +63,12 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import coil.size.Precision
 import coil.size.Scale
+import com.example.data.model.MobileFilterChip
 import com.example.data.model.MovieItem
 import com.example.data.model.RankingCategoryTab
 import com.example.data.model.StaffProfileInfo
+import com.example.ui.home.components.RankedListPage
+import com.example.ui.home.components.RankedNoMoreContentFooter
 import com.example.ui.theme.ClayContainer
 import com.example.ui.theme.ClayGridLoadMoreFooter
 import com.example.ui.theme.ClayIconButton
@@ -89,115 +97,23 @@ fun MobileRankingScreen(
 ) {
     BackHandler { onBackClick() }
 
-    val clay = ClayTheme.colors
-    val gridState = rememberLazyGridState()
-    LaunchedEffect(selectedCategoryType) {
-        gridState.scrollToItem(0)
-    }
-
-    LaunchedEffect(gridState, hasMore, isLoading, isLoadingMore) {
-        snapshotFlow {
-            val info = gridState.layoutInfo
-            val total = info.totalItemsCount
-            val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: 0
-            total > 0 && lastVisible >= total - 4
-        }
-            .distinctUntilChanged()
-            .collect { nearBottom ->
-                if (nearBottom && hasMore && !isLoading && !isLoadingMore) {
-                    onLoadMore()
-                }
-            }
-    }
-
-    Column(
+    RankedListPage(
+        title = title.ifBlank { "Rankings" },
+        items = items,
+        isLoading = isLoading,
+        isLoadingMore = isLoadingMore,
+        hasMore = hasMore,
+        onMovieClick = onMovieClick,
+        onLoadMore = onLoadMore,
+        onBackClick = onBackClick,
+        categories = categories,
+        selectedCategoryType = selectedCategoryType,
+        onSelectCategory = onSelectCategory,
+        backButtonTestTag = "ranking_back_button",
+        emptyTitle = "No ranking titles available right now.",
+        onRetry = { onSelectCategory(selectedCategoryType) },
         modifier = modifier
-            .fillMaxSize()
-            .background(clay.canvas)
-            .statusBarsPadding()
-            .navigationBarsPadding()
-    ) {
-        SubPageTopBar(
-            title = title.ifBlank { "Rankings" },
-            accentColor = ClayPalette.MovieBoxRed,
-            onBackClick = onBackClick,
-            testTag = "ranking_back_button"
-        )
-
-        if (categories.isNotEmpty()) {
-            LazyRow(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 4.dp),
-                contentPadding = PaddingValues(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                items(categories, key = { "${it.type}_${it.name}" }) { cat ->
-                    val isSelected = cat.type == selectedCategoryType
-                    ClayPillChip(
-                        label = cat.name,
-                        selected = isSelected,
-                        accentColor = ClayPalette.MovieBoxRed,
-                        borderRadius = 10.dp,
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                        onClick = { onSelectCategory(cat.type) },
-                        modifier = Modifier.testTag("ranking_cat_${cat.type}")
-                    )
-                }
-            }
-        }
-
-        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-            val columns = when {
-                maxWidth >= 820.dp -> 5
-                maxWidth >= 560.dp -> 4
-                else -> 3
-            }
-
-            if (isLoading && items.isEmpty()) {
-                SubPageSkeletonGrid(columns = columns)
-            } else if (items.isEmpty()) {
-                ClayServerEmptyRetryCard(
-                    icon = Icons.Rounded.MovieFilter,
-                    accentColor = ClayPalette.MovieBoxRed,
-                    title = "No ranking titles available right now.",
-                    onRetry = { onSelectCategory(selectedCategoryType) }
-                )
-            } else {
-                LazyVerticalGrid(
-                    state = gridState,
-                    columns = GridCells.Fixed(columns),
-                    contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 36.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
-                    modifier = Modifier.fillMaxSize()
-                ) {
-                    itemsIndexed(
-                        items = items,
-                        key = { idx, movie -> "rank_${movie.id.ifBlank { movie.title }}_$idx" }
-                    ) { _, movie ->
-                        ClayPortraitMovieCard(
-                            movie = movie,
-                            useFixedDimension = false,
-                            onClick = {
-                                onMovieClick(movie, items, movie.subjectType == 7)
-                            }
-                        )
-                    }
-
-                    if (isLoadingMore || hasMore) {
-                        item(span = { GridItemSpan(maxLineSpan) }) {
-                            ClayGridLoadMoreFooter(
-                                isLoadingMore = isLoadingMore,
-                                hasMore = hasMore,
-                                onLoadMore = onLoadMore
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
+    )
 }
 
 @Composable
@@ -215,88 +131,20 @@ fun MobileCategoryScreen(
 ) {
     BackHandler { onBackClick() }
 
-    val clay = ClayTheme.colors
-    val gridState = rememberLazyGridState()
-
-    LaunchedEffect(gridState, hasMore, isLoading, isLoadingMore) {
-        snapshotFlow {
-            val info = gridState.layoutInfo
-            val total = info.totalItemsCount
-            val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: 0
-            total > 0 && lastVisible >= total - 4
-        }
-            .distinctUntilChanged()
-            .collect { nearBottom ->
-                if (nearBottom && hasMore && !isLoading && !isLoadingMore) {
-                    onLoadMore()
-                }
-            }
-    }
-
-    Column(
+    RankedListPage(
+        title = title.ifBlank { "Category" },
+        items = items,
+        isLoading = isLoading,
+        isLoadingMore = isLoadingMore,
+        hasMore = hasMore,
+        onMovieClick = onMovieClick,
+        onLoadMore = onLoadMore,
+        onBackClick = onBackClick,
+        backButtonTestTag = "category_back_button",
+        emptyTitle = "No titles available in this category.",
+        onRetry = onLoadMore,
         modifier = modifier
-            .fillMaxSize()
-            .background(clay.canvas)
-            .statusBarsPadding()
-            .navigationBarsPadding()
-    ) {
-        SubPageTopBar(
-            title = title.ifBlank { "Category" },
-            accentColor = ClayPalette.MovieBoxRed,
-            onBackClick = onBackClick,
-            testTag = "category_back_button"
-        )
-
-        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-            val columns = when {
-                maxWidth >= 820.dp -> 5
-                maxWidth >= 560.dp -> 4
-                else -> 3
-            }
-
-            if (isLoading && items.isEmpty()) {
-                SubPageSkeletonGrid(columns = columns)
-            } else if (items.isEmpty()) {
-                ClayServerEmptyRetryCard(
-                    icon = Icons.Rounded.MovieFilter,
-                    accentColor = ClayPalette.MovieBoxRed,
-                    title = "No titles available in this category.",
-                    onRetry = onLoadMore
-                )
-            } else {
-                LazyVerticalGrid(
-                    state = gridState,
-                    columns = GridCells.Fixed(columns),
-                    contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 36.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
-                    modifier = Modifier.fillMaxSize()
-                ) {
-                    itemsIndexed(
-                        items = items,
-                        key = { idx, movie -> "cat_${movie.id.ifBlank { movie.title }}_$idx" }
-                    ) { _, movie ->
-                        val isShort = movie.subjectType == 7
-                        ClayPortraitMovieCard(
-                            movie = movie,
-                            useFixedDimension = false,
-                            onClick = { onMovieClick(movie, items, isShort) }
-                        )
-                    }
-
-                    if (isLoadingMore || hasMore) {
-                        item(span = { GridItemSpan(maxLineSpan) }) {
-                            ClayGridLoadMoreFooter(
-                                isLoadingMore = isLoadingMore,
-                                hasMore = hasMore,
-                                onLoadMore = onLoadMore
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
+    )
 }
 
 internal fun formatFilmographyTitle(totalCount: Int): String {
@@ -419,7 +267,7 @@ fun StarProfileScreen(
                                 contentDescription = resolvedName,
                                 placeholder = heroPlaceholderPainter,
                                 error = heroPlaceholderPainter,
-                                contentScale = ContentScale.Crop,
+                                contentScale = ContentScale.FillBounds,
                                 alignment = Alignment.TopCenter,
                                 modifier = Modifier.fillMaxSize()
                             )
@@ -641,7 +489,7 @@ private fun SubPageSkeletonGrid(columns: Int) {
     ) {
         items(12) {
             ClayShimmerBox(
-                radius = 12.dp,
+                radius = 4.dp,
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(0.62f)
@@ -649,3 +497,239 @@ private fun SubPageSkeletonGrid(columns: Int) {
         }
     }
 }
+
+@Composable
+fun MobileFilterScreen(
+    title: String,
+    filterChips: List<MobileFilterChip>,
+    selectedChipId: String,
+    items: List<MovieItem>,
+    isLoading: Boolean,
+    isLoadingMore: Boolean,
+    hasMore: Boolean,
+    onSelectChip: (MobileFilterChip) -> Unit,
+    onMovieClick: (MovieItem, List<MovieItem>, Boolean) -> Unit,
+    onLoadMore: () -> Unit,
+    onRetry: () -> Unit,
+    onBackClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    BackHandler { onBackClick() }
+
+    val clay = ClayTheme.colors
+    val gridState = rememberLazyGridState()
+    val chipShape = RoundedCornerShape(4.dp)
+
+    LaunchedEffect(gridState, hasMore, isLoading, isLoadingMore) {
+        snapshotFlow {
+            val info = gridState.layoutInfo
+            val total = info.totalItemsCount
+            val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: 0
+            total > 0 && lastVisible >= total - 6
+        }
+            .distinctUntilChanged()
+            .collect { nearBottom ->
+                if (nearBottom && hasMore && !isLoading && !isLoadingMore) {
+                    onLoadMore()
+                }
+            }
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(
+                        Color(0xFF1A1F28),
+                        Color(0xFF0C0E12),
+                        Color(0xFF0C0E12)
+                    )
+                )
+            )
+            .statusBarsPadding()
+            .testTag("mobile_filter_screen")
+    ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            // Top bar
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(
+                    onClick = onBackClick,
+                    modifier = Modifier.testTag("filter_back_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = "Back",
+                        tint = Color.White,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+                Text(
+                    text = title.ifBlank { "Filter" },
+                    color = Color.White,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Box(
+                    modifier = Modifier
+                        .size(48.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Tune,
+                        contentDescription = "Filter",
+                        tint = ClayPalette.BrandEmerald,
+                        modifier = Modifier.size(19.dp)
+                    )
+                }
+            }
+
+            // Sibling filter chips row
+            if (filterChips.isNotEmpty()) {
+                LazyRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    items(
+                        items = filterChips,
+                        key = { "fchip_${it.id}_${it.title}" }
+                    ) { chip ->
+                        val isSelected = chip.id == selectedChipId ||
+                            (selectedChipId.isBlank() && chip.title.equals(title, ignoreCase = true))
+                        Box(
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .clip(chipShape)
+                                .clickable(onClick = { onSelectChip(chip) })
+                                .testTag("filter_page_chip_${chip.id}"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(chipShape)
+                                    .background(
+                                        if (isSelected) ClayPalette.BrandChipActive
+                                        else Color.Transparent
+                                    )
+                                    .border(
+                                        width = 1.dp,
+                                        color = if (isSelected) ClayPalette.BrandEmerald.copy(alpha = 0.65f)
+                                        else Color.White.copy(alpha = 0.14f),
+                                        shape = chipShape
+                                    )
+                                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = chip.title.ifBlank { "All" },
+                                    color = if (isSelected) Color.White else clay.textSecondary,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Content area
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+            ) {
+                val columns = when {
+                    maxWidth >= 820.dp -> 5
+                    maxWidth >= 560.dp -> 4
+                    else -> 3
+                }
+
+                when {
+                    isLoading && items.isEmpty() -> {
+                        Box(
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            CircularProgressIndicator(
+                                color = ClayPalette.BrandEmerald,
+                                strokeWidth = 2.5.dp,
+                                modifier = Modifier.size(30.dp)
+                            )
+                        }
+                    }
+
+                    !isLoading && items.isEmpty() -> {
+                        ClayServerEmptyRetryCard(
+                            icon = Icons.Rounded.MovieFilter,
+                            accentColor = ClayPalette.BrandEmerald,
+                            title = "No titles found for this filter.",
+                            subtitle = "Try another filter option or tap retry.",
+                            onRetry = onRetry,
+                            modifier = Modifier
+                                .align(Alignment.Center)
+                                .padding(horizontal = 24.dp)
+                        )
+                    }
+
+                    else -> {
+                        LazyVerticalGrid(
+                            state = gridState,
+                            columns = GridCells.Fixed(columns),
+                            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 0.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .navigationBarsPadding()
+                        ) {
+                            itemsIndexed(
+                                items = items,
+                                key = { idx, movie -> "filter_${movie.id.ifBlank { movie.title }}_$idx" },
+                                contentType = { _, _ -> "filter_card" }
+                            ) { _, movie ->
+                                ClayPortraitMovieCard(
+                                    movie = movie,
+                                    useFixedDimension = false,
+                                    onClick = { onMovieClick(movie, items, movie.subjectType == 7) }
+                                )
+                            }
+
+                            if (isLoadingMore) {
+                                item(span = { GridItemSpan(maxLineSpan) }) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 14.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        CircularProgressIndicator(
+                                            color = ClayPalette.BrandEmerald,
+                                            strokeWidth = 2.2.dp,
+                                            modifier = Modifier.size(24.dp)
+                                        )
+                                    }
+                                }
+                            } else if (!hasMore) {
+                                item(span = { GridItemSpan(maxLineSpan) }) {
+                                    RankedNoMoreContentFooter()
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+

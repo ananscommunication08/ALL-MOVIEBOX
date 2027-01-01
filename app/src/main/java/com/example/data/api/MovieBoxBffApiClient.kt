@@ -1050,20 +1050,73 @@ object MovieBoxBffApiClient {
                                 isShortTab = isShortsTab,
                                 operatingTabId = tab.operatingTabId
                             )
+                            val rawBannerType = bItem.optString("type").trim().uppercase()
+                            val rawBannerBiz = bItem.optString("bizType").trim().uppercase()
+                            val rawBannerAction = bItem.optString("actionType").trim().uppercase()
+                            val isExplicitAdSlide = bItem.optBoolean("isAd", false) ||
+                                bItem.optBoolean("ad", false) ||
+                                bItem.optString("adId").isNotBlank() ||
+                                bItem.optString("adType").isNotBlank() ||
+                                bItem.optString("adUnitId").isNotBlank() ||
+                                rawBannerType.contains("AD") ||
+                                rawBannerType.contains("PROMO") ||
+                                rawBannerType.contains("WEB") ||
+                                rawBannerType.contains("POST") ||
+                                rawBannerType.contains("INVITE") ||
+                                rawBannerType.contains("ACTIVITY") ||
+                                rawBannerType.contains("GAME") ||
+                                rawBannerType.contains("VIP") ||
+                                rawBannerType.contains("PREMIUM") ||
+                                rawBannerBiz.contains("AD") ||
+                                rawBannerAction.contains("WEB") ||
+                                rawBannerAction.contains("EXTERNAL") ||
+                                rawBannerAction.contains("BROWSER")
                             val hasArtwork = parsedBanner.backdropUrl.isNotBlank() || parsedBanner.posterUrl.isNotBlank()
                             val hasMediaIdentity = parsedBanner.subjectId.isNotBlank() || parsedBanner.detailPath.isNotBlank()
-                            val hasNavigableTarget = parsedBanner.deepLink.isNotBlank() ||
-                                parsedBanner.categoryType.isNotBlank() ||
-                                parsedBanner.rankingListId.isNotBlank() ||
-                                parsedBanner.staffId.isNotBlank() ||
+                            val hasRealNavigableEntity = hasMediaIdentity ||
                                 parsedBanner.embeddedSubjects.isNotEmpty() ||
-                                parsedBanner.title.isNotBlank()
+                                parsedBanner.rankingListId.isNotBlank() ||
+                                parsedBanner.staffId.isNotBlank()
+                            val lowerBannerTitle = parsedBanner.title.lowercase()
+                            val lowerBannerDl = parsedBanner.deepLink.lowercase()
+                            val looksLikePromoOrUnknown = lowerBannerDl.contains("http://") ||
+                                lowerBannerDl.contains("https://") ||
+                                lowerBannerDl.contains("/web") ||
+                                lowerBannerDl.contains("%2fweb") ||
+                                lowerBannerDl.contains("/post") ||
+                                lowerBannerDl.contains("reward") ||
+                                lowerBannerDl.contains("invite") ||
+                                lowerBannerDl.contains("premium") ||
+                                lowerBannerDl.contains("vip") ||
+                                lowerBannerDl.contains("telegram") ||
+                                lowerBannerDl.contains("whatsapp") ||
+                                lowerBannerDl.contains("download") ||
+                                lowerBannerTitle.contains("year-end") ||
+                                lowerBannerTitle.contains("savings") ||
+                                lowerBannerTitle.contains("premium") ||
+                                lowerBannerTitle.contains("subscribe") ||
+                                lowerBannerTitle.contains("download app") ||
+                                lowerBannerTitle.contains("join now") ||
+                                lowerBannerTitle.contains("telegram") ||
+                                lowerBannerTitle.contains("whatsapp") ||
+                                lowerBannerTitle.contains("giveaway") ||
+                                lowerBannerTitle.contains("claim now") ||
+                                lowerBannerTitle.contains("refer & earn") ||
+                                lowerBannerTitle.contains("cashback") ||
+                                lowerBannerTitle.contains("bonus") ||
+                                lowerBannerTitle.contains("vip")
                             val isLiveSlide = parsedBanner.subjectType == 9 ||
                                 parsedBanner.corner.trim().equals("LIVE", ignoreCase = true)
-                            val isNonMediaOrPromo = isPromoOrAdEntry(
-                                title = parsedBanner.title,
-                                deepLink = parsedBanner.deepLink
-                            ) || !hasArtwork || (!hasMediaIdentity && !hasNavigableTarget) || isLiveSlide
+                            val isNonMediaOrPromo = isExplicitAdSlide ||
+                                isPromoOrAdEntry(
+                                    title = parsedBanner.title,
+                                    deepLink = parsedBanner.deepLink
+                                ) ||
+                                !hasArtwork ||
+                                parsedBanner.title.isBlank() ||
+                                (!hasRealNavigableEntity && looksLikePromoOrUnknown) ||
+                                !hasRealNavigableEntity ||
+                                isLiveSlide
                             if (!isNonMediaOrPromo) {
                                 banners.add(parsedBanner)
                             }
@@ -1071,7 +1124,26 @@ object MovieBoxBffApiClient {
                     }
 
                     "FILTER" -> {
-                        // Standalone filter chip rows are intentionally omitted from homepage
+                        val filterItemsArr = opObj.optJSONArray("filters")
+                            ?: opObj.optJSONArray("filterItems")
+                            ?: opObj.optJSONArray("categories")
+                            ?: opObj.optJSONArray("items")
+                            ?: opObj.optJSONArray("groups")
+                            ?: opObj.optJSONArray("tags")
+                            ?: opObj.optJSONArray("tabs")
+                            ?: customData?.optJSONArray("items")
+                            ?: customData?.optJSONArray("filters")
+                            ?: JSONArray()
+                        val parsedFilters = parseFilterChipsArray(filterItemsArr, opId)
+                        if (parsedFilters.isNotEmpty()) {
+                            blocks.add(
+                                MobileBffBlock.FilterBarBlock(
+                                    blockId = "filter_${opId}_$i",
+                                    filters = parsedFilters,
+                                    title = title.ifBlank { "Categories" }
+                                )
+                            )
+                        }
                     }
 
                     "RANKING_LIST_MULTI_TAB" -> {
@@ -1139,7 +1211,13 @@ object MovieBoxBffApiClient {
                             ?: JSONArray()
                         val resolvedTitle = title
                             .ifBlank { cleanTitle(playListData?.optString("label") ?: "") }
-                        val movies = parseSubjectArray(subjectsArr, isShortCategory = false)
+                        val isComingSoonSection = type == "APPOINTMENT_LIST" ||
+                            resolvedTitle.contains("Coming Soon", ignoreCase = true)
+                        val movies = parseSubjectArray(
+                            subjectsArr,
+                            isShortCategory = false,
+                            isComingSoonSection = isComingSoonSection
+                        )
                             .filterNot { it.isLive || it.corner.trim().equals("LIVE", ignoreCase = true) }
                         if (movies.isNotEmpty()) {
                             blocks.add(
@@ -1163,13 +1241,24 @@ object MovieBoxBffApiClient {
 
                     "CUSTOM" -> {
                         val rowCount = customData?.optInt("rowCount", 1)?.coerceAtLeast(1) ?: 1
-                        val customItemsArr = customData?.optJSONArray("items") ?: JSONArray()
+                        val customItemsArr = customData?.optJSONArray("items")
+                            ?: customData?.optJSONArray("filters")
+                            ?: opObj.optJSONArray("items")
+                            ?: opObj.optJSONArray("filters")
+                            ?: opObj.optJSONArray("categories")
+                            ?: opObj.optJSONArray("groups")
+                            ?: opObj.optJSONArray("icons")
+                            ?: JSONArray()
                         val parsedCustomItems = mutableListOf<CustomCollectionItem>()
                         for (cIdx in 0 until customItemsArr.length()) {
                             val cObj = customItemsArr.optJSONObject(cIdx) ?: continue
                             val cSubjectObj = cObj.optJSONObject("subject")
                             val cDeepLink = cObj.optString("deepLink")
+                                .ifBlank { cObj.optString("url") }
+                                .ifBlank { cObj.optString("link") }
+                                .trim()
                             val cSubjectId = cObj.optString("subjectId")
+                            val (cImg, cImgW, cImgH) = extractFlexibleImage(cObj)
                             val parsedSubject = when {
                                 cSubjectObj != null -> parseBffMovieItem(
                                     cSubjectObj,
@@ -1179,9 +1268,9 @@ object MovieBoxBffApiClient {
                                 cSubjectId.isNotBlank() && (cDeepLink.isBlank() || cDeepLink.contains("/movie/detail", ignoreCase = true)) -> {
                                     MovieItem(
                                         id = cSubjectId,
-                                        title = cObj.optString("title").ifBlank { cObj.optString("content") }.trim(),
-                                        coverUrl = cObj.optJSONObject("image")?.optString("url") ?: "",
-                                        backdropUrl = cObj.optJSONObject("image")?.optString("url") ?: "",
+                                        title = extractFlexibleTitle(cObj),
+                                        coverUrl = cImg,
+                                        backdropUrl = cImg,
                                         deepLink = cDeepLink
                                     )
                                 }
@@ -1192,28 +1281,25 @@ object MovieBoxBffApiClient {
                             ) {
                                 continue
                             }
-                            val cImgObj = cObj.optJSONObject("image")
-                            val cImg = cImgObj?.optString("url")
-                                ?.ifBlank { parsedSubject?.coverUrl }
-                                ?: parsedSubject?.coverUrl
-                                ?: ""
-                            val cImgW = cImgObj?.optInt("width", 0) ?: 0
-                            val cImgH = cImgObj?.optInt("height", 0) ?: 0
-                            val rawWrapperTitle = cObj.optString("title")
-                                .ifBlank { cObj.optString("content") }
-                                .trim()
+                            val resolvedImg = cImg.ifBlank { parsedSubject?.coverUrl.orEmpty() }
+                            val rawWrapperTitle = extractFlexibleTitle(cObj)
                             val cTitle = rawWrapperTitle.ifBlank {
-                                if (cImgObj?.optString("url").isNullOrBlank()) parsedSubject?.title.orEmpty() else ""
+                                if (cImg.isBlank()) parsedSubject?.title.orEmpty() else ""
                             }
                             val cId = cObj.optString("id")
                                 .ifBlank { cSubjectId }
                                 .ifBlank { parsedSubject?.id ?: "${opId}_$cIdx" }
-                            if (!isPromoOrAdEntry(cTitle.ifBlank { parsedSubject?.title.orEmpty() }, cDeepLink) && cImg.isNotBlank()) {
+                            val isCategoryLikeBlock = title.contains("Categor", ignoreCase = true) ||
+                                title.contains("Genre", ignoreCase = true) ||
+                                title.contains("Filter", ignoreCase = true)
+                            val allowItem = !isPromoOrAdEntry(cTitle.ifBlank { parsedSubject?.title.orEmpty() }, cDeepLink) &&
+                                (resolvedImg.isNotBlank() || (isCategoryLikeBlock && cTitle.isNotBlank()))
+                            if (allowItem) {
                                 parsedCustomItems.add(
                                     CustomCollectionItem(
                                         id = cId,
                                         title = cTitle,
-                                        imageUrl = cImg,
+                                        imageUrl = resolvedImg,
                                         deepLink = cDeepLink,
                                         subject = parsedSubject,
                                         rowCount = cObj.optInt("rowCount", rowCount),
@@ -1269,60 +1355,82 @@ object MovieBoxBffApiClient {
                                 )
                             )
                         } else {
-                            // Try customData.items / groups / icons as a custom strip if no subjects array
-                            val altItems = opObj.optJSONObject("customData")?.optJSONArray("items")
+                            // Try customData.items / filters / categories / groups / icons / tags as a custom strip or filter row
+                            val altItems = customData?.optJSONArray("items")
+                                ?: customData?.optJSONArray("filters")
+                                ?: opObj.optJSONArray("filters")
+                                ?: opObj.optJSONArray("filterItems")
+                                ?: opObj.optJSONArray("categories")
                                 ?: opObj.optJSONArray("groups")
                                 ?: opObj.optJSONArray("icons")
+                                ?: opObj.optJSONArray("tags")
+                                ?: opObj.optJSONArray("items")
                             if (altItems != null && altItems.length() > 0) {
-                                val parsedAlt = mutableListOf<CustomCollectionItem>()
-                                for (aIdx in 0 until altItems.length()) {
-                                    val aObj = altItems.optJSONObject(aIdx) ?: continue
-                                    val aSubjObj = aObj.optJSONObject("subject")
-                                    val aDeepLink = aObj.optString("deepLink")
-                                    val parsedSubj = aSubjObj?.let { parseBffMovieItem(it, isShortCategory = false, defaultDeepLink = aDeepLink) }
-                                    if (parsedSubj != null &&
-                                        (parsedSubj.isLive || parsedSubj.corner.trim().equals("LIVE", ignoreCase = true))
-                                    ) {
-                                        continue
-                                    }
-                                    val aImgObj = aObj.optJSONObject("image") ?: aObj.optJSONObject("icon")
-                                    val aImg = aImgObj?.optString("url")
-                                        ?.ifBlank { parsedSubj?.coverUrl }
-                                        ?: parsedSubj?.coverUrl
-                                        ?: ""
-                                    val aImgW = aImgObj?.optInt("width", 0) ?: 0
-                                    val aImgH = aImgObj?.optInt("height", 0) ?: 0
-                                    val rawAltTitle = aObj.optString("title")
-                                        .ifBlank { aObj.optString("content") }
-                                        .ifBlank { aObj.optString("name") }
-                                        .trim()
-                                    val aTitle = rawAltTitle.ifBlank {
-                                        if (aImgObj?.optString("url").isNullOrBlank()) parsedSubj?.title.orEmpty() else ""
-                                    }
-                                    if (!isPromoOrAdEntry(aTitle.ifBlank { parsedSubj?.title.orEmpty() }, aDeepLink) && aImg.isNotBlank()) {
-                                        parsedAlt.add(
-                                            CustomCollectionItem(
-                                                id = aObj.optString("id").ifBlank { parsedSubj?.id ?: "${opId}_alt_$aIdx" },
-                                                title = aTitle,
-                                                imageUrl = aImg,
-                                                deepLink = aDeepLink,
-                                                subject = parsedSubj,
-                                                imageWidth = aImgW,
-                                                imageHeight = aImgH
+                                val looksLikeFilter = type.contains("FILTER", ignoreCase = true) ||
+                                    type.contains("CATEGORY", ignoreCase = true) ||
+                                    type.contains("GENRE", ignoreCase = true) ||
+                                    type.contains("TAG", ignoreCase = true) ||
+                                    title.contains("Categor", ignoreCase = true) ||
+                                    title.contains("Genre", ignoreCase = true)
+                                if (looksLikeFilter) {
+                                    val parsedFilters = parseFilterChipsArray(altItems, opId)
+                                    if (parsedFilters.isNotEmpty()) {
+                                        blocks.add(
+                                            MobileBffBlock.FilterBarBlock(
+                                                blockId = "other_filter_${opId}_$i",
+                                                filters = parsedFilters,
+                                                title = title.ifBlank { "Categories" }
                                             )
                                         )
                                     }
-                                }
-                                if (parsedAlt.isNotEmpty()) {
-                                    blocks.add(
-                                        MobileBffBlock.CustomGridBlock(
-                                            blockId = "other_custom_${opId}_$i",
-                                            title = title,
-                                            deepLink = blockDeepLink,
-                                            rowCount = 1,
-                                            items = parsedAlt
+                                } else {
+                                    val parsedAlt = mutableListOf<CustomCollectionItem>()
+                                    for (aIdx in 0 until altItems.length()) {
+                                        val aObj = altItems.optJSONObject(aIdx) ?: continue
+                                        val aSubjObj = aObj.optJSONObject("subject")
+                                        val aDeepLink = aObj.optString("deepLink")
+                                            .ifBlank { aObj.optString("url") }
+                                            .ifBlank { aObj.optString("link") }
+                                            .trim()
+                                        val parsedSubj = aSubjObj?.let { parseBffMovieItem(it, isShortCategory = false, defaultDeepLink = aDeepLink) }
+                                        if (parsedSubj != null &&
+                                            (parsedSubj.isLive || parsedSubj.corner.trim().equals("LIVE", ignoreCase = true))
+                                        ) {
+                                            continue
+                                        }
+                                        val (aImg, aImgW, aImgH) = extractFlexibleImage(aObj)
+                                        val resolvedImg = aImg.ifBlank { parsedSubj?.coverUrl.orEmpty() }
+                                        val rawAltTitle = extractFlexibleTitle(aObj)
+                                        val aTitle = rawAltTitle.ifBlank {
+                                            if (aImg.isBlank()) parsedSubj?.title.orEmpty() else ""
+                                        }
+                                        if (!isPromoOrAdEntry(aTitle.ifBlank { parsedSubj?.title.orEmpty() }, aDeepLink) &&
+                                            (resolvedImg.isNotBlank() || aTitle.isNotBlank())
+                                        ) {
+                                            parsedAlt.add(
+                                                CustomCollectionItem(
+                                                    id = aObj.optString("id").ifBlank { parsedSubj?.id ?: "${opId}_alt_$aIdx" },
+                                                    title = aTitle,
+                                                    imageUrl = resolvedImg,
+                                                    deepLink = aDeepLink,
+                                                    subject = parsedSubj,
+                                                    imageWidth = aImgW,
+                                                    imageHeight = aImgH
+                                                )
+                                            )
+                                        }
+                                    }
+                                    if (parsedAlt.isNotEmpty()) {
+                                        blocks.add(
+                                            MobileBffBlock.CustomGridBlock(
+                                                blockId = "other_custom_${opId}_$i",
+                                                title = title,
+                                                deepLink = blockDeepLink,
+                                                rowCount = 1,
+                                                items = parsedAlt
+                                            )
                                         )
-                                    )
+                                    }
                                 }
                             }
                         }
@@ -1580,11 +1688,19 @@ object MovieBoxBffApiClient {
         )
     }
 
-    private fun parseSubjectArray(array: JSONArray, isShortCategory: Boolean): List<MovieItem> {
+    private fun parseSubjectArray(
+        array: JSONArray,
+        isShortCategory: Boolean,
+        isComingSoonSection: Boolean = false
+    ): List<MovieItem> {
         val list = mutableListOf<MovieItem>()
         for (i in 0 until array.length()) {
             val sObj = array.optJSONObject(i) ?: continue
-            val movie = parseBffMovieItem(sObj, isShortCategory = isShortCategory)
+            val movie = parseBffMovieItem(
+                sObj,
+                isShortCategory = isShortCategory,
+                isComingSoonSection = isComingSoonSection
+            )
             if (movie.coverUrl.isNotBlank() || movie.backdropUrl.isNotBlank()) {
                 list.add(movie)
             }
@@ -1595,7 +1711,8 @@ object MovieBoxBffApiClient {
     internal fun parseBffMovieItem(
         sObj: JSONObject,
         isShortCategory: Boolean = false,
-        defaultDeepLink: String = ""
+        defaultDeepLink: String = "",
+        isComingSoonSection: Boolean = false
     ): MovieItem {
         val subjectId = sObj.optString("subjectId").ifBlank { sObj.optString("id") }
         val title = sObj.optString("title").ifBlank { sObj.optString("name") }
@@ -1625,9 +1742,12 @@ object MovieBoxBffApiClient {
         val genre = sObj.optString("genre", "")
         val country = sObj.optString("countryName", "")
         val appointmentDate = sObj.optString("appointmentDate", "").trim()
+        val hasResource = if (sObj.has("hasResource")) sObj.optBoolean("hasResource", true) else true
+        val bookedCount = extractBookedCount(sObj)
+        val isComingSoon = isComingSoonSection || appointmentDate.isNotBlank() || !hasResource
         val corner = sObj.optString("corner")
             .ifBlank { sObj.optString("tag") }
-            .ifBlank { appointmentDate }
+            .ifBlank { if (isComingSoon) "" else appointmentDate }
         val durationSec = sObj.optLong("duration", 0L)
         val durationFormatted = formatDuration(durationSec)
         val source = sObj.optString("source")
@@ -1728,8 +1848,41 @@ object MovieBoxBffApiClient {
             isSeries = isSeriesItem,
             subjectType = effectiveSubjectType,
             deepLink = deepLink,
-            appointmentDate = appointmentDate
+            appointmentDate = appointmentDate,
+            bookedCount = bookedCount,
+            isComingSoon = isComingSoon
         )
+    }
+
+    private fun extractBookedCount(obj: JSONObject, fallbackObj: JSONObject? = null): Long {
+        val keys = listOf(
+            "appointmentCnt",
+            "appointmentCount",
+            "bookedCount",
+            "bookingCount",
+            "subscribeCount",
+            "reserveCount",
+            "wantSeeCount",
+            "wishCount",
+            "requestCount",
+            "resourceRequestCount",
+            "collectCount"
+        )
+        for (key in keys) {
+            val v = obj.optLong(key, -1L)
+            if (v > 0L) return v
+            val s = obj.optString(key, "").replace(",", "").trim().toLongOrNull()
+            if (s != null && s > 0L) return s
+        }
+        if (fallbackObj != null) {
+            for (key in keys) {
+                val v = fallbackObj.optLong(key, -1L)
+                if (v > 0L) return v
+                val s = fallbackObj.optString(key, "").replace(",", "").trim().toLongOrNull()
+                if (s != null && s > 0L) return s
+            }
+        }
+        return 0L
     }
 
     private fun formatDuration(durationMillisOrSeconds: Long): String {
@@ -1756,6 +1909,89 @@ object MovieBoxBffApiClient {
         return title.replace("Banner_Africa", "Featured Releases").trim()
     }
 
+    private fun extractFlexibleTitle(obj: JSONObject): String {
+        return listOf(
+            obj.optString("title"),
+            obj.optString("content"),
+            obj.optString("name"),
+            obj.optString("label"),
+            obj.optString("text"),
+            obj.optString("categoryName"),
+            obj.optString("genre")
+        ).firstOrNull { it.isNotBlank() && !it.equals("null", ignoreCase = true) }?.trim().orEmpty()
+    }
+
+    private fun extractFlexibleImage(obj: JSONObject): Triple<String, Int, Int> {
+        val objCandidates = listOfNotNull(
+            obj.optJSONObject("image"),
+            obj.optJSONObject("icon"),
+            obj.optJSONObject("cover"),
+            obj.optJSONObject("bgImage"),
+            obj.optJSONObject("background"),
+            obj.optJSONObject("backgroundImage"),
+            obj.optJSONObject("pic"),
+            obj.optJSONObject("banner")
+        )
+        for (imgObj in objCandidates) {
+            val url = imgObj.optString("url").trim()
+            if (url.isNotBlank() && !url.equals("null", ignoreCase = true)) {
+                return Triple(url, imgObj.optInt("width", 0), imgObj.optInt("height", 0))
+            }
+        }
+        val strUrl = listOf(
+            obj.optString("imageUrl"),
+            obj.optString("coverUrl"),
+            obj.optString("iconUrl"),
+            obj.optString("bgImageUrl"),
+            obj.optString("picUrl"),
+            obj.optString("image").takeIf { !it.trim().startsWith("{") }.orEmpty(),
+            obj.optString("cover").takeIf { !it.trim().startsWith("{") }.orEmpty(),
+            obj.optString("icon").takeIf { !it.trim().startsWith("{") }.orEmpty(),
+            obj.optString("pic").takeIf { !it.trim().startsWith("{") }.orEmpty(),
+            obj.optString("bgImage").takeIf { !it.trim().startsWith("{") }.orEmpty(),
+            obj.optString("backgroundImage").takeIf { !it.trim().startsWith("{") }.orEmpty()
+        ).firstOrNull { it.isNotBlank() && !it.equals("null", ignoreCase = true) }?.trim().orEmpty()
+        return Triple(strUrl, 0, 0)
+    }
+
+    private fun parseFilterChipsArray(
+        arr: JSONArray,
+        opId: String
+    ): List<MobileFilterChip> {
+        val result = mutableListOf<MobileFilterChip>()
+        for (idx in 0 until arr.length()) {
+            val fObj = arr.optJSONObject(idx) ?: continue
+            val fTitle = extractFlexibleTitle(fObj)
+            val fDeepLink = fObj.optString("deepLink")
+                .ifBlank { fObj.optString("url") }
+                .ifBlank { fObj.optString("link") }
+                .trim()
+            if (isPromoOrAdEntry(fTitle, fDeepLink)) continue
+            val (fImg, _, _) = extractFlexibleImage(fObj)
+            val fCatType = fObj.optString("categoryType")
+                .ifBlank { fObj.optString("categoryId") }
+                .ifBlank { fObj.optString("genreTopId") }
+                .ifBlank { fObj.optString("type") }
+                .ifBlank { fObj.optString("value") }
+                .trim()
+            val fId = fObj.optString("id")
+                .ifBlank { fCatType }
+                .ifBlank { "${opId}_f_$idx" }
+            if (fTitle.isNotBlank() || fImg.isNotBlank()) {
+                result.add(
+                    MobileFilterChip(
+                        id = fId,
+                        title = fTitle,
+                        deepLink = fDeepLink,
+                        categoryType = fCatType,
+                        imageUrl = fImg
+                    )
+                )
+            }
+        }
+        return result
+    }
+
     private fun isPromoOrAdEntry(title: String, deepLink: String): Boolean {
         val dl = deepLink.lowercase()
         val t = title.lowercase()
@@ -1763,13 +1999,18 @@ object MovieBoxBffApiClient {
             (dl.contains("/detail/") ||
                 dl.contains("subjectid=") ||
                 dl.contains("categorytype=") ||
+                dl.contains("categoryid=") ||
                 dl.contains("genretopid=") ||
+                dl.contains("collectionid=") ||
+                dl.contains("topicid=") ||
                 dl.contains("rankinglistid=") ||
-                dl.contains("staffid="))
-        return dl.contains("/web/web") ||
-            dl.contains("type=/web") ||
-            dl.contains("%2fweb%2f") ||
-            dl.contains("/post/detail") ||
+                dl.contains("staffid=") ||
+                dl.contains("tabid=") ||
+                dl.contains("filter") ||
+                dl.contains("category") ||
+                dl.contains("genre") ||
+                dl.contains("channel="))
+        return dl.contains("/post/detail") ||
             dl.contains("type=/post") ||
             dl.contains("%2fpost%2f") ||
             dl.contains("invite-friends") ||
@@ -1777,6 +2018,7 @@ object MovieBoxBffApiClient {
             dl.contains("spaactivity") ||
             dl.contains("movieboxhd") ||
             dl.contains("tvdownload") ||
+            ((dl.contains("/web/web") || dl.contains("type=/web") || dl.contains("%2fweb%2f")) && !isInternalNavigableUrl) ||
             ((dl.startsWith("http://") || dl.startsWith("https://")) && !isInternalNavigableUrl) ||
             t.contains("free premium") ||
             t.contains("get premium") ||
@@ -1860,6 +2102,10 @@ object MovieBoxBffApiClient {
             val subtitles = subj.optString("subtitles")
             val corner = subj.optString("corner")
             val hasResource = subj.optBoolean("hasResource", true)
+            val detailAppointmentDate = subj.optString("appointmentDate")
+                .ifBlank { dataObj.optString("appointmentDate") }
+                .trim()
+            val detailBookedCount = extractBookedCount(subj, dataObj)
             val resourceObj = dataObj.optJSONObject("resource") ?: subj.optJSONObject("resource")
             val source = subj.optString("source")
                 .ifBlank { dataObj.optString("source") }
@@ -2067,6 +2313,8 @@ object MovieBoxBffApiClient {
                 cast = castList,
                 detailPath = rawDetailPath,
                 hasResource = hasResource,
+                appointmentDate = detailAppointmentDate,
+                bookedCount = detailBookedCount,
                 trailerUrl = trailerUrl,
                 source = source,
                 uploadBy = uploadBy,

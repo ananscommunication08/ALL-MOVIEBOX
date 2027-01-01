@@ -148,6 +148,8 @@ data class MovieItem(
     val subjectType: Int = 1,
     val deepLink: String = "",
     val appointmentDate: String = "",
+    val bookedCount: Long = 0L,
+    val isComingSoon: Boolean = false,
     val isLive: Boolean = false,
     val language: String = "",
     val titleImageUrl: String = ""
@@ -179,9 +181,37 @@ data class MovieItem(
                 !isShortsContent &&
                 subjectType == 1
 
+    val comingSoonBadgeParts: Pair<String, String>
+        get() {
+            val raw = appointmentDate.trim().ifBlank { releaseDate.trim() }
+            if (raw.isBlank()) return "Soon" to ""
+            val isoMatch = Regex("""(\d{4})[-/](\d{1,2})[-/](\d{1,2})""").find(raw)
+            if (isoMatch != null) {
+                val monthIdx = isoMatch.groupValues[2].toIntOrNull()?.minus(1) ?: -1
+                val day = isoMatch.groupValues[3].padStart(2, '0')
+                val months = arrayOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+                val m = if (monthIdx in months.indices) months[monthIdx] else ""
+                if (m.isNotBlank()) return m to day
+            }
+            val textMonthMatch = Regex("""([A-Za-z]{3,})\s+(\d{1,2})""").find(raw)
+            if (textMonthMatch != null) {
+                val m = textMonthMatch.groupValues[1].take(3).replaceFirstChar { it.uppercaseChar() }
+                val day = textMonthMatch.groupValues[2]
+                return m to day
+            }
+            val dayMonthMatch = Regex("""(\d{1,2})\s+([A-Za-z]{3,})""").find(raw)
+            if (dayMonthMatch != null) {
+                val day = dayMonthMatch.groupValues[1]
+                val m = dayMonthMatch.groupValues[2].take(3).replaceFirstChar { it.uppercaseChar() }
+                return m to day
+            }
+            return "Soon" to ""
+        }
+
     val movieLanguageBadge: String?
         get() {
-            if (isStoryTvServer ||
+            if (isComingSoon ||
+                isStoryTvServer ||
                 isFreeReelsServer ||
                 isKukuTvServer ||
                 isVskitServer ||
@@ -666,6 +696,8 @@ data class SubjectDetailResult(
     val cast: List<CastActor> = emptyList(),
     val detailPath: String = "",
     val hasResource: Boolean = true,
+    val appointmentDate: String = "",
+    val bookedCount: Long = 0L,
     val trailerUrl: String = "",
     val source: String = "",
     val uploadBy: String = "",
